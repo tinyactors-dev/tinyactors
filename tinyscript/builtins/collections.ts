@@ -24,7 +24,7 @@ export function collFill(collection: unknown, iterable: unknown, isMap: unknown)
         const item = result.value;
         try {
             if (map) {
-                if (!isObject(item)) type_error("Iterator value is not an entry object");
+                if (!iterIsObject(item)) type_error("Iterator value is not an entry object");
                 invokeCallback(collection, adder, (item as any)[0], (item as any)[1]);
             } else {
                 invokeCallback(collection, adder, item);
@@ -37,7 +37,7 @@ export function collFill(collection: unknown, iterable: unknown, isMap: unknown)
 
 // GetSetRecord(obj): [obj, size, has, keys].
 function collSetRecord(other: unknown): unknown[] {
-    if (!isObject(other)) type_error("The set-like argument is not an object");
+    if (!iterIsObject(other)) type_error("The set-like argument is not an object");
     const raw = (other as any).size;
     const number = +(raw as number);
     if (number !== number) type_error("The set-like's size is not a number");
@@ -53,7 +53,7 @@ function collSetRecord(other: unknown): unknown[] {
 // GetIteratorFromMethod(obj, keys), as GetKeysIterator.
 function collKeys(record: unknown[]): unknown[] {
     const iterator = invokeCallback(record[0], record[3]);
-    if (!isObject(iterator)) type_error("The set-like's keys returned no iterator");
+    if (!iterIsObject(iterator)) type_error("The set-like's keys returned no iterator");
     const next = (iterator as any).next;
     if (typeof next !== "function") type_error("The set-like's keys iterator has no next method");
     return [iterator, next];

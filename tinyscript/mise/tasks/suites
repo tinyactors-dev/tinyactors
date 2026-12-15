@@ -29,6 +29,7 @@
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
 require 'fileutils'
 require 'open3'
 
@@ -39,7 +40,7 @@ filter = take.('--filter')
 engines = take.('--engines')
 split = ARGV.delete('--split')
 root = Tinyscript::ROOT
-sxml = Tinyscript.sxml
+sxml = Tinyscript.sxml(Tinyscript::Workspace.find(Tinyscript::CHECKOUT))
 Tinyscript.run('tinyscript', build: build)
 system('mise', 'run', 'wasm-host:build', '--build', build, chdir: root.to_s) || exit(1)
 

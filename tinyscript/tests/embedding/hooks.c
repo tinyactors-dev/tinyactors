@@ -451,7 +451,7 @@ static ta_tinyscript_status answer(ta_tinyscript_session *session, const allow_a
 {
     uint8_t bytes[128];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false, false};
+    ta_writer writer = {&output, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, reply->thrown ? TA_WIRE_THROWN_REPLY : TA_WIRE_REPLY, reply->id});
     ta_write(&writer, reply->value);
     return writer.failed ? TA_TINYSCRIPT_INVALID : ta_tinyscript_reply(session, (ta_bytes){output.data, output.length});

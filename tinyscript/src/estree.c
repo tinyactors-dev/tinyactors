@@ -1051,7 +1051,7 @@ ta_tinyscript_status ta_estree_write(ta_tinyscript_compiler *compiler, const ta_
         .tasks = (ta_estree_task *)(void *)(base + alignment),
         .capacity = usable / sizeof(ta_estree_task),
         .scratch_end = base + alignment + usable,
-        .writer = {request->output, false, false},
+        .writer = {request->output, false},
     };
     tinyparse_tree_cursor_storage root;
     tinyparse_tree_cursor_init(&root, estree.tree);

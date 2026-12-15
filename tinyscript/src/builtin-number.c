@@ -21,7 +21,7 @@ bool ta_ascii_value(ta_tinyscript_executor *state, ta_bytes ascii)
     uint8_t *units = ta_allocate(ta_heap_arena(state), ascii.length * 2, 1);
     if (!units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_buffer storage = {units, ascii.length * 2, 0};
-    ta_writer writer = {&storage, false, false};
+    ta_writer writer = {&storage, false};
     ta_write_ascii_units(&writer, ascii);
     if (!ta_store_object(state, ta_flat_string(units, (uint32_t)storage.length))) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));

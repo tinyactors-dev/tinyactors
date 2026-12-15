@@ -17,7 +17,7 @@ bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag)
     if (zone || calendar) tag = (ta_bytes){tag.data + 3, tag.length - 3};
     ta_buffer packet = state->host_packet;
     packet.length = 0;
-    ta_writer writer = {&packet, false, false};
+    ta_writer writer = {&packet, false};
     ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, state->session.next_request});
     ta_cbor_head(&writer, TA_CBOR_TEXT, method.length);
     ta_write(&writer, method);

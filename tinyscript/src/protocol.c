@@ -348,6 +348,34 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     return ta_body_written(body) && written;
 }
 
+
+/* Read descriptor fields in ECMAScript order (the descriptor driver in the spec). */
+bool ta_build_descriptor_driver(ta_program *program)
+{
+    if (!ta_driver_descriptor(program)) return false;
+    program->definition_driver = program->function_count;
+    return true;
+}
+
+/* EnumerableOwnProperties and CopyDataProperties share this loop. The
+ * result and key snapshot are private, but each source descriptor is live. */
+bool ta_build_own_value_driver(ta_program *program)
+{
+    if (!ta_driver_own_value(program, (ta_driver_own_value_parameters){.descriptor = program->definition_driver - 1})) return false;
+    program->own_value_driver = program->function_count;
+    return true;
+}
+
+/* IteratorToList(source) fills a fresh caller-owned array. GetMethod,
+ * IteratorNext and the two result property reads execute as ordinary guest
+ * calls. The loop backedge is fuel-metered even for a native iterator. */
+bool ta_build_iterable_driver(ta_program *program)
+{
+    if (!ta_driver_iterable(program, (ta_driver_iterable_parameters){.padding = program->arity})) return false;
+    program->iterable_driver = program->function_count;
+    return true;
+}
+
 /* A coercion message or name interned as a string literal: its offset, or UINT32_MAX. */
 static uint32_t ta_coercion_string(ta_place *reader, ta_body *body, const char *text)
 {
@@ -356,9 +384,9 @@ static uint32_t ta_coercion_string(ta_place *reader, ta_body *body, const char *
     return offset;
 }
 
-/* What the adapters share: the messages their checks throw. */
+/* What an adapter shares: the coercion driver's index and the messages its checks throw. */
 typedef struct {
-    uint32_t symbol_message, regexp_message;
+    uint32_t driver, symbol_message, regexp_message;
 } ta_coercion_adapter;
 
 /* Where an adapter's argument is: the adapter, its intrinsic and the argument's index. */
@@ -367,14 +395,14 @@ typedef struct {
     uint32_t id, index;
 } ta_adapter_place;
 
-/* An intrinsic's argument as its adapter passes it: converted by to_primitive with the intrinsic's
+/* An intrinsic's argument as its adapter passes it: converted by the driver with the intrinsic's
  * hint, then checked as the intrinsic needs (the fragments coerced_argument, symbol_refused,
  * numeric_operand and regexp_refused). */
 static uint32_t ta_adapter_argument(ta_ir *ir, ta_adapter_place place, const ta_coercion_adapter *adapter)
 {
     uint32_t index = place.index, id = place.id;
     unsigned hint = ta_intrinsics[id].coerce_hint[index];
-    uint32_t value = ta_ir_coerced_argument(ir, (ta_ir_coerced_argument_parameters){.argument = index, .hint = (int32_t)hint});
+    uint32_t value = ta_ir_coerced_argument(ir, (ta_ir_coerced_argument_parameters){.argument = index, .hint = (int32_t)hint, .driver = adapter->driver});
     if (hint == TA_HINT_TEXT)
         value = ta_ir_symbol_refused(ir, (ta_ir_symbol_refused_parameters){.value = value, .text = ta_frame_local(ir->arena, place.function, TA_DYNAMIC), .message = (int32_t)adapter->symbol_message});
     if (id == TA_INTRINSIC_VALUE_ARITHMETIC && index == 0)
@@ -400,7 +428,7 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
     program->coercions[id] = (uint16_t)program->function_count;
     fn->result_type = ta_signatures[signature].result;
     ta_copy(fn->parameter_types, ta_signatures[signature].arguments, count);
-    ta_body body = {.function = fn, .program = program, .writer = {&program->code, false, false}};
+    ta_body body = {.function = fn, .program = program, .writer = {&program->code, false}};
     size_t start = program->code.length;
     ta_ir tree;
     ta_ir *ir = &tree;
@@ -421,9 +449,9 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
     return ta_body_written(&body) && emitted;
 }
 
-/* ToPrimitive for the native intrinsics that convert their arguments: an adapter per such
- * intrinsic the program imports. */
-bool ta_build_coercion_adapters(ta_compilation *compilation, ta_program *program)
+/* ToPrimitive for the native intrinsics that convert their arguments: the coercion driver (in the
+ * spec) and an adapter per such intrinsic the program imports. */
+bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
 {
     bool needed = false;
     for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot)
@@ -431,8 +459,20 @@ bool ta_build_coercion_adapters(ta_compilation *compilation, ta_program *program
     if (!needed) return true;
     ta_place reader = {compilation, program->sources[0], 0, 0};
     ta_body strings = {.program = program};
-    ta_coercion_adapter adapter = {ta_coercion_string(&reader, &strings, "Cannot convert a Symbol to a string"), UINT32_MAX};
-    if (adapter.symbol_message == UINT32_MAX) return false;
+    ta_driver_coercion_parameters coercion = {
+        .padding = program->arity,
+        .rest = program->arity - 1u,
+        .default_name = (int32_t)ta_coercion_string(&reader, &strings, "default"),
+        .not_callable = (int32_t)ta_coercion_string(&reader, &strings, "Symbol.toPrimitive is not callable"),
+        .symbol_string = (int32_t)ta_coercion_string(&reader, &strings, "Cannot convert a Symbol to a string"),
+        .returned_object = (int32_t)ta_coercion_string(&reader, &strings, "Symbol.toPrimitive returned an object"),
+        .no_primitive = (int32_t)ta_coercion_string(&reader, &strings, "Cannot convert object to a primitive"),
+    };
+    ta_coercion_adapter adapter = {program->function_count, (uint32_t)coercion.symbol_string, UINT32_MAX};
+    if ((uint32_t)coercion.no_primitive == UINT32_MAX || (uint32_t)coercion.default_name == UINT32_MAX ||
+        (uint32_t)coercion.not_callable == UINT32_MAX || adapter.symbol_message == UINT32_MAX ||
+        (uint32_t)coercion.returned_object == UINT32_MAX || !ta_driver_coercion(program, coercion))
+        return false;
     program->exception_tag = true;
     for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot) {
         unsigned id = program->intrinsics[slot];
@@ -498,7 +538,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             fn->end = source->end;
             program->table_functions[slot] = program->function_count;
             if (slot >= program->table_count) program->table_count = slot + 1;
-            ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .library = program->builtins, .writer = {&program->code, false, false}};
+            ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .library = program->builtins, .writer = {&program->code, false}};
             ta_place reader = {compilation, program->sources[source->source], source->source, source->body};
             if (!ta_describe_callable((ta_emitter){&reader, &body}, source, fn)) return false;
             if (lexical && lexical->implicit_derived) fn->argument_reach = 0; /* It passes them all to super. */
@@ -529,7 +569,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
     program->dispatch = program->function_count;
     ta_function *dispatch = ta_generic_entry(program, program->arity + 3u);
     if (!dispatch) return false;
-    ta_body body = {.function = dispatch, .program = program, .writer = {&program->code, false, false}};
+    ta_body body = {.function = dispatch, .program = program, .writer = {&program->code, false}};
     size_t start = program->code.length;
     /* The search protocol is a tree before the driver's: it depends on the program's patterns
      * (d-dispatch-hook). The two are one function's bytecode. */

@@ -124,7 +124,7 @@ bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint6
 /* Whether writing key to a built-in namespace record can change a built-in binding: any key of a
  * namespace other than the global object and the script environment, and on those two a key the
  * global object holds hidden, as it holds each built-in (a lexical declaration of it hides one). */
-static bool ta_binding_key(const ta_tinyscript_executor *state, const ta_record *record, const ta_key *key)
+bool ta_binding_key(const ta_tinyscript_executor *state, const ta_record *record, const ta_key *key)
 {
     uint32_t global = ta_well_known_id(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL);
     if (!global || (record->identity != global && record->identity != ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT)))

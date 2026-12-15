@@ -257,7 +257,7 @@ bool ta_array_like_index(ta_tinyscript_executor *state, ta_index_read read, uint
 
 /* These methods use Get semantics, including for holes. The replacement
  * supplied to with() completely bypasses the read at that index. */
-bool ta_array_copy_or_at(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_array_copy_or_at(ta_tinyscript_executor *state, const ta_array_call *call)
 {
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;
@@ -301,7 +301,7 @@ bool ta_array_copy_or_at(ta_tinyscript_executor *state, const ta_native_call *ca
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
-static bool ta_array_search_equal(ta_tinyscript_executor *state, ta_search_match *match)
+bool ta_array_search_equal(ta_tinyscript_executor *state, ta_search_match *match)
 {
     ta_binary64 left = match->target, right = match->element;
     bool includes = match->includes, *equal = &match->equal;
@@ -343,7 +343,7 @@ static bool ta_shadowed_index(ta_tinyscript_executor *state, ta_chain_walk walk,
     return false;
 }
 
-static bool ta_array_search(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_array_search(ta_tinyscript_executor *state, const ta_array_call *call)
 {
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;
@@ -407,7 +407,7 @@ static bool ta_array_search(ta_tinyscript_executor *state, const ta_native_call 
 
 /* Array methods are generic. Borrowed calls on an ordinary object use its
  * ToLength and inherited data properties. Only arrays enforce uint32 length. */
-bool ta_array_mutate(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call)
 {
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;
@@ -739,7 +739,7 @@ static bool ta_list_to_string(ta_tinyscript_executor *state, ta_binary64 receive
         raw = ta_pack_value(TA_VOID, 0).bits; /* Their prototypes have no join. */
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (raw == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_TYPEDARRAY_JOIN).bits)
-        return ta_typedarray_method(state, &(ta_native_call){TA_NATIVE_PROTO_TYPEDARRAY_JOIN, receiver, {0}});
+        return ta_typedarray_method(state, &(ta_typedarray_call){TA_NATIVE_PROTO_TYPEDARRAY_JOIN, receiver, {0}});
     if (raw == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ARRAY_JOIN).bits)
         return ta_list_join(state, receiver, ta_pack_value(TA_VOID, 0));
     if (ta_callable((ta_binary64){.bits = raw})) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -1336,7 +1336,7 @@ static bool ta_list_concat(ta_tinyscript_executor *state, ta_binary64 receiver, 
     return ta_list_finish(state, list, total);
 }
 
-bool ta_array_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call)
 {
     ta_binary64 receiver = call->receiver;
     ta_native_arguments args = call->args;
@@ -1611,7 +1611,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
     return true;
 }
 
-bool ta_array_from(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call)
 {
     ta_binary64 constructor = call->receiver;
     ta_native_arguments args = call->args;

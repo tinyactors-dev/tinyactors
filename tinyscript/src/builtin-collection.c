@@ -465,7 +465,7 @@ static bool ta_set_record_read(ta_tinyscript_executor *state, const ta_set_recor
 }
 
 /* A Set's element at index (dense: the number index), or a key of type 0 for a deleted entry. */
-static ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_ordered_table *set, uint32_t index)
+ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_ordered_table *set, uint32_t index)
 {
     if (!set->dense) return set->entries[index].key;
     ta_key key = {.type = TA_NUMBER, .value = index};
@@ -473,7 +473,7 @@ static ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_order
     return key;
 }
 
-static uint32_t ta_set_span(const ta_ordered_table *set)
+uint32_t ta_set_span(const ta_ordered_table *set)
 {
     return set->dense ? set->size : set->used;
 }
@@ -589,7 +589,7 @@ static bool ta_weak_key(ta_tinyscript_executor *state, ta_binary64 value, ta_key
     return ta_can_be_held_weakly(state, key) && ta_make_key(state, key);
 }
 
-bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     if (!call->args.count || !ta_callable(call->args.values[0]))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry: the cleanup callback must be callable");
@@ -608,7 +608,7 @@ bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_native_ca
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
-bool ta_finalization_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_finalization_method(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     ta_ordered_table *tokens = ta_registry_tokens(state, call->receiver);
     if (!tokens) return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry method requires a FinalizationRegistry receiver");

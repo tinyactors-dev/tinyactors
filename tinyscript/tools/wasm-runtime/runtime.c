@@ -150,7 +150,7 @@ static struct {
     uint32_t external_depth;
     bool draining;
     uint32_t stress, stress_count;
-    /* The host frame (ta_host_frame_function): under an intrinsic's operands, where a guest frame it starts
+    /* The host frame (ta_host_frame): under an intrinsic's operands, where a guest frame it starts
      * returns or a value it throws is caught. */
     ta_prepared_function frame;
     ta_instruction frame_code[4];
@@ -716,7 +716,7 @@ static ta_binary64 ta_host_interpret(const ta_host_call *call)
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
     return ta_host_settle(&(ta_host_call){.returns = function->type->result != TA_VOID},
-                          ta_enter_parameters(state, function) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
+                          ta_start_frame(state, function) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
 /* The value an export returned, which the host keeps across the drains after it (a promise it waits
@@ -728,7 +728,7 @@ __attribute__((export_name("ta_wasm_host_keep"))) void ta_wasm_host_keep(int64_t
 
 /* After an export's call returned to the host: the promise jobs it queued, run as the run loop runs
  * them when an export's frame ends (ta_promise_drain), with the jobs driver as the only frame. A
- * job's uncaught throw is the call's, as it is for tinyscript. Once the heap has grown to
+ * job's uncaught throw is the call's, as it is for tinyscript run. Once the heap has grown to
  * the next collection's size (drain_heap_limit), the driver ends with the rest of the jobs queued:
  * then no frame of the module is on the stack, so the heap collects there as it does between two
  * calls of exports (ta_host_collect), and the driver starts again. */
@@ -1194,7 +1194,7 @@ __attribute__((export_name("ta_wasm_host_settled_value"))) int64_t ta_wasm_host_
 /* -- Interpreted programs ------------------------------------------------------------------------- */
 
 /* An image of register code (--target default or bytecode) run on this runtime's interpreter, the
- * host driving its loop as tinyscript does: ta_wasm_run_open starts the program (its top level,
+ * host driving its loop as tinyscript run does: ta_wasm_run_open starts the program (its top level,
  * then main), ta_wasm_run_step runs it to its next stop, and the host answers what it stopped at
  * (ta_wasm_run_message) with ta_wasm_run_reply, or a pending async request's reply once its work
  * finished, then steps again; after DONE, ta_wasm_run_jobs runs the jobs a late reply queued. */

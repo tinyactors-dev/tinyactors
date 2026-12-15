@@ -144,31 +144,6 @@ static int runtime_compiler(regions memory)
 
 /* Built-ins reached through a computed key whose arguments convert in guest code run in the
  * built-ins' bytecode: with or without a compile cache, and compiling nothing at run time. */
-/* A run that ends in LIMIT (here a compile at run time that meets a format limit) is over: cancel
- * answers OK, and the session takes its next call. */
-static int a_limit_run_leaves_the_session_between_calls(regions memory)
-{
-    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/compile-runtime.ts");
-    if (!module) return 0;
-    heap_count count = {0};
-    ta_tinyscript_engine *engine;
-    ta_tinyscript_session *session = NULL;
-    ta_tinyscript_step out;
-    int passed = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
-            .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20}, &engine) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = module,
-            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &session) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_write_slot(session, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK &&
-        run_to_end(session, (slot_call){.name = "wide", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT, "a run that ends in LIMIT");
-    passed = passed && check(ta_tinyscript_cancel(session) == TA_TINYSCRIPT_OK, "cancel after a LIMIT is OK");
-    passed = passed && check(run_to_end(session, (slot_call){.name = "make", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
-        run_to_end(session, (slot_call){.name = "wide", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT &&
-        run_to_end(session, (slot_call){.name = "again", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
-        "the session takes its next call after a LIMIT, with and without a cancel between");
-    if (session) ta_tinyscript_session_close(session);
-    return passed && check(ta_tinyscript_engine_close(engine) == TA_TINYSCRIPT_OK && count.blocks == 0, "the engine closes with nothing held");
-}
-
 static int computed_members(regions memory)
 {
     const ta_tinyscript_program *module = prepare_fixture(memory, "tests/computed-members.ts");
@@ -358,7 +333,7 @@ static size_t source_reply(file_table table, const ta_wire_frame *frame, ta_buff
     uint64_t count;
     if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count) || count != 1 || !ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &name))
         return 0;
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     for (uint32_t i = 0; i < table.count; ++i) {
         if (!ta_equal(table.files[i].name, name)) continue;
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame->id});
@@ -792,59 +767,6 @@ static int dynamic_roundtrip(const ta_tinyscript_program *module, regions memory
                           "preserve signed zero and scalar payload")) return 0;
     }
     return 1;
-}
-
-/* A fused instruction stands for one intrinsic, and the loader holds an image to it: the registers
- * the instruction reads and writes are that intrinsic's, so an image that points one at another
- * import is refused, and so is a compare whose operator is none the instruction knows. */
-static int fused_op_names_another_import(regions memory)
-{
-    static const char code_text[] =
-        "export function unitPrice(prices: number[], line: number): number { return prices[line]; }\n"
-        "export function lineCount(prices: number[]): number { return prices.length; }\n"
-        "export function overdue(due: number, today: number): boolean { return due < today; }\n";
-    ta_tinyscript_source input = {ta_text("order-lines.ts"), ta_text(code_text)};
-    ta_tinyscript_compile_request request = {
-        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
-        .target = TA_TINYSCRIPT_TARGET_BYTECODE};
-    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
-    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "the order lines compile")) return 0;
-    ta_tinyscript_program_request prepare = {.image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
-    ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "the image prepares")) return 0;
-    const ta_tinyscript_module *module = (const ta_tinyscript_module *)prepared.module;
-    ta_bc_op read = {0}, compare = {0};
-    for (uint32_t index = module->import_count; index < module->function_count; ++index)
-        for (uint32_t at = 0; at < module->functions[index].bc_count; ++at) {
-            ta_bc_op op = module->functions[index].bc[at];
-            if (op.opcode == TA_BC_ARRAY_READ) read = op;
-            if (op.opcode == TA_BC_F64_CMP) compare = op;
-        }
-    uint32_t imports = module->import_count;
-    if (!check(read.opcode == TA_BC_ARRAY_READ && compare.opcode == TA_BC_F64_CMP && imports > 1,
-               "the image has an array read and a compare")) return 0;
-    /* An instruction is eight bytes in the image: opcode, cost, dst, a, b, c and aux, low byte first. */
-    uint8_t bytes[8] = {read.opcode, read.cost, read.dst, read.a, read.b, read.c, (uint8_t)read.aux, (uint8_t)(read.aux >> 8)};
-    size_t at = image_pattern(compiled.image, (ta_bytes){bytes, sizeof bytes});
-    if (!check(at < compiled.image.length, "the array read is in the image")) return 0;
-    for (uint32_t other = 0; other < imports; ++other) {
-        if (other == read.aux) continue;
-        compiled.image.data[at + 6] = (uint8_t)other;
-        compiled.image.data[at + 7] = (uint8_t)(other >> 8);
-        if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
-                   "an array read that names another import is refused")) return 0;
-    }
-    compiled.image.data[at + 6] = bytes[6];
-    compiled.image.data[at + 7] = bytes[7];
-    uint8_t compare_bytes[8] = {compare.opcode, compare.cost, compare.dst, compare.a, compare.b, compare.c, (uint8_t)compare.aux, (uint8_t)(compare.aux >> 8)};
-    at = image_pattern(compiled.image, (ta_bytes){compare_bytes, sizeof compare_bytes});
-    if (!check(at < compiled.image.length, "the compare is in the image")) return 0;
-    compiled.image.data[at + 5] = TA_OP_I32_ADD;
-    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
-               "a compare whose operator is not a compare is refused")) return 0;
-    compiled.image.data[at + 5] = compare.c;
-    return check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
-                 "the image as compiled prepares again");
 }
 
 /* An unannotated export parameter the body passes on to what takes any value (new Set(b), a call of

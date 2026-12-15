@@ -104,6 +104,10 @@ typedef struct ta_class_field {
     bool brand; /* The class's private brand: its table's first entry, added before its fields. */
 } ta_class_field;
 
+/* A class element's private name (ECMA-262 15.7.3, PrivateBoundIdentifiers): its key's start byte,
+ * whether it is static, what it declares (TA_PRIVATE_*) and, for an accessor, TA_METHOD_GET or _SET. */
+typedef struct { uint32_t key; bool is_static; uint8_t kind, accessor; } ta_private_declaration;
+
 typedef struct {
     ta_function source;
     ta_class_field *fields;
@@ -137,7 +141,7 @@ typedef struct ta_dependency {
 typedef struct {
     ta_module_step *first, *last;
     ta_dependency *dependency, *last_dependency;
-    bool awaits; /* The module's top level awaits ([[HasTLA]]). */
+    bool awaits; /* The module's top level awaits ([[HasTLA]], ta_top_level_await). */
     /* A module evaluated only when an import() asks for it (ta_plan_dynamic_imports): one-based, its
      * evaluator function and the global that marks it evaluated; 0 for a module the start evaluates. */
     uint32_t evaluator, evaluated;
@@ -192,6 +196,9 @@ static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT3
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, or a dispatch. */
 enum { TA_CALL_DISPATCH = 0x40000000 };
+/* A JSON call's operator carries its route above the intrinsic: the guest body directly, or the
+ * native call with the guest body when it returns null (d-json-guest). */
+enum { TA_JSON_GUEST = 0x100, TA_JSON_FALLBACK = 0x200 };
 
 typedef struct ta_compiled_pattern {
     struct ta_compiled_pattern *next;
@@ -289,7 +296,7 @@ typedef struct {
     uint32_t *table_functions; /* Per table slot: TA_FIRST_GUEST_SLOT, then each definition and closure. */
     uint32_t table_count;
     uint32_t arity;
-    uint32_t dispatch, construct;
+    uint32_t dispatch, construct, definition_driver, own_value_driver, iterable_driver;
     uint16_t coercions[TA_ALL_INTRINSICS];
     ta_arena *scratch;
     /* The interned UTF-16 records: an open-addressed table of a power-of-two capacity, taken from the
@@ -336,6 +343,7 @@ typedef struct {
     const ta_function *generic_source; /* A generic entry's function (ta_build_dispatch): whose body it compiles. */
     uint32_t owner;
     ta_lexical *lexical;
+    uint32_t labels;
     uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
     uint32_t argument_slot_count;
     /* A linked program's start function lowers its modules' top levels one after another: the frame
@@ -351,7 +359,7 @@ typedef struct {
     bool library;
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
     ta_bytes initializing;
-    const ta_place *place; /* While the body is lowered: the source its throw sites are in (ta_mark_token). */
+    const ta_place *place; /* While ta_compile_body runs: the source its throw sites are in (ta_mark_token). */
     ta_bc_series *bc_series; /* While its trees are written one after another (a module's start): their bytecode so far. */
     ta_program *program;
     ta_writer writer;
@@ -472,6 +480,7 @@ uint8_t ta_enum_annotation(const ta_source_facts *facts, ta_bytes name, uint32_t
 /* The representation the annotation node gives (a type_annotation or return_type_annotation); a type
  * the hints do not read is dynamic. arguments, when not NULL, is set for a string[] (main's). */
 typedef struct { const ta_source_tree *tree; const ta_syntax_node *annotation; bool *arguments; } ta_annotation_request;
+uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *request);
 /* A function's signature read from its node: name, parameters, their types and forms, its result
  * type, body and end. */
 typedef struct { ta_compilation *compilation; const ta_source_tree *tree; const ta_syntax_node *node; } ta_signature_request;
@@ -559,18 +568,16 @@ typedef struct ta_class_plan {
     uint32_t constructor, default_constructor; /* One-based closures, 0 for none. */
 } ta_class_plan;
 const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uint32_t offset);
-uint32_t ta_named_function(const ta_program *program, uint32_t source, ta_bytes name);
-/* The program's definition of a source's function, by its key (ta_function.resolved, one-based);
- * UINT32_MAX for none. */
-uint32_t ta_definition_of(const ta_program *program, uint32_t source, uint32_t resolved);
+uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 /* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
  * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
 
 /* lower-operator.c */
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
-/* An intrinsic's and a definition's call, without the throw-site mark, which the IR writes from
- * its node (src/ir.c). */
+void ta_call_intrinsic(ta_body *body, uint32_t intrinsic);
+void ta_call_definition(ta_body *body, uint32_t function);
+/* The same calls without the throw-site mark, which the IR writes from its node (src/ir.c). */
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
 /* False when the workspace has no room for the call site: the body's writer is left as it was. */
 bool ta_definition_call(ta_body *body, uint32_t function);
@@ -580,6 +587,7 @@ bool ta_mark_token(ta_body *body, uint32_t offset);
 /* Whether the body's code is all written. Only a write that found the code full fails its writer;
  * the program remembers it (output_full). */
 bool ta_body_written(ta_body *body);
+void ta_box_value(ta_body *body, uint8_t type);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 
@@ -593,7 +601,11 @@ bool ta_regex_dfa_fits(ta_arena *scratch, ta_bytes text);
 const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
 bool ta_plain_parameters(const ta_function *function);
+uint32_t ta_parameter_length(const ta_function *function);
 uint32_t ta_module_steps(const ta_program *program);
+void ta_empty_block(ta_writer *writer, uint8_t opcode);
+void ta_open_label(ta_body *body, uint8_t opcode);
+void ta_close_label(ta_body *body);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
@@ -605,7 +617,10 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type);
 bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type);
 /* protocol.c */
 /* A name as the source uses it: after a dot or not. */
-bool ta_build_coercion_adapters(ta_compilation *compilation, ta_program *program);
+bool ta_build_descriptor_driver(ta_program *program);
+bool ta_build_own_value_driver(ta_program *program);
+bool ta_build_iterable_driver(ta_program *program);
+bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program);
 struct ta_tree_unit;
 /* The generic entries: each addressed definition's, lowered from the tree when it covers one
  * (lower-tree.h), else by the token compiler. */

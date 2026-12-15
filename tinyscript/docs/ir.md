@@ -13,7 +13,7 @@ independent backends**:
 - **Backend B — Standard WebAssembly (`src/emit.c`):** the portable
   compilation and interchange target for external JIT-compiling WebAssembly
   hosts (browsers, Node.js, Workers, Wasmtime), standard inspection tools
-  (`tinyscript inspect`, `wasm-tools`), and optional build-time AOT
+  (`tinyscript disassemble`, `wasm-tools`), and optional build-time AOT
   compilation for non-suspending compute modules. WebAssembly is **not** the
   internal ISA of Tinyscript's own interpreter.
 
@@ -328,7 +328,7 @@ To keep the two backends cleanly separated without breaking existing callers:
     the drivers prepare reads as patterns, keep a real WebAssembly body.
     `prepare` never decodes a register-code function's body, and refuses
     with `TA_TINYSCRIPT_LIMIT` when it cannot load the register code of a
-    function whose body is a stub. `tinyscript inspect` shows a
+    function whose body is a stub. `tinyscript disassemble` shows a
     function that runs on register code as that code: its constants by
     register, its catches, and each instruction's fields with a jump's
     target. Compile with `--target wasm` to read Backend B: `tinyscript
@@ -336,7 +336,7 @@ To keep the two backends cleanly separated without breaking existing callers:
   - `TA_TINYSCRIPT_TARGET_WASM`: emits Backend B `.wasm` for an external
     WebAssembly host linked with `tinyscript-runtime.wasm`
     ([wasm-host.md](wasm-host.md)), with `tinyscript.bc` for its suspending
-    functions and for `tinyscript`.
+    functions and for `tinyscript run`.
 
 ## Backend B: Clean WebAssembly (`src/emit.c` + `ta_ir_emit`)
 
@@ -347,7 +347,7 @@ module writer in `src/emit.c`), now driven by the **optimized `ta_ir`** tree.
   automatically shrinks and speeds up emitted `.wasm`: no runtime
   `value_number` calls for constants, no 4-op constant tag-packs, pruned dead
   branches, and cleaner control flow.
-- `tinyscript build` and `tinyscript inspect` can inspect both the
+- `tinyscript compile` / `tinyscript disassemble` can inspect both the
   optimized `.wasm` and the IR (`--dump-ir` / `--target=wasm|bytecode`).
 - Next step for external WASM host execution (prototype): add an option in
   `src/emit.c` to import `tinyscript.memory` and `tinyscript.exception` from

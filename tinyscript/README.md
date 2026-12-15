@@ -71,7 +71,6 @@ mise run build             # build/tinyscript, build/libtinyscript.a, build/libt
 mise run test              # the CLI cases, the embedding tests, the protocol vectors, the spec
 mise run wasm-host:build   # the CLI with tinyscript-runtime.wasm built in, for build --target wasm
 mise run t262 built-ins/Array/prototype/at   # a slice of test262 against test262/expected-failures.txt
-mise run wpt               # the Web Platform Tests' data files against wpt/expected-failures.txt
 ```
 
 [`docs/cli.md`](docs/cli.md) is the command-line reference, [`docs/compiler.md`](docs/compiler.md)

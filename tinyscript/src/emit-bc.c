@@ -155,6 +155,24 @@ typedef struct {
     bool declined;
 } ta_bc_emitter;
 
+static bool ta_bc_is_i32_arith(uint8_t opcode)
+{
+    return opcode == TA_OP_I32_ADD || opcode == TA_OP_I32_SUB || opcode == TA_OP_I32_MUL ||
+           opcode == TA_OP_I32_AND || opcode == TA_OP_I32_OR || opcode == TA_OP_I32_XOR ||
+           opcode == TA_OP_I32_SHL || opcode == TA_OP_I32_SHR_S || opcode == TA_OP_I32_SHR_U;
+}
+
+static bool ta_bc_is_i32_cmp(uint8_t opcode)
+{
+    return opcode == TA_OP_I32_EQ || opcode == TA_OP_I32_NE || opcode == TA_OP_I32_LT_S ||
+           opcode == TA_OP_I32_GT_S || opcode == TA_OP_I32_LE_S || opcode == TA_OP_I32_GE_S;
+}
+
+static bool ta_bc_is_f64_cmp(uint8_t opcode)
+{
+    return opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE;
+}
+
 static bool ta_bc_is_branch_cmp(uint8_t opcode)
 {
     return opcode == TA_OP_I64_EQ || opcode == TA_OP_I64_NE ||
@@ -517,6 +535,64 @@ static uint16_t ta_bc_protect_local(ta_bc_emitter *emitter, uint16_t slot, uint3
         .opcode = TA_BC_MOV, .cost = 1u, .destination = copy, .first = slot,
     });
     return copy;
+}
+
+static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
+{
+    if (intrinsic >= TA_ALL_INTRINSICS && intrinsic < TA_ALL_INTRINSICS + TA_LITERAL_FIELDS)
+        return TA_BC_SHAPE_LITERAL;
+    switch (intrinsic) {
+        case TA_INTRINSIC_VALUE_NUMBER: return TA_BC_VALUE_NUMBER;
+        case TA_INTRINSIC_NUMBER_INT32: return TA_BC_NUMBER_INT32;
+        case TA_INTRINSIC_VALUE_ADD: return TA_BC_VALUE_ADD;
+        case TA_INTRINSIC_VALUE_ARITHMETIC: return TA_BC_VALUE_ARITH;
+        case TA_INTRINSIC_VALUE_RELATIONAL: return TA_BC_VALUE_REL;
+        case TA_INTRINSIC_VALUE_EQUAL: return TA_BC_VALUE_EQUAL;
+        case TA_INTRINSIC_VALUE_TRUTH: return TA_BC_VALUE_TRUTH;
+        case TA_INTRINSIC_VALUE_READ_FIELD: return TA_BC_VALUE_READ_FIELD;
+        case TA_INTRINSIC_OBJECT_READ_FIELD: return TA_BC_OBJECT_READ_FIELD;
+        case TA_INTRINSIC_SHAPE_READ: return TA_BC_SHAPE_READ;
+        case TA_INTRINSIC_SHAPE_WRITE: return TA_BC_SHAPE_WRITE;
+        case TA_INTRINSIC_CELL_READ: return TA_BC_CELL_READ;
+        case TA_INTRINSIC_CELL_WRITE: return TA_BC_CELL_WRITE;
+        case TA_INTRINSIC_CLOSURE_CELL: return TA_BC_CLOSURE_CELL;
+        case TA_INTRINSIC_READ_INTRINSIC_BINDING: return TA_BC_INTRINSIC_BINDING;
+        case TA_INTRINSIC_STATIC_ORIGINAL: return TA_BC_STATIC_ORIGINAL;
+        case TA_INTRINSIC_GLOBAL_OBJECT: return TA_BC_GLOBAL_OBJECT;
+        case TA_INTRINSIC_REQUIRE_OBJECT: return TA_BC_REQUIRE_OBJECT;
+        case TA_INTRINSIC_RESUME_KIND: return TA_BC_RESUME_KIND;
+        case TA_INTRINSIC_DISPATCH_SLOT: return TA_BC_DISPATCH_SLOT;
+        case TA_INTRINSIC_NUMBER_CASE_INDEX: return TA_BC_CASE_INDEX;
+        case TA_INTRINSIC_MODULE_INITIALIZED: return TA_BC_MODULE_INITIALIZED;
+        case TA_INTRINSIC_PROPERTY_READ: return TA_BC_PROPERTY_READ;
+        case TA_INTRINSIC_PROPERTY_WRITE: return TA_BC_PROPERTY_WRITE;
+        case TA_INTRINSIC_PROPERTY_HAS: return TA_BC_PROPERTY_HAS;
+        case TA_INTRINSIC_NUMBER_REMAINDER: return TA_BC_REMAINDER;
+        case TA_INTRINSIC_CALL_UNARY: return TA_BC_CALL_UNARY;
+        case TA_INTRINSIC_VALUE_DEFAULT: return TA_BC_DEFAULT;
+        case TA_INTRINSIC_VALUE_NUMERIC_PLUS:
+        case TA_INTRINSIC_VALUE_TO_NUMBER: return TA_BC_TO_NUMBER;
+        case TA_INTRINSIC_MAP_GET: return TA_BC_MAP_GET;
+        case TA_INTRINSIC_MAP_HAS: return TA_BC_MAP_HAS;
+        case TA_INTRINSIC_ITER_STEP: return TA_BC_ITER_STEP;
+        case TA_INTRINSIC_ARRAY_NEW: return TA_BC_ARRAY_NEW;
+        case TA_INTRINSIC_ARRAY_APPEND: return TA_BC_ARRAY_APPEND;
+        case TA_INTRINSIC_ARRAY_READ: return TA_BC_ARRAY_READ;
+        case TA_INTRINSIC_ARRAY_LENGTH: return TA_BC_ARRAY_LENGTH;
+        case TA_INTRINSIC_ARRAY_WRITE: return TA_BC_ARRAY_WRITE;
+        case TA_INTRINSIC_SHAPE_LITERAL: return TA_BC_SHAPE_LITERAL;
+        case TA_INTRINSIC_OBJECT_LITERAL: return TA_BC_OBJECT_LITERAL;
+        case TA_INTRINSIC_STRING_EQUAL: return TA_BC_STRING_EQUAL;
+        case TA_INTRINSIC_VALUE_TYPEOF: return TA_BC_VALUE_TYPEOF;
+        case TA_INTRINSIC_INSTANCE_METHOD: return TA_BC_INSTANCE_METHOD;
+        case TA_INTRINSIC_ORDINARY_INSTANCE: return TA_BC_ORDINARY_INSTANCE;
+        case TA_INTRINSIC_CELL_NEW: return TA_BC_CELL_NEW;
+        case TA_INTRINSIC_CELL_INIT: return TA_BC_CELL_INIT;
+        case TA_INTRINSIC_CLOSURE_NEW: return TA_BC_CLOSURE_NEW;
+        case TA_INTRINSIC_CLOSURE_CAPTURE: return TA_BC_CLOSURE_CAPTURE;
+        case TA_INTRINSIC_OBJECT_DEFINE: return TA_BC_OBJECT_DEFINE;
+        default: return 0;
+    }
 }
 
 static uint32_t ta_bc_ensure_intrinsic(ta_bc_emitter *emitter, uint32_t intrinsic)
@@ -1875,7 +1951,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         return false;
     }
     ta_buffer buffer = {payload, max_bytes, 0};
-    ta_writer writer = {&buffer, false, false};
+    ta_writer writer = {&buffer, false};
     ta_write_unsigned(&writer, root_count);
     ta_write_unsigned(&writer, emitter.constant_count);
     ta_write_unsigned(&writer, emitter.op_count);
@@ -2210,9 +2286,16 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
 /* The lanes a payload's generic entry drops: the eighth number of its header (ta_bc_write_payload). */
 static uint32_t ta_bc_payload_dropped(ta_bytes payload)
 {
-    ta_input input = {payload, 0, false};
-    for (uint32_t field = 0; field < 7u; ++field) ta_skip_number(&input);
-    return ta_unsigned(&input);
+    size_t at = 0;
+    for (uint32_t field = 0; field < 7u; ++field)
+        while (at < payload.length && (payload.data[at++] & 0x80u)) {}
+    uint32_t value = 0;
+    for (uint32_t shift = 0; at < payload.length && shift < 32u; shift += 7u) {
+        uint8_t byte = payload.data[at++];
+        value |= (uint32_t)(byte & 0x7fu) << shift;
+        if (!(byte & 0x80u)) break;
+    }
+    return value;
 }
 
 /* Patches Backend A call aux fields once program->intrinsic_count and program->dispatch settle. */

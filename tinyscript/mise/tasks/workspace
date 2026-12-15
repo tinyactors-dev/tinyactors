@@ -1,0 +1,84 @@
+#!/usr/bin/env ruby
+#MISE description="Make a private workspace (an export of origin/main), refresh one onto the current origin, or show one"
+#USAGE long_about """
+#USAGE A workspace is an export of origin/main, private to one agent, with the commit it
+#USAGE was exported from (its base) in .workspace.json. Build and test in it (mise run test
+#USAGE --build build/NAME); land its change with mise run land. Nobody edits or builds in the
+#USAGE shared checkout, which only mise run land moves.
+#USAGE
+#USAGE   mise run workspace NAME          export origin/main into NAME beside the shared checkout
+#USAGE   mise run workspace --dir DIR     export it into DIR
+#USAGE   mise run workspace --refresh     move this workspace's change onto the current origin
+#USAGE                                    (three-way merges; conflicts are left marked and listed)
+#USAGE   mise run workspace --dir DIR --base COMMIT
+#USAGE                                    record DIR, exported by hand from COMMIT, as a workspace
+#USAGE   mise run workspace               show this workspace: its base, its updates, origin
+#USAGE
+#USAGE Run it from the shared checkout or from a workspace; SXML names sxml, and a new workspace
+#USAGE records it.
+#USAGE """
+#USAGE arg "[name]" help="the workspace's directory name, beside the shared checkout"
+#USAGE flag "--dir <dir>" help="the workspace's directory"
+#USAGE flag "--refresh" help="move the workspace's change onto the current origin/main"
+#USAGE flag "--base <commit>" help="adopt DIR, exported from COMMIT"
+#USAGE flag "--workspace <dir>" help="the workspace to refresh or show (default: the one mise was run from)"
+# vim:ft=ruby
+
+require 'optparse'
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
+
+Workspace = Tinyscript::Workspace
+
+begin
+  current = Workspace.current
+  options = {}
+  names = OptionParser.new do |parser|
+    parser.on('--dir DIR') { |directory| options[:directory] = File.expand_path(directory, ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd)) }
+    parser.on('--refresh') { options[:refresh] = true }
+    parser.on('--base COMMIT') { |commit| options[:base] = commit }
+  end.parse(ARGV)
+  repository = current&.repository || Workspace.checkout_repository or
+    abort 'workspace: run it from the shared checkout or from a workspace'
+  directory = options[:directory] || (names.first && repository.parent.join(names.first).to_s)
+  git = Tinyscript::Git.new(repository)
+
+  if options[:refresh]
+    workspace = directory ? Workspace.find(directory) : current
+    abort 'workspace: --refresh needs a workspace (run it from one, or name it)' unless workspace
+
+    old = workspace.base
+    target = Workspace.fetch(git)
+    if target == old
+      puts "workspace: #{workspace.directory} is on origin/main #{target[0, 12]} already"
+      exit
+    end
+    conflicts = workspace.rebase!(target)
+    puts "workspace: #{workspace.directory} moved from #{old[0, 12]} to #{target[0, 12]} " \
+         "(#{git.changed_paths(old, target).size} files changed upstream)"
+    unless conflicts.empty?
+      puts "workspace: conflicts to resolve (marked <<<<<<< workspace ... >>>>>>> origin):"
+      conflicts.each { |path| puts "  #{path}" }
+      exit 1
+    end
+  elsif directory && options[:base]
+    workspace = Workspace.adopt(directory, repository: repository, base: git.commit(options[:base]), sxml: ENV.fetch('SXML', current&.sxml))
+    puts "workspace: #{workspace.directory} recorded, based on #{workspace.base[0, 12]}"
+  elsif directory
+    target = Workspace.fetch(git)
+    workspace = Workspace.create(directory, repository: repository, commit: target, sxml: ENV.fetch('SXML', current&.sxml))
+    puts "workspace: #{workspace.directory} exported from origin/main #{target[0, 12]}"
+    puts "workspace: build in it with cd #{workspace.directory.join('tinyscript')} && mise run test --build build/NAME"
+  elsif current
+    origin = git.commit(Workspace::REMOTE_REF)
+    puts "workspace: #{current.directory}"
+    puts "  repository #{current.repository}"
+    puts "  base       #{current.base}#{current.base == origin ? ' (origin/main)' : ", origin/main is #{origin[0, 12]} (as last fetched)"}"
+    puts "  sxml       #{Tinyscript.sxml(current)}"
+    puts "  updates    #{current.updates.empty? ? 'none' : current.updates.map { |update| update.basename.to_s }.join(', ')}"
+  else
+    abort 'workspace: name one to make (mise run workspace NAME), or run it from a workspace'
+  end
+rescue Workspace::Failed, Tinyscript::Spec::Failed, Tinyscript::Git::Failed, OptionParser::ParseError => e
+  abort "workspace: #{e.message}"
+end

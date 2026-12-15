@@ -205,7 +205,7 @@ static uint32_t ta_tree_first_reference(const ta_resolved_source *resolved, uint
 }
 
 /* The closure made from its nested function at node, with the cells of this function's bindings it
- * refers to: their names are the captures its body binds (the prologue). 0 refuses:
+ * refers to: their names are the captures its body binds (ta_compile_body's prologue). 0 refuses:
  * a binding it refers to that has no cell yet (declared after it in a block). */
 typedef struct {
     ta_lexical *fn;
@@ -256,8 +256,9 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
     }
     /* A function around a direct eval captures every name in scope where it is made, not only those it
-     * names (ta_tree_eval_zones): the eval's code may name any of them. */
-    uint32_t function = fn->source.resolved - 1; /* TA_RESOLVE_NONE for none. */
+     * names (ta_tree_eval_zones): the eval's code may name any of them. The function is found by its
+     * source text, as its captures were counted (binding.c): a method's node starts before it. */
+    uint32_t function = ta_lexical_function(resolved, fn);
     for (uint32_t i = lowering->local_count; function != TA_RESOLVE_NONE && resolved->functions[function].sees_eval && i > 0; --i) {
         const ta_tree_local *local = &lowering->locals[i - 1];
         if (local->binding == TA_RESOLVE_NONE || !local->cell) continue;
@@ -1561,7 +1562,7 @@ const ta_tree_cases ta_tree_function_cases = {ta_tree_function_rows, sizeof ta_t
 uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_program *program = lowering->program;
-    uint32_t definition = ta_named_function(program, lowering->place->source_index, ta_tree_text(lowering, node));
+    uint32_t definition = ta_callable(program, lowering->place->source_index, ta_tree_text(lowering, node));
     if (definition == UINT32_MAX || program->functions[definition].arguments_main || !ta_address_definition(program, definition))
         return 0;
     return ta_tree_definition_function(lowering, definition, ta_tree_site(lowering, node));

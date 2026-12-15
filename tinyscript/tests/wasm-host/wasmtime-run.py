@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # uv run --with wasmtime tests/wasm-host/wasmtime-run.py [--host-replies DIR] RUNTIME.wasm MODULE.wasm (or MERGED.wasm, which
-# tinyscript build --target wasm wrote): runs a --target
+# tinyscript compile --link wrote): runs a --target
 # wasm-host module's main on Wasmtime against tinyscript-runtime.wasm, as tests/wasm-host/run.mjs runs
-# it on Node.js (docs/wasm-host.md): console output, then main's result as tinyscript prints it.
+# it on Node.js (docs/wasm-host.md): console output, then main's result as tinyscript run prints it.
 import decimal
 import json
 import math
@@ -137,7 +137,7 @@ def number_text(value):
 
 
 def result_text(value):
-    """JSON as tinyscript prints a result: bigints in full."""
+    """JSON as tinyscript run prints a result: bigints in full."""
     if value is Undefined:
         return None
     if value is None:
@@ -189,7 +189,7 @@ def custom_section(module, name):
 
 
 def host_reply(directory, method, name):
-    """A tinyscript:host request's answer, as tinyscript --host-replies gives it:
+    """A tinyscript:host request's answer, as tinyscript run --host-replies gives it:
     DIR/METHOD/NAME.json, NAME the request's first argument; None when there is no such file."""
     def part(text):
         return isinstance(text, str) and text not in ('', '.', '..') and '/' not in text and '\0' not in text
@@ -271,7 +271,7 @@ class Host:
         self.bind(module_bytes)
 
     def open_merged(self):
-        """A module tinyscript build --target wasm wrote: runtime and program in one instance."""
+        """A module tinyscript compile --link wrote: runtime and program in one instance."""
         module_bytes = custom_section(self.runtime_bytes, b'tinyscript.module')
         if module_bytes is None:
             raise RuntimeError('not a merged module: no tinyscript.module section')

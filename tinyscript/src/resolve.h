@@ -79,7 +79,7 @@ typedef struct {
     bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
     bool assigned; /* Written by name: an assignment's left side, an update's operand, a for-in or for-of head. */
     /* A function declaration at a function's top level that a call by its name may reach as a
-     * definition of the program (ta_resolve_lift): one past its function's index; 0 otherwise. */
+     * definition of the program (ta_resolve_lift): one past its declaration's start; 0 otherwise. */
     uint32_t lifted;
 } ta_resolved_binding;
 
@@ -205,6 +205,15 @@ typedef struct {
 /* The entry of a table whose start is start: an index, or TA_RESOLVE_NONE. Entries are sorted by
  * start; the first entry at start is found. */
 uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start);
+
+/* The function whose source text is start to end (a ta_function's text_start and text_end): the
+ * entry at start, or else the one that ends at end and starts before start, at a class element's
+ * static and the comments after it, which a method's source text leaves out (binding.c).
+ * TA_RESOLVE_NONE when none. */
+uint32_t ta_resolve_function_of(const ta_resolved_source *resolved, uint32_t start, uint32_t end);
+
+/* The last function to start at or before offset (the table is in document order), or TA_RESOLVE_NONE. */
+uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t offset);
 
 /* Whether two identifiers' texts are the same name: the same code points once their escapes are
  * read (ECMA-262 12.7.1), so b\u{63} is bc. Text without a backslash is compared as bytes. */

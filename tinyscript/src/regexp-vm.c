@@ -7,6 +7,17 @@
 
 typedef enum { TA_FRAME_CHOICE = 1, TA_FRAME_TRAIL, TA_FRAME_LOOK, TA_FRAME_STAR } ta_frame_kind;
 
+/* The units a match can begin with, a superset: bits for the units below 256, and high for any other
+ * (a surrogate's lead for a code point past the BMP). The compiler writes them after the program's
+ * code (ta_regexp_first_write); a program that can match empty, or begins with what the analysis
+ * does not follow, has none. */
+typedef struct {
+    uint8_t bits[32];
+    bool high;
+} ta_first_units;
+
+enum { TA_FIRST_PENDING = 16, TA_FIRST_BUDGET = 64 };
+
 typedef struct {
     const uint8_t *code;
     const uint8_t *input;
@@ -57,6 +68,23 @@ static bool ta_vm_read(const ta_machine *machine, ta_vm_cursor cursor, ta_charac
     return true;
 }
 
+static bool ta_vm_class_has(const uint8_t *pairs, uint32_t count, uint32_t point)
+{
+    if (count == 1) return point >= ta_regexp_u32(pairs) && point <= ta_regexp_u32(pairs + 4);
+    if (count == 2)
+        return (point >= ta_regexp_u32(pairs) && point <= ta_regexp_u32(pairs + 4)) ||
+               (point >= ta_regexp_u32(pairs + 8) && point <= ta_regexp_u32(pairs + 12));
+    uint32_t low = 0, high = count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        const uint8_t *pair = pairs + 8 * (size_t)middle;
+        if (point < ta_regexp_u32(pair)) high = middle;
+        else if (point > ta_regexp_u32(pair + 4)) low = middle + 1;
+        else return true;
+    }
+    return false;
+}
+
 
 /* A STAR's run of a class, a character or a dot over the input's units from at, at most cap of them.
  * A unit at most 0x7FF past surrogates stops it: 0xD800 under u or v, so that every unit it takes
@@ -84,7 +112,7 @@ static inline __attribute__((always_inline)) void ta_vm_star_units(const ta_mach
         } else {
             while (count < cap) {
                 uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
-                if (unit - surrogates < 0x800u || ta_regexp_class_has(pairs, range_count, unit) == inverted) break;
+                if (unit - surrogates < 0x800u || ta_vm_class_has(pairs, range_count, unit) == inverted) break;
                 ++at;
                 ++count;
             }
@@ -120,6 +148,16 @@ static __attribute__((noinline)) void ta_vm_star_unicode(const ta_machine *machi
     ta_vm_star_units(machine, atom, run);
 }
 
+/* The length of the instruction at pc, for the single-character atoms a STAR repeats. */
+static uint32_t ta_vm_atom_length(const uint8_t *instruction)
+{
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: return 5;
+        case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD: return 6 + 8 * ta_regexp_u32(instruction + 2);
+        default: return 1;
+    }
+}
+
 /* Match one single-character atom at position; the new position, or UINT32_MAX. */
 static uint32_t ta_vm_atom(const ta_machine *machine, const uint8_t *instruction, uint32_t position)
 {
@@ -136,13 +174,127 @@ static uint32_t ta_vm_atom(const ta_machine *machine, const uint8_t *instruction
         case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD: {
             uint32_t point = (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) == TA_REGEXP_OP_CLASS_FOLD ?
                 ta_regexp_canonicalize(character.point, machine->unicode) : character.point;
-            good = ta_regexp_class_has(instruction + 6, ta_regexp_u32(instruction + 2), point) != (instruction[1] != 0);
+            good = ta_vm_class_has(instruction + 6, ta_regexp_u32(instruction + 2), point) != (instruction[1] != 0);
             break;
         }
         default: good = false; break;
     }
     if (!good) return UINT32_MAX;
     return backward ? position - character.width : position + character.width;
+}
+
+static void ta_first_add(ta_first_units *first, uint32_t low, uint32_t high)
+{
+    if (high >= 256) first->high = true;
+    for (uint32_t unit = low; unit <= high && unit < 256; ++unit)
+        first->bits[unit / 8] = (uint8_t)(first->bits[unit / 8] | (1u << (unit % 8)));
+}
+
+/* The units the single-character atom can begin with, added to first; false when it may begin with
+ * nearly any (., a lookbehind's atom). */
+static bool ta_first_atom(ta_first_units *first, const uint8_t *atom, bool unicode)
+{
+    uint32_t kind = atom[0];
+    if (kind == TA_REGEXP_OP_CHAR) {
+        uint32_t point = ta_regexp_u32(atom + 1);
+        ta_first_add(first, point, point < 0x10000 ? point : 0x10000);
+        return true;
+    }
+    if (kind == TA_REGEXP_OP_CHAR_FOLD) {
+        /* Only an ASCII unit canonicalizes to an ASCII value (22.2.2.7.3): itself, or a letter's
+         * other case; any unit past ASCII may fold to any other. */
+        uint32_t value = ta_regexp_u32(atom + 1);
+        if (value >= 128) ta_first_add(first, 128, 0x10000);
+        else {
+            ta_first_add(first, value, value);
+            uint32_t other = value ^ 0x20u;
+            if ((other | 0x20u) >= 'a' && (other | 0x20u) <= 'z') ta_first_add(first, other, other);
+            first->high = true;
+        }
+        return true;
+    }
+    if (kind != TA_REGEXP_OP_CLASS && kind != TA_REGEXP_OP_CLASS_FOLD) return false;
+    bool inverted = atom[1] != 0;
+    uint32_t count = ta_regexp_u32(atom + 2);
+    const uint8_t *pairs = atom + 6;
+    if (kind == TA_REGEXP_OP_CLASS_FOLD) {
+        for (uint32_t unit = 0; unit < 128; ++unit)
+            if (ta_vm_class_has(pairs, count, ta_regexp_canonicalize(unit, unicode)) != inverted) ta_first_add(first, unit, unit);
+        ta_first_add(first, 128, 0x10000);
+        return true;
+    }
+    if (!inverted) {
+        for (uint32_t pair = 0; pair < count; ++pair)
+            ta_first_add(first, ta_regexp_u32(pairs + 8 * (size_t)pair), ta_regexp_u32(pairs + 8 * (size_t)pair + 4));
+        return true;
+    }
+    /* Every unit but the class's own below 256. */
+    ta_first_units all = {.high = true};
+    ta_first_add(&all, 0, 255);
+    for (uint32_t pair = 0; pair < count; ++pair) {
+        uint32_t low = ta_regexp_u32(pairs + 8 * (size_t)pair), high = ta_regexp_u32(pairs + 8 * (size_t)pair + 4);
+        for (uint32_t unit = low; unit <= high && unit < 256; ++unit)
+            all.bits[unit / 8] = (uint8_t)(all.bits[unit / 8] & ~(1u << (unit % 8)));
+    }
+    for (uint32_t byte = 0; byte < sizeof all.bits; ++byte) first->bits[byte] = (uint8_t)(first->bits[byte] | all.bits[byte]);
+    first->high = true;
+    return true;
+}
+
+/* The program's first units: every path from its start, through what reads no input (saves,
+ * registers, jumps, assertions, a lookaround skipped whole), to the atom it reads first. Gives up
+ * on a path that reaches the end of a match without reading, a back-reference, an atom that reads
+ * backward or may read nearly anything, or past the analysis's budget: false. */
+static bool ta_first_build(const uint8_t *code, bool unicode, ta_first_units *first)
+{
+    uint32_t pending[TA_FIRST_PENDING], count = 1, budget = TA_FIRST_BUDGET;
+    pending[0] = 0;
+    while (count) {
+        uint32_t pc = pending[--count];
+        for (bool walking = true; walking;) {
+            if (!budget--) return false;
+            const uint8_t *instruction = code + pc;
+            switch (instruction[0]) {
+                case TA_REGEXP_OP_SAVE: case TA_REGEXP_OP_INCREMENT: case TA_REGEXP_OP_WORD_BOUNDARY: pc += 3; break;
+                case TA_REGEXP_OP_LINE_START: case TA_REGEXP_OP_LINE_END: pc += 2; break;
+                case TA_REGEXP_OP_RESET: pc += 5; break;
+                case TA_REGEXP_OP_SET: pc += 7; break;
+                case TA_REGEXP_OP_CHECK: pc += 9; break;
+                case TA_REGEXP_OP_GOTO: pc += 5 + ta_regexp_u32(instruction + 1); break;
+                case TA_REGEXP_OP_LOOK: pc += 6 + ta_regexp_u32(instruction + 2); break;
+                case TA_REGEXP_OP_SPLIT_NEXT: case TA_REGEXP_OP_SPLIT_JUMP:
+                    if (count == TA_FIRST_PENDING) return false;
+                    pending[count++] = pc + 5 + ta_regexp_u32(instruction + 1);
+                    pc += 5;
+                    break;
+                case TA_REGEXP_OP_LOOP:
+                    if (count == TA_FIRST_PENDING) return false;
+                    pending[count++] = pc + 16 + ta_regexp_u32(instruction + 12);
+                    pc += 16;
+                    break;
+                case TA_REGEXP_OP_STAR:
+                    if (!ta_first_atom(first, instruction + 14, unicode)) return false;
+                    if (ta_regexp_u32(instruction + 1) > 0) walking = false;
+                    else pc += 14 + ta_regexp_u32(instruction + 10);
+                    break;
+                case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD:
+                    if (!ta_first_atom(first, instruction, unicode)) return false;
+                    walking = false;
+                    break;
+                default: return false;
+            }
+        }
+    }
+    return true;
+}
+
+void ta_regexp_first_write(ta_bytes code, uint32_t flags, uint8_t trailer[TA_REGEXP_FIRST_BYTES])
+{
+    ta_first_units first = {0};
+    bool unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0;
+    bool ready = code.length && ta_first_build(code.data, unicode, &first);
+    trailer[0] = (uint8_t)(ready ? TA_REGEXP_FIRST_READY | (first.high ? TA_REGEXP_FIRST_HIGH : 0) : 0);
+    for (uint32_t byte = 0; byte < sizeof first.bits; ++byte) trailer[1 + byte] = ready ? first.bits[byte] : 0;
 }
 
 static bool ta_vm_push(ta_machine *machine, const uint32_t frame[TA_REGEXP_FRAME_WORDS])
@@ -318,7 +470,7 @@ static ta_step_result ta_vm_step(ta_machine *machine)
             position = ta_vm_atom(machine, instruction, position);
             if (position == UINT32_MAX) return TA_STEP_FAIL;
             state->position = position;
-            state->pc += ta_regexp_atom_length(instruction);
+            state->pc += ta_vm_atom_length(instruction);
             return TA_STEP_GO;
         case TA_REGEXP_OP_BACKREF: case TA_REGEXP_OP_BACKREF_FOLD:
             position = ta_vm_backreference(machine, instruction, position);
@@ -557,7 +709,7 @@ static uint32_t ta_vm_instruction_length(ta_bytes code, uint32_t pc)
             return 3 + 2 * ta_regexp_u16(instruction + 1);
         case TA_REGEXP_OP_STAR: {
             if (left < 15) return UINT32_MAX;
-            /* The atom: one character, whose length ta_regexp_atom_length gives once its count fits. */
+            /* The atom: one character, whose length ta_vm_atom_length gives once its count fits. */
             length = ta_regexp_u32(instruction + 10);
             uint32_t kind = instruction[14] & ~(uint32_t)TA_REGEXP_BACKWARD;
             bool single = kind == TA_REGEXP_OP_CHAR || kind == TA_REGEXP_OP_CHAR_FOLD || kind == TA_REGEXP_OP_ANY ||
@@ -565,7 +717,7 @@ static uint32_t ta_vm_instruction_length(ta_bytes code, uint32_t pc)
             bool counted = kind != TA_REGEXP_OP_CLASS && kind != TA_REGEXP_OP_CLASS_FOLD ?
                 left - 14 >= 5 || kind == TA_REGEXP_OP_ANY || kind == TA_REGEXP_OP_ANY_ALL :
                 left - 14 >= 6 && ta_regexp_u32(instruction + 16) <= (left - 20) / 8;
-            return single && counted && ta_regexp_atom_length(instruction + 14) == length ? 14 + length : UINT32_MAX;
+            return single && counted && ta_vm_atom_length(instruction + 14) == length ? 14 + length : UINT32_MAX;
         }
         default: return UINT32_MAX;
     }

@@ -1,14 +1,15 @@
 #!/usr/bin/env ruby
-#MISE description="The closed plan's record: status (default), show PACKET, or ids (the id blocks); outstanding work is mise run work"
-#USAGE arg "[action]" default="status" help="status, show or ids"
+#MISE description="Where the plan stands: status (default), next, show PACKET, or ids (the id blocks)"
+#USAGE arg "[action]" default="status" help="status, next, show or ids"
 #USAGE arg "[packet]" help="the packet show names"
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
 
 action = ARGV[0] || 'status'
 packet = ARGV[1]
 arguments = ["--context-item=#{Tinyscript::ROOT.join('spec/tinyscript.xml')}", "--param=action=#{action}"]
 arguments << "--param=packet=#{packet}" if packet
-sxml = Tinyscript.sxml
+sxml = Tinyscript.sxml(Tinyscript::Workspace.find(Tinyscript::CHECKOUT))
 system(sxml, 'xquery', *arguments, Tinyscript::ROOT.join('spec/plan.xq').to_s) || exit(1)

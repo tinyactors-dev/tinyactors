@@ -221,7 +221,7 @@ bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_
 }
 
 /* Pushes an array of a list's tags. */
-static bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list)
+bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list)
 {
     for (uint32_t i = 0; i < list->count; ++i)
         if (!ta_ascii_value(state, list->tags[i])) return false;
@@ -724,9 +724,7 @@ bool ta_intl_numbering_locale(ta_tinyscript_executor *state, const ta_intl_numbe
 
 static const char *const ta_intl_matchers[] = {"lookup", "best fit", NULL};
 
-/* SupportedLocales (ECMA-402 9.2.10): the requested locales the data covers, pushed as an array;
- * parks the call as ta_intl_resolve does. */
-static bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call *call)
+bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call *call)
 {
     ta_native_arguments args = call->invocation->args;
     ta_intl_list requested, supported = {0};

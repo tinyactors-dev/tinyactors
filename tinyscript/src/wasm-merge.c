@@ -77,6 +77,21 @@ static void ta_merge_copy_bytes(ta_merge_code *code, size_t count)
     ta_write(code->output, ta_slice(&code->input, count));
 }
 
+/* A signed LEB128 number of up to 33 bits. */
+static int64_t ta_merge_signed(ta_input *input)
+{
+    int64_t value = 0;
+    unsigned shift = 0;
+    uint8_t byte;
+    do {
+        byte = ta_byte(input);
+        value |= (int64_t)(byte & 127) << shift;
+        shift += 7;
+    } while ((byte & 128) && shift < 35 && !input->failed);
+    if (shift < 64 && (byte & 64)) value |= -((int64_t)1 << shift);
+    return value;
+}
+
 /* A block's type: empty, one value type, or a type index. */
 static void ta_merge_block_type(ta_merge_code *code)
 {
@@ -86,7 +101,7 @@ static void ta_merge_block_type(ta_merge_code *code)
         ta_write_byte(code->output, ta_byte(&code->input));
         return;
     }
-    int64_t index = ta_leb_signed(&code->input, 33);
+    int64_t index = ta_merge_signed(&code->input);
     if (index < 0) code->input.failed = true;
     ta_write_signed(code->output, (int32_t)(index + code->map->types));
 }
@@ -315,7 +330,7 @@ static void ta_merge_section(ta_writer *out, uint8_t kind, ta_writer *body)
     /* A body the scratch could not hold: a count from here on would be short, so it is unknown. */
     if (body->failed) {
         out->failed = true;
-        if (out->counting) out->output->length = out->output->capacity = SIZE_MAX;
+        if (ta_counting(out->output)) out->output->length = out->output->capacity = SIZE_MAX;
     }
     ta_write_byte(out, kind);
     ta_write_unsigned(out, (uint32_t)body->output->length);
@@ -411,7 +426,7 @@ static bool ta_merge_mark(const ta_merge_reach *reach, ta_buffer *sink)
 {
     const ta_merge_module *runtime = reach->runtime;
     ta_merge_map *map = reach->map;
-    ta_writer discard = {sink, false, false};
+    ta_writer discard = {sink, false};
     for (uint32_t i = 0; i < runtime->function_imports; ++i) (void)ta_merge_function(map, i);
     for (uint32_t i = 0; i < reach->wanted_count; ++i) (void)ta_merge_function(map, reach->wanted[i]);
     ta_input exports = {runtime->sections[TA_MERGE_EXPORT], 0, false};
@@ -534,7 +549,7 @@ static bool ta_merge_sections(const ta_merge_output *merge)
     /* The exports: the module's, then the runtime's a host calls; their count goes first. */
     uint32_t exports = 0;
     ta_buffer *function = merge->function;
-    ta_writer listed = {function, false, false};
+    ta_writer listed = {function, false};
     function->length = 0;
     if (!ta_merge_write_exports(module->sections[TA_MERGE_EXPORT], &listed, &(ta_merge_exports){merge->module_map, false, &exports}) ||
         !ta_merge_write_exports(runtime->sections[TA_MERGE_EXPORT], &listed, &(ta_merge_exports){merge->runtime_map, true, &exports}) ||
@@ -563,7 +578,7 @@ static bool ta_merge_sections(const ta_merge_output *merge)
     for (unsigned m = 0; m < 2; ++m) {
         for (uint32_t i = 0; i < inputs[m]->functions; ++i) {
             if (maps[m]->functions[inputs[m]->function_imports + i] == TA_MERGE_REMOVED) continue;
-            ta_writer one = {function, false, false};
+            ta_writer one = {function, false};
             function->length = 0;
             if (!ta_merge_body(inputs[m]->bodies[i], &one, maps[m]) || one.failed) return false;
             ta_write_unsigned(body, (uint32_t)function->length);
@@ -581,11 +596,11 @@ static bool ta_merge_sections(const ta_merge_output *merge)
     ta_write(body, name);
     ta_write(body, module->bytes);
     ta_merge_section(out, TA_MERGE_CUSTOM, body);
-    return !ta_writer_full(out) && !(out->counting && out->output->length == SIZE_MAX);
+    return !ta_writer_full(out) && !(ta_counting(out->output) && out->output->length == SIZE_MAX);
 }
 
 /* The merged module, written into output from its start. */
-static ta_tinyscript_status ta_merge_pass(const ta_tinyscript_merge_request *request, ta_writer out)
+static ta_tinyscript_status ta_merge_pass(const ta_tinyscript_merge_request *request, ta_buffer *output)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
     ta_arena arena = {request->scratch.data, request->scratch.capacity, 0, NULL};
@@ -638,11 +653,11 @@ static ta_tinyscript_status ta_merge_pass(const ta_tinyscript_merge_request *req
 
     size_t room = arena.capacity - arena.used;
     ta_buffer section = {arena.data + arena.used, room, 0};
-    ta_writer body = {&section, false, false};
+    ta_writer out = {output, false}, body = {&section, false};
     ta_write(&out, (ta_bytes){header, sizeof header});
     bool merged = ta_merge_sections(&(ta_merge_output){&runtime, &module, &runtime_map, &module_map, kept, &out, &body, &function});
     /* A count the scratch cut short is a LIMIT no larger output helps. */
-    bool unknown = out.counting && out.output->length == SIZE_MAX;
+    bool unknown = ta_counting(output) && output->length == SIZE_MAX;
     if (!merged) return ta_writer_full(&out) || body.failed || unknown ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID;
     return TA_TINYSCRIPT_OK;
 }
@@ -652,12 +667,12 @@ ta_tinyscript_status ta_tinyscript_merge(const ta_tinyscript_merge_request *requ
     if (!request || !merged || (merged->capacity && !merged->data) || (request->scratch.capacity && !request->scratch.data))
         return TA_TINYSCRIPT_INVALID;
     ta_buffer output = {merged->data, merged->capacity, 0};
-    ta_tinyscript_status status = ta_merge_pass(request, (ta_writer){&output, false, false});
+    ta_tinyscript_status status = ta_merge_pass(request, &output);
     if (status == TA_TINYSCRIPT_OK) merged->length = output.length;
     if (status != TA_TINYSCRIPT_LIMIT) return status;
     /* Merged again into a counting buffer: the capacity it needs, or 0 when the scratch ran out. */
-    ta_buffer counted = {0};
-    status = ta_merge_pass(request, (ta_writer){&counted, false, true});
+    ta_buffer counted = ta_counting_buffer();
+    status = ta_merge_pass(request, &counted);
     merged->length = status == TA_TINYSCRIPT_OK ? ta_counted(&counted) : 0;
     return status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_LIMIT : status;
 }

@@ -201,7 +201,7 @@ ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tre
     /* An escaped identifier's text is not its name; a session variable is the chart's. */
     for (size_t i = 0; i < text.length; ++i) if (text.data[i] == (uint8_t)'\\') return (ta_tree_name){0};
     if (text.length == 0 || ta_session_binding(lowering->place, text, &session) ||
-        ta_named_function(lowering->program, lowering->place->source_index, text) != UINT32_MAX ||
+        ta_callable(lowering->program, lowering->place->source_index, text) != UINT32_MAX ||
         ta_module_name(lowering->program, lowering->place->source_index, text)) return (ta_tree_name){0};
     uint32_t key;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = text}}, &key))
@@ -627,7 +627,7 @@ static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_curso
     return true;
 }
 
-/* export default's expression: its value is the binding "default"'s. */
+/* export default's expression: its value is the binding "default"'s (ta_default_export). */
 static bool ta_module_default(ta_module_walk *walk, const tinyparse_tree_cursor_storage *node)
 {
     ta_tree_lowering *lowering = walk->lowering;

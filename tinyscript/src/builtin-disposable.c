@@ -105,14 +105,14 @@ static bool ta_disposable_new(ta_tinyscript_executor *state, const ta_disposable
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
-bool ta_disposable_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_disposable_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     ta_binary64 prototype;
     return ta_prototype_from_constructor(state, &(ta_prototype_source){call->receiver, call->id}, &prototype) &&
         ta_disposable_new(state, &(ta_disposable_creation){prototype, ta_disposable_brand(call->id)});
 }
 
-bool ta_disposable_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_disposable_method(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), list;
     ta_binary64 first = call->args.count ? call->args.values[0] : undefined;

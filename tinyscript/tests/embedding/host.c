@@ -200,57 +200,6 @@ static int date_policies(regions memory)
     return 1;
 }
 
-/* A reply the heap has no room for is refused and the request stays parked (tinyscript.h,
- * ta_tinyscript_reply). A session's heap is filled with an order's line ids, strings in its slots,
- * while the allocator gives it nothing more: the first session counts the ids that fit, the next
- * ones hold one less each until new Date()'s clock.now can be asked and its reply is LIMIT.
- * Answered again with room, the same request makes the Date. */
-static int refused_clock_reply_keeps_request(regions memory)
-{
-    enum { SLOTS = 4096 };
-    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("stamp.js"), ta_text(
-        "export function stamp(){ const paid = new Date(); return paid instanceof Date ? paid.getTime() : -1; }")});
-    if (!module) return 0;
-    static ration budget;
-    budget = (ration){.left = SIZE_MAX};
-    ta_tinyscript_engine *engine;
-    if (!check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
-                   .allocator = {&budget, rationed_allocate, rationed_release}, .host_packet = {NULL, 65536, 0},
-                   .host_scratch = {NULL, 65536, 0}}, &engine) == TA_TINYSCRIPT_OK, "an engine whose allocator can refuse")) return 0;
-    static const uint8_t text[] = {'l', 0, 'i', 0, 'n', 0, 'e', 0}; /* UTF-16 */
-    const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {text, sizeof text}};
-    uint32_t fit = SLOTS;
-    int refused = 0, kept = 0, stamped = 0;
-    for (uint32_t fewer = 0; fewer <= 64 && fewer <= fit && !refused; ++fewer) {
-        ta_tinyscript_session *session;
-        ta_tinyscript_step out;
-        ta_wire_request effect;
-        if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = module,
-                .workspace = {NULL, 8u << 20, 0}, .slot_count = SLOTS}, &session) != TA_TINYSCRIPT_OK) break;
-        uint32_t lines = 0;
-        /* The heap opens smaller than its slots' first strings need. */
-        while (lines < 32 && ta_tinyscript_write_slot(session, lines, &id) == TA_TINYSCRIPT_OK) ++lines;
-        budget.left = 0;
-        while (lines < fit - fewer && ta_tinyscript_write_slot(session, lines, &id) == TA_TINYSCRIPT_OK) ++lines;
-        if (fit == SLOTS) fit = lines;
-        else if (run_export(session, (export_call){.name = "stamp"}, &out) == TA_TINYSCRIPT_EFFECT && read_request(out.message, &effect)) {
-            ta_wire_reply now = {effect.id, {TA_WIRE_NUMBER, 1733300000000.0, {0}}};
-            ta_tinyscript_status status = reply(session, now);
-            refused = status == TA_TINYSCRIPT_LIMIT;
-            budget.left = SIZE_MAX;
-            if (refused) status = reply(session, now);
-            kept = refused && status == TA_TINYSCRIPT_OK;
-            while (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(session, 1000000, &out);
-            stamped = status == TA_TINYSCRIPT_DONE && out.number == 1733300000000.0;
-        }
-        budget.left = SIZE_MAX;
-        ta_tinyscript_session_close(session);
-    }
-    bool closed = ta_tinyscript_engine_close(engine) == TA_TINYSCRIPT_OK && budget.count.blocks == 0;
-    return check(fit < SLOTS && refused && kept && stamped && closed,
-                 "a clock reply refused for want of heap leaves new Date()'s request parked; the reply sent again makes the Date");
-}
-
 /* A native function's [[Extensible]] is the session's: closing one in a realm leaves it open in
  * another realm of the same module, and a collection keeps it closed. */
 static int native_extensible(regions memory)

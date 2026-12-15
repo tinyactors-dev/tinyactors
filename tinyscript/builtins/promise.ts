@@ -7,6 +7,10 @@
 // as promise.c keeps one. A combinator's mode is promise.c's ta_promise_combine_mode: 9 all, 10
 // allSettled, 11 any, 12 race, 13 allKeyed, 14 allSettledKeyed.
 
+function promIsObject(value: unknown): boolean {
+    return (typeof value === "object" && value !== null) || typeof value === "function";
+}
+
 // NewPromiseCapability(C): %Promise%'s made in C, any other constructor's through its executor.
 function promCapability(C: unknown): unknown[] {
     if (C === Promise) {
@@ -26,7 +30,7 @@ function promCapability(C: unknown): unknown[] {
 function promSpecies(O: unknown): unknown {
     const C = (O as any).constructor;
     if (C === undefined) return Promise;
-    if (!isObject(C)) type_error("object.constructor is not an object");
+    if (!promIsObject(C)) type_error("object.constructor is not an object");
     const S = (C as any)[arr_symbol(-9) as symbol];
     if (S === undefined || S === null) return Promise;
     if (!prom_constructor(S)) type_error("object.constructor[Symbol.species] is not a constructor");
@@ -195,13 +199,13 @@ export function promCombine(C: unknown, iterable: unknown, mode: unknown): unkno
         resolve = (C as any).resolve;
         if (typeof resolve !== "function") type_error("Promise resolve is not a function");
         if (keyed) {
-            if (!isObject(iterable)) type_error("The argument is not an object");
+            if (!promIsObject(iterable)) type_error("The argument is not an object");
             keys = invokeCallback(undefined, prom_static("Reflect.ownKeys"), iterable);
         } else {
             const method = iterable === undefined || iterable === null ? undefined : (iterable as any)[arr_symbol(-4) as symbol];
             if (typeof method !== "function") type_error("Value is not iterable");
             iterator = invokeCallback(iterable, method);
-            if (!isObject(iterator)) type_error("Iterator must be an object");
+            if (!promIsObject(iterator)) type_error("Iterator must be an object");
             next = (iterator as any).next;
         }
     } catch (e) {
@@ -216,7 +220,7 @@ export function promCombine(C: unknown, iterable: unknown, mode: unknown): unkno
         let value: unknown;
         try {
             const result = invokeCallback(iterator, next);
-            if (!isObject(result)) type_error("Iterator result must be an object");
+            if (!promIsObject(result)) type_error("Iterator result must be an object");
             done = !!(result as any).done;
             if (!done) value = (result as any).value;
         } catch (e) {
@@ -274,7 +278,7 @@ export function promFromSync(promise: unknown, value: unknown, handlers: unknown
 
 // The value of a step that was not done rejected: the sync iterator closed, then promise rejected.
 export function promFromSyncClose(promise: unknown, error: unknown, iterator: unknown): unknown {
-    if (isObject(iterator)) promCloseQuietly(iterator);
+    if (promIsObject(iterator)) promCloseQuietly(iterator);
     prom_conclude(promise, error, true);
     return promise;
 }

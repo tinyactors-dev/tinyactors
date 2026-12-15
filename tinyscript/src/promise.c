@@ -327,17 +327,6 @@ static bool ta_promise_queue(ta_tinyscript_executor *state, ta_binary64 job)
         state->session.promise_head = 0;
         return true;
     }
-    /* The jobs taken are the queue's front: once they are half of it the waiting ones move there, so
-     * the queue's size follows the jobs waiting, not the jobs ever queued in a drain. */
-    double jobs = (int32_t)state->session.promise_jobs;
-    ta_array *queue = ta_writable_array(state, ta_array_at(state, jobs), jobs);
-    uint32_t head = state->session.promise_head;
-    if (queue && !queue->sparse && queue->length == queue->count && head && head <= queue->count && head >= queue->count - head) {
-        uint32_t waiting = queue->count - head;
-        ta_copy(ta_array_slots(queue), ta_array_slots(queue) + head, (size_t)waiting * sizeof(uint64_t));
-        queue->count = queue->length = waiting;
-        state->session.promise_head = 0;
-    }
     return ta_promise_dense_push(state, state->session.promise_jobs, job);
 }
 
@@ -525,7 +514,7 @@ static void ta_rejection_reason_write(ta_tinyscript_executor *state, const ta_re
     }
     if (kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_NULL || kind == TA_VOID || kind == TA_BIGINT) {
         ta_tinyscript_status status = writer->failed ? TA_TINYSCRIPT_LIMIT :
-            ta_export_cbor(state, (ta_cbor_export){reason, state->host_scratch, false, false}, output);
+            ta_export_cbor(state, (ta_cbor_export){reason, state->host_scratch, false}, output);
         if (status == TA_TINYSCRIPT_OK) return;
         if (status == TA_TINYSCRIPT_LIMIT && !write->brief) {
             writer->failed = true;
@@ -575,14 +564,14 @@ static bool ta_rejections_send(ta_tinyscript_executor *state, uint32_t batch)
     uint32_t total = ta_array_at(state, (int32_t)batch)->count, count = 0;
     while (count < total) {
         size_t before = body.length;
-        ta_writer writer = {&body, false, false};
+        ta_writer writer = {&body, false};
         ta_rejection_reason write = {.writer = &writer};
         ta_binary64 entry = {.bits = ta_array_slots(ta_array_at(state, (int32_t)batch))[count]};
         if (!ta_rejection_entry(state, entry, &write)) {
             body.length = before;
             if (count) break;
             /* One entry larger than the packet: its reason cut short. */
-            writer = (ta_writer){&body, false, false};
+            writer = (ta_writer){&body, false};
             write = (ta_rejection_reason){.writer = &writer, .brief = true};
             if (!ta_rejection_entry(state, entry, &write)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
@@ -590,7 +579,7 @@ static bool ta_rejections_send(ta_tinyscript_executor *state, uint32_t batch)
     }
     uint8_t head[TA_REJECTION_HEAD];
     ta_buffer prefix = {head, sizeof head, 0};
-    ta_writer writer = {&prefix, false, false};
+    ta_writer writer = {&prefix, false};
     static const char method[] = "promise.rejection";
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_NOTIFICATION, 0});
     ta_cbor_head(&writer, TA_CBOR_TEXT, sizeof method - 1);

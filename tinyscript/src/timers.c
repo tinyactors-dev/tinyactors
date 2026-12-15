@@ -125,7 +125,7 @@ bool ta_signal_timeout(ta_tinyscript_executor *state, ta_binary64 milliseconds)
     return ta_timer_start(state, &(ta_timer_spec){handler, delay, signal});
 }
 
-bool ta_timer_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_timer_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     return call->id == TA_NATIVE_GLOBAL_SETTIMEOUT ? ta_timer_set(state, call->args) : ta_timer_clear(state, call->args);
 }

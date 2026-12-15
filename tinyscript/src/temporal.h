@@ -80,7 +80,11 @@ int64_t ta_iso_epoch_days(ta_iso_date date);
 ta_iso_date ta_iso_from_epoch_days(int64_t days);
 int ta_iso_compare_date(ta_iso_date left, ta_iso_date right);
 int ta_iso_compare_time(ta_iso_time left, ta_iso_time right);
+int ta_iso_compare_date_time(const ta_iso_date_time *left, const ta_iso_date_time *right);
 bool ta_iso_valid_date(ta_iso_date date);
+bool ta_iso_valid_time(ta_iso_time time);
+/* RegulateISODate: false when overflow is reject and the date is out of range. */
+bool ta_iso_regulate_date(ta_iso_date *date, ta_overflow overflow);
 /* BalanceISOYearMonth: a month of any size folded into the year. */
 ta_iso_date ta_iso_balance_year_month(int64_t year, int64_t month);
 ta_iso_date ta_iso_add_days(ta_iso_date date, int64_t days);
@@ -94,6 +98,7 @@ bool ta_iso_date_time_within_limits(const ta_iso_date_time *value);
 bool ta_iso_year_month_within_limits(int64_t year, int32_t month);
 
 int64_t ta_iso_time_nanoseconds(ta_iso_time time);
+ta_iso_time ta_iso_time_from_nanoseconds(int64_t nanoseconds);
 /* AddTime: the time plus a time duration, and the days it carried. */
 typedef struct { ta_iso_time time; int64_t days; } ta_time_sum;
 ta_time_sum ta_iso_add_time(ta_iso_time time, ta_wide duration);
@@ -106,6 +111,9 @@ bool ta_iso_date_add(ta_iso_date *date, const ta_date_duration *duration, ta_ove
 /* CalendarDateUntil for iso8601. */
 ta_date_duration ta_iso_date_until(ta_iso_date one, ta_iso_date two, ta_temporal_unit largest);
 
+/* RoundNumberToIncrement on nanoseconds; the increment is positive. */
+ta_wide ta_round_wide(ta_wide value, ta_wide increment, ta_rounding_mode mode);
+double ta_round_number(double value, double increment, ta_rounding_mode mode);
 ta_rounding_mode ta_negate_rounding_mode(ta_rounding_mode mode);
 ta_wide ta_round_wide_positive(ta_wide value, ta_wide increment, ta_rounding_mode mode);
 /* RoundTime, with the day it carries, and RoundISODateTime. */
@@ -121,6 +129,7 @@ ta_internal_duration ta_duration_internal(const ta_duration *duration); /* ToInt
 ta_internal_duration ta_duration_internal_days(const ta_duration *duration); /* ...With24HourDays */
 /* TemporalDurationFromInternal; false when the result is no valid duration. */
 bool ta_duration_from_internal(const ta_internal_duration *internal, ta_temporal_unit largest, ta_duration *out);
+int ta_internal_sign(const ta_internal_duration *internal);
 /* RoundTimeDuration: false when the result exceeds the maximum time duration. */
 bool ta_round_time_duration(ta_wide *time, const ta_rounding *rounding);
 
@@ -140,6 +149,8 @@ typedef struct {
     ta_wide origin_epoch; /* zoned: the origin's instant, which a zero offset from it keeps */
     uint8_t calendar; /* the calendar whose years and months the date units count (TA_CALENDAR_ID_*) */
 } ta_relative_rounding;
+/* DifferenceISODateTime from the settings' origin to two, in their calendar and up to their largest unit. */
+ta_internal_duration ta_iso_date_time_difference(const ta_relative_rounding *settings, const ta_iso_date_time *two);
 /* RoundRelativeDuration, without a time zone; total receives the unrounded value in the smallest
  * unit when not NULL. False: a RangeError. */
 bool ta_round_relative(ta_internal_duration *duration, const ta_relative_rounding *relative, double *total);
@@ -225,6 +236,8 @@ bool ta_temporal_range_error(ta_tinyscript_executor *state, const char *message)
 bool ta_temporal_type_error(ta_tinyscript_executor *state, const char *message);
 bool ta_temporal_number(ta_tinyscript_executor *state, ta_binary64 value, double *number);
 bool ta_temporal_integer(ta_tinyscript_executor *state, ta_binary64 value, double *integer); /* ToIntegerWithTruncation */
+bool ta_temporal_integral(ta_tinyscript_executor *state, ta_binary64 value, double *integer); /* ToIntegerIfIntegral */
+bool ta_temporal_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string);
 bool ta_temporal_units(ta_tinyscript_executor *state, ta_binary64 string, ta_bytes *units);
 /* A data property on a new record (an options bag made from a string, the Temporal namespace). */
 typedef struct { double handle; const char *name; } ta_temporal_field;
@@ -303,8 +316,8 @@ typedef struct { ta_time_zone zone; const ta_internal_duration *duration; ta_ove
 bool ta_zoned_add(const ta_tinyscript_executor *state, const ta_zoned_addition *addition, ta_wide *epoch);
 
 /* builtin-temporal-types.c: the methods and constructors of every type but Duration. */
-bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_native_call *call, ta_temporal_kind kind);
-bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_native_call *call, ta_temporal_kind kind);
+bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind);
+bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind);
 bool ta_temporal_date_instant(ta_tinyscript_executor *state, ta_binary64 receiver); /* Date.prototype.toTemporalInstant */
 
 #endif

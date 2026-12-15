@@ -387,8 +387,8 @@ module Tinyscript
           run(esbuild.to_s, chess_files.first.to_s, '--bundle', '--format=esm', '--platform=browser',
               '--minify-whitespace', '--minify-syntax', '--define:process.env.NODE_ENV="production"',
               '--external:tinyscript:host', "--outfile=#{chess_bundle}")
-          out_text, ok = capture(compiler!.to_s, 'build', '--out', chess_cached.to_s, chess_bundle.to_s)
-          fail!("tinyscript build chess-bundle.mjs:\n#{out_text}") unless ok
+          out_text, ok = capture(compiler!.to_s, 'compile', '--out', chess_cached.to_s, chess_bundle.to_s)
+          fail!("tinyscript compile chess-bundle.mjs:\n#{out_text}") unless ok
         end
         chess_out = out.join('examples/chess')
         FileUtils.mkdir_p(chess_out)
@@ -434,8 +434,8 @@ module Tinyscript
       FileUtils.mkdir_p(out)
       IMAGES.to_h do |file, source|
         program = source.start_with?('tinyscript/') ? pin_dir.join(source) : Kit::REPO.join(source)
-        text, ok = capture(compiler.to_s, 'build', '-g', '--out', out.join(file).to_s, program.to_s)
-        fail!("tinyscript build #{source}:\n#{text}") unless ok
+        text, ok = capture(compiler.to_s, 'compile', '-g', '--out', out.join(file).to_s, program.to_s)
+        fail!("tinyscript compile #{source}:\n#{text}") unless ok
         [file, out.join(file).binread]
       end
     end
@@ -1137,8 +1137,8 @@ module Tinyscript
     def parity_xml
       commit = spec['commit']
       md = git_show_pinned('tinyscript/docs/wasm-host.md')
-      ladder = md.match(/(\d+) of the (\d+) that `tinyscript(?: run)?` runs/) or fail!('docs/wasm-host.md has no ladder parity count')
-      t262_native = md.match(/\|\s*`tinyscript(?: run)?`\s*\|\s*([\d,]+)\s*\|/) or fail!('docs/wasm-host.md has no test262 parity table')
+      ladder = md.match(/(\d+) of the (\d+) that `tinyscript run` runs/) or fail!('docs/wasm-host.md has no ladder parity count')
+      t262_native = md.match(/\|\s*`tinyscript run`\s*\|\s*([\d,]+)\s*\|/) or fail!('docs/wasm-host.md has no test262 parity table')
       native_pass = Integer(t262_native[1].delete(','))
       divergences = git_show_pinned('tinyscript/tests/wasm-host/t262-divergences.txt')
                     .lines(chomp: true)

@@ -284,9 +284,7 @@ static void ta_ir_enter(ta_ir *ir, uint32_t node)
     ir->nodes[node].cursor = ir->nodes[node].first;
 }
 
-/* The calls the tree's WebAssembly would make, with nothing written: its intrinsics imported and
- * its definitions' call sites listed, as ta_ir_emit does, for a body register code stands in for. */
-static bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root)
+bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;
     body->calls_only = true;
@@ -331,11 +329,7 @@ bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
         return false;
     }
     if (!ta_ir_emit(ir, body, root)) return false;
-    /* The WebAssembly target, or a tree of a series: the body, and register code beside it when the
-     * walk gives some. A function the walk declines has none, and runs on its body; the compile
-     * refuses one a --target wasm module could only run on register code (ta_runs_on_registers). */
-    if (!registers && !ta_ir_emit_bc(ir, body, root))
-        return !body->writer.failed && (body->bc_series != NULL || body->function->bc_code.length == 0);
+    if (!registers) (void)ta_ir_emit_bc(ir, body, root);
     return !body->writer.failed;
 }
 

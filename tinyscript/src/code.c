@@ -50,6 +50,11 @@ void ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
     if (!body->calls_only) ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
 }
 
+void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
+{
+    ta_intrinsic_call(body, intrinsic);
+}
+
 /* WASM numbers imports before definitions. Reserve two LEB bytes for a
  * direct call so discovering a later import never moves instruction spans.
  * No throw-site mark. */
@@ -72,6 +77,25 @@ bool ta_definition_call(ta_body *body, uint32_t function)
     ta_write_byte(&body->writer, 128);
     ta_write_byte(&body->writer, 0);
     return true;
+}
+
+void ta_call_definition(ta_body *body, uint32_t function)
+{
+    (void)ta_definition_call(body, function);
+}
+
+void ta_box_value(ta_body *body, uint8_t type)
+{
+    if (type == TA_DYNAMIC) return;
+    if (type == TA_NUMBER) {
+        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMBER);
+        return;
+    }
+    ta_writer *writer = &body->writer;
+    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(type));
+    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_OR);
 }
 
 ta_emission_mark ta_mark_emission(const ta_body *body)
@@ -155,14 +179,6 @@ ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
     return fn;
 }
 
-/* The function's length: the parameters before the first initializer or rest. */
-static uint32_t ta_parameter_length(const ta_function *function)
-{
-    for (uint32_t i = 0; i < function->parameter_count; ++i)
-        if (function->rest_parameter == i + 1 || (function->parameter_forms && function->parameter_forms[i].initializer)) return i;
-    return function->parameter_count;
-}
-
 /* Preserve observable source facts after compiling the generic frame, whose
  * WASM signature includes the receiver, callee and actual argument count. */
 bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry)
@@ -207,8 +223,35 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type)
 }
 
 
+void ta_empty_block(ta_writer *writer, uint8_t opcode)
+{
+    ta_write_byte(writer, opcode);
+    ta_write_byte(writer, TA_VOID);
+}
+
+void ta_open_label(ta_body *body, uint8_t opcode)
+{
+    ta_empty_block(&body->writer, opcode);
+    ++body->labels;
+}
+
+void ta_close_label(ta_body *body)
+{
+    ta_write_byte(&body->writer, TA_OP_END);
+    --body->labels;
+}
+
+
 /* Whether every parameter is a plain name, so a call may pass them directly. */
 bool ta_plain_parameters(const ta_function *function)
 {
     return !function->parameter_forms && !function->rest_parameter && !function->names_arguments;
+}
+
+/* The function's length: the parameters before the first initializer or rest. */
+uint32_t ta_parameter_length(const ta_function *function)
+{
+    for (uint32_t i = 0; i < function->parameter_count; ++i)
+        if (function->rest_parameter == i + 1 || (function->parameter_forms && function->parameter_forms[i].initializer)) return i;
+    return function->parameter_count;
 }

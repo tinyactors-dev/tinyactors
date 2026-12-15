@@ -125,7 +125,7 @@ static bool ta_same_attributes(const ta_key *left, const ta_key *right)
 
 /* Index transitions weakly. A live child owns its parent layout; the index
  * itself never keeps a descriptor or any of its instances alive. */
-static const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_record_shape *parent,
+const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_record_shape *parent,
                                               const ta_key *key)
 {
     uint32_t prefix = parent ? parent->identity : 0;

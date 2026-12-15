@@ -23,7 +23,7 @@ static const ta_tree_case ta_tree_frame_rows[] = {
     {TA_GRAMMAR_TOKEN_SEMICOLON, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_this, TA_TREE_OPAQUE, NULL, ta_tree_this}, /* lower-tree-module.c; in a function, lower-tree-class.c. */
 };
-static const ta_tree_cases ta_tree_frame_cases = {ta_tree_frame_rows, sizeof ta_tree_frame_rows / sizeof ta_tree_frame_rows[0]};
+const ta_tree_cases ta_tree_frame_cases = {ta_tree_frame_rows, sizeof ta_tree_frame_rows / sizeof ta_tree_frame_rows[0]};
 
 void ta_tree_case_table(const ta_tree_case **cases)
 {
@@ -448,15 +448,24 @@ ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     if ((entry->kind != TA_BIND_FUNCTION && entry->kind != TA_BIND_IMPORT) ||
         lowering->resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return (ta_tree_name){0};
-    uint32_t function = ta_named_function(lowering->program, lowering->place->source_index, entry->name);
+    uint32_t function = ta_callable(lowering->program, lowering->place->source_index, entry->name);
     return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function, 0};
+}
+
+uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding)
+{
+    if (binding->lifted == 0) return UINT32_MAX;
+    for (uint32_t index = 0; index < program->function_count; ++index)
+        if (program->functions[index].rebound && program->functions[index].source == source &&
+            program->functions[index].text_start == binding->lifted - 1) return index;
+    return UINT32_MAX;
 }
 
 uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t binding = ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), false);
     if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
-    return ta_definition_of(lowering->program, lowering->place->source_index, lowering->resolved->bindings[binding].lifted);
+    return ta_lifted_definition(lowering->program, lowering->place->source_index, &lowering->resolved->bindings[binding]);
 }
 
 static bool ta_tree_widened(const ta_tree_lowering *lowering, uint32_t binding)
@@ -858,7 +867,7 @@ void ta_tree_give_back(ta_tree_lowering *lowering, uint32_t taken)
     if (taken < lowering->taken_count) lowering->taken_count = taken;
 }
 
-static bool ta_tree_walk(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t base = lowering->frame_count;
     if (!ta_tree_open(lowering, node)) return false;
@@ -884,25 +893,6 @@ static bool ta_tree_walk(ta_tree_lowering *lowering, const tinyparse_tree_cursor
             !ta_tree_open(lowering, &next)) return false;
     }
     return !lowering->ir.failed;
-}
-
-/* A handler that lowers a subtree itself (a class's heritage, a reference's object, a parenthesized
- * member) enters the walk again, on the C stack: about 2.5 KB a level, so the levels are counted
- * and a source nested past TA_TREE_REENTRIES of them is a LIMIT, never a stack the host does not
- * have (the WebAssembly runtime's is 1 MB). */
-bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
-{
-    if (lowering->reentries == TA_TREE_REENTRIES) {
-        if (ta_tree_message(lowering, node, TA_TREE_TOO_DEEP)) {
-            lowering->early_status = TA_TINYSCRIPT_LIMIT;
-            lowering->outcome = TA_TREE_OUTCOME_LIMIT;
-        }
-        return false;
-    }
-    ++lowering->reentries;
-    bool lowered = ta_tree_walk(lowering, node);
-    --lowering->reentries;
-    return lowered;
 }
 
 static void ta_tree_free(ta_tree_source *tree)

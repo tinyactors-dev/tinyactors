@@ -23,14 +23,17 @@
 #USAGE flag "--allow-new" help="with --update, let the list gain failures"
 #USAGE flag "--build <dir>" help="the build directory (default build/t262)"
 #USAGE flag "--jobs <n>" help="parallel processes (default: half the CPUs)"
+#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
 
 require 'fileutils'
 require 'optparse'
 require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
 
 $stdout.sync = true
 
+workspace = Tinyscript::Workspace.current
 options = { build: 'build/t262', jobs: Tinyscript.jobs }
 paths = OptionParser.new do |parser|
   parser.on('--update') { options[:update] = true }
@@ -43,14 +46,15 @@ abort 't262: name the test262 paths to run (mise run t262 --help)' if paths.empt
 root = Tinyscript::ROOT
 list = root.join('test262/expected-failures.txt')
 output = root.join(options[:build], 'test262')
-checkout = root.join('build/test262')
-system({ 'SXML' => Tinyscript.sxml }, root.join('test262/fetch.sh').to_s, checkout.to_s) || abort('t262: could not fetch test262')
+# The shared checkout's test262, so that a workspace does not fetch its own.
+checkout = workspace ? workspace.repository.join('tinyscript/build/test262') : root.join('build/test262')
+system({ 'SXML' => Tinyscript.sxml(workspace) }, root.join('test262/fetch.sh').to_s, checkout.to_s) || abort('t262: could not fetch test262')
 
 Tinyscript.run('all', build: options[:build])
 saved = list.binread
 arguments = ['--build', options[:build], '--jobs', options[:jobs].to_s]
 arguments << '--update' if options[:update]
-system({ 'TEST262' => checkout.to_s, 'SXML' => Tinyscript.sxml }, root.join('test262/run.sh').to_s, *arguments, '--', *paths, chdir: root.to_s, err: File::NULL)
+system({ 'TEST262' => checkout.to_s, 'SXML' => Tinyscript.sxml(workspace) }, root.join('test262/run.sh').to_s, *arguments, '--', *paths, chdir: root.to_s, err: File::NULL)
 
 read = ->(name) { output.join(name).file? ? output.join(name).readlines(chomp: true) : abort("t262: run.sh wrote no #{name}; run it alone to see why") }
 results = read.call('results.tsv').map { |line| line.split("\t") }

@@ -1,7 +1,5 @@
 #include "internal.h"
 #include "number.h"
-#define TA_UNICODE_CASE
-#include "unicode.inc"
 
 #include "instructions.inc"
 
@@ -14,6 +12,39 @@ ta_bytes ta_type_name_units(unsigned index)
 {
     if (index >= TA_NAME_COUNT) return (ta_bytes){0};
     return (ta_bytes){ta_name_atoms[index].units, ta_name_atoms[index].length};
+}
+
+/* Source text is UTF-8. JavaScript strings are sequences of UTF-16 code
+ * units and may contain an unpaired surrogate, including in strict mode. */
+bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)
+{
+    uint8_t first = text.data[(*position)++];
+    if (first < 0x80) {
+        *point = first;
+        return true;
+    }
+    if (first < 0xc2 || first > 0xf4) return false;
+    size_t count = first < 0xe0 ? 1u : first < 0xf0 ? 2u : 3u;
+    if (count > text.length - *position) return false;
+    uint32_t value = first & (0x3fu >> count);
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t next = text.data[(*position)++];
+        if ((next & 0xc0) != 0x80) return false;
+        value = (value << 6) | (next & 0x3fu);
+    }
+    static const uint32_t minimum[] = {0, 0x80, 0x800, 0x10000};
+    if (value < minimum[count] || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return false;
+    *point = value;
+    return true;
+}
+
+bool ta_valid_utf8(ta_bytes text)
+{
+    for (size_t offset = 0; offset < text.length;) {
+        uint32_t point;
+        if (!ta_source_point(text, &offset, &point)) return false;
+    }
+    return true;
 }
 
 static uint32_t ta_hex_digit(uint8_t byte)
@@ -73,8 +104,8 @@ ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
     if (!output || (output->capacity && !output->data) || (text.length && !text.data))
         return TA_TINYSCRIPT_INVALID;
     /* Into the output, then, when it is short, counted: malformed UTF-8 past its end is INVALID too. */
-    ta_buffer result = {output->data, output->capacity, 0}, counted = {0};
-    ta_writer writer = {&result, false, false};
+    ta_buffer result = {output->data, output->capacity, 0}, counted = ta_counting_buffer();
+    ta_writer writer = {&result, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return TA_TINYSCRIPT_INVALID;
@@ -83,12 +114,12 @@ ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
         if (ta_writer_full(&writer)) {
             /* The count goes on from the bytes before this point, which may have half fit. */
             counted.length = counted.capacity = before;
-            writer = (ta_writer){&counted, true, true};
+            writer = (ta_writer){&counted, true};
             ta_write_point(&writer, point);
         }
     }
-    output->length = writer.counting ? ta_counted(&counted) : result.length;
-    return writer.counting ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+    output->length = ta_counting(writer.output) ? ta_counted(&counted) : result.length;
+    return ta_counting(writer.output) ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }
 
 bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point)
@@ -102,7 +133,7 @@ bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point)
 
 bool ta_identifier_string(ta_bytes text, ta_buffer *units)
 {
-    ta_writer writer = {units, false, false};
+    ta_writer writer = {units, false};
     for (size_t pos = 0; pos < text.length;) {
         uint32_t point;
         if (!ta_identifier_point(text, &pos, &point)) return false;
@@ -114,7 +145,7 @@ bool ta_identifier_string(ta_bytes text, ta_buffer *units)
 
 static bool ta_cook_string(ta_bytes text, ta_buffer *units, uint8_t quote)
 {
-    ta_writer out = {units, false, false};
+    ta_writer out = {units, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return false;
@@ -171,7 +202,7 @@ bool ta_template_decode(ta_bytes text, ta_buffer *units)
  * CR and CR LF read as LF. */
 bool ta_template_raw(ta_bytes text, ta_buffer *units)
 {
-    ta_writer out = {units, false, false};
+    ta_writer out = {units, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return false;
@@ -208,7 +239,7 @@ void ta_write_utf8_point(ta_writer *out, uint32_t point)
 bool ta_string_utf8(ta_bytes units, ta_buffer *output)
 {
     if ((units.length & 1u) != 0) return false;
-    ta_writer out = {output, false, false};
+    ta_writer out = {output, false};
     for (size_t pos = 0; pos < units.length;) {
         uint32_t point = ta_next_codepoint(units, &pos);
         if (point >= 0xd800 && point <= 0xdfff) point = 0xfffd;
@@ -282,7 +313,7 @@ static void ta_write_percent_point(ta_writer *output, uint32_t point)
 {
     uint8_t bytes[4];
     ta_buffer encoded = {bytes, sizeof bytes, 0};
-    ta_write_utf8_point(&(ta_writer){&encoded, false, false}, point);
+    ta_write_utf8_point(&(ta_writer){&encoded, false}, point);
     for (size_t i = 0; i < encoded.length; ++i) ta_write_percent_hex(output, bytes[i], 2);
 }
 
@@ -294,7 +325,7 @@ ta_tinyscript_status ta_string_uri(ta_escape_operation operation, ta_bytes input
     bool encode = operation == TA_URI_ENCODE || operation == TA_URI_ENCODE_COMPONENT;
     bool preserve = operation == TA_URI_ENCODE || operation == TA_URI_DECODE;
     size_t copied = 0;
-    ta_writer out = {output, false, false};
+    ta_writer out = {output, false};
     for (size_t cursor = 0; cursor < input.length;) {
         size_t start = cursor;
         uint32_t point;
@@ -348,7 +379,7 @@ static bool ta_legacy_hex(ta_bytes digits, uint32_t *value)
 ta_tinyscript_status ta_string_legacy_escape(ta_escape_operation operation, ta_bytes input, ta_buffer *output)
 {
     size_t copied = 0;
-    ta_writer out = {output, false, false};
+    ta_writer out = {output, false};
     for (size_t cursor = 0; cursor < input.length;) {
         size_t start = cursor;
         uint32_t unit = ta_unit_at(input, cursor);
@@ -393,7 +424,7 @@ ta_tinyscript_status ta_string_regexp_escape(ta_bytes input, ta_buffer *output)
 {
     static const char control[] = "tnvfr";
     size_t copied = 0;
-    ta_writer out = {output, false, false};
+    ta_writer out = {output, false};
     for (size_t cursor = 0; cursor < input.length;) {
         size_t start = cursor;
         uint32_t point = ta_next_codepoint(input, &cursor);
@@ -449,74 +480,4 @@ bool ta_equals_ascii(ta_bytes utf16, ta_bytes ascii)
     for (size_t i = 0; i < ascii.length; ++i)
         if (utf16.data[2*i] != ascii.data[i] || utf16.data[2*i + 1] != 0) return false;
     return true;
-}
-
-/* Unicode's case tables: the full mappings in the root locale (ECMA-262, 22.1.3.28 and 22.1.3.30). */
-
-static bool ta_ucd_has(const uint32_t *bounds, size_t count, uint32_t point)
-{
-    size_t low = 0, high = count; /* low becomes the number of bounds at or below point */
-    while (low < high) {
-        size_t middle = low + (high - low) / 2;
-        if (bounds[middle] <= point) low = middle + 1;
-        else high = middle;
-    }
-    return low & 1;
-}
-
-bool ta_unicode_cased(uint32_t point)
-{
-    return ta_ucd_has(ta_ucd_cased, sizeof ta_ucd_cased / sizeof *ta_ucd_cased, point);
-}
-
-bool ta_unicode_case_ignorable(uint32_t point)
-{
-    return ta_ucd_has(ta_ucd_case_ignorable, sizeof ta_ucd_case_ignorable / sizeof *ta_ucd_case_ignorable, point);
-}
-
-uint32_t ta_unicode_simple_case(uint32_t point, bool upper)
-{
-    if (point < 128) {
-        if (upper) return point >= 'a' && point <= 'z' ? point - 32 : point;
-        return point >= 'A' && point <= 'Z' ? point + 32 : point;
-    }
-    const uint32_t *runs = upper ? ta_ucd_upper_runs : ta_ucd_lower_runs;
-    const int32_t *deltas = upper ? ta_ucd_upper_deltas : ta_ucd_lower_deltas;
-    size_t low = 0, high = upper ? sizeof ta_ucd_upper_runs / sizeof *ta_ucd_upper_runs
-                                 : sizeof ta_ucd_lower_runs / sizeof *ta_ucd_lower_runs;
-    while (low < high) {
-        size_t middle = low + (high - low) / 2;
-        if ((runs[middle] & 0x1FFFFF) <= point) low = middle + 1;
-        else high = middle;
-    }
-    if (!low) return point;
-    uint32_t run = runs[low - 1], start = run & 0x1FFFFF, count = ((run >> 21) & 0x3FF) + 1, stride = (run >> 31) + 1;
-    uint32_t offset = point - start;
-    if (offset % stride || offset / stride >= count) return point;
-    return (uint32_t)((int32_t)point + deltas[low - 1]);
-}
-
-/* SpecialCasing's mapping of point, packed as (offset << 2) | length, or 0. */
-uint16_t ta_unicode_special_case(uint32_t point, bool upper)
-{
-    size_t low = 0, high = sizeof ta_ucd_specials / sizeof *ta_ucd_specials, end = high;
-    if (point < ta_ucd_specials[0].code) return 0;
-    while (low < high) {
-        size_t middle = low + (high - low) / 2;
-        if (ta_ucd_specials[middle].code < point) low = middle + 1;
-        else high = middle;
-    }
-    if (low == end || ta_ucd_specials[low].code != point) return 0;
-    return upper ? ta_ucd_specials[low].upper : ta_ucd_specials[low].lower;
-}
-
-const uint16_t *ta_unicode_special_units(uint16_t special)
-{
-    return ta_ucd_special_pool + (special >> 2);
-}
-
-const uint32_t *ta_unicode_cased_bounds(size_t *count)
-{
-    *count = sizeof ta_ucd_cased / sizeof *ta_ucd_cased;
-    return ta_ucd_cased;
 }

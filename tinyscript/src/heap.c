@@ -98,75 +98,72 @@ static void ta_mark_table(ta_heap_trace *trace, const ta_ordered_table *table)
  * entry of a RegExp made at run time, a Uint8Array's store, a DOMException's name and message. Out of line, so the common record pays one test. */
 static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const ta_object *object)
 {
-    /* Every brand by name and no default: a new brand does not compile until it says here what its
-     * record holds. */
-    switch ((ta_brand)object->value.ordinary.brand) {
-        /* A record, or a boxed one whose primitive is traced as any box's: a Date's time value is a
-         * Number, a TextEncoder and a TextDecoder hold no reference. */
-        case TA_BRAND_NONE: case TA_BRAND_ARGUMENTS: case TA_BRAND_ITERATOR_HELPER:
-        case TA_BRAND_DATE: case TA_BRAND_COLLECTION: case TA_BRAND_TEXTENCODER: case TA_BRAND_TEXTDECODER:
-        case TA_BRAND_FINALIZATION: case TA_BRAND_INTL: case TA_BRAND_TEMPORAL: case TA_BRAND_DISPOSABLE:
-        case TA_BRAND_ASYNC_DISPOSABLE: case TA_BRAND_HEADERS: case TA_BRAND_ABORTCONTROLLER:
-        case TA_BRAND_ABORTSIGNAL: case TA_BRAND_PAIRS_ITERATOR: case TA_BRAND_REQUEST: case TA_BRAND_RESPONSE:
-        case TA_BRAND_EVENTTARGET: case TA_BRAND_EVENT: case TA_BRAND_MESSAGECHANNEL: case TA_BRAND_MESSAGEPORT:
-        case TA_BRAND_SHADOW_REALM:
-            return;
-        case TA_BRAND_UINT8ARRAY: {
-            const ta_byte_box *box = (const ta_byte_box *)object->value.ordinary.record;
-            if (box->store) ta_mark_id(trace, box->store);
-            if (box->buffer) ta_mark_id(trace, box->buffer);
-            return;
-        }
-        case TA_BRAND_DATAVIEW:
-            ta_mark_id(trace, ((const ta_data_view_box *)object->value.ordinary.record)->buffer);
-            return;
-        case TA_BRAND_ARRAYBUFFER: {
-            uint32_t store = ((const ta_buffer_box *)object->value.ordinary.record)->store;
-            if (store) ta_mark_id(trace, store);
-            return;
-        }
-        case TA_BRAND_URL: {
-            const ta_url_box *url = (const ta_url_box *)object->value.ordinary.record;
-            ta_heap_root(trace, url->href);
-            ta_heap_root(trace, url->params);
-            return;
-        }
-        case TA_BRAND_URLSEARCHPARAMS: {
-            const ta_params_box *params = (const ta_params_box *)object->value.ordinary.record;
-            ta_heap_root(trace, params->url);
-            ta_heap_root(trace, params->list);
-            return;
-        }
-        case TA_BRAND_DOMEXCEPTION: {
-            const ta_exception_box *exception = (const ta_exception_box *)object->value.ordinary.record;
-            ta_heap_root(trace, exception->name);
-            ta_heap_root(trace, exception->message);
-            return;
-        }
-        case TA_BRAND_REGEXP:
-            ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
-            return;
-        case TA_BRAND_PROMISE: {
-            const ta_promise_record *promise = (const ta_promise_record *)object->value.ordinary.record;
-            if (promise->reactions) ta_mark_id(trace, promise->reactions);
-            ta_heap_root(trace, promise->result);
-            return;
-        }
-        case TA_BRAND_GENERATOR: {
-            const ta_generator_record *generator = (const ta_generator_record *)object->value.ordinary.record;
-            const ta_async_generator_state *ag = generator->async_state;
-            if (ag) {
-                ta_mark_word(trace, ag->head_value.bits);
-                ta_mark_word(trace, ag->head_promise.bits);
-                ta_mark_word(trace, ag->inner.bits);
-                if (ag->queue) ta_mark_id(trace, ag->queue);
-            }
-            const ta_generator_frame *frame = generator->frame;
-            if (frame && frame->linked && frame->linked != TA_GENERATOR_BUILTINS) ta_mark_word(trace, ta_pack_value(TA_FUNCTION, frame->linked).bits);
-            if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
-            return;
-        }
+    /* A Date's time value is a Number; a collection's box traces its primitive as any box does; a
+     * TextEncoder and a TextDecoder hold no reference. */
+    if (object->value.ordinary.brand == TA_BRAND_DATE || object->value.ordinary.brand == TA_BRAND_COLLECTION ||
+        object->value.ordinary.brand == TA_BRAND_TEXTENCODER || object->value.ordinary.brand == TA_BRAND_TEXTDECODER ||
+        object->value.ordinary.brand == TA_BRAND_FINALIZATION || object->value.ordinary.brand == TA_BRAND_INTL ||
+        object->value.ordinary.brand == TA_BRAND_TEMPORAL || object->value.ordinary.brand == TA_BRAND_DISPOSABLE ||
+        object->value.ordinary.brand == TA_BRAND_ASYNC_DISPOSABLE || object->value.ordinary.brand == TA_BRAND_HEADERS ||
+        object->value.ordinary.brand == TA_BRAND_ABORTCONTROLLER || object->value.ordinary.brand == TA_BRAND_ABORTSIGNAL ||
+        object->value.ordinary.brand == TA_BRAND_PAIRS_ITERATOR || object->value.ordinary.brand == TA_BRAND_REQUEST ||
+        object->value.ordinary.brand == TA_BRAND_RESPONSE || object->value.ordinary.brand == TA_BRAND_EVENTTARGET ||
+        object->value.ordinary.brand == TA_BRAND_EVENT || object->value.ordinary.brand == TA_BRAND_MESSAGECHANNEL ||
+        object->value.ordinary.brand == TA_BRAND_MESSAGEPORT || object->value.ordinary.brand == TA_BRAND_SHADOW_REALM) return;
+    if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
+        const ta_byte_box *box = (const ta_byte_box *)object->value.ordinary.record;
+        if (box->store) ta_mark_id(trace, box->store);
+        if (box->buffer) ta_mark_id(trace, box->buffer);
+        return;
     }
+    if (object->value.ordinary.brand == TA_BRAND_DATAVIEW) {
+        ta_mark_id(trace, ((const ta_data_view_box *)object->value.ordinary.record)->buffer);
+        return;
+    }
+    if (object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER) {
+        uint32_t store = ((const ta_buffer_box *)object->value.ordinary.record)->store;
+        if (store) ta_mark_id(trace, store);
+        return;
+    }
+    if (object->value.ordinary.brand == TA_BRAND_URL) {
+        const ta_url_box *url = (const ta_url_box *)object->value.ordinary.record;
+        ta_heap_root(trace, url->href);
+        ta_heap_root(trace, url->params);
+        return;
+    }
+    if (object->value.ordinary.brand == TA_BRAND_URLSEARCHPARAMS) {
+        const ta_params_box *params = (const ta_params_box *)object->value.ordinary.record;
+        ta_heap_root(trace, params->url);
+        ta_heap_root(trace, params->list);
+        return;
+    }
+    if (object->value.ordinary.brand == TA_BRAND_DOMEXCEPTION) {
+        const ta_exception_box *exception = (const ta_exception_box *)object->value.ordinary.record;
+        ta_heap_root(trace, exception->name);
+        ta_heap_root(trace, exception->message);
+        return;
+    }
+    if (object->value.ordinary.brand == TA_BRAND_REGEXP) {
+        ta_mark_id(trace, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME);
+        return;
+    }
+    if (object->value.ordinary.brand == TA_BRAND_PROMISE) {
+        const ta_promise_record *promise = (const ta_promise_record *)object->value.ordinary.record;
+        if (promise->reactions) ta_mark_id(trace, promise->reactions);
+        ta_heap_root(trace, promise->result);
+        return;
+    }
+    const ta_generator_record *generator = (const ta_generator_record *)object->value.ordinary.record;
+    const ta_async_generator_state *ag = generator->async_state;
+    if (ag) {
+        ta_mark_word(trace, ag->head_value.bits);
+        ta_mark_word(trace, ag->head_promise.bits);
+        ta_mark_word(trace, ag->inner.bits);
+        if (ag->queue) ta_mark_id(trace, ag->queue);
+    }
+    const ta_generator_frame *frame = generator->frame;
+    if (frame && frame->linked && frame->linked != TA_GENERATOR_BUILTINS) ta_mark_word(trace, ta_pack_value(TA_FUNCTION, frame->linked).bits);
+    if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
 }
 
 static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)

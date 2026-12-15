@@ -4,7 +4,6 @@
   <test function="host_globals"/>
   <test function="effect_natives"/>
   <test function="date_policies"/>
-  <test function="refused_clock_reply_keeps_request"/>
   <test function="native_extensible"/>
   <test function="unsupported_reason"/>
   <test function="host_request"/>

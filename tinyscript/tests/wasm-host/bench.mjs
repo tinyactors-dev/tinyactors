@@ -5,7 +5,7 @@
 // "milliseconds"} as JSON, or {"error"}.
 //
 //   node bench.mjs build/tinyscript-runtime.wasm image.wasm 11
-//   node bench.mjs --merged merged.wasm 11      (a module tinyscript build --target wasm wrote)
+//   node bench.mjs --merged merged.wasm 11      (a module tinyscript compile --link wrote)
 import { readFileSync } from 'node:fs';
 import { Runtime, resultText } from './host.mjs';
 

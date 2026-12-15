@@ -100,7 +100,7 @@ typedef struct {
     uint32_t position, limit;
 } ta_dispatch_scan;
 
-/* Matches ta_ir_value_is_native(id): local.get 1; i64.const (TA_NATIVE | id); i64.eq. */
+/* Matches ta_value_is_native(id): local.get 1; i64.const (TA_NATIVE | id); i64.eq. */
 static bool ta_match_native_guard(ta_dispatch_scan *scan, uint32_t *native_id)
 {
     if (scan->limit - scan->position < 3) return false;
@@ -218,6 +218,27 @@ bool ta_finish_abi(ta_tinyscript_module *module)
             type->arguments[type->count - 1] != TA_BOOLEAN) return false;
         for (unsigned i = 0; i + 1 < type->count; ++i) if (type->arguments[i] != TA_I64) return false;
         module->plain_dispatch = ta_plain_dispatch(module);
+    }
+    if (module->definition_driver) {
+        if (module->definition_driver <= module->import_count || module->definition_driver > module->function_count) return false;
+        const ta_type *type = module->functions[module->definition_driver - 1].type;
+        static const uint8_t arguments[] = {TA_I64, TA_I64, TA_I64, TA_BOOLEAN};
+        if (type->result != TA_I64 || !ta_equal((ta_bytes){type->arguments, type->count},
+                                                (ta_bytes){arguments, sizeof arguments})) return false;
+    }
+    if (module->own_value_driver) {
+        if (module->own_value_driver <= module->import_count || module->own_value_driver > module->function_count) return false;
+        const ta_type *type = module->functions[module->own_value_driver - 1].type;
+        static const uint8_t arguments[] = {TA_I64, TA_BOOLEAN, TA_BOOLEAN, TA_BOOLEAN};
+        if (type->result != TA_VOID || !ta_equal((ta_bytes){type->arguments, type->count},
+                                                 (ta_bytes){arguments, sizeof arguments})) return false;
+    }
+    if (module->iterable_driver) {
+        if (module->iterable_driver <= module->import_count || module->iterable_driver > module->function_count) return false;
+        const ta_type *type = module->functions[module->iterable_driver - 1].type;
+        static const uint8_t arguments[] = {TA_I64, TA_I64, TA_I64, TA_BOOLEAN};
+        if (type->result != TA_I64 || !ta_equal((ta_bytes){type->arguments, type->count},
+                                                (ta_bytes){arguments, sizeof arguments})) return false;
     }
     if (module->coercion_records.data && !ta_bind_coercion_records(module)) return false;
     if (module->explicit_abi) {
@@ -448,3 +469,17 @@ ta_native_journal *ta_native_journal_of(ta_tinyscript_executor *state)
     return &state->native.journal;
 }
 
+ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binary64 function)
+{
+    ta_guest_function info = {0};
+    if (ta_tag_kind(function.bits) != TA_FUNCTION) return info;
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(function));
+    if (!slot) {
+        ta_linked_function(state, function, &info);
+        return info;
+    }
+    const ta_tinyscript_module *module = state->session.program;
+    const ta_prepared_function *fn = &module->slot_functions[module->tables[0].slots[slot] - 1];
+    return (ta_guest_function){fn->callable_kind, fn->source_arity, fn->name_offset,
+        module->source_text ? module->source_text[slot] : (ta_bytes){0}, fn->argument_reach};
+}

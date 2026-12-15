@@ -33,9 +33,7 @@ typedef struct {
  * overflow block from the host allocator there (realm.c); every other arena has none. */
 typedef struct ta_arena_spill ta_arena_spill;
 typedef struct { uint8_t *data; size_t capacity; size_t used; ta_arena_spill *spill; } ta_arena;
-/* counting: nothing is written; every write fails, as into a full buffer, and adds its length to
- * the output's (SIZE_MAX once past it), so a pass a LIMIT stopped runs again to learn the size it needs. */
-typedef struct { ta_buffer *output; bool failed; bool counting; } ta_writer;
+typedef struct { ta_buffer *output; bool failed; } ta_writer;
 
 enum {
     TA_NUMBER = 0x7c,
@@ -43,6 +41,7 @@ enum {
     TA_I64 = 0x7e,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
+    TA_BREAK_LOOP = TA_TINYSCRIPT_THROW + 2, /* Cleanup kinds after NEXT, RETURN and THROW: a loop exit's, plus its index. */
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
@@ -69,6 +68,7 @@ enum {
                     * (ta_native_methods, d-wide-ids): the next owner takes 256. */
     TA_TYPEDARRAY = 256, /* Method owner of %TypedArray%.prototype's natives; Uint8Arrays carry the
                           * ordinary object value tag. */
+    TA_DOMEXCEPTION = 257, /* Method owner of DOMException.prototype's getters (builtin-web.c). */
     TA_TEXTENCODER = 258, /* Method owners of TextEncoder.prototype's and TextDecoder.prototype's */
     TA_TEXTDECODER = 259, /* methods (builtin-encoding.c). */
     TA_ARRAYBUFFER = 260, /* Method owner of ArrayBuffer.prototype's methods (builtin-typedarray.c). */
@@ -138,6 +138,9 @@ typedef enum { TA_HINT_STRING, TA_HINT_NUMBER, TA_HINT_DEFAULT, TA_HINT_TEXT } t
 enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 65536, /* Native ids are 16 bits (d-native-block-globals). */
     TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_FIELD_MATH, TA_FIELD_LAST_INDEX, TA_FIELD_REGEX_SOURCE, TA_FIELD_REGEX_FLAGS, TA_FIELD_EMPTY_REGEX, TA_FIELD_WRITABLE, TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE, TA_FIELD_GET, TA_FIELD_SET, TA_FIELD_ERROR, TA_FIELD_SUPPRESSED, TA_FIELD_ERRORS, TA_FIELD_NEXT, TA_FIELD_CALLEE, TA_FIELD_INDEX, TA_FIELD_INPUT, TA_FIELD_GROUPS, TA_FIELD_INDICES, TA_FIELD_JSON, TA_FIELD_REFLECT, TA_FIELD_CONSOLE, TA_FIELD_MODULE, TA_FIELD_PERFORMANCE, TA_FIELD_PERFORMANCE_TAG, TA_FIELD_TIME_ORIGIN, TA_ERROR_NAME_REFERENCE };
 
+/* The other own-value modes are intrinsic ids for values, entries and spread. */
+enum { TA_VISIT_DEFINE = 0, TA_VISIT_ASSIGN_SOURCES, TA_VISIT_ASSIGN_KEYS };
+enum { TA_DEFINE_THROW, TA_DEFINE_REFLECT, TA_DEFINE_STAGE };
 enum { TA_DESC_ENUMERABLE, TA_DESC_CONFIGURABLE, TA_DESC_VALUE, TA_DESC_WRITABLE, TA_DESC_GET, TA_DESC_SET, TA_DESC_COUNT };
 
 /* The mode accompanying the first argument of the object_box import. */
@@ -186,14 +189,22 @@ static inline uint8_t ta_wasm_type(uint8_t type)
     return type == TA_SYMBOL || type == TA_BIGINT || type == TA_NULL || type == TA_STRING || ta_object_type(type) ? TA_BOOLEAN : type;
 }
 
+/* Source-only TypeScript spans from the generated parse tree. */
+enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER, TA_TS_PARAMETERS, TA_TS_PARAMETER, TA_TS_ARGUMENTS, TA_TS_HERITAGE, TA_TS_ANNOTATION };
+
+
 enum { TA_FIELD_INSTANCE = 1, TA_FIELD_STATIC, TA_FIELD_BLOCK };
 /* What a private name names (a private name is a ta_symbol at run time, builtin.h). */
 enum { TA_PRIVATE_NONE, TA_PRIVATE_FIELD, TA_PRIVATE_METHOD, TA_PRIVATE_ACCESSOR, TA_PRIVATE_BRAND };
 
+enum { TA_HAS_CATCH = 1, TA_HAS_FINALLY = 2 };
+
+enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
+
 /* class_method accepts raw constructor or literal record handles at its
  * boundary. Existing images use zero/one for an ordinary instance/static method. */
 enum { TA_METHOD_STATIC = 1, TA_METHOD_GET = 2, TA_METHOD_SET = 4, TA_METHOD_LITERAL = 8 };
-enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD };
+enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD, TA_FORM_CLASS_CTOR, TA_FORM_DERIVED_CTOR };
 
 enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPLATE_CHUNK, TA_TEMPLATE_RAW };
 
@@ -398,10 +409,6 @@ typedef struct {
     uint32_t name_offset;
     ta_literal inferred_name; /* The name it gets where it is defined (named evaluation); empty for none. */
     uint32_t text_start, text_end;
-    /* One past its function in the resolve pass's table of its source (ta_resolved_source.functions),
-     * set where the record is made: the key every stage finds a function's other records by. 0 for a
-     * function the compiler writes: an entry, a class's implicit constructor, an auto-accessor's. */
-    uint32_t resolved;
     ta_bytes code;
     ta_bytes bc_code; /* Backend A direct register bytecode payload (src/emit-bc.c), empty if declined/WASM-only. */
     bool bc_only; /* Its WebAssembly body is a stub: only bc_code runs it. */
@@ -443,7 +450,7 @@ typedef struct {
     uint32_t table_count;
     uint32_t call_arity;
     const uint16_t *coercions; /* Optional adapter definition + 1, indexed by intrinsic. */
-    uint32_t dispatch; /* The one-based WASM function index of the property call entry. */
+    uint32_t dispatch, definition_driver, own_value_driver, iterable_driver; /* One-based WASM function indices of property call entries. */
     ta_bytes data;
     const ta_tinyscript_source *sources;
     uint32_t source_count;
@@ -503,14 +510,6 @@ static inline uint32_t ta_bc_args_offset(const ta_bc_op *op)
         default: return (uint32_t)op->a | (uint32_t)op->b << 8;
     }
 }
-
-/* What the emitter writes and the loader holds an image to (common.c): the operators an integer
- * instruction and the two compares carry in c, and the fused instruction of an intrinsic, 0 for
- * an intrinsic that has none. */
-bool ta_bc_is_i32_arith(uint8_t opcode);
-bool ta_bc_is_i32_cmp(uint8_t opcode);
-bool ta_bc_is_f64_cmp(uint8_t opcode);
-uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic);
 
 /* A compilation (compiler.c). A linked one is code compiled at run time (d-linked-images): its
  * literal references start at literal_base, it has no literal layouts, its calls of an unknown
@@ -642,34 +641,18 @@ static inline bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *un
     return true;
 }
 bool ta_image_field_name(ta_bytes units);
-/* Bytes read from position; failed once a read passes their end or meets a malformed number, and
- * every read after that gives 0. */
-typedef struct {
-    ta_bytes bytes;
-    size_t position;
-    bool failed;
-} ta_input;
-uint8_t ta_byte(ta_input *input);
-ta_bytes ta_slice(ta_input *input, size_t count);
-/* A LEB128 number of at most bits bits. One that goes on past them, or whose last byte holds bits
- * beyond them (for a signed one, bits that differ from its sign), fails the input. */
-uint64_t ta_leb_unsigned(ta_input *input, uint32_t bits);
-int64_t ta_leb_signed(ta_input *input, uint32_t bits);
-/* ta_leb_unsigned of 32 bits. */
-uint32_t ta_unsigned(ta_input *input);
-/* Past a LEB128 number of any width, unread. */
-void ta_skip_number(ta_input *input);
-/* A length and that many bytes of UTF-8. */
-ta_bytes ta_read_name(ta_input *input);
 void ta_write(ta_writer *writer, ta_bytes bytes);
-/* bytes at the buffer's end when they fit, and the length moved past them either way, so a short
- * buffer's length says the size it needs; whether they fit. */
-bool ta_buffer_put(ta_buffer *output, ta_bytes bytes);
-/* The bytes a counting writer counted into buffer; 0 when past SIZE_MAX. */
+/* A counting buffer: every write into it fails, as into a full buffer, and adds its length to the
+ * buffer's (SIZE_MAX once past it), so a pass that writes into one learns how many bytes it writes.
+ * A pass a LIMIT stopped runs again over one to say how large an output it needs. */
+extern uint8_t ta_counting_mark[1];
+static inline ta_buffer ta_counting_buffer(void) { return (ta_buffer){ta_counting_mark, 0, 0}; }
+static inline bool ta_counting(const ta_buffer *buffer) { return buffer->data == ta_counting_mark; }
+/* The bytes a counting buffer counted; 0 when past SIZE_MAX. */
 static inline size_t ta_counted(const ta_buffer *buffer) { return buffer->length == SIZE_MAX ? 0 : buffer->length; }
-/* Whether a writer ran out of room: a counting one never does. */
-static inline bool ta_writer_full(const ta_writer *writer) { return writer->failed && !writer->counting; }
-/* n bytes counted as written, by a writer that already failed (a counting one adds them to its count). */
+/* Whether a writer ran out of room: a counting buffer's never does. */
+static inline bool ta_writer_full(const ta_writer *writer) { return writer->failed && !ta_counting(writer->output); }
+/* n bytes counted as written, by a writer that already failed (into a counting buffer, its count). */
 static inline void ta_write_counted(ta_writer *writer, size_t n)
 {
     if (writer->failed) ta_write(writer, (ta_bytes){NULL, n});
@@ -708,6 +691,12 @@ void ta_write_text(ta_writer *writer, const char *text);
 void ta_write_decimal(ta_writer *writer, uint32_t value);
 /* The bytes a wrapper put before a source's original text; 0 for a source as given. */
 uint32_t ta_source_shift_of(const ta_compilation *compilation, uint32_t source);
+/* A file by name, as the request's files or the lookup table answer: OK with its text,
+ * INVALID for a missing file (or one asked of the host, the table blocked), LIMIT when the table
+ * has no room. */
+ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text);
+/* Whether the compile can look a file up by name at all. */
+bool ta_can_lookup(const ta_compilation *compilation);
 void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
              ta_tinyscript_diagnostic diagnostic);
 /* A source while its parse is alive: its tree, its text and index, and its facts. */
@@ -742,8 +731,6 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
  * out first. */
 typedef enum { TA_EMITTED, TA_EMIT_IMAGE_FULL, TA_EMIT_WORKSPACE_EXHAUSTED } ta_emit_outcome;
 ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
-/* Whether a --target wasm module runs the function on its register code alone (emit.c). */
-bool ta_runs_on_registers(const ta_image *image, const ta_function *function);
 
 typedef struct {
     uint32_t classes, transitions, accepting, width;
@@ -757,15 +744,6 @@ typedef struct {
 } ta_regex_request;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_valid_utf8(ta_bytes text);
-/* Unicode's case tables (string.c). Cased and Case_Ignorable; the simple mapping of point; its
- * SpecialCasing mapping packed as (offset << 2) | length, or 0, and that mapping's units; and
- * Cased's sorted bounds. */
-bool ta_unicode_cased(uint32_t point);
-bool ta_unicode_case_ignorable(uint32_t point);
-uint32_t ta_unicode_simple_case(uint32_t point, bool upper);
-uint16_t ta_unicode_special_case(uint32_t point, bool upper);
-const uint16_t *ta_unicode_special_units(uint16_t special);
-const uint32_t *ta_unicode_cased_bounds(size_t *count);
 bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point);
 bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point);
 void ta_write_utf8_point(ta_writer *out, uint32_t point);

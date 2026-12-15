@@ -50,6 +50,8 @@ bool ta_intl_options_object(ta_tinyscript_executor *state, ta_binary64 *options,
 
 /* CanonicalizeLocaleList (ECMA-402 9.2.1). */
 bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_intl_list *list);
+/* Pushes an array of a list's tags. */
+bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list);
 
 /* ToDateTimeOptions' required and defaults (ECMA-402 11.1.2): Intl.DateTimeFormat's "any" and
  * "date", Date.prototype.toLocaleString's "any" and "all", toLocaleDateString's "date" and
@@ -120,6 +122,9 @@ bool ta_intl_numbering_supported(ta_bytes name);
  * chosen (empty for the locale's default, "latn"). */
 typedef struct { const ta_intl_resolved *resolved; ta_binary64 option; } ta_intl_numbering_query;
 bool ta_intl_numbering_locale(ta_tinyscript_executor *state, const ta_intl_numbering_query *query, ta_bytes *system);
+/* SupportedLocales (ECMA-402 9.2.10): the requested locales the data covers, pushed as an array;
+ * parks the call as ta_intl_resolve does. */
+bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call *call);
 
 /* A value of a locale's data: its section and key ("number", "pattern.decimal"), the host's map's
  * when it has a String there, else the built-in "en" value: UTF-16 units in the heap arena, empty
@@ -150,6 +155,7 @@ extern const char *const ta_intl_rounding_priorities[];
 extern const char *const ta_intl_trailing_zeros[];
 typedef struct { ta_binary64 options; int32_t min_fraction_default, max_fraction_default; bool compact; } ta_intl_digit_request;
 bool ta_intl_digit_options(ta_tinyscript_executor *state, const ta_intl_digit_request *request, double *digits);
+ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits);
 /* ToIntlMathematicalValue (15.5.16): a Number, a BigInt or a decimal String, as a decimal. */
 bool ta_intl_numeric_value(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_decimal *out);
 bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call *call);

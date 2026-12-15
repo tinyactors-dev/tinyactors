@@ -16,7 +16,7 @@
 #USAGE REF is exported once beside the shared checkout in cg-<commit>, as callgrind:compare does,
 #USAGE and builds in its build/images. The images are kept in the workspace's BUILD/out/ref and
 #USAGE BUILD/out/workspace, one file per compilation (<input>.<n>.wasm, or .refused with the
-#USAGE diagnostic), so a difference can be read with tinyscript inspect.
+#USAGE diagnostic), so a difference can be read with tinyscript disassemble.
 #USAGE
 #USAGE It prints every difference and a summary, and fails when any image differs. A packet that
 #USAGE must keep the images unchanged (p1-emitter-proof, p1-drivers, p1-tables, a lowering moved
@@ -29,6 +29,7 @@
 #USAGE arg "[ref]" default="base" help="the commit to compare with: base, origin/main or any revision"
 #USAGE flag "--build <dir>" help="the workspace's build directory (default build/images)"
 #USAGE flag "--only <prefix>" var=#true help="only the inputs whose name (tests/x.js, w3c/144, corpus/transcripts/y) starts with it"
+#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
@@ -37,7 +38,7 @@ require_relative '../lib/tinyscript/images'
 
 begin
   workspace = Tinyscript::Workspace.current
-  abort 'images: not in a git checkout' unless workspace
+  abort 'images: not in a workspace (make one with mise run workspace NAME)' unless workspace
 
   index = ARGV.index('--build')
   build = index ? ARGV.slice!(index, 2).last : 'build/images'
@@ -47,7 +48,7 @@ begin
   end
   reference = ARGV.first || 'base'
   commit, export = workspace.reference_export(reference)
-  root = workspace.repository.join('tinyscript')
+  root = workspace.directory.join('tinyscript')
   out = root.join(build, 'out')
   puts "images: #{reference} is #{commit[0, 12]} (#{export})"
 
@@ -56,7 +57,7 @@ begin
   FileUtils.mkdir_p(data)
   inputs = Tinyscript::Images.inputs(workspace, data: data)
   inputs = inputs.select { |input| prefixes.any? { |prefix| input.key.start_with?(prefix) } } unless prefixes.empty?
-  sxml = Tinyscript.sxml
+  sxml = Tinyscript.sxml(workspace)
   queue = Queue.new
   inputs.select { |input| input.kind == :replay }.each { |input| queue << [input.source, input.arguments.first] }
   unreadable = []
@@ -77,7 +78,7 @@ begin
   end.each(&:join)
   unreadable.each { |source| puts "images: #{Pathname.new(source).relative_path_from(root)} does not compile to replay data; left out" }
 
-  sides = { 'ref' => export, 'workspace' => workspace.repository }
+  sides = { 'ref' => export, 'workspace' => workspace.directory }
   compilers = sides.to_h do |name, tree|
     FileUtils.rm_rf(out.join(name))
     tree_build = name == 'ref' ? 'build/images' : build
@@ -115,6 +116,6 @@ begin
   silent.each { |input| puts "images: #{input.key} compiled nothing on either side" }
   puts "images: #{inputs.size} inputs, #{compared} compilations, #{lines.size} difference(s) (#{(Time.now - started).round} s)"
   exit(lines.empty? ? 0 : 1)
-rescue Tinyscript::Workspace::Failed => e
+rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed => e
   abort "images: #{e.message}"
 end

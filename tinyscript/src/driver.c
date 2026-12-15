@@ -51,9 +51,14 @@ bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *
 {
     if (spec->count > TA_DRIVER_SLOTS - 1) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint32_t base = state->hot.value_count;
-    ta_frame *frame = ta_new_frame(state, &ta_driver_function, &(ta_frame_start){.position = TA_DRIVER_CONTINUE, .base = base,
-        .return_mode = spec->return_mode, .truth_result = spec->truth_result});
+    ta_frame *frame = ta_push_frame(state, TA_DRIVER_SLOTS);
     if (frame == NULL) return false;
+    frame->function = &ta_driver_function;
+    frame->position = TA_DRIVER_CONTINUE;
+    frame->generator = 0;
+    frame->value_base = base;
+    frame->truth_result = spec->truth_result;
+    frame->return_mode = spec->return_mode;
     frame->locals[0] = (ta_binary64){.number = spec->kind};
     for (uint32_t i = 1; i < TA_DRIVER_SLOTS; ++i)
         frame->locals[i] = i - 1 < spec->count ? spec->operands[i - 1] : ta_pack_value(TA_VOID, 0);
@@ -82,15 +87,20 @@ void ta_driver_continue(ta_frame *driver, uint32_t step)
 bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call)
 {
     ta_driver_await(driver, call->step);
-    return ta_call_value(state, &(ta_call){.receiver = call->receiver, .callee = call->callee, .new_target = ta_pack_value(TA_VOID, 0),
-        .arguments = call->arguments, .count = call->count, .base = state->hot.value_count});
+    if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->callee)) return false;
+    for (uint32_t i = 0; i < call->count; ++i)
+        if (!ta_push_slot(state, call->arguments[i])) return false;
+    return ta_push(state, call->count) && ta_call_native(state, (ta_native_frame){.width = call->count, .counted = true});
 }
 
 bool ta_driver_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call)
 {
     ta_driver_await(driver, call->step);
-    return ta_call_value(state, &(ta_call){.receiver = call->receiver, .callee = call->callee, .new_target = call->callee,
-        .arguments = call->arguments, .count = call->count, .base = state->hot.value_count});
+    if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->callee) || !ta_push_slot(state, call->callee)) return false;
+    for (uint32_t i = 0; i < call->count; ++i)
+        if (!ta_push_slot(state, call->arguments[i])) return false;
+    return ta_push(state, call->count) &&
+        ta_call_native(state, (ta_native_frame){.width = call->count, .counted = true, .construct = true, .has_receiver = true});
 }
 
 bool ta_driver_return(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)

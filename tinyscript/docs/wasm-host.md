@@ -9,7 +9,7 @@ the intrinsics read (shapes, literals, regular expressions, functions).
 
 ## The module (`--target wasm`)
 
-`tinyscript build --target wasm --no-link` (`TA_TINYSCRIPT_TARGET_WASM`) emits a
+`tinyscript compile --target wasm` (`TA_TINYSCRIPT_TARGET_WASM`) emits a
 module that shares the runtime's instance:
 
 | Part | In a `--target wasm` module |
@@ -18,7 +18,7 @@ module that shares the runtime's instance:
 | exception tag | imported: `tinyscript.exception`, the runtime's |
 | literals | custom section `tinyscript.data`: version 1, flags (bit 0: the image exports its memory), the bytes |
 | variable-width imports | `tinyscript.<name>/<parameter count>` (frame calls, whose lanes follow the call arity, and shape literals, whose lanes follow the field count) |
-| `tinyscript.bc` | written: the runtime runs suspending functions from it, and `tinyscript` every function |
+| `tinyscript.bc` | written: the runtime runs suspending functions from it, and `tinyscript run` every function |
 | suspending functions | a body that calls the runtime's `run_interpreted/N` (below), a table slot per width, the table exported as `tinyscript.table`, and custom section `tinyscript.interpreted` |
 | mutable globals | slots of the realm's globals in the runtime's memory (Globals, below); the WebAssembly globals stay, unused, so indices match the runtime's image |
 | shadow stack | two `i32` globals after the bindings' and flags': the shadow pointer (a slot of the realm's globals like the others) and the realm's globals' address, which `tinyscript.globals` sets; each function with a call that may collect keeps its frame of roots at the pointer (Collection, below); custom section `tinyscript.shadow`: version 2, the pointer's global index, the count and indices of the functions the pass rewrote |
@@ -33,7 +33,7 @@ its own memory) is refused with `TA_TINYSCRIPT_UNSUPPORTED`.
 the runtime prepares: its own memory, data segment and tag in place of
 the imports, plain import names, no `tinyscript.table` export, and an
 `unreachable` body for each suspending function and each function the
-shadow pass rewrote, whose register code runs in its place. `tinyscript` does this for any
+shadow pass rewrote, whose register code runs in its place. `tinyscript run` does this for any
 `--target wasm` module, so the native engine runs it as a check of
 the conversion.
 
@@ -82,7 +82,7 @@ without them, a 3.8 MB download instead of 6.4 MB on x86-64 Linux; there
 
 - `build/tinyscript-runtime.wasm`, the full runtime, compiles at run
   time: `eval`, `new Function`, `evaluateScript` and
-  `tinyscript:compiler` work as they do in `tinyscript`. Use it when
+  `tinyscript:compiler` work as they do in `tinyscript run`. Use it when
   a program, or a library it loads, builds code from text.
 - `build/tinyscript-runtime-core.wasm`, the core runtime, cannot compile
   at run time. `tools/wasm-runtime/no-compiler.c` takes the place of
@@ -108,8 +108,8 @@ prices orders with v1, reloads v2 in the same instance and prices them
 again. A rule that does not parse, one that throws and one that does not
 exist each end as an error the program catches. The hosts answer
 `rules.load` from `dynamic/replies/rules.load/NAME.json`, as
-`tinyscript --host-replies DIR` does from `DIR/METHOD/NAME.json`.
-On the full runtime it prints what `tinyscript` prints. On the core
+`tinyscript run --host-replies DIR` does from `DIR/METHOD/NAME.json`.
+On the full runtime it prints what `tinyscript run` prints. On the core
 runtime it must end with the refusal above.
 
 With `--all`, the full runtime fails only `call-depth.js`. The core runtime fails that test and the tests that
@@ -138,7 +138,7 @@ Python package, with exceptions enabled): `mise run wasm-host:test
 ## One module (`build --target wasm`)
 
 `tinyscript build --target wasm app.ts` (and
-`tinyscript build --target wasm --runtime tinyscript-runtime.wasm`)
+`tinyscript compile --target wasm --link tinyscript-runtime.wasm`)
 writes the program and the runtime as one module
 (`ta_tinyscript_merge`, `src/wasm-merge.c`), merged by Tinyscript
 itself from the two modules' bytes, with no linker:
@@ -387,7 +387,7 @@ to `ta_wasm_host_keep`, whose slot roots one value until the next.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-325 of the 329 that `tinyscript` runs give the same output on
+325 of the 329 that `tinyscript run` runs give the same output on
 Node.js, and the same with `--stress 50`. The rest:
 
 - regular expressions matched by a load table are refused at compile
@@ -401,7 +401,7 @@ Node.js, and the same with `--stress 50`. The rest:
 
 `mise run wasm-host:t262 [--merged] [--core] [path...]` runs test262
 twice, and compares each test's outcome. The first run uses
-`tinyscript`, as `mise run t262` does (`test262/run-one.sh`). The
+`tinyscript run`, as `mise run t262` does (`test262/run-one.sh`). The
 second builds each test with `build --target wasm`, with `--runtime`
 when merged and `--no-link` when split, and runs it on Node.js
 (`tests/wasm-host/t262.mjs`). Both runs prepare a test the same way:
@@ -424,7 +424,7 @@ On the machine of the speed table, 52,338 tests take about 13 minutes
 split. A merged module is compiled per test, about 9 tests a second per
 worker.
 
-A test that `tinyscript` passes and the engine fails is a divergence.
+A test that `tinyscript run` passes and the engine fails is a divergence.
 It must be listed with its category in
 `tests/wasm-host/t262-divergences.txt`, and the list only shrinks: the
 task fails on an unlisted divergence and on a listed test that now
@@ -437,10 +437,10 @@ the full runtime, on Node.js 26.13.1 with three workers:
 
 | | pass | fail | skipped |
 |---|---:|---:|---:|
-| `tinyscript` | 46,512 | 1,053 | 4,773 |
+| `tinyscript run` | 46,512 | 1,053 | 4,773 |
 | wasm-host, merged | 46,514 | 1,051 | 4,773 |
 
-All but one of `tinyscript`'s passes passed merged. The exception was
+All but one of `tinyscript run`'s passes passed merged. The exception was
 `built-ins/ShadowRealm/prototype/evaluate/throws-syntaxerror-on-bad-syntax.js`,
 which is now fixed. The runtime began with no native fuel until its
 first nested run, so the first source compiled at run time paused and
@@ -457,7 +457,7 @@ The list has two categories. The tests of SharedArrayBuffer, Atomics and
 `$262.agent` are `shared-memory`: `tinyscript-runtime.wasm` lends its executors
 no shared memory, so `new SharedArrayBuffer` is UNSUPPORTED on the
 engine, and `tests/wasm-host/host.mjs` answers no `atomics.*` or
-`agent.*` request. The `tco` tests are `tail-calls`: `tinyscript`'s
+`agent.*` request. The `tco` tests are `tail-calls`: `tinyscript run`'s
 register bytecode gives a tail call's frame the caller's place, while a
 wasm-host module calls with `call`, not `return_call`, so a recursion
 100,000 calls deep overflows the engine's stack.
@@ -474,10 +474,10 @@ module's globals.
 Median warm milliseconds of one call of `main` (11 runs), on
 2026-12-07 (`main` at 1dbbaff8 with the callback loops calling the
 engine), an Intel Xeon at 2.60 GHz (4 CPUs, an Amp orb), Node.js
-26.13.1: `tinyscript` and QuickJS-ng natively
+26.13.1: `tinyscript run` and QuickJS-ng natively
 (`build/benchmark/engines`), the `--target wasm` module with
 `tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), the
-same program merged with the runtime (`build --target wasm`, `bench.mjs
+same program merged with the runtime (`compile --link`, `bench.mjs
 --merged`), and quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`).
 
 | Workload | tinyscript (native) | QuickJS-ng (native) | wasm-host (Node.js) | merged (Node.js) | quickjs-wasi (Node.js) |
@@ -529,7 +529,7 @@ the same machine: Zod 4.6.7 as above, Valibot 1 (the same orders
 through `safeParse`, bundled with esbuild, since its index exports more
 names in one statement than the compiler supports) and XState
 6.0.0-beta.8 (100 runs of a seven-event checkout through `transition`).
-Native is `tinyscript` of the program calling `main` 201 times (41
+Native is `tinyscript run` of the program calling `main` 201 times (41
 for XState) less a run calling it once; quickjs-wasi runs each program
 bundled.
 

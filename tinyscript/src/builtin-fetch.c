@@ -185,7 +185,7 @@ static bool ta_headers_from_record(ta_tinyscript_executor *state, ta_binary64 in
 
 /* new Headers(init) (Fetch 5.2): from another Headers, an array of [name, value] arrays, or a
  * record; an init that is another iterable is refused by name. */
-bool ta_headers_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_headers_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 init = call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0);
     ta_header_list list = {0};
@@ -344,7 +344,7 @@ bool ta_pairs_iterator(ta_tinyscript_executor *state, const ta_pairs_iteration *
 
 /* %HeadersIteratorPrototype%.next and %URLSearchParamsIteratorPrototype%.next: the pair at the
  * index of the target's pairs as they are now, or done past their end. */
-bool ta_pairs_next(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_pairs_next(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     bool headers = call->id == TA_NATIVE_HEADERS_ITERATOR_NEXT;
     const ta_object *object = ta_tag_kind(call->receiver.bits) == TA_RECORD ?
@@ -375,7 +375,7 @@ bool ta_pairs_next(ta_tinyscript_executor *state, const ta_native_call *call)
 }
 
 /* Headers.prototype's methods, and a call of Headers without new. */
-bool ta_headers_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_headers_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     uint32_t id = call->id;
     if (id == TA_NATIVE_GLOBAL_HEADERS) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Headers requires 'new'");

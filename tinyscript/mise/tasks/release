@@ -132,7 +132,7 @@ stage_sources = lambda do |dir|
   FileUtils.cp(ROOT.join('tools/wasm-runtime/no-compiler.c'), dir.join('tools/wasm-runtime'))
   FileUtils.mkdir_p(dir.join('apps/cli'))
   Dir[ROOT.join('apps/cli/*.{c,h,ts}').to_s].each { |file| FileUtils.cp(file, dir.join('apps/cli')) }
-  [*%w[instructions.inc bc.inc bc-names.inc bc-handlers.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc native-kernels.inc estree.inc
+  [*%w[instructions.inc bc.inc bc-names.inc bc-handlers.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc estree.inc
        builtins-bc.h builtins-bc.inc cli.inc cli-app.inc javascript-parser.c typescript-parser.c], *RUNTIMES]
     .each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
   FileUtils.mkdir_p(dir.join('tinyparse/src'))
@@ -210,7 +210,7 @@ RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
 # sides of the host protocol's vectors, the AOT server) and test-gates (the SCXML and datamodel
 # tests' build, against core's release build); and the same test under ASan and UBSan, where any
 # sanitizer report, written under build/release-san/reports by log_path, fails the release. The
-# counted suites were a ratchet land held (w-counts-ratchet-gate), not a gate: their counts (tests/counts.txt) go into the
+# counted suites are a ratchet land holds, not a gate: their counts (tests/counts.txt) go into the
 # output as they are.
 gates = lambda do
   require 'acronym_case'

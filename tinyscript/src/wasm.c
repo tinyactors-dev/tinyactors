@@ -22,14 +22,61 @@ typedef struct {
     bool writes_memory; /* The body stores to linear memory. */
 } ta_validation;
 
+uint8_t ta_byte(ta_input *input)
+{
+    if (input->position >= input->bytes.length) {
+        input->failed = true;
+        return 0;
+    }
+    return input->bytes.data[input->position++];
+}
+
+uint32_t ta_unsigned(ta_input *input)
+{
+    uint32_t value = 0;
+    for (uint32_t shift = 0; shift < 35; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        if (input->failed || (shift == 28 && (byte & 240) != 0)) break;
+        value |= (uint32_t)(byte & 127) << shift;
+        if ((byte & 128) == 0) return value;
+    }
+    input->failed = true;
+    return 0;
+}
+
 static int32_t ta_signed(ta_input *input)
 {
-    return (int32_t)ta_leb_signed(input, 32);
+    uint64_t value = 0;
+    for (uint32_t shift = 0; shift < 35; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        if (input->failed || (shift == 28 && (byte & 120) != 0 && (byte & 120) != 120)) break;
+        value |= (uint64_t)(byte & 127) << shift;
+        if ((byte & 128) == 0) {
+            if ((byte & 64) != 0) value |= UINT64_MAX << (shift + 7);
+            uint32_t low = (uint32_t)value;
+            int32_t signed_value;
+            ta_copy(&signed_value, &low, sizeof low);
+            return signed_value;
+        }
+    }
+    input->failed = true;
+    return 0;
 }
 
 static uint64_t ta_signed64(ta_input *input)
 {
-    return (uint64_t)ta_leb_signed(input, 64);
+    uint64_t bits = 0;
+    for (unsigned shift = 0; shift <= 63; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        if (input->failed || (shift == 63 && byte != 0 && byte != 127)) break;
+        bits |= (uint64_t)(byte & 127) << shift;
+        if ((byte & 128) == 0) {
+            if (shift < 63 && (byte & 64) != 0) bits |= UINT64_MAX << (shift + 7);
+            return bits;
+        }
+    }
+    input->failed = true;
+    return 0;
 }
 
 static double ta_double(ta_input *input)
@@ -40,6 +87,25 @@ static double ta_double(ta_input *input)
     double number;
     ta_copy(&number, &bits, sizeof number);
     return number;
+}
+
+ta_bytes ta_slice(ta_input *input, size_t count)
+{
+    if (input->failed || count > input->bytes.length - input->position) {
+        input->failed = true;
+        return (ta_bytes){0};
+    }
+    ta_bytes result = {input->bytes.data + input->position, count};
+    input->position += count;
+    return result;
+}
+
+ta_bytes ta_read_name(ta_input *input)
+{
+    uint32_t length = ta_unsigned(input);
+    ta_bytes name = ta_slice(input, length);
+    if (!ta_valid_utf8(name)) input->failed = true;
+    return name;
 }
 
 bool ta_find_position(ta_bytes records, ta_throw_position *position)
@@ -775,8 +841,20 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
     }
     if (ta_equal(name, ta_text("tinyscript.dispatch"))) {
         uint8_t version = ta_byte(section);
-        if (module->dispatch || version != 1) return false;
+        if (module->dispatch || version < 1 || version > 4) return false;
         module->dispatch = ta_unsigned(section);
+        if (version >= 2) {
+            module->definition_driver = ta_unsigned(section);
+            if (!module->definition_driver) return false;
+        }
+        if (version >= 3) {
+            module->own_value_driver = ta_unsigned(section);
+            if (!module->own_value_driver) return false;
+        }
+        if (version >= 4) {
+            module->iterable_driver = ta_unsigned(section);
+            if (!module->iterable_driver) return false;
+        }
         return !section->failed && module->dispatch && section->position == section->bytes.length;
     }
     if (ta_equal(name, ta_text("tinyscript.layouts"))) {
@@ -1238,10 +1316,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_PACK_WORD:
         case TA_BC_F64_ADD: case TA_BC_F64_SUB: case TA_BC_F64_MUL: case TA_BC_F64_DIV:
         case TA_BC_I64_EQ: case TA_BC_I64_NE: case TA_BC_I64_OR:
-            return op->dst < width && op->a < width && op->b < width;
         case TA_BC_F64_CMP: case TA_BC_I32_ARITH: case TA_BC_I32_CMP:
-            if (!(op->opcode == TA_BC_F64_CMP ? ta_bc_is_f64_cmp(op->c) : op->opcode == TA_BC_I32_ARITH ? ta_bc_is_i32_arith(op->c) : ta_bc_is_i32_cmp(op->c)))
-                return false;
             return op->dst < width && op->a < width && op->b < width;
         case TA_BC_F64_NEG: case TA_BC_I32_EQZ: case TA_BC_I64_EXTEND_I32_U:
         case TA_BC_I32_WRAP_I64: case TA_BC_F64_CONVERT_I32_S:
@@ -1277,8 +1352,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         }
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL:
-            if (op->dst >= width || op->aux >= module->import_count ||
-                ta_bc_intrinsic_opcode(module->imports[op->aux]) != op->opcode) return false;
+            if (op->dst >= width || op->aux >= module->import_count) return false;
             return ta_bc_valid_args(state, op, op->a) && op->a == module->functions[op->aux].type->count;
         case TA_BC_DISPATCH_CALL: {
             /* The dispatch, or the native frame import in its place, of the generic call's signature. */
@@ -1331,9 +1405,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             return (argc < 1u || op->a < width) && (argc < 2u || op->b < width);
         }
         default: {
-            /* A fused instruction: its import the intrinsic it stands for, whose signature the imports
-             * section checked, so the registers it reads and writes are the ones bounded here. */
-            if (op->aux >= module->import_count || ta_bc_intrinsic_opcode(module->imports[op->aux]) != op->opcode) return false;
+            if (op->aux >= module->import_count) return false;
             const ta_type *type = module->functions[op->aux].type;
             uint32_t argc = type->count;
             if (argc > 3u) return false;
@@ -1625,11 +1697,9 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     ta_prepare_literal_index(module, &arena);
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &ta_preparing_functions(module)[i];
-        fn->width = fn->type->count < 4u ? 0 : fn->type->count - 4u < UINT8_MAX ? (uint8_t)(fn->type->count - 4u) : UINT8_MAX;
         if (fn->bc != NULL) continue;
         fn->root_count = fn->local_count;
         fn->frame_width = fn->local_count;
-        fn->lanes = fn->width;
     }
     /* The plain dispatch's calls get their opcode. */
     for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
@@ -1788,13 +1858,13 @@ ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *modul
 {
     if (module == NULL || output == NULL || output->data == NULL) return TA_TINYSCRIPT_INVALID;
     output->length = 0;
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     for (uint32_t index = 0; index < module->function_count; ++index)
         ta_disassemble_function(&writer, &module->functions[index], index);
     if (!writer.failed) return TA_TINYSCRIPT_OK;
     /* Short: the listing counted, its length the capacity it needs. */
-    ta_buffer counted = {0};
-    writer = (ta_writer){&counted, false, true};
+    ta_buffer counted = ta_counting_buffer();
+    writer = (ta_writer){&counted, false};
     for (uint32_t index = 0; index < module->function_count; ++index)
         ta_disassemble_function(&writer, &module->functions[index], index);
     output->length = ta_counted(&counted);

@@ -159,7 +159,7 @@ function getFloat16(view, at) {
     return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
 }
 
-// The text tinyscript prints for a result: JSON, bigints in full.
+// The text tinyscript run prints for a result: JSON, bigints in full.
 export function resultText(value) {
     if (value === undefined) return '';
     if (typeof value === 'bigint') return value.toString();
@@ -189,7 +189,7 @@ export class Runtime {
         return this;
     }
 
-    // A merged module (tinyscript build --target wasm): the runtime and the program are one instance, and
+    // A merged module (tinyscript compile --link): the runtime and the program are one instance, and
     // the program's own bytes, which the runtime prepares, are its custom section tinyscript.module.
     async openMerged() {
         const [embedded] = WebAssembly.Module.customSections(this.module, 'tinyscript.module');
@@ -245,7 +245,7 @@ export class Runtime {
     }
 
     // A call of the module's export: its result as a value the runtime converts, or a thrown Error
-    // whose message is what tinyscript reports.
+    // whose message is what tinyscript run reports.
     call(name, ...args) {
         return this.value(this.run(name, ...args), this.resultType(name));
     }
@@ -299,7 +299,7 @@ export class Runtime {
         return jsonCBOR(text);
     }
 
-    // intl.localeData's answer, as tinyscript --locale-data gives it: localeData/<tag>.json, the
+    // intl.localeData's answer, as tinyscript run --locale-data gives it: localeData/<tag>.json, the
     // tag shortened a subtag at a time until a file is found; null when none is.
     localeAnswer(tag) {
         for (let name = typeof tag === 'string' && this.localeData ? tag : ''; name; name = name.includes('-') ? name.slice(0, name.lastIndexOf('-')) : '') {
@@ -309,7 +309,7 @@ export class Runtime {
         return null;
     }
 
-    // intl.timeZone's answer, as tinyscript --time-zone-data gives it: timeZoneData/<name>.json,
+    // intl.timeZone's answer, as tinyscript run --time-zone-data gives it: timeZoneData/<name>.json,
     // each part of the name matched ignoring case; null for the default zone or a name with no file.
     timeZoneAnswer(name) {
         if (typeof name !== 'string' || !name || name.includes('..') || !this.timeZoneData) return null;
@@ -325,14 +325,14 @@ export class Runtime {
         return Runtime.jsonFile(path);
     }
 
-    // intl.calendarData's answer, as tinyscript --locale-data gives it: the CBOR reply in
+    // intl.calendarData's answer, as tinyscript run --locale-data gives it: the CBOR reply in
     // localeData/calendars/<name>.cbor, written as it is; null without one.
     calendarAnswer(name) {
         if (typeof name !== 'string' || !/^[a-z-]+$/.test(name) || !this.localeData) return null;
         try { return new Uint8Array(readFileSync(join(this.localeData, 'calendars', `${name}.cbor`))); } catch { return null; }
     }
 
-    // Another request's answer, as tinyscript --host-replies gives it: hostReplies/METHOD/NAME.json,
+    // Another request's answer, as tinyscript run --host-replies gives it: hostReplies/METHOD/NAME.json,
     // NAME the request's first argument; null when there is no such file.
     replyAnswer(method, name) {
         const part = (text) => typeof text === 'string' && text && text !== '.' && text !== '..' && !/[/\0]/.test(text);
@@ -343,7 +343,7 @@ export class Runtime {
     // A host request or notification the runtime stopped at (ta_host_service): console.write is
     // written to standard output, clock.now and random.next answered, and intl.localeData,
     // intl.calendarData and intl.timeZone from the localeData and timeZoneData directories when they are set, as
-    // tinyscript does.
+    // tinyscript run does.
     service(at) {
         const memory = this.runtime.memory.buffer, fields = new Uint32Array(memory, at, 5);
         const frame = decodeCBOR(new Uint8Array(memory, fields[0], fields[1]).slice());

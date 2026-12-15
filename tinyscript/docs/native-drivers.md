@@ -495,7 +495,7 @@ Guest code reaches them in two ways. A property read, write or `in` on a Proxy (
 whose chain meets one) plans a call of `proxyGetValue`, `proxyAssign` or `proxyHasKey`, which
 `ta_complete_access` enters as it enters a trap; `delete` calls `proxyDeleteKey`. An Object or
 Reflect native whose receiver, argument or argument's chain is a Proxy runs its function of
-`builtins/object.ts` instead (the built-in its native-abi row names); for an object that is not a Proxy
+`builtins/object.ts` instead (`ta_builtin_routes` in `native.c`); for an object that is not a Proxy
 the native's C answers as before. `instanceof` whose walk meets a Proxy, or whose prototype is read
 through a getter or a Proxy, calls `objHasInstance`.
 
@@ -504,7 +504,7 @@ getter, a construct trap that is a built-in, a get trap that reads the new targe
 called through `proxyCall` or `proxyConstruct`. `Object.prototype.toString` whose `this` is a Proxy
 or inherits from one is `objToString`, which takes an ordinary object's builtin tag from
 `ordinary_operation` and reads `@@toStringTag` through the chain. ToPrimitive of a Proxy or a module
-namespace runs in `objCoerce` (`builtins/object.ts`), whose property reads run the traps or read the exports; a
+namespace runs in the coercion driver, whose property reads run the traps or read the exports; a
 namespace met on another object's chain answers that object's reads and `in` by its exports.
 
 `objCopy` is CopyDataProperties (7.3.25): an object spread of a Proxy, and an object rest whose

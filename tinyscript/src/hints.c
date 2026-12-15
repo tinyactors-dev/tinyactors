@@ -264,7 +264,7 @@ static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type
     return result ? result : TA_DYNAMIC;
 }
 
-static uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *request)
+uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *request)
 {
     (void)compilation;
     if (request->arguments) *request->arguments = false;

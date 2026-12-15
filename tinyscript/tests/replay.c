@@ -205,21 +205,16 @@ static ta_tinyscript_program *prepare(driver *state)
     }
     free(request.workspace.data);
     free(discovery);
-    /* The image heap is about 80 KB while it is built, whatever the image's length; a workspace
-     * that ran out is doubled and the image opened again, as the compile's is. */
-    for (size_t size = compiled.image.length * 32 + 131072 + 98304;; size *= 2) {
-        ta_tinyscript_program_request preparation = {.image = {compiled.image.data, compiled.image.length}, .workspace = {replay_allocate(size), size, 0}};
-        ta_tinyscript_program *program;
-        ta_tinyscript_diagnostic diagnostic = {0};
-        ta_tinyscript_status status = ta_tinyscript_program_open(&preparation, &program, &diagnostic);
-        if (status == TA_TINYSCRIPT_OK) return program;
-        if (status != TA_TINYSCRIPT_LIMIT || size >= (size_t)1 << 30) {
-            fprintf(stderr, "prepare: image byte %u: %s\n", diagnostic.offset,
-                    diagnostic.message ? diagnostic.message : "invalid image");
-            return NULL;
-        }
-        free(preparation.workspace.data);
+    size_t size = compiled.image.length * 32 + 131072 + 98304; /* The image heap: about 80 KB while it is built. */
+    ta_tinyscript_program_request preparation = {.image = {compiled.image.data, compiled.image.length}, .workspace = {replay_allocate(size), size, 0}};
+    ta_tinyscript_program *program;
+    ta_tinyscript_diagnostic diagnostic = {0};
+    if (ta_tinyscript_program_open(&preparation, &program, &diagnostic) != TA_TINYSCRIPT_OK) {
+        fprintf(stderr, "prepare: image byte %u: %s\n", diagnostic.offset,
+                diagnostic.message ? diagnostic.message : "invalid image");
+        return NULL;
     }
+    return program;
 }
 
 static void write_head(text *output, uint8_t major, uint64_t argument)

@@ -29,6 +29,7 @@
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
 require 'fileutils'
 require 'json'
 require 'open3'
@@ -102,7 +103,8 @@ end
 json = (index = ARGV.index('--json')) && ARGV.slice!(index, 2).last
 programs_only = !ARGV.delete('--programs').nil?
 build = Tinyscript.build_directory
-sxml = Tinyscript.sxml
+workspace = Tinyscript::Workspace.find(Tinyscript::CHECKOUT)
+sxml = Tinyscript.sxml(workspace)
 Tinyscript.run('tinyscript', 'replay', 'replay-quickjs', build: build)
 
 root = Tinyscript::ROOT
@@ -143,7 +145,7 @@ report = {}
 libraries.each do |library, inputs|
   entries = parallel(inputs[:entries]) do |entry|
     name = "entry-#{library}-#{entry[:specifier]}".gsub(/[^A-Za-z0-9.-]+/, '-')
-    compile = run([cli, 'build', '--out', File::NULL, entry[:file]])
+    compile = run([cli, 'compile', '--out', File::NULL, entry[:file]])
     transcript = work.join("#{name}.xml").to_s
     made = run([sxml, 'xquery', '--allow-file-access', "--param=specifier=#{entry[:specifier]}", "--param=name=#{name}",
                 "--param=output=#{transcript}", 'corpus/tools/entry.xq'])
@@ -172,7 +174,7 @@ libraries.each do |library, inputs|
   end
   per_file = parallel(files.each_with_index.to_a) do |file, position|
     directory = isolated.join((position / 200).to_s, (position % 200).to_s)
-    result = run([cli, 'build', '--out', File::NULL, 'm0.js'], chdir: directory.to_s)
+    result = run([cli, 'compile', '--out', File::NULL, 'm0.js'], chdir: directory.to_s)
     lines = File.foreach(root.join(file)).count
     { file: file, lines: lines, status: status(result), blocker: blocker(result) }
   end
@@ -212,7 +214,7 @@ if json
   File.write(json, JSON.pretty_generate({ gate: 'g-real-code', libraries: report }) + "\n")
   puts "real-code: #{json}"
 end
-# The last line: Checks counts it (real.passed, mise/lib/tinyscript/checks.rb).
+# The last line: land counts it (real.passed, mise/lib/tinyscript/checks.rb).
 puts "real-code: #{programs_run} programs run on Tinyscript"
 if quickjs_failures.positive?
   warn "real-code: #{quickjs_failures} selected test(s) do not pass on QuickJS-ng: their transcripts or the corpus are wrong"

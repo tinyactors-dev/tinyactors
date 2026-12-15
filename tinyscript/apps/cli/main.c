@@ -312,12 +312,16 @@ static int source_input(const command *options, source_set *set, const char **en
     int directory = is_directory(options->path);
     if (directory) {
         set->root = strdup(options->path);
-        char *candidate = join_path(options->path, "index.ts", "/");
-        if (candidate == NULL) return 0;
-        struct stat status;
-        *entry = stat(candidate, &status) == 0 && S_ISREG(status.st_mode) ? "index.ts" : "index.js";
-        free(candidate);
+        *entry = options->flags.entrypoint;
+        if (*entry == NULL) {
+            char *candidate = join_path(options->path, "index.ts", "/");
+            if (candidate == NULL) return 0;
+            struct stat status;
+            *entry = stat(candidate, &status) == 0 && S_ISREG(status.st_mode) ? "index.ts" : "index.js";
+            free(candidate);
+        }
     } else {
+        if (options->flags.entrypoint != NULL) return 0;
         set->root = source_root(options->path, entry);
     }
     return set->root != NULL && load_source(set, text(*entry)) == TA_TINYSCRIPT_OK;
@@ -788,14 +792,21 @@ static int cbor_payload(ta_bytes *in, const cbor_item *item, ta_bytes *payload)
     return 1;
 }
 
-/* Text as a JSON string, quoted by the library into a scratch block. */
-static void put_quoted(text_buffer *out, ta_bytes utf8)
+static void put_json_string(text_buffer *out, ta_bytes utf8)
 {
-    ta_buffer quoted = {malloc(6 * utf8.length + 2), 6 * utf8.length + 2, 0};
-    if (quoted.data == NULL) { out->failed = 1; return; }
-    ta_json_quote_utf8(&(ta_writer){&quoted, false, false}, utf8);
-    put(out, (const char *)quoted.data, quoted.length);
-    free(quoted.data);
+    static const char hex[] = "0123456789abcdef";
+    put(out, "\"", 1);
+    for (size_t i = 0; i < utf8.length; ++i) {
+        uint8_t unit = utf8.data[i];
+        const char *escape = unit == '"' ? "\\\"" : unit == '\\' ? "\\\\" : unit == '\b' ? "\\b" : unit == '\f' ? "\\f" :
+            unit == '\n' ? "\\n" : unit == '\r' ? "\\r" : unit == '\t' ? "\\t" : NULL;
+        if (escape) put_text(out, escape);
+        else if (unit < 0x20) {
+            char code[6] = {'\\', 'u', '0', '0', hex[unit >> 4], hex[unit & 15]};
+            put(out, code, sizeof code);
+        } else put(out, (const char *)&utf8.data[i], 1);
+    }
+    put(out, "\"", 1);
 }
 
 static void put_base64url(text_buffer *out, ta_bytes bytes)
@@ -851,7 +862,7 @@ static int put_leaf(result_writer *writer, ta_bytes *in, const cbor_item *item)
         if (!cbor_payload(in, item, &payload)) return 0;
         if (item->major == TA_CBOR_BYTES) put_base64url(out, payload);
         else if (writer->raw) put(out, (const char *)payload.data, payload.length);
-        else put_quoted(out, payload);
+        else put_json_string(out, payload);
         return 1;
     }
     if (item->major == TA_CBOR_TAG) {
@@ -978,14 +989,14 @@ static int write_result(result_writer *writer, ta_bytes cbor)
             if (!writer->flat && frame->written) put(&writer->out, ",", 1);
             frame->written = 1;
             if (!writer->flat && frame->map) {
-                put_quoted(&writer->out, key);
+                put_json_string(&writer->out, key);
                 put(&writer->out, ":", 1);
             } else if (writer->flat && frame->map && plain_key(key)) {
                 if (writer->path.length) put(&writer->path, ".", 1);
                 put(&writer->path, (const char *)key.data, key.length);
             } else if (writer->flat && frame->map) {
                 put(&writer->path, "[", 1);
-                put_quoted(&writer->path, key);
+                put_json_string(&writer->path, key);
                 put(&writer->path, "]", 1);
             } else if (writer->flat) {
                 char digits[24];
@@ -1005,7 +1016,7 @@ static int write_result(result_writer *writer, ta_bytes cbor)
 /* The CBOR of a primitive ta_tinyscript_read_result or read_settled gives, for write_result. */
 static int value_cbor(ta_tinyscript_value value, ta_buffer *cbor)
 {
-    ta_writer writer = {cbor, false, false};
+    ta_writer writer = {cbor, false};
     switch ((uint32_t)value.kind) {
         case TA_TINYSCRIPT_STRING_VALUE: {
             size_t units = value.bytes.length / 2;
@@ -1226,7 +1237,7 @@ static int json_cbor(ta_json_reader *reader, ta_json_token token, ta_writer *out
             /* The members into a buffer of their own, counted, then the head and the members. */
             int object = token.kind == TA_JSON_OBJECT;
             ta_buffer members = {malloc(reader->source.length + 16), reader->source.length + 16, 0};
-            ta_writer inner = {&members, false, false};
+            ta_writer inner = {&members, false};
             uint64_t count = 0;
             int good = members.data != NULL;
             ta_json_token next = ta_json_next(reader);
@@ -1262,14 +1273,14 @@ static int json_file_cbor(const char *path, ta_writer *writer)
     for (size_t i = 0; good && i < json.length;) {
         uint32_t point;
         if (!ta_source_point((ta_bytes){json.data, json.length}, &i, &point)) { good = 0; break; }
-        ta_writer unit_writer = {&units, false, false};
+        ta_writer unit_writer = {&units, false};
         if (point >= 0x10000) {
             uint8_t pair[4] = {(uint8_t)(0xd800 + ((point - 0x10000) >> 10)), (uint8_t)((0xd800 + ((point - 0x10000) >> 10)) >> 8),
                                (uint8_t)(0xdc00 + ((point - 0x10000) & 0x3ff)), (uint8_t)((0xdc00 + ((point - 0x10000) & 0x3ff)) >> 8)};
             ta_write(&unit_writer, (ta_bytes){pair, 4});
         } else ta_write(&unit_writer, (ta_bytes){(const uint8_t[]){(uint8_t)point, (uint8_t)(point >> 8)}, 2});
     }
-    ta_json_reader reader = {{units.data, units.length}, 0, 2};
+    ta_json_reader reader = {{units.data, units.length}, 0};
     good = good && json_cbor(&reader, ta_json_next(&reader), writer) && ta_json_next(&reader).kind == TA_JSON_END;
     free(units.data);
     free((void *)json.data);
@@ -1322,7 +1333,7 @@ static int json_part_file_cbor(const path_parts *parts, ta_writer *writer)
  * file is found; null when none is, or without --locale-data. */
 static int locale_data(ta_bytes tag, ta_buffer *output)
 {
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     size_t length = tag.length;
     while (locale_directory && length) {
         const ta_bytes parts[] = {text(locale_directory), text("/"), {tag.data, length}, text(".json")};
@@ -1339,7 +1350,7 @@ static int locale_data(ta_bytes tag, ta_buffer *output)
  * (tools/intl-calendar-data.mjs); null when there is none, or without --locale-data. */
 static int calendar_data(ta_bytes name, ta_buffer *output)
 {
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     bool plain = name.length > 0;
     for (size_t i = 0; i < name.length; ++i) plain &= (name.data[i] >= 'a' && name.data[i] <= 'z') || name.data[i] == '-';
     if (locale_directory && plain) {
@@ -1394,7 +1405,7 @@ static bool time_zone_path(char *path, size_t start)
  * the default zone, for a name with no file, or without --time-zone-data. */
 static int time_zone_data(ta_bytes name, ta_buffer *output)
 {
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     int dots = 0;
     for (size_t i = 0; i + 1 < name.length; ++i) dots |= name.data[i] == '.' && name.data[i + 1] == '.';
     if (time_zone_directory && name.length && !dots) {
@@ -1430,7 +1441,7 @@ typedef struct { ta_bytes method, arguments; uint64_t count; } host_reply_reques
 
 static int host_reply_data(const host_reply_request *request, ta_buffer *output)
 {
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     ta_bytes arguments = request->arguments, name = {0};
     if (request->count >= 1 && ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &name) && host_reply_part(request->method) &&
         host_reply_part(name)) {
@@ -1493,7 +1504,7 @@ static int next_event(ta_tinyscript_session *invocation)
     timer_remove(next);
     uint8_t bytes[TA_WIRE_REPLY_BYTES + 16];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false, false};
+    ta_writer writer = {&output, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
     ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_UNDEFINED}, 1});
     return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK ? 1 : -1;
@@ -1535,7 +1546,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         ta_tinyscript_status collected = ta_tinyscript_collect(invocation, &collection);
         uint8_t bytes[TA_WIRE_REPLY_BYTES];
         ta_buffer output = {bytes, sizeof bytes, 0};
-        ta_writer writer = {&output, false, false};
+        ta_writer writer = {&output, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
         ta_wire_value_write(&writer, &(ta_wire_value){.kind = TA_WIRE_NULL}, NULL);
         return collected == TA_TINYSCRIPT_OK && !writer.failed &&
@@ -1561,7 +1572,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         if (zone && arguments.length && arguments.data[0] == TA_CBOR_NULL) arguments.length = 0;
         else if (!ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &tag)) return 0;
         ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
-        ta_writer writer = {&reply, false, false};
+        ta_writer writer = {&reply, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
         int good = reply.data && !writer.failed && (zone ? time_zone_data(tag, &reply) : calendar ? calendar_data(tag, &reply) : locale_data(tag, &reply)) &&
             ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
@@ -1571,7 +1582,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
     if (host_replies_directory && !ta_equal(frame.method, text("console.write")) && !ta_equal(frame.method, text("clock.now")) &&
         !ta_equal(frame.method, text("random.next"))) {
         ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
-        ta_writer writer = {&reply, false, false};
+        ta_writer writer = {&reply, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
         int good = reply.data && !writer.failed && host_reply_data(&(host_reply_request){frame.method, arguments, count}, &reply) &&
             ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
@@ -1584,7 +1595,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
     }
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false, false};
+    ta_writer writer = {&output, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
     ta_wire_value_write(&writer, &value, NULL);
     return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
@@ -1987,15 +1998,15 @@ static void consider(suggestion *found, const char *word, const char *candidate)
 static const cli_command_spec *find_command(const char *name)
 {
     for (size_t index = 0; index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
-        if (index != CLI_DEFAULT_COMMAND && strcmp(cli_commands[index].name, name) == 0) return &cli_commands[index];
+        if (strcmp(cli_commands[index].name, name) == 0) return &cli_commands[index];
     return NULL;
 }
 
 /* spec/cli.xml's tables as the TypeScript layer's cli.table request takes them (apps/cli/cli.ts,
- * Table): {help, version, commands: [{name, help}], the default command left out, completions: [{shell, lines}]}. */
+ * Table): {help, version, commands: [{name, hidden, help}], completions: [{shell, lines}]}. */
 static void write_cli_table(ta_tinyscript_cbor_writer *writer)
 {
-    const uint32_t commands = sizeof cli_commands / sizeof cli_commands[0] - 1;
+    const uint32_t commands = sizeof cli_commands / sizeof cli_commands[0];
     const uint32_t completions = sizeof cli_completions / sizeof cli_completions[0];
     ta_tinyscript_cbor_write_map(writer, 4);
     ta_tinyscript_cbor_write_text(writer, text("help"));
@@ -2004,11 +2015,12 @@ static void write_cli_table(ta_tinyscript_cbor_writer *writer)
     ta_tinyscript_cbor_write_text(writer, text(cli_version));
     ta_tinyscript_cbor_write_text(writer, text("commands"));
     ta_tinyscript_cbor_write_array(writer, commands);
-    for (uint32_t index = 0; index <= commands; ++index) {
-        if (index == CLI_DEFAULT_COMMAND) continue;
-        ta_tinyscript_cbor_write_map(writer, 2);
+    for (uint32_t index = 0; index < commands; ++index) {
+        ta_tinyscript_cbor_write_map(writer, 3);
         ta_tinyscript_cbor_write_text(writer, text("name"));
         ta_tinyscript_cbor_write_text(writer, text(cli_commands[index].name));
+        ta_tinyscript_cbor_write_text(writer, text("hidden"));
+        ta_tinyscript_cbor_write_simple(writer, cli_commands[index].hidden ? TA_TINYSCRIPT_CBOR_TRUE : TA_TINYSCRIPT_CBOR_FALSE);
         ta_tinyscript_cbor_write_text(writer, text("help"));
         ta_tinyscript_cbor_write_text(writer, text(cli_commands[index].help));
     }
@@ -2096,12 +2108,12 @@ static int unknown_flag(const command *options, const char *start, size_t length
     return 0;
 }
 
-/* A flag the option table knows but this command does not take: which named command does. */
+/* A flag the option table knows but this command does not take: which visible command does. */
 static int misplaced_flag(const command *options, int name)
 {
     const char *owner = NULL;
     for (size_t index = 0; owner == NULL && index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
-        if (index != CLI_DEFAULT_COMMAND && takes(&cli_commands[index], name)) owner = cli_commands[index].name;
+        if (!cli_commands[index].hidden && takes(&cli_commands[index], name)) owner = cli_commands[index].name;
     fprintf(stderr, "tinyscript: %s does not take --%s", options->named ? options->spec->name : "running a file",
             cli_option_specs[name].name);
     if (owner != NULL) fprintf(stderr, " (%s does)", owner);
@@ -2194,8 +2206,8 @@ static int check_arguments(const command *options)
                 options->program_arguments[0]);
         return 0;
     }
-    if (given(options, CLI_OPTION_RUNTIME) && options->flags.no_link) {
-        fputs("tinyscript: --runtime and --no-link both say what to link; give one\n", stderr);
+    if (given(options, CLI_OPTION_RUNTIME) && (given(options, CLI_OPTION_LINK) || options->flags.no_link)) {
+        fprintf(stderr, "tinyscript: --runtime and --%s both say what to link; give one\n", options->flags.no_link ? "no-link" : "link");
         return 0;
     }
     if (options->operand_count > 1 && options->spec->action == CLI_ACTION_BUILD && !out_directory(options)) {
@@ -2377,14 +2389,16 @@ static int run_action(command *options)
 }
 
 /* The runtime a wasm-host build links with: --runtime's full (the default) or core, built into the
- * tool, or its file. None with --no-link and for another target. *read is a file read, to free; 0
- * when the runtime is missing, which it reports. */
+ * tool, or its file; --link's file. None with --no-link, for compile without --link, and for another
+ * target. *read is a file read, to free; 0 when the runtime is missing, which it reports. */
 static int build_runtime(const command *options, ta_tinyscript_bytes *runtime, ta_tinyscript_bytes *read)
 {
     *runtime = *read = (ta_tinyscript_bytes){0};
-    const char *chosen = options->flags.runtime ? options->flags.runtime : "full";
-    if (options->flags.no_link || options->flags.target != TA_TINYSCRIPT_TARGET_WASM) return 1;
-    bool core = strcmp(chosen, "core") == 0, full = strcmp(chosen, "full") == 0;
+    const char *chosen = options->flags.link ? options->flags.link : options->flags.runtime ? options->flags.runtime : "full";
+    bool building = options->spec->action == CLI_ACTION_BUILD;
+    if (options->flags.no_link || options->flags.target != TA_TINYSCRIPT_TARGET_WASM || (!building && !options->flags.link))
+        return 1;
+    bool core = !options->flags.link && strcmp(chosen, "core") == 0, full = !options->flags.link && strcmp(chosen, "full") == 0;
     if (core || full) {
         *runtime = core ? runtime_core : runtime_full;
         if (runtime->length != 0) return 1;
@@ -2399,8 +2413,9 @@ static int build_runtime(const command *options, ta_tinyscript_bytes *runtime, t
     return 0;
 }
 
-/* build: an image written to a file, named after FILE, a directory included; a wasm-host module is
- * linked with the runtime --runtime chooses unless --no-link. */
+/* build and compile: an image written to a file. build names it after FILE, a directory included,
+ * and links a wasm-host module with the runtime --runtime chooses unless --no-link; compile names it
+ * after the entry and links only with --link. */
 static int build_one(command *options, ta_tinyscript_bytes runtime)
 {
     if (image_file(options->path)) return message("an image is built already; build takes a source");
@@ -2410,7 +2425,8 @@ static int build_one(command *options, ta_tinyscript_bytes runtime)
     if (image.data != NULL && runtime.data != NULL && !link_runtime(runtime, &image)) {
         result = message("cannot link the module with the runtime");
     } else if (image.data != NULL) {
-        char *stem = image_stem(options->path, is_directory(options->path));
+        char *stem = options->spec->action == CLI_ACTION_BUILD ? image_stem(options->path, is_directory(options->path)) :
+            image_stem(entry, false);
         char *path = output_path(options, stem);
         result = path != NULL ? write_image(image, path) : message("cannot construct output path");
         free(path);
@@ -2494,7 +2510,8 @@ int main(int count, char **arguments)
     } else {
         switch (options.spec->action) {
         case CLI_ACTION_RUN: code = run_action(&options); break;
-        case CLI_ACTION_BUILD: code = build_action(&options); break;
+        case CLI_ACTION_BUILD:
+        case CLI_ACTION_COMPILE: code = build_action(&options); break;
         case CLI_ACTION_CHECK: code = check_action(&options); break;
         case CLI_ACTION_INSPECT: code = inspect_action(&options); break;
         default: code = 1; break;

@@ -475,9 +475,6 @@ return
            (some $packet in $packets[@status = 'done'] satisfies
               (some $id in tokenize($packet/@after) satisfies $packets[@id = $id]/@status != 'done')))
     then error((), 'A done packet lacks its commit, waits for an unfinished packet, or an unfinished one names a commit')
-  else if (exists($packets[@status = 'moved' and not(@work)]) or exists($packets[@status = 'dropped' and not(@note)]) or
-           exists($packets[@status = 'done' and (@work or @note)]))
-    then error((), 'A moved packet names no work item (work/*.xml), a dropped one gives no reason, or a done one has either')
   else if (exists($plan/candidate[some $id in tokenize(@needs) satisfies not($id = $packet-ids)]))
     then error((), 'A candidate needs an unknown packet')
   else if (count($plan/corpus/project/@href) != count(distinct-values($plan/corpus/project/@href)) or

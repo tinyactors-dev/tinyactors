@@ -57,7 +57,7 @@ async function arrAsyncClose(record: unknown[]): Promise<undefined> {
     if (method === undefined || method === null) return undefined;
     requireCallable(method);
     const inner = await invokeCallback(iterator, method);
-    if (!isObject(inner)) type_error("Iterator result is not an object");
+    if (!iterIsObject(inner)) type_error("Iterator result is not an object");
     return undefined;
 }
 
@@ -99,7 +99,7 @@ export async function arrFromAsync(constructor: unknown, items: unknown, mapfn: 
             }
             let result = invokeCallback(record[0], record[1]);
             if (!sync) result = await result;
-            if (!isObject(result)) type_error("Iterator result is not an object");
+            if (!iterIsObject(result)) type_error("Iterator result is not an object");
             if ((result as any).done) {
                 made.length = k;
                 return made;
@@ -222,7 +222,7 @@ function arrClamp(relative: number, length: number): number {
 // ArrayCreate(length)'s RangeError, then the array, empty (its elements are defined after).
 function arrCreate(length: number): any {
     if (length > 4294967295) arr_range_error("Invalid array length");
-    return realm_array([]);
+    return p6r_realm_array([]);
 }
 
 // Set(O, "length", length, true): a Proxy's through Reflect.set, whose false is a TypeError.
@@ -415,7 +415,7 @@ export function arrLocales(callee: unknown, receiver: unknown, construct: unknow
     for (let k = 0; k < length; k++) {
         if (!(k in object)) continue;
         const tag = object[k];
-        if (typeof tag !== "string" && !isObject(tag)) type_error("Language ID should be string or object");
+        if (typeof tag !== "string" && !iterIsObject(tag)) type_error("Language ID should be string or object");
         defineResult(list, list.length, tag);
     }
     if (construct === true) return invokeCallback(undefined, arr_native("Reflect.construct"), callee, [list, options], receiver);
@@ -441,7 +441,7 @@ function arrSpeciesCreate(original: any, length: number): any {
     if (!arrIsArray(original)) return arrSpeciesDefault(length);
     let constructor = original.constructor;
     if (arr_other_realm_array(constructor)) constructor = undefined;
-    if (isObject(constructor)) {
+    if (iterIsObject(constructor)) {
         constructor = constructor[arr_symbol(-9) as symbol];
         if (constructor === null) constructor = undefined;
     }
@@ -491,7 +491,7 @@ export function arrSpecies(method: unknown, receiver: unknown, args: unknown): u
         for (let i = -1; i < count; i++) {
             const item = i < 0 ? object : (list[i] as any);
             let spread = false;
-            if (isObject(item)) {
+            if (iterIsObject(item)) {
                 const flag = item[arr_symbol(-3) as symbol];
                 spread = flag !== undefined ? !!flag : arrIsArray(item);
             }

@@ -1,5 +1,4 @@
 #include "internal.h"
-#include "instructions.inc"
 
 /* Out of the bump path: an arena without overflow blocks has no more room. Overflow blocks align
  * to 8, the most a heap allocation asks for. */
@@ -21,110 +20,6 @@ bool ta_heap_room_grow(ta_arena *arena, ta_buffer *room)
 void ta_heap_room_keep(ta_arena *arena, const ta_buffer *room)
 {
     if (room->data == arena->data + arena->used) arena->used += room->length;
-}
-
-/* Source text is UTF-8. JavaScript strings are sequences of UTF-16 code
- * units and may contain an unpaired surrogate, including in strict mode. */
-bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)
-{
-    uint8_t first = text.data[(*position)++];
-    if (first < 0x80) {
-        *point = first;
-        return true;
-    }
-    if (first < 0xc2 || first > 0xf4) return false;
-    size_t count = first < 0xe0 ? 1u : first < 0xf0 ? 2u : 3u;
-    if (count > text.length - *position) return false;
-    uint32_t value = first & (0x3fu >> count);
-    for (size_t i = 0; i < count; ++i) {
-        uint8_t next = text.data[(*position)++];
-        if ((next & 0xc0) != 0x80) return false;
-        value = (value << 6) | (next & 0x3fu);
-    }
-    static const uint32_t minimum[] = {0, 0x80, 0x800, 0x10000};
-    if (value < minimum[count] || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return false;
-    *point = value;
-    return true;
-}
-
-bool ta_valid_utf8(ta_bytes text)
-{
-    for (size_t offset = 0; offset < text.length;) {
-        uint32_t point;
-        if (!ta_source_point(text, &offset, &point)) return false;
-    }
-    return true;
-}
-
-uint8_t ta_byte(ta_input *input)
-{
-    if (input->position >= input->bytes.length) {
-        input->failed = true;
-        return 0;
-    }
-    return input->bytes.data[input->position++];
-}
-
-ta_bytes ta_slice(ta_input *input, size_t count)
-{
-    if (input->failed || count > input->bytes.length - input->position) {
-        input->failed = true;
-        return (ta_bytes){0};
-    }
-    ta_bytes result = {input->bytes.data + input->position, count};
-    input->position += count;
-    return result;
-}
-
-uint64_t ta_leb_unsigned(ta_input *input, uint32_t bits)
-{
-    uint64_t value = 0;
-    for (uint32_t shift = 0; shift < bits; shift += 7) {
-        uint8_t byte = ta_byte(input);
-        uint32_t left = bits - shift;
-        if (input->failed || (left < 7 && (byte & 127) >> left)) break;
-        value |= (uint64_t)(byte & 127) << shift;
-        if (!(byte & 128)) return value;
-    }
-    input->failed = true;
-    return 0;
-}
-
-int64_t ta_leb_signed(ta_input *input, uint32_t bits)
-{
-    uint64_t value = 0;
-    for (uint32_t shift = 0; shift < bits; shift += 7) {
-        uint8_t byte = ta_byte(input);
-        uint32_t left = bits - shift;
-        /* The last byte's sign bit and the bits above it are all alike. */
-        uint32_t sign = left < 7 ? 127u & ~((1u << (left - 1)) - 1u) : 0;
-        if (input->failed || ((byte & sign) != 0 && (byte & sign) != sign)) break;
-        value |= (uint64_t)(byte & 127) << shift;
-        if (!(byte & 128)) {
-            if (shift + 7 < 64 && (byte & 64)) value |= UINT64_MAX << (shift + 7);
-            return (int64_t)value;
-        }
-    }
-    input->failed = true;
-    return 0;
-}
-
-uint32_t ta_unsigned(ta_input *input)
-{
-    return (uint32_t)ta_leb_unsigned(input, 32);
-}
-
-void ta_skip_number(ta_input *input)
-{
-    while (!input->failed && (ta_byte(input) & 128)) {}
-}
-
-ta_bytes ta_read_name(ta_input *input)
-{
-    uint32_t length = ta_unsigned(input);
-    ta_bytes name = ta_slice(input, length);
-    if (!ta_valid_utf8(name)) input->failed = true;
-    return name;
 }
 
 void ta_copy_long(void *destination, const void *source, size_t length)
@@ -212,13 +107,16 @@ bool ta_equal_units(ta_bytes left, ta_bytes right)
     return true;
 }
 
+uint8_t ta_counting_mark[1];
+
 void ta_write(ta_writer *writer, ta_bytes bytes)
 {
     ta_buffer *output = writer->output;
     if (writer->failed || bytes.length > output->capacity - output->length) {
         writer->failed = true;
-        /* The count's capacity follows it, so nothing copies into its buffer. */
-        if (writer->counting) {
+        /* A counting buffer counts what does not fit, and its capacity follows, so no writer copies
+         * into it. */
+        if (output->data == ta_counting_mark) {
             output->length = bytes.length > SIZE_MAX - output->length ? SIZE_MAX : output->length + bytes.length;
             output->capacity = output->length;
         }
@@ -226,14 +124,6 @@ void ta_write(ta_writer *writer, ta_bytes bytes)
     }
     ta_copy(writer->output->data + writer->output->length, bytes.data, bytes.length);
     writer->output->length += bytes.length;
-}
-
-bool ta_buffer_put(ta_buffer *output, ta_bytes bytes)
-{
-    bool fits = output->length <= output->capacity && bytes.length <= output->capacity - output->length;
-    if (fits && bytes.length) ta_copy(output->data + output->length, bytes.data, bytes.length);
-    output->length += bytes.length;
-    return fits;
 }
 
 void ta_write_byte(ta_writer *writer, uint8_t value)
@@ -315,83 +205,4 @@ void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
 void ta_arena_trim(ta_arena *arena, const void *end, size_t bytes)
 {
     if ((const uint8_t *)end == arena->data + arena->used) arena->used -= bytes;
-}
-
-/* What the bytecode emitter and the image loader both hold an instruction to: the operators a
- * compare or an integer instruction carries in c, and the fused instruction that stands for an
- * intrinsic (0: none). */
-bool ta_bc_is_i32_arith(uint8_t opcode)
-{
-    return opcode == TA_OP_I32_ADD || opcode == TA_OP_I32_SUB || opcode == TA_OP_I32_MUL ||
-           opcode == TA_OP_I32_AND || opcode == TA_OP_I32_OR || opcode == TA_OP_I32_XOR ||
-           opcode == TA_OP_I32_SHL || opcode == TA_OP_I32_SHR_S || opcode == TA_OP_I32_SHR_U;
-}
-
-bool ta_bc_is_i32_cmp(uint8_t opcode)
-{
-    return opcode == TA_OP_I32_EQ || opcode == TA_OP_I32_NE || opcode == TA_OP_I32_LT_S ||
-           opcode == TA_OP_I32_GT_S || opcode == TA_OP_I32_LE_S || opcode == TA_OP_I32_GE_S;
-}
-
-bool ta_bc_is_f64_cmp(uint8_t opcode)
-{
-    return opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE;
-}
-
-uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
-{
-    if (intrinsic >= TA_ALL_INTRINSICS && intrinsic < TA_ALL_INTRINSICS + TA_LITERAL_FIELDS)
-        return TA_BC_SHAPE_LITERAL;
-    switch (intrinsic) {
-        case TA_INTRINSIC_VALUE_NUMBER: return TA_BC_VALUE_NUMBER;
-        case TA_INTRINSIC_NUMBER_INT32: return TA_BC_NUMBER_INT32;
-        case TA_INTRINSIC_VALUE_ADD: return TA_BC_VALUE_ADD;
-        case TA_INTRINSIC_VALUE_ARITHMETIC: return TA_BC_VALUE_ARITH;
-        case TA_INTRINSIC_VALUE_RELATIONAL: return TA_BC_VALUE_REL;
-        case TA_INTRINSIC_VALUE_EQUAL: return TA_BC_VALUE_EQUAL;
-        case TA_INTRINSIC_VALUE_TRUTH: return TA_BC_VALUE_TRUTH;
-        case TA_INTRINSIC_VALUE_READ_FIELD: return TA_BC_VALUE_READ_FIELD;
-        case TA_INTRINSIC_OBJECT_READ_FIELD: return TA_BC_OBJECT_READ_FIELD;
-        case TA_INTRINSIC_SHAPE_READ: return TA_BC_SHAPE_READ;
-        case TA_INTRINSIC_SHAPE_WRITE: return TA_BC_SHAPE_WRITE;
-        case TA_INTRINSIC_CELL_READ: return TA_BC_CELL_READ;
-        case TA_INTRINSIC_CELL_WRITE: return TA_BC_CELL_WRITE;
-        case TA_INTRINSIC_CLOSURE_CELL: return TA_BC_CLOSURE_CELL;
-        case TA_INTRINSIC_READ_INTRINSIC_BINDING: return TA_BC_INTRINSIC_BINDING;
-        case TA_INTRINSIC_STATIC_ORIGINAL: return TA_BC_STATIC_ORIGINAL;
-        case TA_INTRINSIC_GLOBAL_OBJECT: return TA_BC_GLOBAL_OBJECT;
-        case TA_INTRINSIC_REQUIRE_OBJECT: return TA_BC_REQUIRE_OBJECT;
-        case TA_INTRINSIC_RESUME_KIND: return TA_BC_RESUME_KIND;
-        case TA_INTRINSIC_DISPATCH_SLOT: return TA_BC_DISPATCH_SLOT;
-        case TA_INTRINSIC_NUMBER_CASE_INDEX: return TA_BC_CASE_INDEX;
-        case TA_INTRINSIC_MODULE_INITIALIZED: return TA_BC_MODULE_INITIALIZED;
-        case TA_INTRINSIC_PROPERTY_READ: return TA_BC_PROPERTY_READ;
-        case TA_INTRINSIC_PROPERTY_WRITE: return TA_BC_PROPERTY_WRITE;
-        case TA_INTRINSIC_PROPERTY_HAS: return TA_BC_PROPERTY_HAS;
-        case TA_INTRINSIC_NUMBER_REMAINDER: return TA_BC_REMAINDER;
-        case TA_INTRINSIC_CALL_UNARY: return TA_BC_CALL_UNARY;
-        case TA_INTRINSIC_VALUE_DEFAULT: return TA_BC_DEFAULT;
-        case TA_INTRINSIC_VALUE_NUMERIC_PLUS:
-        case TA_INTRINSIC_VALUE_TO_NUMBER: return TA_BC_TO_NUMBER;
-        case TA_INTRINSIC_MAP_GET: return TA_BC_MAP_GET;
-        case TA_INTRINSIC_MAP_HAS: return TA_BC_MAP_HAS;
-        case TA_INTRINSIC_ITER_STEP: return TA_BC_ITER_STEP;
-        case TA_INTRINSIC_ARRAY_NEW: return TA_BC_ARRAY_NEW;
-        case TA_INTRINSIC_ARRAY_APPEND: return TA_BC_ARRAY_APPEND;
-        case TA_INTRINSIC_ARRAY_READ: return TA_BC_ARRAY_READ;
-        case TA_INTRINSIC_ARRAY_LENGTH: return TA_BC_ARRAY_LENGTH;
-        case TA_INTRINSIC_ARRAY_WRITE: return TA_BC_ARRAY_WRITE;
-        case TA_INTRINSIC_SHAPE_LITERAL: return TA_BC_SHAPE_LITERAL;
-        case TA_INTRINSIC_OBJECT_LITERAL: return TA_BC_OBJECT_LITERAL;
-        case TA_INTRINSIC_STRING_EQUAL: return TA_BC_STRING_EQUAL;
-        case TA_INTRINSIC_VALUE_TYPEOF: return TA_BC_VALUE_TYPEOF;
-        case TA_INTRINSIC_INSTANCE_METHOD: return TA_BC_INSTANCE_METHOD;
-        case TA_INTRINSIC_ORDINARY_INSTANCE: return TA_BC_ORDINARY_INSTANCE;
-        case TA_INTRINSIC_CELL_NEW: return TA_BC_CELL_NEW;
-        case TA_INTRINSIC_CELL_INIT: return TA_BC_CELL_INIT;
-        case TA_INTRINSIC_CLOSURE_NEW: return TA_BC_CLOSURE_NEW;
-        case TA_INTRINSIC_CLOSURE_CAPTURE: return TA_BC_CLOSURE_CAPTURE;
-        case TA_INTRINSIC_OBJECT_DEFINE: return TA_BC_OBJECT_DEFINE;
-        default: return 0;
-    }
 }

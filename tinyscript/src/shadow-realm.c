@@ -2,7 +2,7 @@
  * brand TA_BRAND_SHADOW_REALM whose primitive is the index of a guest realm of its own (realm.c).
  * evaluate, importValue and a WrappedFunction's call are builtins/shadow-realm.ts (d-bc-builtins),
  * entered from here once the receiver is checked; this file keeps their leaf operations
- * (ta_shadow_realm_intrinsic): evaluate compiles its source as eval code in that realm
+ * (ta_shadow_realm_operation): evaluate compiles its source as eval code in that realm
  * (ta_guest_realm_eval), and importValue compiles a module text the image keeps as an instance of
  * the realm's own. A WrappedFunction is a built-in closure over WRAPPED_FUNCTION_CALL whose state is
  * the array [target, realm]; its [[Realm]] is the realm the array names (ta_wrapped_function_realm). */
@@ -28,7 +28,7 @@ uint32_t ta_wrapped_function_realm(const ta_tinyscript_executor *state, ta_binar
     return (uint32_t)((ta_binary64){.bits = ta_array_slots(array)[TA_WRAPPED_REALM]}).number;
 }
 
-bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     ta_binary64 prototype;
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -44,7 +44,7 @@ bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_native_ca
 
 /* evaluate and importValue run on the driver (ta_shadow_realm_start); a call reaches here only
  * without it. */
-bool ta_shadow_realm_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_shadow_realm_method(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     uint32_t realm;
     if (!ta_shadow_realm_of(state, call->receiver, &realm))

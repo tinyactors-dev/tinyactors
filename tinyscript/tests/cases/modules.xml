@@ -1,8 +1,8 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="modules">
   <case id="module-effects-compiled">
     <description>A module graph's effects run in order in a compiled image.</description>
-    <command args="build --out build/ tests/module-effects"/>
-    <command args="build/module-effects.tsb"><stdout>
+    <command args="compile --out build/ tests/module-effects"/>
+    <command args="run build/index.tsb"><stdout>
 queue ready
 reconnect
 2
@@ -11,13 +11,13 @@ reconnect
   <case id="quiet-module">
     <description>A module with no main and no output prints nothing.</description>
     <file name="quiet.js">const a = 1;</file>
-    <command args="quiet.js"><stdout/></command>
+    <command args="run quiet.js"><stdout/></command>
   </case>
   <case id="rejected-module">
     <description>A module body that throws fails the run before main, printing nothing.</description>
     <file name="rejected.js">throw new RangeError("startup");
 export function main(){ console.log(17); }</file>
-    <command args="rejected.js">
+    <command args="run rejected.js">
       <exit>failure</exit>
       <stdout exact="true"/>
       <contains stream="stderr">uncaught exception</contains>
@@ -25,7 +25,7 @@ export function main(){ console.log(17); }</file>
   </case>
   <case id="top-level-await-source">
     <description>Top-level await (p2-async): the start runs the jobs, then a fulfilled body goes on (d-tla-settle); from source.</description>
-    <command args="tests/top-level-await"><stdout>
+    <command args="run tests/top-level-await"><stdout>
 rates loaded
 orders 420 840
 2
@@ -33,8 +33,8 @@ orders 420 840
   </case>
   <case id="top-level-await-compiled">
     <description>Top-level await (p2-async): the start runs the jobs, then a fulfilled body goes on (d-tla-settle); from a compiled image.</description>
-    <command args="build --out build/ tests/top-level-await"/>
-    <command args="build/top-level-await.tsb"><stdout>
+    <command args="compile --out build/ tests/top-level-await"/>
+    <command args="run build/index.tsb"><stdout>
 rates loaded
 orders 420 840
 2
@@ -42,21 +42,21 @@ orders 420 840
   </case>
   <case id="top-level-await-declined">
     <description>A rejected top-level await throws its reason (d-tla-settle).</description>
-    <command args="tests/top-level-await/declined.js">
+    <command args="run tests/top-level-await/declined.js">
       <exit>failure</exit>
       <matches stream="stderr" pattern="\Atinyscript: uncaught exception: RangeError: payment declined$"/>
     </command>
   </case>
   <case id="top-level-await-stalled">
     <description>A top-level await still waiting when the jobs run out throws (d-tla-settle).</description>
-    <command args="tests/top-level-await/stalled.js">
+    <command args="run tests/top-level-await/stalled.js">
       <exit>failure</exit>
       <matches stream="stderr" pattern="\Atinyscript: uncaught exception: Error: top-level await did not settle$"/>
     </command>
   </case>
   <case id="top-level-await-order">
     <description>Modules with top-level await run their bodies and jobs in order.</description>
-    <command args="tests/top-level-await-order"><stdout>
+    <command args="run tests/top-level-await-order"><stdout>
 rates loaded
 rates job
 prices start
@@ -68,24 +68,24 @@ index job
   </case>
   <case id="b-await-names">
     <description>await as a name compiles with no promise operation.</description>
-    <command args="build --no-link --target wasm --out build/ tests/await-names.js"/>
-    <command args="inspect build/await-names.wasm"><contains absent="true">promise_operation</contains></command>
+    <command args="compile --target wasm --out build/ tests/await-names.js"/>
+    <command args="disassemble build/await-names.wasm"><contains absent="true">promise_operation</contains></command>
   </case>
   <case id="module-bindings-compiled">
     <description>A module's live bindings, compiled.</description>
-    <command args="build --out build/ tests/module-bindings/index.js"/>
-    <command args="build/index.tsb"><stdout>0</stdout></command>
+    <command args="compile --out build/ tests/module-bindings/index.js"/>
+    <command args="run build/index.tsb"><stdout>0</stdout></command>
   </case>
   <case id="module-types">
     <description>Type-only imports and exports erase across modules.</description>
-    <command args="tests/module-types"><stdout>
+    <command args="run tests/module-types"><stdout>
 orders A-7
 0
 </stdout></command>
   </case>
   <case id="module-namespace-prototype">
     <description>A module namespace object as a prototype answers a read from its exports.</description>
-    <command args="tests/module-namespace-refusal"><stdout>120</stdout></command>
+    <command args="run tests/module-namespace-refusal"><stdout>120</stdout></command>
   </case>
   <case id="default-name">
     <description>An anonymous function or class exported by default is named "default", inside parentheses too; a comma sequence names nothing.</description>
@@ -93,17 +93,17 @@ orders A-7
     <file name="default-name/order.js">export default (function () { return 1; });</file>
     <file name="default-name/refund.js">export default ( /* refund */ class {} );</file>
     <file name="default-name/total.js">export default (0, function () {});</file>
-    <command args="default-name/main.js"><stdout>default default ""</stdout></command>
+    <command args="run default-name/main.js"><stdout>default default ""</stdout></command>
   </case>
   <case id="await-using-top">
     <description>await using at a module's top runs (tests/using-module.js).</description>
     <file name="await-using.js">await using session = null; export function main() { return session === null; }</file>
-    <command args="await-using.js"><stdout>true</stdout></command>
+    <command args="run await-using.js"><stdout>true</stdout></command>
   </case>
   <case id="using-name">
     <description>using is still a name.</description>
     <file name="using-name.js">let using = 4; console.log(using);</file>
-    <command args="using-name.js"><stdout>4</stdout></command>
+    <command args="run using-name.js"><stdout>4</stdout></command>
   </case>
   <case id="module-graph">
     <description>A directory runs from its index through relative .ts imports; 260 unrelated files beside them are never read.</description>
@@ -111,8 +111,8 @@ orders A-7
     <file name="graph/policy/retry.ts">import { base } from "./base.ts"; export function delay(): number { return base() * 3; }</file>
     <file name="graph/policy/base.ts">export function base(): number { return 4; }</file>
     <files name="graph/unrelated-{i}.js" count="260">export class FutureSyntax { #field = 1; }</files>
-    <command args="graph"><stdout>12</stdout></command>
-    <command args="graph/index.js"><stdout>12</stdout></command>
+    <command args="run graph"><stdout>12</stdout></command>
+    <command args="run graph/index.js"><stdout>12</stdout></command>
   </case>
   <case id="module-graph-missing-import">
     <description>An import of a source that is not there is refused at the specifier, with the path it tried.</description>
@@ -120,7 +120,7 @@ orders A-7
     <file name="graph/policy/retry.ts">import { base } from "./base.ts"; export function delay(): number { return base() * 3; }</file>
     <file name="graph/policy/unused.ts">export function base(): number { return 4; }</file>
     <files name="graph/unrelated-{i}.js" count="260">export class FutureSyntax { #field = 1; }</files>
-    <command args="graph"><exit>failure</exit><matches stream="output" pattern="^tinyscript: policy/retry.ts:1:22: could not read imported source policy/base.ts$"/></command>
+    <command args="run graph"><exit>failure</exit><matches stream="output" pattern="^tinyscript: policy/retry.ts:1:22: could not read imported source policy/base.ts$"/></command>
   </case>
   <case id="module-namespace-object">
     <description>A module's namespace object (import * as), and a module function used as an object.</description>
@@ -134,7 +134,7 @@ function f(v) { return f.helper(v); }
 f.helper = function (v) { return v + ns.a + ns.b(); };
 console.log(f(1), Object.keys(ns).join(), f.name);
     </file>
-    <command args="namespace/index.js"><stdout>4 a,b f</stdout></command>
+    <command args="run namespace/index.js"><stdout>4 a,b f</stdout></command>
   </case>
   <case id="module-nested-export">
     <description>An export below a module's top level is an early error.</description>
@@ -143,7 +143,7 @@ export function main() {
   { export const x = 1; }
 }
     </file>
-    <command args="nested-export.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: nested-export.js:2:5: syntax error: "/></command>
+    <command args="run nested-export.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: nested-export.js:2:5: syntax error: "/></command>
   </case>
   <case id="module-json-and-star-as">
     <description>A JSON module (with { type: "json" }), export * as a name, and an export from a module with attributes (empty ones included) in a module that runs statements.</description>
@@ -160,13 +160,13 @@ export { default as raw } from "./order.json" with { type: "json" };
 import { lib, b, raw } from "./json.js";
 console.log(order.total + lib.a, order.items[0], b(), raw.total);
     </file>
-    <command args="namespace/json.js"><stdout>42 a"b 2 41</stdout></command>
+    <command args="run namespace/json.js"><stdout>42 a"b 2 41</stdout></command>
   </case>
   <case id="module-bad-json">
     <description>A JSON module that is not JSON is a syntax error at its specifier.</description>
     <file name="namespace/bad.json">{total: 1}</file>
     <file name="namespace/bad-json.js">import bad from "./bad.json" with { type: "json" };</file>
-    <command args="namespace/bad-json.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: bad-json.js:1:17: syntax error: "/></command>
+    <command args="run namespace/bad-json.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: bad-json.js:1:17: syntax error: "/></command>
   </case>
   <case id="module-missing-export">
     <description>An import of a missing export is a SyntaxError at its name.</description>
@@ -175,7 +175,7 @@ export const a = 1;
 export function b() { return 2; }
     </file>
     <file name="namespace/missing.js">import { missing } from "./lib.js";</file>
-    <command args="namespace/missing.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: missing.js:1:10: syntax error: import does not name an exported binding$"/></command>
+    <command args="run namespace/missing.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: missing.js:1:10: syntax error: import does not name an exported binding$"/></command>
   </case>
   <case id="dynamic-import-order">
     <description>import(): the module is evaluated when the import() runs, in a job, its dependencies first and once; an evaluation that threw rejects again with its error; export default of a name, and a default anonymous function named default. A Script prints the same.</description>
@@ -211,7 +211,7 @@ first.then((invoice) =&gt; import("./invoice.js").then((again) =&gt; {
   return import("./refund.js");
 }).catch((error) =&gt; console.log("again", error.message));
     </file>
-    <command args="dynamic/index.js"><stdout>
+    <command args="run dynamic/index.js"><stdout>
 start
 end
 ledger
@@ -222,7 +222,7 @@ refund
 refund declined
 again refund declined
 </stdout></command>
-    <command args="--script dynamic/index.js"><stdout>
+    <command args="run --script dynamic/index.js"><stdout>
 start
 end
 ledger
@@ -248,7 +248,7 @@ Promise.all([rejected(3), rejected({ with: 1 }), rejected({ with: { region: 1 } 
   import("./settings.json", { with: { type: "json" } }).then((settings) =&gt; settings.default.currency)])
   .then((results) =&gt; console.log(results.join()));
     </file>
-    <command args="dynamic/options.js"><stdout>TypeError,TypeError,TypeError,TypeError,EUR</stdout></command>
+    <command args="run dynamic/options.js"><stdout>TypeError,TypeError,TypeError,TypeError,EUR</stdout></command>
   </case>
   <case id="import-assignment">
     <description>An assignment to an import evaluates its value, then throws a TypeError.</description>
@@ -266,7 +266,7 @@ try { ledger = null; } catch (error) { log.push(error.name); }
 try { entries += { valueOf() { log.push("valueOf"); return 1; } }; } catch (error) { log.push(error.name); }
 console.log(log.join(), entries);
     </file>
-    <command args="dynamic/assign.js"><stdout>
+    <command args="run dynamic/assign.js"><stdout>
 ledger
 value,TypeError,TypeError,valueOf,TypeError 0
 </stdout></command>
@@ -274,12 +274,12 @@ value,TypeError,TypeError,valueOf,TypeError 0
   <case id="module-misplaced-new-target">
     <description>new.target at a module's top level is an early error.</description>
     <file name="dynamic/misplaced.js">new.target;</file>
-    <command args="dynamic/misplaced.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: misplaced.js:1:[0-9]*: syntax error: "/></command>
+    <command args="run dynamic/misplaced.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: misplaced.js:1:[0-9]*: syntax error: "/></command>
   </case>
   <case id="module-misplaced-super">
     <description>super at a module's top level is an early error.</description>
     <file name="dynamic/misplaced.js">const f = () =&gt; super.total;</file>
-    <command args="dynamic/misplaced.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: misplaced.js:1:[0-9]*: syntax error: "/></command>
+    <command args="run dynamic/misplaced.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: misplaced.js:1:[0-9]*: syntax error: "/></command>
   </case>
   <case id="dynamic-import-missing-module">
     <description>An import() of a module the program does not have rejects when it runs, and leaves later import()s of other modules working.</description>
@@ -288,7 +288,7 @@ value,TypeError,TypeError,valueOf,TypeError 0
 import("./archive.js").then(() =&gt; "fulfilled", (error) =&gt; error.name)
   .then((outcome) =&gt; import("./settings.json", { with: { type: "json" } }).then((s) =&gt; console.log(outcome, s.default.currency)));
     </file>
-    <command args="dynamic/missing.js"><stdout>TypeError EUR</stdout></command>
+    <command args="run dynamic/missing.js"><stdout>TypeError EUR</stdout></command>
   </case>
   <case id="module-parent-specifier">
     <description>A specifier that steps up with ../ from its importer's folder.</description>
@@ -305,7 +305,7 @@ export const charge = () =&gt; post();
 import { charge } from "./billing/charge.js";
 console.log(charge());
     </file>
-    <command args="dynamic/climb.js"><stdout>
+    <command args="run dynamic/climb.js"><stdout>
 ledger
 1
 </stdout></command>
@@ -318,7 +318,7 @@ export let entries = 0;
 export function post() { return ++entries; }
     </file>
     <file name="dynamic/billing/above.js">import { post } from "../ledger.js";</file>
-    <command args="dynamic/billing/above.js"><exit>failure</exit></command>
+    <command args="run dynamic/billing/above.js"><exit>failure</exit></command>
   </case>
   <case id="dynamic-import-link-error">
     <description>An import() of a module that does not link rejects with a SyntaxError and evaluates nothing of it; later import()s still run.</description>
@@ -337,7 +337,7 @@ export const amount = () =&gt; missing;
 import("./refund-link.js").then(() =&gt; "fulfilled", (error) =&gt; error.name)
   .then((outcome) =&gt; import("./settings.json", { with: { type: "json" } }).then((s) =&gt; console.log(outcome, s.default.currency)));
     </file>
-    <command args="dynamic/link.js"><stdout>SyntaxError EUR</stdout></command>
+    <command args="run dynamic/link.js"><stdout>SyntaxError EUR</stdout></command>
   </case>
   <case id="json-module-nested">
     <description>A JSON module nested deeper than any fixed stack (300 arrays) is read whole.</description>
@@ -348,7 +348,7 @@ let depth = 0, value = nested;
 while (Array.isArray(value)) { value = value[0]; depth++; }
 console.log(depth, value);
     </file>
-    <command args="dynamic/nested.js"><stdout>300 1</stdout></command>
+    <command args="run dynamic/nested.js"><stdout>300 1</stdout></command>
   </case>
   <case id="reexport-chains">
     <description>Re-exports followed through any number of modules: a chain of 150, and 100 export * lists.</description>
@@ -362,7 +362,7 @@ import { rate } from "./m150.js";
 import { tax99, tax1 } from "./star.js";
 console.log(rate, tax99, tax1);
     </file>
-    <command args="chain/main.js"><stdout>7 99 1</stdout></command>
+    <command args="run chain/main.js"><stdout>7 99 1</stdout></command>
   </case>
   <case id="export-list-many-names">
     <description>An export list names as many bindings as it has, as a bundle's does (hundreds): each is exported, through a namespace object and a named import, and re-exported by name.</description>
@@ -674,17 +674,17 @@ import { price7, last } from "./prices.js";
 export function main() {
   return [Object.keys(catalog).length, price150, price7, last, catalog.price42];
 }</file>
-    <command args="many-exports/main.js"><stdout>[300,150,7,299,42]</stdout></command>
+    <command args="run many-exports/main.js"><stdout>[300,150,7,299,42]</stdout></command>
   </case>
   <case id="dynamic-import-empty-specifier">
     <description>import('') names no module: it rejects when it runs, as a host's loader does.</description>
     <file name="dynamic/empty-specifier.js">import("").then(() =&gt; console.log("loaded"), (error) =&gt; console.log(error.name));</file>
-    <command args="dynamic/empty-specifier.js"><stdout>TypeError</stdout></command>
+    <command args="run dynamic/empty-specifier.js"><stdout>TypeError</stdout></command>
   </case>
   <case id="new-import-call">
     <description>new import(x) is a SyntaxError.</description>
     <file name="dynamic/new-import.js">const make = () =&gt; new import("./ledger.js");</file>
-    <command args="dynamic/new-import.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: new-import.js:1:24: syntax error: new cannot take an import\(\) call$"/></command>
+    <command args="run dynamic/new-import.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: new-import.js:1:24: syntax error: new cannot take an import\(\) call$"/></command>
   </case>
   <case id="escaped-export-name">
     <description>An export name with \u escapes is the name it spells.</description>
@@ -697,7 +697,7 @@ import * as ns from "./escaped.js";
 import { μ } from "./escaped.js";
 console.log(μ, Object.keys(ns).join(","));
     </file>
-    <command args="chain/unescaped.js"><stdout>5 rate,μ</stdout></command>
+    <command args="run chain/unescaped.js"><stdout>5 rate,μ</stdout></command>
   </case>
   <case id="export-name-string-escapes">
     <description>A string ModuleExportName's escapes are decoded (\u0020, \u{1F319}, a surrogate pair) and name the same export however it is spelled; one with a lone surrogate, and a string local name in an export without from, are early SyntaxErrors.</description>
@@ -710,8 +710,8 @@ export function main() { return [t, m, Object.keys(ns)]; }</file>
 export { refund as "\uD83C" };</file>
     <file name="export-strings/local.js">function refund() {}
 export { "refund" as "credit" };</file>
-    <command args="export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
-    <command args="--target wasm export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
+    <command args="run export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
+    <command args="run --target wasm export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
     <command args="check export-strings/lone.js"><exit>failure</exit><contains stream="stderr">not well-formed Unicode</contains></command>
     <command args="check export-strings/local.js"><exit>failure</exit><contains stream="stderr">names no local binding</contains></command>
   </case>
@@ -732,8 +732,8 @@ export default (function () { return 1; });</file>
 import { early as lines } from "./lines.js";
 import { seen } from "./late.js";
 export function main() { return [fee, lines, seen]; }</file>
-    <command args="default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
-    <command args="--target wasm default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
+    <command args="run default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
+    <command args="run --target wasm default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
   </case>
   <case id="module-function-rebound">
     <description>A module function whose name is written is a mutable binding, set before any module runs: an importer in a cycle calls it before its module's top level has run (Node's output).</description>
@@ -759,7 +759,7 @@ let count = 0;
 function counter() { count++; counter = () =&gt; "replaced"; return count; }
 console.log(early, typeof fn, fn(), fn, ns.default, counter(), counter());
     </file>
-    <command args="rebound/main.js"><stdout>charged early function 1 2 2 1 replaced</stdout></command>
+    <command args="run rebound/main.js"><stdout>charged early function 1 2 2 1 replaced</stdout></command>
   </case>
   <case id="package-imports">
     <description># specifiers through package.json's imports field (conditions matched as import, then default; a pattern's *); the root is the nearest package.json's folder.</description>
@@ -774,7 +774,7 @@ import development from "#is-development";
 import { rate } from "#taxes/vat";
 console.log(development, rate);
     </file>
-    <command args="package/src/checkout/total.js"><stdout>false 0.2</stdout></command>
+    <command args="run package/src/checkout/total.js"><stdout>false 0.2</stdout></command>
   </case>
   <case id="global-module-from-working-directory">
     <description>--global's FILE is a path from the working directory, whatever package.json is above the entry, never one below the entry's package folder: host-262.js is the working directory's, shop/host-262.js the package's.</description>
@@ -782,8 +782,8 @@ console.log(development, rate);
     <file name="shop/host-262.js">export function host262() { return { name: "the package's" }; }</file>
     <file name="shop/checkout.js">console.log($host262.name);</file>
     <file name="host-262.js">export function host262() { return { name: "the working directory's" }; }</file>
-    <command args="--script --global $host262=host-262.js#host262 shop/checkout.js"><stdout>the working directory's</stdout></command>
-    <command args="--script --global $host262=shop/host-262.js#host262 shop/checkout.js"><stdout>the package's</stdout></command>
+    <command args="run --script --global $host262=host-262.js#host262 shop/checkout.js"><stdout>the working directory's</stdout></command>
+    <command args="run --script --global $host262=shop/host-262.js#host262 shop/checkout.js"><stdout>the package's</stdout></command>
   </case>
   <case id="package-imports-bare-target">
     <description>An imports entry that maps to a bare package name is outside the supported profile.</description>
@@ -792,7 +792,7 @@ console.log(development, rate);
  "#taxes/*": "./src/taxes/*.js", "#vendor": "lodash"}}
     </file>
     <file name="package/src/checkout/vendor.js">import vendor from "#vendor";</file>
-    <command args="package/src/checkout/vendor.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/checkout/vendor.js:1:20: outside the supported profile: "/></command>
+    <command args="run package/src/checkout/vendor.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/checkout/vendor.js:1:20: outside the supported profile: "/></command>
   </case>
   <case id="bare-specifiers">
     <description>Bare specifiers as Node's ES module resolution reads them: node_modules in the importer's folder or above; exports with conditions and * patterns, else main; a package imports itself by its own name; an unexported subpath rejects an import().</description>
@@ -819,7 +819,7 @@ import { storeName } from "store";
 console.log(charge(12), name, balance, storeName);
 import("@payments/card/hidden").then(() =&gt; "fulfilled", (error) =&gt; error.name).then((outcome) =&gt; console.log(outcome));
     </file>
-    <command args="store/src/orders/checkout.js"><stdout>
+    <command args="run store/src/orders/checkout.js"><stdout>
 posted 12 visa 0 store
 TypeError
 </stdout></command>
@@ -833,25 +833,25 @@ TypeError
     </file>
     <file name="store/node_modules/@payments/card/dist/hidden.js">export const hidden = 1;</file>
     <file name="store/src/orders/hidden.js">import { hidden } from "@payments/card/hidden";</file>
-    <command args="store/src/orders/hidden.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/hidden.js:1:24: outside the supported profile: the package's exports field maps no target"/></command>
+    <command args="run store/src/orders/hidden.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/hidden.js:1:24: outside the supported profile: the package's exports field maps no target"/></command>
   </case>
   <case id="node-specifier">
     <description>A node: specifier is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>
     <file name="store/src/orders/node.js">import { readFile } from "node:fs";</file>
-    <command args="store/src/orders/node.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/node.js:1:26: outside the supported profile: a node: or URL specifier"/></command>
+    <command args="run store/src/orders/node.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/node.js:1:26: outside the supported profile: a node: or URL specifier"/></command>
   </case>
   <case id="node-builtin-module">
     <description>A Node built-in module is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>
     <file name="store/src/orders/builtin.js">import { join } from "path";</file>
-    <command args="store/src/orders/builtin.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/builtin.js:1:22: outside the supported profile: a Node built-in module"/></command>
+    <command args="run store/src/orders/builtin.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/builtin.js:1:22: outside the supported profile: a Node built-in module"/></command>
   </case>
   <case id="node-specifier-dynamic">
     <description>An import() of a node: specifier rejects with a TypeError.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>
     <file name="store/src/orders/crypto.js">import("node:crypto").then(() =&gt; "node", (error) =&gt; error.name).then((outcome) =&gt; console.log(outcome));</file>
-    <command args="store/src/orders/crypto.js"><stdout>TypeError</stdout></command>
+    <command args="run store/src/orders/crypto.js"><stdout>TypeError</stdout></command>
   </case>
   <case id="dynamic-import-computed">
     <description>An import() of a computed specifier: its value converted to a string when the call runs (a conversion that throws rejects the import()), a relative path resolved against the importing module, then any module of the program by its path; anything else (another module, a node: specifier, a path above the root) rejects with a TypeError, as a missing literal specifier does (Node has node:os and rejects a missing module with an Error).</description>
@@ -874,7 +874,7 @@ export async function main() {
     await settle(import(`./main.js`)),
     (await import("./" + "lib.js")).default()];
 }</file>
-    <command args="computed/main.js"><stdout>[41,"refund","default+total","kind","default+total","RangeError","TypeError","TypeError","TypeError","main","charged"]</stdout></command>
+    <command args="run computed/main.js"><stdout>[41,"refund","default+total","kind","default+total","RangeError","TypeError","TypeError","TypeError","main","charged"]</stdout></command>
   </case>
   <case id="import-defer-computed">
     <description>import.defer() of a computed specifier: resolved when it runs among the program's modules, it settles with the module's deferred namespace object, the same one a literal import.defer() or an import defer declaration of it has, and evaluates the module only when a key is read; a specifier that names no module rejects with a TypeError.</description>
@@ -890,8 +890,8 @@ export async function main() {
   try { await import.defer("./" + "missing.js"); } catch (e) { events.push(e.constructor.name); }
   return events;
 }</file>
-    <command args="defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
-    <command args="--target wasm defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
+    <command args="run defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
+    <command args="run --target wasm defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
   </case>
   <case id="import-defer-evaluation-error">
     <description>A deferred namespace of a module whose evaluation threw, for an import() of it, throws that same error when a key is read; a deferred module whose graph does not link makes an import() of its importer reject with a SyntaxError and evaluate nothing.</description>
@@ -915,10 +915,10 @@ export async function main() {
   await import("./broken.js").catch((e) =&gt; { events.push(e.constructor.name); });
   return events;
 }</file>
-    <command args="defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
-    <command args="--target wasm defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
-    <command args="defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
-    <command args="--target wasm defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
+    <command args="run defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
+    <command args="run --target wasm defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
+    <command args="run defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
+    <command args="run --target wasm defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
   </case>
   <case id="import-defer-while-evaluating">
     <description>A deferred namespace read while its module, or a module it reaches, is evaluating throws a TypeError and evaluates nothing (ReadyForSyncExecution); once they are evaluated, a read evaluates it.</description>
@@ -938,10 +938,10 @@ let caught;
 try { self.order; } catch (e) { caught = e.constructor.name; }
 export const order = 1;
 export function main() { return [caught, self.order]; }</file>
-    <command args="defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
-    <command args="--target wasm defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
-    <command args="defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
-    <command args="--target wasm defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
+    <command args="run --target wasm defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
+    <command args="run defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run --target wasm defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
   </case>
   <case id="import-with-top-level-await">
     <description>A program with a top-level await may import() a module the start leaves to the import(), or one the start finished before the importing module began; an import() of a module the start may not have evaluated yet is refused at compile time.</description>
@@ -957,9 +957,9 @@ export function total(amount) { return amount * rate; }</file>
 await 0;
 export function main() { return 1; }</file>
     <file name="tla-import/first.js">export const later = import("./early.js");</file>
-    <command args="tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
-    <command args="--target wasm tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
-    <command args="tla-import/early.js"><exit>failure</exit><contains stream="stderr">may not have evaluated yet is not supported</contains></command>
+    <command args="run tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
+    <command args="run --target wasm tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
+    <command args="run tla-import/early.js"><exit>failure</exit><contains stream="stderr">may not have evaluated yet is not supported</contains></command>
   </case>
   <case id="import-of-top-level-await">
     <description>import() of a module that awaits at its top level, or imports one that does, settles once the module's evaluation has: a second import() of it gets the same namespace, and a rejection rejects every import() of it with the same error.</description>
@@ -975,8 +975,8 @@ export const total = 100 + tax;</file>
     <file name="tla-async/tax.js">export const tax = await 20;</file>
     <file name="tla-async/declined.js">await 0;
 throw new Error("card declined");</file>
-    <command args="tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
-    <command args="--target wasm tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
+    <command args="run tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
+    <command args="run --target wasm tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
   </case>
   <case id="import-defer-top-level-await">
     <description>An import defer's module is evaluated when its namespace is first read, but the modules with a top-level await its graph reaches are evaluated with its importer, before the importer's code runs.</description>
@@ -991,8 +991,8 @@ export const total = 100 * rate;</file>
     <file name="defer-tla/rates.js">globalThis.events.push("rates start");
 export const rate = await Promise.resolve(2);
 globalThis.events.push("rates end");</file>
-    <command args="defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
-    <command args="--target wasm defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
+    <command args="run defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
+    <command args="run --target wasm defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
   </case>
   <case id="top-level-await-siblings">
     <description>A module with a top-level await does not hold up a sibling that does not import it: the sibling runs while it is suspended, and what imports it waits for it. Modules with a top-level await in an import cycle run in the cycle's order, and an importer of one waits for the whole cycle. A module that awaits and has no bindings runs too.</description>
@@ -1019,10 +1019,10 @@ globalThis.events.push("b end");</file>
 globalThis.events.push("after");</file>
     <file name="tla-siblings/alone.js">await 0;
 export function main() { return "alone"; }</file>
-    <command args="tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
-    <command args="--target wasm tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
-    <command args="tla-siblings/alone.js"><stdout>"alone"</stdout></command>
-    <command args="--target wasm tla-siblings/alone.js"><stdout>"alone"</stdout></command>
+    <command args="run tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
+    <command args="run --target wasm tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
+    <command args="run tla-siblings/alone.js"><stdout>"alone"</stdout></command>
+    <command args="run --target wasm tla-siblings/alone.js"><stdout>"alone"</stdout></command>
   </case>
   <case id="import-defer-while-evaluating-async">
     <description>A module with a top-level await that defers itself reads its deferred namespace while it is suspended (evaluating-async): a TypeError; once it is evaluated, its importer reads it.</description>
@@ -1032,8 +1032,8 @@ export function main() { return [globalThis.early, invoice.total]; }</file>
 await Promise.resolve(0);
 try { self.total; globalThis.early = "read"; } catch (e) { globalThis.early = e.constructor.name; }
 export const total = 1;</file>
-    <command args="defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
-    <command args="--target wasm defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run --target wasm defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
   </case>
   <case id="import-defer-top-level-await-graph">
     <description>import.defer() of a module that imports one with a top-level await: the promise settles once that one is evaluated, and the first read evaluates the module synchronously, its closures made by its steps.</description>
@@ -1053,8 +1053,8 @@ export const total = () =&gt; (2 + 3) * rate - discounts[1]();</file>
 await Promise.resolve(0);
 export const rate = 10;
 globalThis.log.push("rates end");</file>
-    <command args="defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
-    <command args="--target wasm defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
+    <command args="run defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
+    <command args="run --target wasm defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
   </case>
   <case id="import-top-level-await-cycle">
     <description>import() of modules in an import cycle whose members await at their top level: an edge back to a member still evaluating is not waited for, an importer outside the cycle waits for the member the cycle was entered at, and a later import() of another member settles with that member's error ([[CycleRoot]]). Bun agrees.</description>
@@ -1081,18 +1081,18 @@ globalThis.log.push("order");</file>
     <file name="tla-cycle/receipt.js">import "./order.js";
 await 0;
 globalThis.log.push("receipt");</file>
-    <command args="tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
-    <command args="--target wasm tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
+    <command args="run tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
+    <command args="run --target wasm tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
   </case>
   <case id="script-imports-itself">
     <description>A Script whose import() names its own file gets a module of the same text, evaluated once as a module of its own: the text runs twice, as the Script and as the module, and the module's import() of itself gets its own namespace.</description>
     <file name="script-self/checkout.js">console.log("checkout ran");
 import("./checkout.js").then((ns) =&gt; console.log("imported", typeof ns));</file>
-    <command args="--script script-self/checkout.js"><stdout>checkout ran
+    <command args="run --script script-self/checkout.js"><stdout>checkout ran
 checkout ran
 imported object
 imported object</stdout></command>
-    <command args="--target wasm --script script-self/checkout.js"><stdout>checkout ran
+    <command args="run --target wasm --script script-self/checkout.js"><stdout>checkout ran
 checkout ran
 imported object
 imported object</stdout></command>
@@ -1112,8 +1112,8 @@ globalThis.events.push("late " + total);</file>
 import "./early.js";
 import "./late.js";
 export function main() { return globalThis.events; }</file>
-    <command args="defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
-    <command args="--target wasm defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
+    <command args="run defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
+    <command args="run --target wasm defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
   </case>
   <case id="dynamic-import-candidates">
     <description>--import-candidates DIR adds DIR's modules to what a computed import() can name, though no import reaches them: each evaluates when an import() names it, its own imports first. One whose imports do not link rejects with a SyntaxError and evaluates nothing, so a later import() of a module it imports still evaluates; one with a top-level await, and a name outside the candidates, reject with a TypeError, as for a module the program lacks. Without the flag only the program's modules count.</description>
@@ -1129,8 +1129,8 @@ export const charged = kind + "ed";</file>
     <file name="candidates/plugins/broken.js">import { nothing } from "./refund.js";
 export const broken = nothing;</file>
     <file name="candidates/plugins/late.js">export const late = await Promise.resolve(1);</file>
-    <command args="--import-candidates candidates/plugins candidates/main.js"><stdout>["TypeError","SyntaxError","kind","charged","TypeError"]</stdout></command>
-    <command args="candidates/main.js"><stdout>["TypeError","TypeError","TypeError","TypeError","TypeError"]</stdout></command>
+    <command args="run --import-candidates candidates/plugins candidates/main.js"><stdout>["TypeError","SyntaxError","kind","charged","TypeError"]</stdout></command>
+    <command args="run candidates/main.js"><stdout>["TypeError","TypeError","TypeError","TypeError","TypeError"]</stdout></command>
   </case>
   <case id="dynamic-import-from-eval">
     <description>import() in a direct eval's code is its caller's: it names the modules a computed import() in the calling module or script can, relative to that caller (helper.js's "../tax.js"), whether the eval's code calls it at once, from a function the code makes, through (eval)(...), or from a script's function; an options argument that is not an object rejects with a TypeError.</description>
@@ -1149,9 +1149,9 @@ export async function main() {
     <file name="shop/script.js">var seen = [];
 eval('import("./orders.js")').then((ns) =&gt; { seen.push(ns.total); return (function () { return eval("import('./tax.js')"); })(); })
   .then((ns) =&gt; { seen.push(ns.rate); console.log(JSON.stringify(seen)); });</file>
-    <command args="--import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
-    <command args="--target wasm --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
-    <command args="--import-candidates shop --script shop/script.js"><stdout>[42,0.2]</stdout></command>
+    <command args="run --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
+    <command args="run --target wasm --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
+    <command args="run --import-candidates shop --script shop/script.js"><stdout>[42,0.2]</stdout></command>
   </case>
   <case id="import-text">
     <description>An import with { type: "text" } of any file, an extensionless one or a module included, is a module whose default export is the file's text as a string: quotes, backslashes, line breaks and non-ASCII text kept. A static import, a namespace import and an import() of the same file share one module.</description>
@@ -1165,7 +1165,7 @@ export async function main() {
   const again = await import("./template.txt", { with: { type: "text" } });
   return [template, Object.keys(license), license.default, self.split("\n")[0], again.default === template];
 }</file>
-    <command args="receipts/main.js"><stdout>["Order \"{id}\" \\ paid\nTotal: 12 €\n",["default"],"MIT\n","import template from \"./template.txt\" with { type: \"text\" };",true]</stdout></command>
+    <command args="run receipts/main.js"><stdout>["Order \"{id}\" \\ paid\nTotal: 12 €\n",["default"],"MIT\n","import template from \"./template.txt\" with { type: \"text\" };",true]</stdout></command>
   </case>
   <case id="import-bytes">
     <description>An import with { type: "bytes" } of any file is a module whose default export is a Uint8Array of the file's bytes over an immutable ArrayBuffer, every byte kept (the case's files end in a line break). A static import and an import() of the same file share one module.</description>
@@ -1179,7 +1179,7 @@ export async function main() {
   try { logo.buffer.resize(0); resized = true; } catch (error) { resized = error instanceof TypeError ? "TypeError" : error; }
   return [Array.from(logo), logo.buffer.immutable, line.length, line.buffer.immutable, again.default === logo, resized];
 }</file>
-    <command args="receipts/main.js"><stdout>[[226,130,172,32,49,50,10],true,1,true,true,"TypeError"]</stdout></command>
+    <command args="run receipts/main.js"><stdout>[[226,130,172,32,49,50,10],true,1,true,true,"TypeError"]</stdout></command>
   </case>
   <case id="import-defer">
     <description>import defer * as ns binds a deferred namespace object that evaluates its module when a string key other than "then" is first used, once; symbols and then do not evaluate it. import.defer() gives the same object, and two deferred imports of a module share it.</description>
@@ -1196,7 +1196,7 @@ export async function main() {
   const dynamic = await import.defer("./pricing.js");
   return [before, tag, then, still, total, log.join(), pricing === again, dynamic === pricing, Object.isExtensible(pricing)];
 }</file>
-    <command args="orders/main.js"><stdout>[0,"Deferred Module",null,0,42,"pricing",true,true,false]</stdout></command>
+    <command args="run orders/main.js"><stdout>[0,"Deferred Module",null,0,42,"pricing",true,true,false]</stdout></command>
   </case>
   <case id="import-source-host">
     <description>import source x from "&lt;module source&gt;" and import.source("&lt;module source&gt;") bind the host's one module source, an instance of %AbstractModuleSource% (tinyscript:module-source), whose constructor throws; a source text module has no source phase, a SyntaxError.</description>
@@ -1209,8 +1209,8 @@ export async function main() {
   return [x instanceof AbstractModuleSource, x[Symbol.toStringTag], again === x, threw];
 }</file>
     <file name="sources/text.js">import source y from "./main.js";</file>
-    <command args="sources/main.js"><stdout>[true,"TinyscriptModuleSource",true,"TypeError"]</stdout></command>
-    <command args="sources/text.js"><exit>failure</exit><contains stream="stderr">a source text module has no source phase</contains></command>
+    <command args="run sources/main.js"><stdout>[true,"TinyscriptModuleSource",true,"TypeError"]</stdout></command>
+    <command args="run sources/text.js"><exit>failure</exit><contains stream="stderr">a source text module has no source phase</contains></command>
   </case>
   <case id="import-meta-url">
     <description>import.meta.url is the module's file URL from the sources' root, with bytes outside the unreserved set percent-encoded; each module has its own import.meta, with a null prototype, made once.</description>
@@ -1219,7 +1219,7 @@ export async function main() {
 export function main() {
   return [import.meta.url, meta.url, Object.keys(import.meta), Object.getPrototypeOf(import.meta), meta === import.meta, import.meta === import.meta];
 }</file>
-    <command args="orders/main.js"><stdout>["file:///main.js","file:///sub%20dir/totals.js",["url"],null,false,true]</stdout></command>
+    <command args="run orders/main.js"><stdout>["file:///main.js","file:///sub%20dir/totals.js",["url"],null,false,true]</stdout></command>
   </case>
   <case id="import-source-call">
     <description>import.source() converts its specifier when it is called, then rejects: with a SyntaxError for a module of the program (a source text module has no source phase), with a TypeError for a specifier that names none, and with the conversion's own error when that throws.</description>
@@ -1232,8 +1232,8 @@ export async function main() {
   return [await settle(import.source("./plugin.js")), await settle(import.source("./missing.js")),
     await settle(import.source({ toString() { throw new RangeError("no"); } })), await settle(pending), order];
 }</file>
-    <command args="phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
-    <command args="--target wasm phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
+    <command args="run phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
+    <command args="run --target wasm phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
   </case>
   <case id="commonjs-reexport-branches">
     <description>A CommonJS entry that picks one of two CommonJS builds with module.exports = require(...) in each branch of an if, as React's index.js does, exports each name the builds export once, read from what the branch taken required: a named import of it is not ambiguous, and only the chosen build's value is seen.</description>
@@ -1253,13 +1253,13 @@ exports.trace = true;</file>
 export function main() {
   return [build, charge(21), trace, billing.build];
 }</file>
-    <command args="checkout/main.js"><stdout>["production",42,null,"production"]</stdout></command>
+    <command args="run checkout/main.js"><stdout>["production",42,null,"production"]</stdout></command>
   </case>
   <case id="no-such-package">
     <description>A bare specifier no node_modules has is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>
     <file name="store/src/orders/missing.js">import { refund } from "refunds";</file>
-    <command args="store/src/orders/missing.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/missing.js:1:24: outside the supported profile: no package of this name"/></command>
+    <command args="run store/src/orders/missing.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: src/orders/missing.js:1:24: outside the supported profile: no package of this name"/></command>
   </case>
   <case id="typescript-specifiers">
     <description>A TypeScript importer's relative specifiers as tsc's moduleResolution "bundler" reads them: .ts, .js, /index.ts, /index.js for an extensionless one, and .ts for a missing .js.</description>
@@ -1274,13 +1274,13 @@ import { late } from "./late.js";
 import { legacy } from "./legacy";
 console.log(fee + tax + late + legacy);
     </file>
-    <command args="bundler/invoice.ts"><stdout>14</stdout></command>
+    <command args="run bundler/invoice.ts"><stdout>14</stdout></command>
   </case>
   <case id="javascript-specifiers-exact">
     <description>A JavaScript importer's relative specifiers stay exact.</description>
     <file name="bundler/fees.ts">export const fee = 2;</file>
     <file name="bundler/exact.js">import { fee } from "./fees";</file>
-    <command args="bundler/exact.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: exact.js:1:21: could not read imported source fees$"/></command>
+    <command args="run bundler/exact.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: exact.js:1:21: could not read imported source fees$"/></command>
   </case>
   <case id="typescript-elided-import">
     <description>A TypeScript module's import of a name a JavaScript module lacks is a type's, as tsc elides it.</description>
@@ -1290,13 +1290,13 @@ import { Ledger, total } from "./ledger.js";
 const entry: Ledger = { total };
 console.log(entry.total);
     </file>
-    <command args="bundler/typed.ts"><stdout>3</stdout></command>
+    <command args="run bundler/typed.ts"><stdout>3</stdout></command>
   </case>
   <case id="typescript-missing-export">
     <description>An import from a TypeScript module, whose types are known, must name an export (a binding used as a value; one used only as a type is dropped with its import, as tsc drops it).</description>
     <file name="bundler/fees.ts">export const fee = 2;</file>
     <file name="bundler/missing.ts">import { Missing } from "./fees"; console.log(Missing);</file>
-    <command args="bundler/missing.ts"><exit>failure</exit><matches stream="output" pattern="^tinyscript: missing.ts:1:10: syntax error: import does not name an exported binding$"/></command>
+    <command args="run bundler/missing.ts"><exit>failure</exit><matches stream="output" pattern="^tinyscript: missing.ts:1:10: syntax error: import does not name an exported binding$"/></command>
   </case>
   <case id="typescript-unused-import-elided">
     <description>A TypeScript import none of whose bindings is used as a value (types, or unused) is dropped with its module, as tsc's default emit drops it; import "x", which binds nothing, stays, and an import used as a value evaluates its module.</description>
@@ -1316,7 +1316,7 @@ import "./side";
 const order: Order = { total: 3 };
 console.log(order.total);
     </file>
-    <command args="elide/main.ts"><stdout>side evaluated
+    <command args="run elide/main.ts"><stdout>side evaluated
 3</stdout></command>
   </case>
   <case id="commonjs-from-esm">
@@ -1345,7 +1345,7 @@ exports.wrapped = this === module.exports &amp;&amp; typeof __filename === "stri
 import receipts, { Receipt, format, wrapped } from "receipts";
 console.log(format(new Receipt(12).total), wrapped, receipts.format === format, Object.keys(receipts).sort().join(","));
     </file>
-    <command args="commonjs/checkout.mjs"><stdout>12.00 EUR true true Receipt,format,wrapped</stdout></command>
+    <command args="run commonjs/checkout.mjs"><stdout>12.00 EUR true true Receipt,format,wrapped</stdout></command>
   </case>
   <case id="commonjs-cjs-entry">
     <description>A .cjs entry requires a package and sets module.exports.</description>
@@ -1374,7 +1374,7 @@ const { format } = require("receipts");
 module.exports = { refund: format(-3) };
 console.log(module.exports.refund);
     </file>
-    <command args="commonjs/refund.cjs"><stdout>-3.00 EUR</stdout></command>
+    <command args="run commonjs/refund.cjs"><stdout>-3.00 EUR</stdout></command>
   </case>
   <case id="commonjs-throw-position">
     <description>A throw in a CommonJS module points into its own text.</description>
@@ -1389,7 +1389,7 @@ exports.fail = () =&gt; {
 import { fail } from "./decline.cjs";
 fail();
     </file>
-    <command args="commonjs/decline.mjs"><exit>failure</exit><contains stream="stderr">at decline.cjs:3:</contains></command>
+    <command args="run commonjs/decline.mjs"><exit>failure</exit><contains stream="stderr">at decline.cjs:3:</contains></command>
   </case>
   <case id="commonjs-computed-require">
     <description>A require whose specifier is not a string literal is refused.</description>
@@ -1398,14 +1398,14 @@ fail();
 const name = "./format";
 module.exports = require(name);
     </file>
-    <command args="commonjs/computed.cjs"><exit>failure</exit><matches stream="output" pattern="^tinyscript: computed.cjs:2:18: outside the supported profile: a require whose specifier is not a string literal"/></command>
+    <command args="run commonjs/computed.cjs"><exit>failure</exit><matches stream="output" pattern="^tinyscript: computed.cjs:2:18: outside the supported profile: a require whose specifier is not a string literal"/></command>
   </case>
   <case id="commonjs-type-module">
     <description>Under "type": "module" a .js is an ES module, so module is an undeclared name, as in Node.</description>
     <file name="commonjs/package.json">{"name": "till"}</file>
     <file name="commonjs/esm/package.json">{"type": "module"}</file>
     <file name="commonjs/esm/typed.js">try { module.exports = 1; } catch (error) { console.log(error.name); }</file>
-    <command args="commonjs/esm/typed.js"><stdout>ReferenceError</stdout></command>
+    <command args="run commonjs/esm/typed.js"><stdout>ReferenceError</stdout></command>
   </case>
   <case id="commonjs-require-cycle">
     <description>CommonJS modules that require each other, as Node runs them: the first runs until its require of the second, which runs and gets the first's module.exports so far; then the first goes on. A module that also requires both, after, gets both done.</description>
@@ -1429,37 +1429,37 @@ export function main() {
   const payment = new catalog.Order().pay();
   return [...catalog.log, payment instanceof catalog.Payment, payment.order instanceof catalog.Order];
 }</file>
-    <command args="cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
-    <command args="--target wasm cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
+    <command args="run cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
+    <command args="run --target wasm cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
   </case>
   <case id="dynamic-import-early-error">
     <description>An early error in a module only an import() reaches rejects that import() with a SyntaxError.</description>
     <file name="dynamic/refund-early.js">var refund; function refund() {}</file>
     <file name="dynamic/early.js">import("./refund-early.js").then(() =&gt; "fulfilled", (error) =&gt; error.name).then((outcome) =&gt; console.log(outcome));</file>
-    <command args="dynamic/early.js"><stdout>SyntaxError</stdout></command>
+    <command args="run dynamic/early.js"><stdout>SyntaxError</stdout></command>
   </case>
   <case id="dynamic-import-namespace-read">
     <description>An import() whose namespace is read: the evaluators run on register code like every function, and the refusal is never mistaken for the stub of a register-only function.</description>
     <file name="dynamic/order.js">export const total = 7; export function add(amount) { return amount + total; }</file>
     <file name="dynamic/read.js">import("./order.js").then((order) =&gt; import("./order.js").then((again) =&gt; console.log(order.total, order.add(1), order === again)));</file>
-    <command args="dynamic/read.js"><stdout>7 8 true</stdout></command>
+    <command args="run dynamic/read.js"><stdout>7 8 true</stdout></command>
   </case>
   <case id="static-import-early-error">
     <description>A static import of a module with an early error is the program's SyntaxError.</description>
     <file name="dynamic/refund-early.js">var refund; function refund() {}</file>
     <file name="dynamic/early-static.js">import "./refund-early.js";</file>
-    <command args="dynamic/early-static.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: refund-early.js:1:[0-9]*: syntax error: duplicate declaration$"/></command>
+    <command args="run dynamic/early-static.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: refund-early.js:1:[0-9]*: syntax error: duplicate declaration$"/></command>
   </case>
   <case id="dynamic-import-no-argument">
     <description>import() with no argument is a syntax error.</description>
     <file name="dynamic/empty.js">import();</file>
-    <command args="dynamic/empty.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: empty.js:1:1: syntax error: "/></command>
+    <command args="run dynamic/empty.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: empty.js:1:1: syntax error: "/></command>
   </case>
   <case id="import-defer-syntax-error">
     <description>import defer loads its module as any import does: a module that does not parse is its syntax error, reported before the import phase's refusal (test262's import-defer-of-syntax-error-fails.js).</description>
     <file name="broken.js">invalid syntax!</file>
     <file name="main.js">import defer * as ns from "./broken.js";</file>
-    <command args="main.js">
+    <command args="run main.js">
       <exit>failure</exit>
       <contains stream="stderr">broken.js:1:9: syntax error</contains>
     </command>
@@ -1504,7 +1504,7 @@ export function main() {
     return out.join(",");
 }
     </file>
-    <command args="lifted.js"><stdout>"3,6,10,3,true,3,ab,NaN,6,3,early,1,true,7,9,21,number,string,undefined,60"</stdout></command>
+    <command args="run lifted.js"><stdout>"3,6,10,3,true,3,ab,NaN,6,3,early,1,true,7,9,21,number,string,undefined,60"</stdout></command>
   </case>
   <case id="lifted-const-arrows">
     <description>A const arrow that refers to nothing of its function and names no this or arguments is called as a definition of the program; the call still reads the name first, so a call in its dead zone is a ReferenceError.</description>
@@ -1549,7 +1549,7 @@ export function main() {
     return out.join(",");
 }
     </file>
-    <command args="arrows.js"><stdout>"ReferenceError,16,3,10,9,a1,3,10,square,named,1,true,ReferenceError,20,30,true,6,-2,undefined,number,string,ReferenceError,130"</stdout></command>
+    <command args="run arrows.js"><stdout>"ReferenceError,16,3,10,9,a1,3,10,square,named,1,true,ReferenceError,20,30,true,6,-2,undefined,number,string,ReferenceError,130"</stdout></command>
   </case>
   <case id="lifted-function-expressions">
     <description>An anonymous function expression held by a const, and an arrow or a function expression held by a let never written, are called as definitions of the program as const arrows are: the call reads the name first, a function expression keeps its own this and arguments, and a let written again stays a closure.</description>
@@ -1588,7 +1588,7 @@ export function main() {
     return out.join(",");
 }
     </file>
-    <command args="expressions.js"><stdout>"ReferenceError,16,3,6,3,0,true,10,201,function1,square,late,arrowLet,1,ReferenceError,20,30,5,2,8,3,ReferenceError,130"</stdout></command>
+    <command args="run expressions.js"><stdout>"ReferenceError,16,3,6,3,0,true,10,201,function1,square,late,arrowLet,1,ReferenceError,20,30,5,2,8,3,ReferenceError,130"</stdout></command>
   </case>
   <case id="number-with-tagged-operand">
     <description>A numeric operator other than + between a Number and a tagged value converts the tagged one with ToNumber and computes on Numbers: the accumulator stays a Number, a BigInt operand still throws a TypeError, and an object's valueOf runs once, in operand order.</description>
@@ -1610,6 +1610,6 @@ export function main() {
     return out.join(",");
 }
     </file>
-    <command args="accumulate.js"><stdout>"-25,8,10,0.5,3,16,5,8,268435455,5,3,left right,TypeError,TypeError,TypeError,0"</stdout></command>
+    <command args="run accumulate.js"><stdout>"-25,8,10,0.5,3,16,5,8,268435455,5,3,left right,TypeError,TypeError,TypeError,0"</stdout></command>
   </case>
 </cases>

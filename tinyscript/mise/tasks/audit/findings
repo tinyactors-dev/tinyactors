@@ -1,0 +1,24 @@
+#!/usr/bin/env ruby
+#MISE description="List findings in a Tinyscript audit, optionally filtered by kind, severity, area, status, or section"
+#USAGE arg "[audit]" help="Audit id, prefix, or path (default: newest in docs/audits/)"
+#USAGE flag "--kind <kind>" help="Filter by kind: strength, weakness, ceiling, oddity, bug"
+#USAGE flag "--severity <severity>" help="Filter by severity: high, medium, low, info"
+#USAGE flag "--area <area>" help="Filter by area: architecture, frontend, resolve, lowering, ir, types, shapes, backend, prepare, runtime"
+#USAGE flag "--status <status>" help="Filter by status: open, accepted, addressed, superseded, wont-fix"
+#USAGE flag "--section <id>" help="Filter by section id"
+# vim:ft=ruby
+
+require_relative '../../lib/tinyscript/audits'
+
+name = ENV['usage_audit']
+Tinyscript::Audits.task do
+  Tinyscript::Audits.query(
+    Tinyscript::Audits.file(name),
+    action: 'findings',
+    kind: ENV['usage_kind'] || '',
+    severity: ENV['usage_severity'] || '',
+    area: ENV['usage_area'] || '',
+    status: ENV['usage_status'] || '',
+    section: ENV['usage_section'] || ''
+  )
+end

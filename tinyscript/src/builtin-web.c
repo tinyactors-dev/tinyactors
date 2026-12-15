@@ -449,7 +449,7 @@ static bool ta_buffer_copy(ta_tinyscript_executor *state, ta_binary64 source)
 {
     const ta_buffer_box *from = ta_clone_buffer_box(state, source);
     ta_binary64 length = ta_pack_value(TA_NUMBER, from->length);
-    if (!ta_arraybuffer_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_ARRAYBUFFER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER),
+    if (!ta_arraybuffer_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_ARRAYBUFFER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER),
             {&length, 1}})) return false;
     from = ta_clone_buffer_box(state, source);
     ta_buffer_box *copy = ta_clone_buffer_box(state, *ta_peek(state, 0));
@@ -487,7 +487,7 @@ static bool ta_view_parts_of(ta_tinyscript_executor *state, ta_binary64 source, 
         parts->constructor = ta_typedarray_constructor(typed->type);
         static const uint32_t getters[] = {TA_NATIVE_GET_TYPEDARRAY_BUFFER, TA_NATIVE_GET_TYPEDARRAY_BYTEOFFSET, TA_NATIVE_GET_TYPEDARRAY_LENGTH};
         for (unsigned i = 0; i < 3; ++i) {
-            if (!ta_typedarray_method(state, &(ta_native_call){getters[i], source, {NULL, 0}})) return false;
+            if (!ta_typedarray_method(state, &(ta_typedarray_call){getters[i], source, {NULL, 0}})) return false;
             parts->arguments[i] = ta_pop_slot(state);
         }
         return true;
@@ -508,7 +508,7 @@ static bool ta_view_parts_of(ta_tinyscript_executor *state, ta_binary64 source, 
 static bool ta_view_make(ta_tinyscript_executor *state, ta_view_parts *parts, ta_binary64 buffer)
 {
     parts->arguments[0] = buffer;
-    ta_native_call make = {parts->constructor, ta_pack_value(TA_NATIVE, parts->constructor), {parts->arguments, parts->tracking ? 2u : 3u}};
+    ta_typedarray_call make = {parts->constructor, ta_pack_value(TA_NATIVE, parts->constructor), {parts->arguments, parts->tracking ? 2u : 3u}};
     return parts->typed ? ta_typedarray_construct(state, &make) : ta_dataview_construct(state, &make);
 }
 
@@ -639,13 +639,13 @@ static bool ta_structured_clone(ta_tinyscript_executor *state, ta_native_argumen
     ta_binary64 zero = ta_pack_value(TA_NUMBER, 0);
     for (uint32_t i = 0; i < count; ++i) {
         ta_binary64 item = {.bits = ta_array_element(state, ta_array_at(state, ta_unpack_scalar(list)), i)};
-        if (!ta_arraybuffer_method(state, &(ta_native_call){TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH, item, {&zero, 1}})) return false;
+        if (!ta_arraybuffer_method(state, &(ta_typedarray_call){TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH, item, {&zero, 1}})) return false;
         ta_drop(state, 1);
     }
     return true;
 }
 
-bool ta_web_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     uint32_t id = call->id;
     ta_native_arguments args = call->args;
@@ -793,7 +793,7 @@ static bool ta_web_call_native(ta_tinyscript_executor *state)
     for (uint32_t i = 0; i < count; ++i)
         if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_element(state, ta_array_at(state, ta_unpack_scalar(list)), i)})) return false;
     ta_native_arguments args = {ta_stack_at(state, first), count};
-    ta_native_call call = {id, receiver, args};
+    ta_web_call call = {id, receiver, args};
     bool ok;
     if (ta_tag_kind(new_target.bits) != TA_VOID)
         ok = ta_invoke_native_constructor(state, &(ta_native_invocation){new_target, native, args});
@@ -902,7 +902,7 @@ bool ta_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
     }
     case TA_INTRINSIC_WEB_DETACH: { /* web_detach(buffer): transferToFixedLength(0), which copies nothing. */
         ta_binary64 zero = ta_pack_value(TA_NUMBER, 0);
-        if (!ta_arraybuffer_method(state, &(ta_native_call){TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH, *ta_peek(state, 0), {&zero, 1}}))
+        if (!ta_arraybuffer_method(state, &(ta_typedarray_call){TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH, *ta_peek(state, 0), {&zero, 1}}))
             return false;
         ta_drop(state, 2);
         return ta_push_slot(state, undefined);

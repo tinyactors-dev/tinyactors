@@ -108,9 +108,8 @@ An application compiles with `ta_tinyscript_compile` (declared in
 `include/tinyscript.h`). The request holds:
 
 - **sources**: name and text pairs, and which one is the entry;
-- **files**: what an import may read by name beyond the sources (modules,
-  `package.json` files). `ta_tinyscript_compile` is a closed world: a name
-  that is neither a source nor a file is missing;
+- **a resolver**: a function the compiler calls for an import it does not
+  have yet, with a canonical relative path;
 - **scripts**: classic, non-module scripts to compile as entries;
 - **layouts**, also called hints: the field order the application expects
   for a record, such as an SCXML event (see "Object shapes");
@@ -118,18 +117,6 @@ An application compiles with `ta_tinyscript_compile` (declared in
   SCXML chart's `<data>` elements, each with a slot and a read-only flag;
 - **a workspace**: one block of memory the compiler works in and gives
   back when it returns.
-
-A host that cannot hand over every file at once compiles in rounds instead
-(`ta_tinyscript_compile_begin`, `_run`, `_reply` and `_close`, in
-`src/discovery.c`). Discovery parses each file only for what it imports and
-resolves each specifier with the compiler's own resolution functions over a
-table of answers (bytes, missing, or asked). When every remaining specifier
-waits for a name, the compile stops and hands out the round's `source.read`
-requests through the host protocol. With the answers in, no file is parsed
-twice in discovery, and the compile itself then runs as the closed-world one
-does over the request's files and the answers, so the image is the same. The
-request, the discovery workspace and each reply's bytes are borrowed until
-`compile_close`.
 
 The result is an image or a diagnostic: a message, the source, and the byte
 offset. The status is one of these:
@@ -250,10 +237,9 @@ about the program as a whole:
 - **a token list** of the source, which gives each call and throw its
   *site* (the position an error reports) and each literal its text.
 
-The scan also runs the resolve pass on the same tree, described next. The
-compilation keeps the scan's tree for lowering, so a source is parsed once
-per compile ("Memory while compiling"). An error's line and column come
-from a table of each source's line starts, found once and searched.
+The scan also runs the resolve pass on the same tree, described next. Then
+the tree is freed: a function's tree is parsed again when the function
+compiles ("Memory while compiling").
 
 ## Values and their representations
 
@@ -446,10 +432,7 @@ lowering is a walk over the function's subtree driven by a table of
 - A case names a symbol, what to do on entering its node, and what to do
   on leaving it. Either step may be empty.
 - The walk (`ta_tree_lower`) goes over the subtree with an explicit stack
-  of frames. A handler that lowers a subtree itself (a class heritage, a
-  reference's object) starts a walk inside the walk, on the C stack; those
-  are counted, and past `TA_TREE_REENTRIES` the compile is a LIMIT. Each
-  node leaves its values on a stack of
+  of frames, never recursion. Each node leaves its values on a stack of
   results: an expression leaves one IR node, a statement one or none, a
   piece of punctuation none. A node's leave step reads its children's
   values (`ta_tree_values`) and pushes its own (`ta_tree_push`); a node
@@ -730,7 +713,7 @@ checks each declaration first.
 | the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
 | declarative IR rewrite rules (`ta_ir_rewrite_node` in `build/ir-rewrite.inc`, see [`docs/ir.md`](ir.md)) | the specification's `/tinyscript/ir/rewrites` | `spec/ir-rewrite.xsl` |
 | short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
-| the protocol drivers (`ta_driver_*` in `build/ir.inc`): the native table entries, the dispatcher and the construct entry; `lower-protocol.c` puts the coercion adapters together from fragments and writes the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
+| the protocol drivers (`ta_driver_*` in `build/ir.inc`): the descriptor, own-value, iterable and coercion drivers, the native table entries, the dispatcher and the construct entry; `lower-protocol.c` puts the coercion adapters together from fragments and writes the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
 | the operator tables: each binary operator's opcode and precedence, the assignment operators' opcodes, the BigInt operation of an opcode (`build/instructions.inc`) | the specification's `<operators>` | `spec/instructions.xsl` |
 | the ESTree form of a tree, which `tinyscript:compiler` returns | the `<estree>` mapping in the specification | `spec/estree.xq` into `build/estree.inc`, written by `src/estree.c` (`ta_estree_write`) |
 
@@ -830,12 +813,11 @@ at the end that matches how long it lives:
 | a function | the walk's stacks and the function's IR | the top, given back when the function is done |
 | a pass | a pass's scratch, such as the representation pass's | the top, above the function's memory, given back before it |
 
-**The tree.** The scan parses each source and the compilation keeps a few
-of the trees (`TA_TREE_KEPT`). When lowering reaches a function, it takes
-its source's kept tree (`ta_tree_hold` in `src/lower-tree.c`), or parses
-the source again when the tree was given up for another's. A parse that
-runs out of parser memory frees every kept tree and starts the engine
-over. The tree is never copied into the arena.
+**The tree.** The scan parses each source, walks it and frees it, so the
+parser's peak is the largest tree. When lowering reaches a function, it
+parses the function's source again (`ta_tree_hold` in `src/lower-tree.c`)
+and keeps that tree until a function of another source needs one, or the
+compilation ends. The tree is never copied into the arena.
 
 **The top.** A function takes its memory from the top and gives it back
 when it ends; a pass inside it does the same, above it. Nothing else grows
@@ -928,7 +910,7 @@ work.
 
 ## Tools for working on the compiler
 
-- `tinyscript inspect IMAGE` prints an image's functions and
+- `tinyscript disassemble IMAGE` prints an image's functions and
   instructions.
 - `mise run images [REF]` compiles the same inputs with the compiler of
   REF (by default the commit the workspace started from) and with the
@@ -937,7 +919,7 @@ work.
   through the replay driver, and the SCXML fixtures and W3C charts through
   the SCXML datamodel. Each image, or each refusal with its diagnostic, is
   written under `build/images/out/` (`ref/` and `workspace/`), so a
-  difference can be read with `tinyscript inspect`. It is a diagnostic
+  difference can be read with `tinyscript disassemble`. It is a diagnostic
   for a change that should not alter output, such as moving code into
   generated tables; a change to lowering alters images and is judged by
   what programs do. Code compiled at run time is not compared.
@@ -995,7 +977,7 @@ inlining go.
 
 ## Where performance goes next
 
-The compiler audit of 2026-12-05 (at `d1169c6c`, in git history)'s five paths have
+The [compiler audit](audits/compiler-d1169c6c.xml)'s five paths have
 partly landed. Register bytecode is the only execution engine
 (`p2-bytecode-backend`): the stack WebAssembly interpreter is retired, and an
 image without register code is refused. The front end reads one tree: the
@@ -1022,9 +1004,28 @@ single rewrite):
 
 ## Audits
 
-Audits are recorded in `work/*.xml` as items with measures, and `mise run work`
-lists them (`work/README.md`). The compiler's are `work/front-end.xml` and
-`work/ir-backends.xml`.
+Point-in-time architectural audits live in `docs/audits/` as XML documents
+validated against [`docs/audits/audit.xsd`](audits/audit.xsd) (XSD 1.1).
+Each audit records verified findings (with concrete scenarios and source
+references) alongside design proposals—each proposal requires at least two
+alternatives with goal-linked pros and cons and an explicit recommendation.
+
+- [`docs/audits/compiler-d1169c6c.xml`](audits/compiler-d1169c6c.xml) —
+  compiler architecture audit at `d1169c6c` (2026-12-05), which fed
+  `p4-compiler-refactor` and, through d-compiler-opt, the p7 packets in
+  `spec/tinyscript.xml`.
+
+Common audit commands (powered by `sxml`, run from `tinyscript/`):
+
+- `mise run audit` — overview of the newest audit (counts, sections, proposals)
+- `mise run audit:list` — list all audits in `docs/audits/`
+- `mise run audit:check` — validate every audit against `docs/audits/audit.xsd`
+- `mise run audit:findings [--kind ...] [--severity ...] [--area ...] [--status ...]` — filter findings
+- `mise run audit:proposals [--status ...]` — list proposals and recommended alternatives
+- `mise run audit:goals` — list project goals and how alternatives weigh against them
+- `mise run audit:refs <id>` — show cross-references for a finding, proposal, alternative, goal, or section
+- `mise run audit:show <id>` — render one entry in full Markdown
+- `mise run audit:render [--level toc|summary|full|entry] [--entry <id>] [--output <file>]` — render an audit as Markdown at the chosen detail level
 
 ## Words used here
 

@@ -1,0 +1,29 @@
+#!/usr/bin/env ruby
+#MISE description="Render a Tinyscript audit as Markdown at a chosen detail level: toc, summary, full, or entry"
+#USAGE arg "[audit]" help="Audit id, prefix, or path (default: newest in docs/audits/, or audit containing --entry)"
+#USAGE flag "-l --level <level>" default="summary" help="Detail level: toc, summary, full, or entry"
+#USAGE flag "-e --entry <id>" help="Entry id to render in full (implies --level=entry)"
+#USAGE flag "-o --output <file>" help="Write Markdown to FILE instead of stdout"
+# vim:ft=ruby
+
+require 'pathname'
+require_relative '../../lib/tinyscript/audits'
+
+name = ENV['usage_audit']
+entry = ENV['usage_entry'] || ''
+level = ENV['usage_level'] || 'summary'
+level = 'entry' unless entry.empty?
+output = ENV['usage_output'] || ''
+
+Tinyscript::Audits.task do
+  path = entry.empty? ? Tinyscript::Audits.file(name) : Tinyscript::Audits.holding(entry, name)
+  markdown = Tinyscript::Audits.render(path, level: level, entry: entry)
+  if output.empty?
+    markdown
+  else
+    cwd = ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd)
+    target = Pathname.new(output).expand_path(cwd)
+    target.write(markdown)
+    "wrote #{target}\n"
+  end
+end

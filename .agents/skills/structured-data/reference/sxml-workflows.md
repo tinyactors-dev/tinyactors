@@ -70,20 +70,17 @@ Run it:
 mise exec -- sxml xquery --context-item=spec/tinyscript.xsd --force --output=spec/tinyscript.xsd update-xsd.xq
 ```
 
-For `tinyscript/spec/tinyscript.xml`, write a pure updating expression (no `copy ... modify`) and apply it with sxml:
+For `tinyscript/spec/tinyscript.xml`, write a pure updating expression (no `copy ... modify`) and apply it through `mise run spec:update`:
 ```xquery
 (: add-packet.xq :)
 insert node <decision id="d-example" date="2026-12-06">Text with literal {{braces}}.</decision>
   after //decision[last()]
 ```
 ```sh
-cd tinyscript
-mise exec -- sxml xquery --context-item=spec/tinyscript.xml --force --output=spec/tinyscript.xml /path/to/add-packet.xq
-mise exec -- sxml validate --schema=spec/tinyscript.xsd spec/tinyscript.xml
-mise exec -- sxml xquery --context-item=spec/tinyscript.xml spec/validate.xq
+mise run spec:update /path/to/add-packet.xq
 ```
 
-The two checks are the schema and `spec/validate.xq`, which `mise run test` runs too. `mise run spec:update` and `mise run land` are removed (d-land-retired).
+`mise run spec:update` validates against `spec/tinyscript.xsd`, updates `README.md`'s plan table, runs `spec/validate.xq`, and records the `.xq` under `.spec-updates/` so `mise run land` replays it cleanly onto `origin/main`.
 
 ## Ingesting JSON with `json-doc`
 

@@ -15,7 +15,6 @@
 #include "host-protocol-states.inc"
 /* The at-rest check reads whether a parked session kept only its compact record. */
 #include "runtime.h"
-#include "json.h"
 
 enum {
     COMPILER_BYTES = 2 * 1024 * 1024,
@@ -63,7 +62,7 @@ typedef struct {
     const char *key;
 } json_query;
 
-static void print_quoted(const uint8_t *data, size_t length);
+static void write_json_string(const uint8_t *data, size_t length);
 
 static const char *status_name(ta_tinyscript_status status)
 {
@@ -107,20 +106,26 @@ static void end_reply(adapter_state *state)
 {
     if (state->violation[0]) {
         fputs(",\"violation\":", stdout);
-        print_quoted((const uint8_t *)state->violation, strlen(state->violation));
+        write_json_string((const uint8_t *)state->violation, strlen(state->violation));
         state->violation[0] = 0;
     }
     puts("}");
 }
 
-/* Text as a JSON string on stdout, quoted by the library. */
-static void print_quoted(const uint8_t *data, size_t length)
+static void write_json_string(const uint8_t *data, size_t length)
 {
-    ta_buffer quoted = {malloc(6 * length + 2), 6 * length + 2, 0};
-    if (!quoted.data) return;
-    ta_json_quote_utf8(&(ta_writer){&quoted, false, false}, (ta_bytes){data, length});
-    fwrite(quoted.data, 1, quoted.length, stdout);
-    free(quoted.data);
+    putchar('"');
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char byte = data[i];
+        if (byte == '"') fputs("\\\"", stdout);
+        else if (byte == '\\') fputs("\\\\", stdout);
+        else if (byte == '\n') fputs("\\n", stdout);
+        else if (byte == '\r') fputs("\\r", stdout);
+        else if (byte == '\t') fputs("\\t", stdout);
+        else if (byte < 0x20) printf("\\u%04x", (unsigned)byte);
+        else putchar((int)byte);
+    }
+    putchar('"');
 }
 
 static void write_hex_string(ta_tinyscript_bytes bytes)
@@ -156,68 +161,81 @@ static bool decode_hex(ta_tinyscript_bytes hex, ta_tinyscript_buffer *output)
     return true;
 }
 
-/* The value of the query's key among the members of the line, a JSON object, read by the
- * library's tokenizer from the line's UTF-16 units (*units, which the caller frees); its kind is
- * TA_JSON_INVALID for none. */
-static ta_json_token json_member(json_query query, uint8_t **units)
+static const char *find_json_value(json_query query)
 {
-    size_t length = strlen(query.line), key_length = strlen(query.key);
-    ta_tinyscript_buffer text = {*units = malloc(2 * length + 2), 2 * length + 2, 0};
-    if (!text.data || ta_tinyscript_decode_utf8((ta_tinyscript_bytes){(const uint8_t *)query.line, length}, &text) != TA_TINYSCRIPT_OK)
-        return (ta_json_token){0};
-    ta_json_reader reader = {{text.data, text.length}, 0, 2};
-    ta_json_kind kind = ta_json_next(&reader).kind;
-    while (kind == TA_JSON_OBJECT || kind == TA_JSON_COMMA) {
-        ta_json_token key = ta_json_next(&reader);
-        if (key.kind != TA_JSON_TEXT || ta_json_next(&reader).kind != TA_JSON_COLON) break;
-        bool same = key.text.length == 2 * key_length;
-        for (size_t i = 0; same && i < key_length; ++i)
-            same = key.text.data[2 * i] == (uint8_t)query.key[i] && key.text.data[2 * i + 1] == 0;
-        if (same) return ta_json_next(&reader);
-        ta_json_skip(&reader);
-        kind = ta_json_next(&reader).kind;
-    }
-    return (ta_json_token){0};
+    char needle[128];
+    int written = snprintf(needle, sizeof needle, "\"%s\":", query.key);
+    if (written <= 0 || (size_t)written >= sizeof needle) return NULL;
+    const char *found = strstr(query.line, needle);
+    if (!found) return NULL;
+    found += written;
+    while (*found == ' ' || *found == '\t') ++found;
+    return found;
 }
 
 static bool json_read_string(json_query query, ta_tinyscript_buffer *output)
 {
-    uint8_t *units;
-    ta_json_token token = json_member(query, &units);
-    uint8_t *decoded = token.kind == TA_JSON_TEXT && output->capacity ? malloc(token.decoded_bytes + 1) : NULL;
-    bool read = false;
-    if (decoded) {
-        ta_json_unescape(&token, decoded);
-        ta_tinyscript_buffer utf8 = {output->data, output->capacity - 1, 0};
-        read = ta_tinyscript_encode_utf8((ta_tinyscript_bytes){decoded, token.decoded_bytes}, &utf8) == TA_TINYSCRIPT_OK;
-        if (read) {
-            output->data[utf8.length] = 0;
-            output->length = utf8.length;
+    const char *cursor = find_json_value(query);
+    if (!cursor || *cursor != '"') return false;
+    ++cursor;
+    size_t used = 0;
+    while (*cursor && *cursor != '"') {
+        uint8_t byte;
+        if (*cursor == '\\') {
+            ++cursor;
+            if (!*cursor) return false;
+            if (*cursor == 'n') byte = '\n';
+            else if (*cursor == 'r') byte = '\r';
+            else if (*cursor == 't') byte = '\t';
+            else if (*cursor == '"' || *cursor == '\\' || *cursor == '/') byte = (uint8_t)*cursor;
+            else if (*cursor == 'u') {
+                unsigned code = 0;
+                for (unsigned i = 0; i < 4; ++i) {
+                    int n = hex_nibble(cursor[1 + i]);
+                    if (n < 0) return false;
+                    code = (code << 4) | (unsigned)n;
+                }
+                cursor += 4;
+                if (code < 0x80) {
+                    byte = (uint8_t)code;
+                } else if (code < 0x800) {
+                    if (used + 2 >= output->capacity) return false;
+                    output->data[used++] = (uint8_t)(0xc0 | (code >> 6));
+                    byte = (uint8_t)(0x80 | (code & 0x3f));
+                } else {
+                    if (used + 3 >= output->capacity) return false;
+                    output->data[used++] = (uint8_t)(0xe0 | (code >> 12));
+                    output->data[used++] = (uint8_t)(0x80 | ((code >> 6) & 0x3f));
+                    byte = (uint8_t)(0x80 | (code & 0x3f));
+                }
+            } else return false;
+        } else {
+            byte = (uint8_t)*cursor;
         }
+        if (used + 1 >= output->capacity) return false;
+        output->data[used++] = byte;
+        ++cursor;
     }
-    free(decoded);
-    free(units);
-    return read;
+    if (*cursor != '"') return false;
+    output->data[used] = 0;
+    output->length = used;
+    return true;
 }
 
 static bool json_read_bool(json_query query, bool fallback)
 {
-    uint8_t *units;
-    ta_json_kind kind = json_member(query, &units).kind;
-    free(units);
-    return kind == TA_JSON_TRUE || (kind != TA_JSON_FALSE && fallback);
+    const char *cursor = find_json_value(query);
+    if (!cursor) return fallback;
+    if (strncmp(cursor, "true", 4) == 0) return true;
+    if (strncmp(cursor, "false", 5) == 0) return false;
+    return fallback;
 }
 
 static uint64_t json_read_u64(json_query query, uint64_t fallback)
 {
-    uint8_t *units;
-    ta_json_token token = json_member(query, &units);
-    uint64_t value = 0;
-    bool number = token.kind == TA_JSON_NUMBER && token.text.data[0] != '-';
-    for (size_t i = 0; number && i < token.text.length && token.text.data[i] >= '0' && token.text.data[i] <= '9'; i += 2)
-        value = value * 10 + (uint64_t)(token.text.data[i] - '0');
-    free(units);
-    return number ? value : fallback;
+    const char *cursor = find_json_value(query);
+    if (!cursor || *cursor < '0' || *cursor > '9') return fallback;
+    return strtoull(cursor, NULL, 10);
 }
 
 static void reset_session(adapter_state *state)
@@ -280,7 +298,7 @@ static void handle_start(adapter_state *state, const char *line, ta_tinyscript_b
     if (status != TA_TINYSCRIPT_OK) {
         fputs("{\"ok\":false,\"error\":", stdout);
         const char *message = compile_result.diagnostic.message ? compile_result.diagnostic.message : status_name(status);
-        print_quoted((const uint8_t *)message, strlen(message));
+        write_json_string((const uint8_t *)message, strlen(message));
         puts("}");
         return;
     }
@@ -319,7 +337,7 @@ static void format_result_field(adapter_state *state, const ta_tinyscript_step *
             int length = snprintf(formatted, sizeof formatted, "%.17g", outcome->number);
             if (length > 0) {
                 fputs(",\"result\":", stdout);
-                print_quoted((const uint8_t *)formatted, (size_t)length);
+                write_json_string((const uint8_t *)formatted, (size_t)length);
             }
         }
         return;
@@ -328,14 +346,14 @@ static void format_result_field(adapter_state *state, const ta_tinyscript_step *
     if (value.kind == TA_TINYSCRIPT_STRING_VALUE) {
         ta_tinyscript_buffer utf8 = {state->utf8_storage, RESULT_BYTES, 0};
         if (ta_tinyscript_encode_utf8(value.bytes, &utf8) == TA_TINYSCRIPT_OK) {
-            print_quoted(utf8.data, utf8.length);
+            write_json_string(utf8.data, utf8.length);
             return;
         }
     } else if (value.kind == TA_TINYSCRIPT_NUMBER_VALUE) {
         char formatted[64];
         int length = snprintf(formatted, sizeof formatted, "%.17g", value.number);
         if (length > 0) {
-            print_quoted((const uint8_t *)formatted, (size_t)length);
+            write_json_string((const uint8_t *)formatted, (size_t)length);
             return;
         }
     } else if (value.kind == TA_TINYSCRIPT_BOOLEAN_VALUE) {

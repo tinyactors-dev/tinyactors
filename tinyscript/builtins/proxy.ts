@@ -47,7 +47,7 @@ function proxyGetPrototypeOf(proxy: unknown): unknown {
     const trap = proxyTrap(handler, "getPrototypeOf");
     if (trap === undefined) return objGetPrototypeOf(target);
     const prototype = invokeCallback(handler, trap, target);
-    if (prototype !== null && !isObject(prototype)) type_error("'getPrototypeOf' on proxy: trap returned neither object nor null");
+    if (prototype !== null && !objIsObject(prototype)) type_error("'getPrototypeOf' on proxy: trap returned neither object nor null");
     if (objIsExtensible(target)) return prototype;
     if (!objSameValue(prototype, objGetPrototypeOf(target)))
         type_error("'getPrototypeOf' on proxy: proxy target is non-extensible but the trap did not return its actual prototype");
@@ -93,7 +93,7 @@ function proxyGetOwnProperty(proxy: unknown, key: unknown): unknown {
     const trap = proxyTrap(handler, "getOwnPropertyDescriptor");
     if (trap === undefined) return objGetOwnProperty(target, key);
     const answer = invokeCallback(handler, trap, target, key);
-    if (answer !== undefined && !isObject(answer))
+    if (answer !== undefined && !objIsObject(answer))
         type_error("'getOwnPropertyDescriptor' on proxy: trap returned neither object nor undefined");
     const current = objGetOwnProperty(target, key);
     if (answer === undefined) {
@@ -216,7 +216,7 @@ function proxyOwnKeys(proxy: unknown): unknown {
     if (trap === undefined) return objOwnKeys(target);
     const answer = invokeCallback(handler, trap, target);
     // CreateListFromArrayLike(answer, property-key) (7.3.18), duplicates refused.
-    if (!isObject(answer)) type_error("CreateListFromArrayLike called on non-object");
+    if (!objIsObject(answer)) type_error("CreateListFromArrayLike called on non-object");
     const length = objToLength(objGet(answer, "length", answer));
     const keys: unknown[] = [];
     const seen = objRecord(), seenSymbols: unknown[] = [];
@@ -268,7 +268,7 @@ function proxyIndexOf(list: unknown[], key: unknown): number {
 
 // ToLength(argument) (7.1.20).
 function objToLength(argument: unknown): number {
-    const number = isObject(argument) ? Number(objToPrimitive(argument, "number")) : Number(argument);
+    const number = objIsObject(argument) ? Number(objToPrimitive(argument, "number")) : Number(argument);
     if (!(number > 0)) return 0;
     if (number === Infinity) return 9007199254740991;
     const integer = number - (number % 1);
@@ -289,7 +289,7 @@ export function proxyConstruct(proxy: unknown, list: unknown, newTarget: unknown
     const trap = proxyTrap(handler, "construct");
     if (trap === undefined) return Reflect.construct(target, list, newTarget);
     const result = invokeCallback(handler, trap, target, list, newTarget);
-    if (!isObject(result)) type_error("'construct' on proxy: trap returned a value that is not an object");
+    if (!objIsObject(result)) type_error("'construct' on proxy: trap returned a value that is not an object");
     return result;
 }
 
@@ -332,7 +332,7 @@ export function proxyApplyArrayLike(target: unknown, self: unknown, list: unknow
 export function proxyReceiver(newTarget: unknown): unknown {
     const prototype = objGet(newTarget, "prototype", newTarget); // GetPrototypeFromConstructor (10.1.14).
     if (typeof prototype !== "function" && (typeof prototype !== "object" || prototype === null)) {
-        function_realm(newTarget); // GetFunctionRealm: a revoked Proxy is a TypeError.
+        p6r_function_realm(newTarget); // GetFunctionRealm: a revoked Proxy is a TypeError.
         return {};
     }
     return invokeCallback(undefined, arr_native("Object.create"), prototype);
@@ -343,8 +343,8 @@ export function proxyReceiver(newTarget: unknown): unknown {
 // in newTarget's realm.
 export function proxyDynamicPrototype(made: unknown, newTarget: unknown, fallback: unknown): unknown {
     const prototype = objGet(newTarget, "prototype", newTarget);
-    if (!isObject(prototype)) function_realm(newTarget); // GetFunctionRealm: a revoked Proxy is a TypeError.
-    objSetPrototypeOf(made, isObject(prototype) ? prototype : fallback);
+    if (!objIsObject(prototype)) p6r_function_realm(newTarget); // GetFunctionRealm: a revoked Proxy is a TypeError.
+    objSetPrototypeOf(made, objIsObject(prototype) ? prototype : fallback);
     return made;
 }
 

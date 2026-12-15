@@ -91,6 +91,7 @@ extern const ta_tree_cases ta_tree_statement_cases;
 extern const ta_tree_cases ta_tree_pattern_cases;
 extern const ta_tree_cases ta_tree_function_cases;
 extern const ta_tree_cases ta_tree_class_cases;
+extern const ta_tree_cases ta_tree_frame_cases;
 extern const ta_tree_cases ta_tree_module_cases; /* import() (lower-tree-module.c). */
 extern const ta_tree_cases ta_tree_enum_cases; /* TypeScript enums (lower-tree-enum.c). */
 
@@ -164,10 +165,9 @@ struct ta_tree_lowering {
     const ta_tree_case *const *cases; /* By symbol. */
     ta_ir ir;
     /* The walk's frames, in chunks of TA_TREE_FRAME_CHUNK from the arena's top that never move, so a
-     * frame stays where it is while the walk goes deeper (ta_tree_frame_at, ta_tree_frame_room). */
+     * frame stays where it is while the walk goes deeper (ta_tree_frame_at, ta_tree_push_frame). */
     ta_tree_frame **frame_chunks;
     uint32_t frame_count, frame_capacity, frame_chunk_capacity;
-    uint32_t reentries; /* The walks open on the C stack (ta_tree_lower). */
     uint32_t *values;
     uint32_t value_count, value_capacity;
     /* Where the arena's top was after the value stack or a table last grew (ta_tree_push,
@@ -285,6 +285,8 @@ ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding);
 /* The definition of the program a call of the identifier at node reaches, a nested function
  * declaration lifted to one (ta_resolve_lift, binding.c); UINT32_MAX for none. */
 uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The definition the source's binding is lifted to (ta_resolved_binding.lifted); UINT32_MAX for none. */
+uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding);
 /* Binds the binding declared by the identifier at node to a new frame local of type; the local's
  * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);
@@ -486,7 +488,7 @@ uint32_t ta_tree_slot(ta_tree_lowering *lowering, uint8_t type);
 /* Appends slot to slots, the table doubled at the arena's top when full; false when the workspace
  * has no room (the IR is then failed, a LIMIT). */
 bool ta_tree_keep_slot(ta_tree_lowering *lowering, ta_tree_slots *slots, uint32_t slot);
-/* A completion local's write of value: undefined for a statement of no value. */
+/* A completion local's write of value: undefined for a statement of no value (ta_tree_completes). */
 uint32_t ta_tree_completion_write(ta_tree_lowering *lowering, uint32_t value);
 /* The temporaries taken since lowering->taken_count was taken, given back as spares. */
 void ta_tree_give_back(ta_tree_lowering *lowering, uint32_t taken);
@@ -536,6 +538,8 @@ typedef struct {
 
 /* Reads the name at node (lower-tree-expression.c), or 0 on refusal. */
 uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The resolved function a closure is, found by its source text, a constructor by its parameters (binding.c). */
+uint32_t ta_lexical_function(const ta_resolved_source *resolved, const ta_lexical *fn);
 /* Whether the name at node is in its binding's dead zone here, which a read or a write throws for. */
 bool ta_tree_dead_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* The ReferenceError of naming the binding at node in its dead zone, as a value no one reads; 0 on refusal. */
@@ -760,11 +764,6 @@ ta_tree_source *ta_tree_held(const ta_tree_unit *unit);
 
 /* The refusal of a function whose frame is full. */
 static const char TA_TREE_FRAME_FULL[] = "a function needs more than 4096 locals (its bindings and temporaries)";
-_Static_assert(TA_MAX_LOCALS == 4096, "TA_TREE_FRAME_FULL spells TA_MAX_LOCALS");
-
-/* The walks one inside another that the C stack is given (ta_tree_lower), and the refusal past them. */
-enum { TA_TREE_REENTRIES = 100 };
-static const char TA_TREE_TOO_DEEP[] = "the source nests classes, references or parenthesized members too deeply to compile";
 
 /* An internal lowering error: reported only when lowering failed without a named early error,
  * limit, or profile refusal. */

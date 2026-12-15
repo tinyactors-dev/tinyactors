@@ -8,6 +8,10 @@
 // builtin-url.c and builtin-encoding.c the objects their constructors make, builtin-web.c the
 // clone's leaves; the privileged intrinsics web_* are their leaves.
 
+function webIsObject(value: unknown): boolean {
+    return (typeof value === "object" && value !== null) || typeof value === "function";
+}
+
 // CreateDataPropertyOrThrow(target, key, value) of a string key.
 function webDefine(target: unknown, key: unknown, value: unknown): void {
     const descriptor: any = {};
@@ -96,7 +100,7 @@ export function webForEach(list: unknown, callback: unknown, thisArg: unknown): 
 // A sequence<T> (WebIDL 3.2.20): an object's iteration into a new array; a TypeError for a value that
 // is no object or has no @@iterator.
 function webSequence(value: unknown, message: string): unknown[] {
-    if (!isObject(value)) type_error(message);
+    if (!webIsObject(value)) type_error(message);
     const method = (value as any)[arr_symbol(-4) as symbol];
     if (method === undefined || method === null) type_error(message);
     requireCallable(method);
@@ -140,7 +144,7 @@ function webPairs(init: unknown, message: string): unknown[] {
 // dictionary's first, each in lexicographic order), into a new object of data properties C reads
 // without a call. A value that is no object is left to C, which answers it.
 function webDictionary(value: unknown, names: string[]): unknown {
-    if (!isObject(value)) return value;
+    if (!webIsObject(value)) return value;
     const plain: any = {};
     for (let i = 0; i < names.length; i++) {
         const member = (value as any)[names[i]];
@@ -151,7 +155,7 @@ function webDictionary(value: unknown, names: string[]): unknown {
 
 // A HeadersInit member, unless it is a Headers, which C copies.
 function webHeadersInit(value: unknown): unknown {
-    if (!isObject(value) || web_brand(value) === 1) return value;
+    if (!webIsObject(value) || web_brand(value) === 1) return value;
     return webPairs(value, "Each header pair must be an iterable [name, value] tuple");
 }
 
@@ -160,7 +164,7 @@ function webHeadersInit(value: unknown): unknown {
 function webFetchInit(value: unknown, request: boolean): unknown {
     const names = request ? ["body", "cache", "credentials", "duplex", "headers", "integrity", "keepalive", "method", "mode",
         "priority", "redirect", "referrer", "referrerPolicy", "signal", "window"] : ["headers", "status", "statusText"];
-    if (!isObject(value)) return value;
+    if (!webIsObject(value)) return value;
     const plain: any = {};
     for (let i = 0; i < names.length; i++) {
         const member = (value as any)[names[i]];
@@ -181,14 +185,14 @@ export function webNormalize(kind: unknown, native: unknown, receiver: unknown, 
     const list = args as unknown[];
     const first = list[0], second = list[1];
     if (kind === 0) {
-        if (isObject(first)) webConvert(list, 0, webHeadersInit(first));
+        if (webIsObject(first)) webConvert(list, 0, webHeadersInit(first));
     } else if (kind === 1) {
-        if (isObject(first) && web_brand(first) !== 2) webConvert(list, 0, webPairs(first, "Each query pair must be an iterable [name, value] tuple"));
+        if (webIsObject(first) && web_brand(first) !== 2) webConvert(list, 0, webPairs(first, "Each query pair must be an iterable [name, value] tuple"));
     } else if (kind === 2) {
         webConvert(list, 1, webDictionary(second, ["bubbles", "cancelable", "composed"]));
     } else if (kind === 3) {
         const init = webDictionary(second, ["bubbles", "cancelable", "composed", "data", "lastEventId", "origin", "ports", "source"]);
-        if (isObject(init) && (init as any).ports !== undefined && isObject((init as any).ports))
+        if (webIsObject(init) && (init as any).ports !== undefined && webIsObject((init as any).ports))
             webDefine(init, "ports", webSequence((init as any).ports, "The ports option is not iterable"));
         webConvert(list, 1, init);
     } else if (kind === 4) {
@@ -204,7 +208,7 @@ export function webNormalize(kind: unknown, native: unknown, receiver: unknown, 
     } else if (kind === 9) {
         webConvert(list, 2, webDictionary(list[2], ["capture"]));
     } else if (kind === 10) {
-        if (isObject(first)) webConvert(list, 0, webSequence(first, "AbortSignal.any: the signals are not iterable"));
+        if (webIsObject(first)) webConvert(list, 0, webSequence(first, "AbortSignal.any: the signals are not iterable"));
     } else if (kind === 11) {
         return webStructuredClone(first, second);
     } else if (kind === 12) { // Response.json(data, init): the data serialized by JSON.stringify.
@@ -221,7 +225,7 @@ export function webNormalize(kind: unknown, native: unknown, receiver: unknown, 
 function webStructuredClone(value: unknown, options: unknown): unknown {
     let transfer: unknown[] = [];
     if (options !== undefined && options !== null) {
-        if (!isObject(options)) type_error("The options are not an object");
+        if (!webIsObject(options)) type_error("The options are not an object");
         const list = (options as any).transfer;
         if (list !== undefined) transfer = webSequence(list, "The transfer option is not iterable");
     }

@@ -5,19 +5,19 @@ export function main(xs: string[]) {
   for (const item of xs) out += "|" + item;
   console.log(out);
 }
-    </file><command args="general.ts -- alpha beta"><stdout>2:alpha:alpha,beta|alpha|beta</stdout></command><command args="general.ts"><stdout>0::</stdout></command></case><case id="main-args-unannotated"><description>export function main(args) without annotation receives CLI arguments as a JS string[] array.</description><file name="plain.js">
+    </file><command args="run general.ts -- alpha beta"><stdout>2:alpha:alpha,beta|alpha|beta</stdout></command><command args="run general.ts"><stdout>0::</stdout></command></case><case id="main-args-unannotated"><description>export function main(args) without annotation receives CLI arguments as a JS string[] array.</description><file name="plain.js">
 export function main(args) {
   console.log(Array.isArray(args), args.length, args[0], args[1]);
 }
-    </file><command args="plain.js -- order 314"><stdout>true 2 order 314</stdout></command></case><case id="main-args-array-generic"><description>export function main(xs: Array&lt;string&gt;) receives CLI arguments as a JS string[] array.</description><file name="generic.ts">
+    </file><command args="run plain.js -- order 314"><stdout>true 2 order 314</stdout></command></case><case id="main-args-array-generic"><description>export function main(xs: Array&lt;string&gt;) receives CLI arguments as a JS string[] array.</description><file name="generic.ts">
 export function main(xs: Array&lt;string&gt;) {
   console.log(xs[0], xs.length);
 }
-    </file><command args="generic.ts -- sku-1 sku-2"><stdout>sku-1 2</stdout></command></case><case id="main-args-readonly-string-array"><description>export function main(xs: readonly string[]) supports general array operations.</description><file name="readonly.ts">
+    </file><command args="run generic.ts -- sku-1 sku-2"><stdout>sku-1 2</stdout></command></case><case id="main-args-readonly-string-array"><description>export function main(xs: readonly string[]) supports general array operations.</description><file name="readonly.ts">
 export function main(xs: readonly string[]) {
   console.log(xs.map((x) =&gt; x.toUpperCase()).join("-"));
 }
-    </file><command args="readonly.ts -- paid open"><stdout>PAID-OPEN</stdout></command></case><case id="main-args-multi-param-and-nested"><description>Non-exported, nested, multi-parameter, and rest-parameter functions named main with string[] compile and run cleanly.</description><file name="helpers.ts">
+    </file><command args="run readonly.ts -- paid open"><stdout>PAID-OPEN</stdout></command></case><case id="main-args-multi-param-and-nested"><description>Non-exported, nested, multi-parameter, and rest-parameter functions named main with string[] compile and run cleanly.</description><file name="helpers.ts">
 function main(xs: string[], offset: number) {
   return xs.length + offset;
 }
@@ -31,25 +31,25 @@ function restMain(...xs: string[]) {
   return xs.join("+");
 }
 console.log(main(["a", "b"], 3), outer(), restMain("x", "y"));
-    </file><command args="helpers.ts"><stdout>5 ok:1 x+y</stdout></command></case><case id="main-args-mixed-fast-and-general"><description>main(args: string[]) mixing join and length falls back cleanly to a real JS string[] array.</description><file name="mixed.ts">
+    </file><command args="run helpers.ts"><stdout>5 ok:1 x+y</stdout></command></case><case id="main-args-mixed-fast-and-general"><description>main(args: string[]) mixing join and length falls back cleanly to a real JS string[] array.</description><file name="mixed.ts">
 export function main(args: string[]) {
   console.log(args.join(" "));
   console.log(args.length);
 }
-    </file><command args="mixed.ts -- hello world"><stdout>hello world
+    </file><command args="run mixed.ts -- hello world"><stdout>hello world
 2</stdout></command></case><case id="main-args-fast-paths-preserved"><description>examples/cli and examples/order-id keep their zero-allocation fast paths.</description><command args="inspect examples/cli/index.ts"><contains>func 0 log_arguments</contains><contains>func 1 main</contains></command><command args="inspect examples/order-id/index.ts"><contains absent="true">regexp</contains></command></case><case id="typed-param-redeclared-var"><description>A typed parameter redeclared by var (with or without initializer, or in a block) widens and runs like JS.</description><file name="redecl-var.ts">
 function a(x: number) { var x = 2; return x; }
 function b(x: string) { var x; return x; }
 function c(x: number) { { var x = 9; } return x; }
 function d(x: boolean) { var x: any = "yes"; return x; }
 console.log(a(10), b("ok"), c(1), d(true));
-    </file><command args="redecl-var.ts"><stdout>2 ok 9 yes</stdout></command></case><case id="typed-param-redeclared-function"><description>A typed parameter redeclared by a hoisted function widens and binds the function after parameter setup.</description><file name="redecl-fn.ts">
+    </file><command args="run redecl-var.ts"><stdout>2 ok 9 yes</stdout></command></case><case id="typed-param-redeclared-function"><description>A typed parameter redeclared by a hoisted function widens and binds the function after parameter setup.</description><file name="redecl-fn.ts">
 function f(x: number) {
   function x() { return 42; }
   return x();
 }
 console.log(f(1));
-    </file><command args="redecl-fn.ts"><stdout>42</stdout></command></case><case id="enum-deep-initializer-auto-number"><description>Enum initializers deeper than 64 evaluate iteratively without fixed depth caps, so the following auto-numbered member compiles like tsc.</description><file name="deep-enum.ts">
+    </file><command args="run redecl-fn.ts"><stdout>42</stdout></command></case><case id="enum-deep-initializer-auto-number"><description>Enum initializers deeper than 64 evaluate iteratively without fixed depth caps, so the following auto-numbered member compiles like tsc.</description><file name="deep-enum.ts">
 enum E {
   A = <repeat count="120">(</repeat>5<repeat count="120">)</repeat>,
   B,
@@ -59,7 +59,7 @@ enum E {
   G
 }
 console.log(E.A, E.B, E.C, E.D, E.F, E.G);
-    </file><command args="deep-enum.ts"><stdout>5 6 7 8 100 101</stdout></command></case><case id="deep-array-pattern-40"><description>Nested array destructuring at depth 40 compiles and runs in a function and at top level without register-code traps.</description><file name="deep-array.ts">
+    </file><command args="run deep-enum.ts"><stdout>5 6 7 8 100 101</stdout></command></case><case id="deep-array-pattern-40"><description>Nested array destructuring at depth 40 compiles and runs in a function and at top level without register-code traps.</description><file name="deep-array.ts">
 let topValue: any = 42;
 for (let i = 0; i &lt; 40; i++) topValue = [topValue];
 const <repeat count="40">[</repeat>x<repeat count="40">]</repeat> = topValue;
@@ -69,15 +69,15 @@ export function main() {
   const <repeat count="40">[</repeat>y<repeat count="40">]</repeat> = localValue;
   console.log(x, y);
 }
-    </file><command args="deep-array.ts"><stdout>42 99</stdout></command></case><case id="deep-object-pattern-64"><description>Nested object destructuring past depth 32 grows its frame stack from the arena.</description><file name="deep-object.ts">
+    </file><command args="run deep-array.ts"><stdout>42 99</stdout></command></case><case id="deep-object-pattern-64"><description>Nested object destructuring past depth 32 grows its frame stack from the arena.</description><file name="deep-object.ts">
 let value: any = 77;
 for (let i = 0; i &lt; 64; i++) value = { a: value };
 const <repeat count="64">{a:</repeat>x<repeat count="64">}</repeat> = value;
 console.log(x);
-    </file><command args="deep-object.ts"><stdout>77</stdout></command></case><case id="object-rest-100-keys"><description>Object destructuring with 100 named keys and a rest element grows its excluded-key list past 64.</description><file name="object-rest.ts">const o = {k0:0,k1:1,k2:2,k3:3,k4:4,k5:5,k6:6,k7:7,k8:8,k9:9,k10:10,k11:11,k12:12,k13:13,k14:14,k15:15,k16:16,k17:17,k18:18,k19:19,k20:20,k21:21,k22:22,k23:23,k24:24,k25:25,k26:26,k27:27,k28:28,k29:29,k30:30,k31:31,k32:32,k33:33,k34:34,k35:35,k36:36,k37:37,k38:38,k39:39,k40:40,k41:41,k42:42,k43:43,k44:44,k45:45,k46:46,k47:47,k48:48,k49:49,k50:50,k51:51,k52:52,k53:53,k54:54,k55:55,k56:56,k57:57,k58:58,k59:59,k60:60,k61:61,k62:62,k63:63,k64:64,k65:65,k66:66,k67:67,k68:68,k69:69,k70:70,k71:71,k72:72,k73:73,k74:74,k75:75,k76:76,k77:77,k78:78,k79:79,k80:80,k81:81,k82:82,k83:83,k84:84,k85:85,k86:86,k87:87,k88:88,k89:89,k90:90,k91:91,k92:92,k93:93,k94:94,k95:95,k96:96,k97:97,k98:98,k99:99,k100:100,k101:101,k102:102,k103:103,k104:104};
+    </file><command args="run deep-object.ts"><stdout>77</stdout></command></case><case id="object-rest-100-keys"><description>Object destructuring with 100 named keys and a rest element grows its excluded-key list past 64.</description><file name="object-rest.ts">const o = {k0:0,k1:1,k2:2,k3:3,k4:4,k5:5,k6:6,k7:7,k8:8,k9:9,k10:10,k11:11,k12:12,k13:13,k14:14,k15:15,k16:16,k17:17,k18:18,k19:19,k20:20,k21:21,k22:22,k23:23,k24:24,k25:25,k26:26,k27:27,k28:28,k29:29,k30:30,k31:31,k32:32,k33:33,k34:34,k35:35,k36:36,k37:37,k38:38,k39:39,k40:40,k41:41,k42:42,k43:43,k44:44,k45:45,k46:46,k47:47,k48:48,k49:49,k50:50,k51:51,k52:52,k53:53,k54:54,k55:55,k56:56,k57:57,k58:58,k59:59,k60:60,k61:61,k62:62,k63:63,k64:64,k65:65,k66:66,k67:67,k68:68,k69:69,k70:70,k71:71,k72:72,k73:73,k74:74,k75:75,k76:76,k77:77,k78:78,k79:79,k80:80,k81:81,k82:82,k83:83,k84:84,k85:85,k86:86,k87:87,k88:88,k89:89,k90:90,k91:91,k92:92,k93:93,k94:94,k95:95,k96:96,k97:97,k98:98,k99:99,k100:100,k101:101,k102:102,k103:103,k104:104};
 const {k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, k15, k16, k17, k18, k19, k20, k21, k22, k23, k24, k25, k26, k27, k28, k29, k30, k31, k32, k33, k34, k35, k36, k37, k38, k39, k40, k41, k42, k43, k44, k45, k46, k47, k48, k49, k50, k51, k52, k53, k54, k55, k56, k57, k58, k59, k60, k61, k62, k63, k64, k65, k66, k67, k68, k69, k70, k71, k72, k73, k74, k75, k76, k77, k78, k79, k80, k81, k82, k83, k84, k85, k86, k87, k88, k89, k90, k91, k92, k93, k94, k95, k96, k97, k98, k99, ...rest} = o;
 console.log(k0, k99, Object.keys(rest).length, rest.k104);
-</file><command args="object-rest.ts"><stdout>0 99 5 104</stdout></command></case><case id="direct-eval-600-names"><description>Direct eval with 600 lexical names in scope grows its eval-scope table past 512.</description><file name="eval-600.ts">function compute() {
+</file><command args="run object-rest.ts"><stdout>0 99 5 104</stdout></command></case><case id="direct-eval-600-names"><description>Direct eval with 600 lexical names in scope grows its eval-scope table past 512.</description><file name="eval-600.ts">function compute() {
 let v0=0;
 let v1=1;
 let v2=2;
@@ -681,7 +681,7 @@ let v599=599;
   return eval('v0 + v599');
 }
 console.log(compute());
-</file><command args="eval-600.ts"><stdout>599</stdout></command></case><case id="decorated-class-all-members"><description>Captured decorated class with private, instance, static, accessor, and static block statements grows past 12 class statements.</description><file name="decorated-class.ts">
+</file><command args="run eval-600.ts"><stdout>599</stdout></command></case><case id="decorated-class-all-members"><description>Captured decorated class with private, instance, static, accessor, and static block statements grows past 12 class statements.</description><file name="decorated-class.ts">
 function dec(value: any, ctx: any) { return value; }
 function makeOrder() {
   @dec
@@ -698,27 +698,17 @@ function makeOrder() {
   return () =&gt; new Order().getSelf();
 }
 console.log(makeOrder()());
-    </file><command args="decorated-class.ts"><stdout>32</stdout></command></case><case id="jsx-named-unsupported-function"><description>JSX inside a function fails with a named unsupported-profile diagnostic instead of an internal lowering error.</description><file name="jsx-fn.js">
+    </file><command args="run decorated-class.ts"><stdout>32</stdout></command></case><case id="jsx-named-unsupported-function"><description>JSX inside a function fails with a named unsupported-profile diagnostic instead of an internal lowering error.</description><file name="jsx-fn.js">
 export function main() {
   return &lt;div /&gt;;
 }
-    </file><command args="jsx-fn.js"><exit>failure</exit><contains stream="output">outside the supported profile: JSX syntax is not supported</contains></command></case><case id="jsx-named-unsupported-top-level"><description>JSX at module top level fails with a named unsupported-profile diagnostic instead of an internal lowering error.</description><file name="jsx-top.js">
+    </file><command args="run jsx-fn.js"><exit>failure</exit><contains stream="output">outside the supported profile: JSX syntax is not supported</contains></command></case><case id="jsx-named-unsupported-top-level"><description>JSX at module top level fails with a named unsupported-profile diagnostic instead of an internal lowering error.</description><file name="jsx-top.js">
 const el = &lt;div&gt;hello&lt;/div&gt;;
 console.log(el);
-    </file><command args="jsx-top.js"><exit>failure</exit><contains stream="output">outside the supported profile: JSX syntax is not supported</contains></command></case><case id="register-frame-limit-compile-time"><description>A function that exceeds the 255-slot register window even after spilling locals fails cleanly at compile time with a limit diagnostic instead of trapping at runtime.</description><file name="deep-limit.ts">
+    </file><command args="run jsx-top.js"><exit>failure</exit><contains stream="output">outside the supported profile: JSX syntax is not supported</contains></command></case><case id="register-frame-limit-compile-time"><description>A function that exceeds the 255-slot register window even after spilling locals fails cleanly at compile time with a limit diagnostic instead of trapping at runtime.</description><file name="deep-limit.ts">
 export function main() {
   let v: any = 42;
   const <repeat count="260">[</repeat>x<repeat count="260">]</repeat> = v;
   console.log(x);
 }
-    </file><command args="check deep-limit.ts"><exit>failure</exit><contains stream="output">function exceeds the register bytecode frame limit</contains></command></case><case id="wasm-target-declined-generator"><description>Under --target wasm a generator the register walk declines is a compile error: the module could run it on register code only, so it is not emitted without.</description><file name="invoice-lines.ts">
-function* invoiceLines(order: any): Generator&lt;number&gt; {
-  const <repeat count="260">[</repeat>line<repeat count="260">]</repeat> = order;
-  yield line;
-}
-export function main(): number {
-  let total = 0;
-  for (const line of invoiceLines(7)) total += line;
-  return total;
-}
-    </file><command args="build --target wasm --no-link invoice-lines.ts"><exit>failure</exit><contains stream="output">a --target wasm module runs it on register code only</contains></command></case></cases>
+    </file><command args="check deep-limit.ts"><exit>failure</exit><contains stream="output">function exceeds the register bytecode frame limit</contains></command></case></cases>

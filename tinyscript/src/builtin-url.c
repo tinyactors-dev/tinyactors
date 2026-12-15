@@ -113,12 +113,20 @@ static uint32_t ta_url_lower(uint32_t c) { return c >= 'A' && c <= 'Z' ? c + 32 
 
 /* The code point at the units' index *at as a USVString reads it (a lone surrogate is U+FFFD);
  * *at moves past it. */
-static uint32_t ta_url_scalar(ta_bytes units, size_t *at)
+static uint32_t ta_url_next_point(ta_bytes units, size_t *at)
 {
-    size_t cursor = 2 * *at;
-    uint32_t point = ta_next_codepoint(units, &cursor);
-    *at = cursor / 2;
-    return point >= 0xD800 && point <= 0xDFFF ? 0xFFFD : point;
+    size_t count = units.length / 2, i = *at;
+    uint32_t unit = (uint32_t)units.data[2 * i] | (uint32_t)units.data[2 * i + 1] << 8;
+    *at = i + 1;
+    if (unit < 0xD800 || unit > 0xDFFF) return unit;
+    if (unit <= 0xDBFF && i + 1 < count) {
+        uint32_t trail = (uint32_t)units.data[2 * i + 2] | (uint32_t)units.data[2 * i + 3] << 8;
+        if (trail >= 0xDC00 && trail <= 0xDFFF) {
+            *at = i + 2;
+            return 0x10000 + ((unit - 0xD800) << 10) + (trail - 0xDC00);
+        }
+    }
+    return 0xFFFD;
 }
 
 static uint32_t ta_url_hex_value(uint32_t c)
@@ -969,7 +977,7 @@ static bool ta_url_points_of(ta_url_context *context, ta_url_source source, ta_u
     uint32_t *points = ta_allocate(ta_heap_arena(context->state), (count ? count : 1) * sizeof *points, _Alignof(uint32_t));
     if (!points) return ta_runtime_error(context->state, TA_TINYSCRIPT_LIMIT);
     uint32_t length = 0;
-    for (size_t at = 0; at < count;) points[length++] = ta_url_scalar(source.units, &at);
+    for (size_t at = 0; at < count;) points[length++] = ta_url_next_point(source.units, &at);
     uint32_t start = 0;
     if (source.trim) {
         while (start < length && points[start] <= 0x20) ++start;
@@ -1222,7 +1230,7 @@ static bool ta_url_utf8(ta_url_context *context, ta_bytes units, ta_url_text *ou
 {
     for (size_t at = 0; at < units.length / 2;) {
         uint8_t bytes[4];
-        size_t length = ta_url_utf8_bytes(ta_url_scalar(units, &at), bytes);
+        size_t length = ta_url_utf8_bytes(ta_url_next_point(units, &at), bytes);
         if (!ta_url_append(context, out, (ta_bytes){bytes, length})) return false;
     }
     return true;
@@ -1453,7 +1461,7 @@ static bool ta_url_set(ta_url_context *context, ta_url_record *url, ta_url_sette
             /* The value itself, tabs and newlines encoded, not removed as the parser removes them. */
             ta_url_text text = {0};
             for (size_t at = 0; at < setter.value.length / 2;)
-                if (!ta_url_encode(context, &text, (ta_url_encoding){ta_url_scalar(setter.value, &at), TA_URL_USERINFO_SET})) return false;
+                if (!ta_url_encode(context, &text, (ta_url_encoding){ta_url_next_point(setter.value, &at), TA_URL_USERINFO_SET})) return false;
             *into = text;
             return true;
         }
@@ -1513,7 +1521,7 @@ static bool ta_url_invalid(ta_tinyscript_executor *state)
 }
 
 /* new URL(url, base): the API URL parser's record as a URL object of the new target's prototype. */
-static bool ta_url_construct_url(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_url_construct_url(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -1527,7 +1535,7 @@ static bool ta_url_construct_url(ta_tinyscript_executor *state, const ta_native_
 }
 
 /* URL.parse (a URL object over URL.prototype, or null) and URL.canParse (whether it parses). */
-static bool ta_url_static(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_url_static(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_url_context context = {state};
     ta_url_record url;
@@ -1561,7 +1569,7 @@ static ta_params_box *ta_params_object(ta_tinyscript_executor *state, ta_params_
 }
 
 /* A URL's getters and setters, toString and toJSON. */
-static bool ta_url_member(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_url_member(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_url_box *box = ta_url_at_value(state, call->receiver);
     if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a URL");
@@ -1619,7 +1627,7 @@ static bool ta_url_entry_text(ta_url_context *context, ta_binary64 value, ta_byt
     if (!copy) return ta_runtime_error(context->state, TA_TINYSCRIPT_LIMIT);
     size_t written = 0;
     for (size_t at = 0; at < text.length / 2;) {
-        uint32_t c = ta_url_scalar(text, &at);
+        uint32_t c = ta_url_next_point(text, &at);
         uint32_t lead = c >= 0x10000 ? 0xD800 + ((c - 0x10000) >> 10) : c, trail = 0xDC00 + ((c - 0x10000) & 0x3FF);
         copy[written++] = (uint8_t)lead;
         copy[written++] = (uint8_t)(lead >> 8);
@@ -1693,7 +1701,7 @@ bool ta_params_iterates(ta_tinyscript_executor *state, ta_binary64 init)
 
 /* new URLSearchParams(init) (URL standard 6.2): an init that is an iterable other than an array or
  * a URLSearchParams (ta_params_iterates) is listed into an array in bytecode first (builtins/iterator.ts, iterCollect). */
-static bool ta_params_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -1750,7 +1758,7 @@ static bool ta_url_same(ta_bytes a, ta_bytes b)
 }
 
 /* URLSearchParams's methods and its size. */
-static bool ta_params_member(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_params_box *box = ta_params_at(state, call->receiver);
     if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a URLSearchParams");
@@ -1848,7 +1856,7 @@ static bool ta_params_member(ta_tinyscript_executor *state, const ta_native_call
     }
 }
 
-bool ta_url_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_url_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     return call->id == TA_NATIVE_GLOBAL_URL ? ta_url_construct_url(state, call) : ta_params_construct(state, call);
 }
@@ -1888,7 +1896,7 @@ static bool ta_url_params_id(uint32_t id)
     return false;
 }
 
-bool ta_url_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_url_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     switch (call->id) {
         case TA_NATIVE_GLOBAL_URL: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor URL requires 'new'");

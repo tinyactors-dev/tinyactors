@@ -35,8 +35,8 @@ static const ta_prepared_function *ta_visit_fast_function(const ta_tinyscript_ex
         slot >= state->session.module->tables[0].length || state->session.module->tables[0].slots[slot] == 0)
         return NULL;
     const ta_prepared_function *fn = &state->session.module->functions[state->session.module->tables[0].slots[slot] - 1];
-    if (__builtin_expect(state->external_call != NULL, 0)) /* The host runs the program's functions. */
-        return state->session.module != state->session.program || ta_bound_at(state, callback) || ta_proxy_object(state, callback) ? NULL : fn;
+    if (__builtin_expect(state->external_call != NULL, 0))
+        return ta_bound_at(state, callback) || ta_proxy_object(state, callback) ? NULL : fn;
     return fn->fast_entry ? fn : NULL;
 }
 
@@ -54,15 +54,25 @@ static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_f
     return false;
 #else
     if (__builtin_expect(state->external_call == NULL, 1)) return ta_run_fast_function(state, fn, call);
-    uint32_t wanted = fn->width, count = call->count;
+    uint32_t wanted = fn->type->count - 4u, count = call->count;
     /* More than it takes, to a function that reads only its formals: those (d-call-overflow). */
     if (count > wanted && fn->argument_reach && fn->argument_reach - 1u <= wanted) count = fn->argument_reach - 1u;
-    if (count > wanted) return false;
-    ta_call external = {.receiver = call->receiver, .callee = call->callee, .new_target = ta_pack_value(TA_VOID, 0),
-        .arguments = call->arguments, .count = count, .base = state->hot.value_count};
-    if (!ta_call_external(state, fn, &external) || state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
-    call->result = state->hot.values[--state->hot.value_count];
+    uint32_t base = state->hot.value_count;
+    if (count > wanted || base + wanted + 4u > TA_VALUE_DEPTH) return false;
+    state->hot.values[base] = call->receiver;
+    for (uint32_t i = 0; i < wanted; ++i) state->hot.values[base + 1 + i] = i < count ? call->arguments[i] : ta_pack_value(TA_VOID, 0);
+    state->hot.value_count = base + wanted + 1;
+    if (!ta_push_slot(state, call->callee) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_push(state, count))
+        return false;
+    if (!state->external_call(state, (uint32_t)(fn - state->session.module->functions))) {
+        state->hot.value_count = base;
+        return false;
+    }
+    if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
+    if (state->hot.value_count <= base) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    call->result = state->hot.values[state->hot.value_count - 1];
     call->cost = 0;
+    state->hot.value_count = base;
     return true;
 #endif
 }
@@ -477,7 +487,7 @@ bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *s
 {
     *started = false;
     ta_typed_range range;
-    if (!ta_typed_slice_range(state, &(ta_native_call){TA_NATIVE_PROTO_TYPEDARRAY_SLICE, slice->receiver, slice->args}, &range))
+    if (!ta_typed_slice_range(state, &(ta_typedarray_call){TA_NATIVE_PROTO_TYPEDARRAY_SLICE, slice->receiver, slice->args}, &range))
         return false;
     if (ta_typed_default_species(state, slice->receiver)) return true; /* The native copies the bytes. */
     *started = true;

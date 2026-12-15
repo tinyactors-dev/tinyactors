@@ -59,7 +59,7 @@
       <xsl:value-of select="if ($last = xs:integer(@value)) then 'p == ' || @value else '(p &gt;= ' || @value || ' &amp;&amp; p &lt;= ' || $last || ')'"/>
       <xsl:if test="position() ne last()"> || </xsl:if>
     </xsl:for-each>
-    <xsl:text>;&#10;}&#10;#elif defined(TA_UNICODE_CASE)&#10;</xsl:text>
+    <xsl:text>;&#10;}&#10;#elif defined(TA_UNICODE_TEXT)&#10;</xsl:text>
     <xsl:for-each select="property[@use = 'text']">
       <xsl:call-template name="bounds"><xsl:with-param name="property" select="."/></xsl:call-template>
     </xsl:for-each>
@@ -97,7 +97,7 @@
     <xsl:for-each-group select="$entries ! (tokenize(string(@lower)), tokenize(string(@upper)))" group-adjacent="(position() - 1) idiv 12">
       <xsl:value-of select="'    ' || string-join(current-group(), ', ') || ',&#10;'"/>
     </xsl:for-each-group>
-    <xsl:text>};&#10;#elif defined(TA_UNICODE_TEXT)&#10;</xsl:text>
+    <xsl:text>};&#10;</xsl:text>
     <xsl:text>/* Canonical combining classes: start &lt;&lt; 8 | class, each up to the next start. */&#10;</xsl:text>
     <xsl:text>static const uint32_t ta_ucd_combining_classes[] = {&#10;</xsl:text>
     <xsl:for-each-group select="combining-classes/class" group-adjacent="(position() - 1) idiv 8">

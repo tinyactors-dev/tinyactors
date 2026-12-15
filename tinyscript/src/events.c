@@ -244,7 +244,7 @@ bool ta_signal_dependent(ta_tinyscript_executor *state, ta_binary64 signals)
 
 /* AbortSignal.any(signals): a dependent signal following each, read from an array in C; another
  * iterable is refused by name, since iterating it calls guest code. */
-bool ta_signal_any(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_signal_any(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 signals = call->args.count ? call->args.values[0] : ta_events_undefined();
     uint8_t kind = ta_tag_kind(signals.bits);
@@ -523,7 +523,7 @@ static bool ta_message_event_new(ta_tinyscript_executor *state, ta_binary64 prot
 }
 
 /* new EventTarget() and new Event(type, init). */
-bool ta_events_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_events_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 prototype;
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -573,7 +573,7 @@ static bool ta_listener_options_of(ta_tinyscript_executor *state, const ta_liste
 }
 
 /* addEventListener(type, callback, options) and removeEventListener(type, callback, options). */
-static bool ta_listener_method(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_listener_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     bool add = call->id == TA_NATIVE_PROTO_EVENTTARGET_ADDEVENTLISTENER;
     ta_binary64 undefined = ta_events_undefined(), type, signal = undefined;
@@ -601,7 +601,7 @@ static bool ta_listener_method(ta_tinyscript_executor *state, const ta_native_ca
 /* An event handler, AbortSignal's onabort or MessagePort's onmessage and onmessageerror: its
  * handler's callback, or null; and its setter, which replaces the
  * callback, adds the handler where none is, or removes it for a value that is not an object. */
-bool ta_event_handler(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_event_handler(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 undefined = ta_events_undefined(), type;
     uint32_t id = call->id;
@@ -787,7 +787,7 @@ bool ta_events_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
 }
 
 /* Event.prototype's members on an event: its fields read, or its flags changed. */
-static bool ta_event_member(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_event_member(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 fields = ta_event_fields(state, call->receiver), undefined = ta_events_undefined();
     if (ta_tag_kind(fields.bits) != TA_ARRAY) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not an Event");
@@ -843,7 +843,7 @@ static bool ta_event_member(ta_tinyscript_executor *state, const ta_native_call 
 /* EventTarget's and Event's members, and a call of either without new: the natives from
  * TA_NATIVE_GLOBAL_EVENTTARGET to TA_NATIVE_GET_EVENT_TYPE. dispatchEvent here is a call where no
  * guest code can run: answered when the target has no listener, else refused. */
-bool ta_events_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_events_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     switch (call->id) {
         case TA_NATIVE_GLOBAL_EVENTTARGET: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor EventTarget requires 'new'");
@@ -895,7 +895,7 @@ static bool ta_port_start(ta_tinyscript_executor *state, ta_binary64 port)
 /* postMessage(message, transfer or options) (HTML 9.5.3): the message cloned as structuredClone
  * clones it, then, while the port is entangled, a message event for the other port: queued when
  * that port is started, else waiting for its start. */
-static bool ta_port_post(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_port_post(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 undefined = ta_events_undefined(), options = call->args.count > 1 ? call->args.values[1] : undefined;
     if (!call->args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "postMessage: 1 argument required, but only 0 present");
@@ -905,7 +905,7 @@ static bool ta_port_post(ta_tinyscript_executor *state, const ta_native_call *ca
     }
     uint32_t base = ta_stack_depth(state);
     const ta_binary64 clone[2] = {call->args.values[0], options};
-    if (!ta_web_method(state, &(ta_native_call){TA_NATIVE_GLOBAL_STRUCTUREDCLONE, undefined, {clone, 2}})) return false;
+    if (!ta_web_method(state, &(ta_web_call){TA_NATIVE_GLOBAL_STRUCTUREDCLONE, undefined, {clone, 2}})) return false;
     ta_binary64 peer = ta_events_read(state, ta_port_state(state, call->receiver), TA_PORT_PEER);
     if (ta_tag_kind(peer.bits) == TA_VOID) {
         state->hot.value_count = base;
@@ -943,7 +943,7 @@ static bool ta_port_close(ta_tinyscript_executor *state, ta_binary64 port)
         ta_push_slot(state, ta_events_undefined());
 }
 
-bool ta_messaging_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_messaging_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     uint32_t id = call->id;
     switch (id) {

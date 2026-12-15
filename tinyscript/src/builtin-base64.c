@@ -180,7 +180,7 @@ static bool ta_uint8_bytes(ta_tinyscript_executor *state, ta_binary64 value, ta_
 }
 
 /* Whether a string value is the ASCII text. */
-static bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *ascii)
+bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *ascii)
 {
     ta_string_view view;
     if (!ta_string_view_at(state, ta_unpack_scalar(value), &view)) return false;
@@ -318,7 +318,7 @@ static bool ta_decode_new(ta_tinyscript_executor *state, ta_native_arguments arg
 
 /* Uint8Array.prototype.setFromBase64 and setFromHex: the bytes written into the receiver up to its
  * length, those before an error included, and { read, written }. */
-static bool ta_decode_into(ta_tinyscript_executor *state, const ta_native_call *call, bool hex)
+static bool ta_decode_into(ta_tinyscript_executor *state, const ta_typedarray_call *call, bool hex)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), string = call->args.count ? call->args.values[0] : undefined;
     if (!ta_uint8_array(state, call->receiver)) return false;
@@ -351,7 +351,7 @@ bool ta_base64_native(uint32_t id)
     return id >= TA_NATIVE_UINT8ARRAY_FROMBASE64 && id <= TA_NATIVE_UINT8ARRAY_SETFROMHEX;
 }
 
-bool ta_base64_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_base64_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     switch (call->id) {

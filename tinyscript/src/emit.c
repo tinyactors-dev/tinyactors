@@ -70,19 +70,14 @@ static bool ta_tag(const ta_image *image)
  * runs the function's register code (tinyscript.bc) there (docs/wasm-host.md, suspension). The call goes through a slot of the module's table past the
  * image's own, one per parameter count, which the host fills with the runtime's export. An
  * exported generator keeps its body: the embedder's generator parks its run, which an engine's
- * call cannot. Such a function has nothing else to run on: the compile refuses one the register
- * walk declined (ta_compile_lowered). */
-bool ta_runs_on_registers(const ta_image *image, const ta_function *function)
+ * call cannot. */
+static bool ta_interpreted(const ta_image *image, const ta_function *function)
 {
     bool suspends = function->generator || function->async || function->callable_kind == TA_JS_GENERATOR ||
         function->callable_kind == TA_JS_ASYNC || function->callable_kind == TA_JS_ASYNC_GENERATOR ||
         (image->module_body && function == &image->functions[image->module_body - 1]);
-    return ta_host_abi(image) && suspends && !(function->exported && function->generator && !function->async);
-}
-
-static bool ta_interpreted(const ta_image *image, const ta_function *function)
-{
-    return ta_runs_on_registers(image, function) && function->bc_code.length != 0;
+    return ta_host_abi(image) && suspends && function->bc_code.length != 0 &&
+        !(function->exported && function->generator && !function->async);
 }
 
 /* The parameter counts of the module's interpreted functions, one bit each. */
@@ -496,7 +491,7 @@ static void ta_host_globals(ta_writer *writer, uint32_t globals_global)
 {
     uint8_t body[16];
     ta_buffer output = {body, sizeof body, 0};
-    ta_writer code = {&output, false, false};
+    ta_writer code = {&output, false};
     ta_write_unsigned(&code, 0);
     ta_write_byte(&code, TA_OP_LOCAL_GET);
     ta_write_unsigned(&code, 0);
@@ -512,7 +507,7 @@ static void ta_host_globals(ta_writer *writer, uint32_t globals_global)
  * stored over the receiver (ta_host_call). Local 2 is the answer, 1 when the catch ran. */
 static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffer *scratch)
 {
-    ta_writer body = {scratch, false, false};
+    ta_writer body = {scratch, false};
     scratch->length = 0;
     static const uint8_t answer[] = {1, 1, TA_BOOLEAN};
     ta_write(&body, (ta_bytes){answer, sizeof answer});
@@ -567,7 +562,7 @@ typedef struct { ta_buffer *scratch; uint32_t interpreted_types; ta_shadow_plan 
 static bool ta_shadow_body(ta_writer *writer, const ta_function *function, ta_body_parts parts)
 {
     ta_buffer *scratch = parts.scratch;
-    ta_writer code = {scratch, false, false};
+    ta_writer code = {scratch, false};
     scratch->length = 0;
     ta_shadow_output rewritten = {&code, parts.arena, false};
     if (!ta_shadow_rewrite(&parts.shadow->module, function, &rewritten) || code.failed) {
@@ -579,7 +574,7 @@ static bool ta_shadow_body(ta_writer *writer, const ta_function *function, ta_bo
     _Static_assert(sizeof frame / 2 == TA_SHADOW_EXTRA_LOCALS, "one run per extra local");
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5 + sizeof frame];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
-    ta_writer locals = {&local_output, false, false};
+    ta_writer locals = {&local_output, false};
     ta_locals(&locals, function, (ta_bytes){frame, sizeof frame});
     if (locals.failed) writer->failed = true;
     ta_write_unsigned(writer, (uint32_t)(local_output.length + scratch->length));
@@ -607,13 +602,13 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
     ta_buffer *scratch = parts.scratch;
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
-    ta_writer locals = {&local_output, false, false};
+    ta_writer locals = {&local_output, false};
     uint32_t widths = ta_interpreted_widths(image);
     ta_write_unsigned(writer, image->count + ta_host_functions(image));
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
         if (ta_interpreted(image, function)) {
-            ta_writer stub = {scratch, false, false};
+            ta_writer stub = {scratch, false};
             scratch->length = 0;
             uint32_t rank = ta_width_rank(widths, function->parameter_count);
             ta_interpreted_body(&stub, function, (ta_interpreted_call){image->import_count + index, image->table_count + rank,
@@ -644,7 +639,7 @@ static void ta_names(ta_writer *writer, const ta_image *image, ta_buffer *scratc
 {
     ta_name(writer, ta_text("name"));
     size_t start = writer->output->length;
-    ta_writer names = {scratch, false, false};
+    ta_writer names = {scratch, false};
     ta_write_unsigned(&names, image->count);
     for (uint32_t index = 0; index < image->count; ++index) {
         ta_write_unsigned(&names, image->import_count + index);
@@ -757,15 +752,18 @@ ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *aren
     uint8_t *storage = ta_allocate(arena, capacity, 1);
     if (storage == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
     ta_buffer section = {storage, capacity, 0};
-    ta_writer body = {&section, false, false};
-    ta_writer module = {output, false, false};
+    ta_writer body = {&section, false};
+    ta_writer module = {output, false};
     ta_write(&module, (ta_bytes){header, sizeof header});
     ta_export_abi(&body, image);
     ta_section(&module, 0, &body);
     if (image->dispatch) {
         ta_name(&body, ta_text("tinyscript.dispatch"));
-        ta_write_byte(&body, 1);
+        ta_write_byte(&body, 4);
         ta_write_unsigned(&body, image->dispatch);
+        ta_write_unsigned(&body, image->definition_driver);
+        ta_write_unsigned(&body, image->own_value_driver);
+        ta_write_unsigned(&body, image->iterable_driver);
         ta_section(&module, 0, &body);
     }
     unsigned adapters = 0;
@@ -964,7 +962,7 @@ ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *aren
     }
     if ((image->data.length != 0 || image->export_memory) && ta_host_abi(image)) {
         /* The literals stay with the image for the runtime, which reads them from its prepared copy;
-         * the shared memory's addresses are the runtime's (ta_tinyscript_runtime_image). */
+         * the shared memory's addresses are the runtime's (ta_wasm_host_image). */
         ta_name(&body, ta_text("tinyscript.data"));
         ta_write_byte(&body, 1);
         ta_write_byte(&body, image->export_memory ? 1 : 0);

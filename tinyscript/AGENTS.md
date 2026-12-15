@@ -12,36 +12,16 @@ rules and how its plan is executed.
 
 - **Branch.** Tinyscript develops on `main`, as every project of this
   repository does (d-merge-main; the `tinyscript` branch keeps its
-  history up to 2026-12-05 and takes no more commits). Work in the
-  checkout, on `main`, as the repository's root `AGENTS.md` says: commit
-  each small working increment after `mise run test` passes, and push it
-  at once (d-land-retired; a container can be reclaimed at any time).
-- **Outstanding work is `mise run work`** (`work/*.xml`, `work/README.md`):
-  audits whose items each say the problem, the evidence, the solution and
-  what done means, with a measure, a command that scans the tree and says
-  whether the item is done. `mise run work` lists them by priority
-  (`work/priorities.xml`) with each measure's value now; `mise run work
-  --show ID` prints one; `mise run work --clear ID` clears one whose
-  measure is met, in the commit that finishes it. A cleared item whose
-  measure fails again is listed as REGRESSED and the task exits 1. Pick
-  work from the first priority that has any. New work is a new item with
-  a measure that fails today, never a note in a document.
-- **`mise run modules`** prints the module graph: the calls between
-  `src/`'s files against `work/modules.xml`, which says which module each
-  file is in and which modules it may call. A new source file is placed
-  in a module there, and a change adds no call the graph does not allow.
-- **The plan is closed.** The specification's `<plan>` in
-  `spec/tinyscript.xml` keeps the goals, decisions, gates, corpus, id
-  blocks and the packets as the record of how Tinyscript was built: each
-  packet is `done` at a commit, `moved` to the work items its `work`
-  attribute names, or `dropped` with a `note`. `mise run plan` prints it,
-  `mise run plan show <packet>` one packet's brief, and `PLAN.md`'s table
-  is generated from it (`validate.xq` refuses a table that differs). No
-  packet is added: outstanding work is an item.
-- **Before a change is called done, and before an audit,** load the
-  `avoiding-blunders` skill (`.agents/skills/avoiding-blunders` at the
-  repository's root): the questions that catch the mistakes the audits
-  found, and how to run the audits again.
+  history up to 2026-12-05 and takes no more commits). Land on `main`
+  with `mise run land`, small and often: the maintainer follows
+  progress in `PLAN.md`'s Plan table.
+- **The plan is the specification's `<plan>`** in `spec/tinyscript.xml`:
+  goals, decisions, gates, corpus, and packets. `mise run plan` prints
+  where it stands, `mise run plan next` the packets that can start,
+  `mise run plan show <packet>` one packet's brief. A packet is done when
+  its checks pass; mark it `status="done" landed="<commit>"` in a commit
+  after the one that landed it, and update `PLAN.md`'s table in the same
+  commit (`validate.xq` refuses a table that differs from the plan).
 - **The coordinator decides, and documents** (the maintainer,
   2026-12-04: "You make the decisions, just document them"). A packet
   that cannot meet its checks as written, two rules that conflict, or a
@@ -66,32 +46,54 @@ rules and how its plan is executed.
 The design section "Executing the plan" of the specification is the summary;
 these are the rules an agent follows (d-private-workspaces).
 
-- **There is no landing tool** (d-land-retired): `mise run land`,
-  `mise run workspace` and `mise run spec:update` are removed. A change
-  is a commit on `main` that passes `mise run test` here and the tests
-  the root's table names, with the root's `mise run check-acronyms`.
-  Rebase, never merge; never force. The heavier checks (the full test262
-  run, Callgrind, the sanitizers) run after the push; what they find is
-  fixed forward. The counted suites of `tests/counts.txt` are
-  `mise run counts`: a clean export of HEAD, every gate and count, each
-  count beside the file's; it fails on one that got worse, and `--write`
-  records one that got better. Run it between the moves of the rework
-  (`work/README.md`, "The rework, and its checkpoints"), not per commit.
-- **The specification changes only through an XQuery Update**, a file
-  holding a pure updating expression, applied with
-  `sxml xquery --context-item=spec/tinyscript.xml --force
-  --output=spec/tinyscript.xml <file.xq>`, then validated
-  (`sxml validate --schema=spec/tinyscript.xsd spec/tinyscript.xml` and
-  `sxml xquery --context-item=spec/tinyscript.xml spec/validate.xq`,
-  which `mise run test` runs too). In element content a literal brace is
-  written doubled (`{{`). A change of a packet's status regenerates
-  `PLAN.md`'s table with `spec/readme-table.xq`.
+- **Each agent works in a private workspace,** never in the shared
+  checkout: `mise run workspace <name>` exports origin/main beside
+  the shared checkout into `<name>/` and records the commit it came from
+  (its base) in `.workspace.json`. Edit, build and test there
+  (`mise run test --build build/<name>`); nobody else writes in it, so
+  there are no hunks to separate. `mise run workspace --refresh` moves
+  the workspace's change onto the current origin, a three-way merge per
+  file, leaving conflicts marked and listed; `mise run workspace` shows
+  its base and its specification updates. The shared checkout is moved
+  only by `mise run land`: never edit, build or commit in it.
+- **Land with `mise run land -m <subject> [-m <body>] [path...]`**
+  (`-F <file>` for the message, `--patch <file>` for a patch against the
+  base, `--san` to add the sanitizers, `--no-push` to stop after the
+  checks). It takes the workspace's change, the paths named or all of
+  it, against its base; refuses editor and merge leftovers and build
+  outputs, and files outside `tinyscript/` that are not named; applies
+  the workspace's specification updates to origin's specification and
+  regenerates `PLAN.md`'s Plan table; runs the build's `test-gates` (the
+  lint, the specification, the grammars' totality, the test programs),
+  `spec.valid`, the counted suites (the CLI cases, the embedding tests, the
+  W3C suite, the transcripts, ...) and, with `--san`, the test programs and
+  every CLI case under ASan and UBSan on a clean export of the resulting tree,
+  printing one line per check; commits it on top of origin with the
+  session's attribution lines appended, and pushes. When origin has
+  moved, it applies the change again with three-way merges and checks
+  again; a conflict stops it, for a `--refresh`. A push refused as not a
+  fast-forward lands again; a network error is retried with backoff; it
+  never forces. Then it moves the shared checkout and the workspace's
+  base to the pushed commit. Land every working increment at once
+  (d-push-often): a container can be reclaimed at any time, and work only
+  in a workspace is lost with it. The coordinator's heavier checks (the
+  full test262 run, Callgrind) run after the push; what they find is fixed
+  forward.
+- **The specification changes only through `mise run spec:update
+  <file.xq>`**, an XQuery Update applied with sxml to the workspace's
+  `spec/tinyscript.xml`, validated against the schema and by
+  `validate.xq`, `PLAN.md`'s table regenerated, and the file kept in
+  the workspace's `.spec-updates/`. Land applies those files, in order,
+  to origin's specification, so two packets' updates never conflict as
+  text; it refuses a specification edited any other way. In element
+  content a literal brace is written doubled (`{{`); `mise run spec:update
+  --help` shows an insert and a replace.
 - **The coordinator owns** `spec/tinyscript.xml`'s plan,
   `spec/tinyscript.xsd`, `spec/validate.xq`, `PLAN.md`, `README.md` and `mise/` (the
   build is `mise/lib/tinyscript/build.rb`). An agent whose code needs a
   change of the specification to validate (a module's `needs`, an API or intrinsic entry, a feature's
-  text, the README's commands) makes it with an XQuery Update in the same
-  commit and lists it in its report. A new decision, id block, gate or
+  text, the README's commands) makes it with `spec:update` in the same
+  landing and lists it in its report. A new decision, id block, gate or
   packet, and any change to `validate.xq`, the schema or `mise/`, is asked of the coordinator first, exactly (old → new).
 - **XML is handled only with sxml** (the maintainer, 2026-12-04): read it
   with XPath or XQuery, change it with XQuery Update or XSLT, validate it
@@ -107,8 +109,8 @@ these are the rules an agent follows (d-private-workspaces).
 - **CPU:** at most three building agents at once on a four-CPU machine,
   each with at most two jobs; readers run beside them; the memory gate
   runs alone.
-- **Verification**, cheapest first: `mise run test`, on every commit;
-  the work item's measure (`mise run work --show ID`); the
+- **Verification**, cheapest first: what `mise run land` runs, on every
+  landing; the packet's own checks, rerun by the coordinator; the
   feature's slice of test262 with `mise run t262 <path...>`, which prints
   the new failures and the listed tests that pass against
   `test262/expected-failures.txt` (the list only shrinks: `--update`
@@ -157,7 +159,7 @@ these are the rules an agent follows (d-private-workspaces).
 - The case files are hand-written test data: they are written and edited
   as text, like source, keeping their CDATA sections, and the runner's
   schema validation is their check (sxml is for processing XML, and
-  `spec/tinyscript.xml` is changed by XQuery Update).
+  `spec/tinyscript.xml` keeps `spec:update`).
 
 ## Embedding tests
 

@@ -30,7 +30,7 @@ module Tinyscript
     # The benchmark's programs, in the order of bench/workloads.xml (mise run bench:report checks it).
     BENCHMARKS = %w[scalar checksum calls reconnect deadline collector fragments deduplicate offsets recent backlog
                     policy callbacks closures reduction requests telemetry dispatch].map { |name| "bench/#{name}.js" }.freeze
-    # The SCXML fixtures scxml-test runs, and Checks counts.
+    # The SCXML fixtures scxml-test runs, and land counts.
     FIXTURES = %w[environment foreach payload script session-var dom].map { |name| "tests/scxml-#{name}.scxml" }.freeze
     # The scenarios a session's storage must pass (p1-state): hibernation, migration and snapshots.
     SCENARIOS = %w[hibernate migrate snapshot].freeze
@@ -214,10 +214,10 @@ module Tinyscript
       make(path('api-scenarios.inc'), %w[spec/api.xml spec/api-generate.xq], command) { sh!(*command) }
     end
 
-    # The tool's command line (spec/cli.xml).
+    # The tool's command line (spec/cli.xml), and the callers of what it hides (spec/cli-callers.xml).
     def cli_valid
-      stamp(path('cli.valid'), %w[spec/cli.xml spec/cli.xsd]) do
-        sh!(@sxml, 'validate', '--schema=spec/cli.xsd', 'spec/cli.xml')
+      stamp(path('cli.valid'), %w[spec/cli.xml spec/cli-callers.xml spec/cli.xsd]) do
+        sh!(@sxml, 'validate', '--schema=spec/cli.xsd', 'spec/cli.xml', 'spec/cli-callers.xml')
       end
     end
 
@@ -259,7 +259,7 @@ module Tinyscript
     def generated
       once(:generated) do
         spec_valid
-        %w[instructions ir ir-rewrite native-kernels].each { |name| transform(path("#{name}.inc"), "spec/#{name}.xsl", 'spec/tinyscript.xml') }
+        %w[instructions ir ir-rewrite].each { |name| transform(path("#{name}.inc"), "spec/#{name}.xsl", 'spec/tinyscript.xml') }
         %w[enum names handlers].zip(%w[bc.inc bc-names.inc bc-handlers.inc]).each do |part, name|
           transform(path(name), 'spec/bc.xsl', 'spec/tinyscript.xml', params: ["--param=part=#{part}"])
         end
@@ -525,7 +525,7 @@ module Tinyscript
       spec_scripts
     end
 
-    # The gates of Checks (mise/lib/tinyscript/checks.rb), beside the suites it counts.
+    # What land requires to pass (mise/lib/tinyscript/checks.rb), beside the suites it counts.
     def test_gates
       lint
       all

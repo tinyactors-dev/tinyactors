@@ -319,12 +319,12 @@ module Tinyscript
       first, second = step.values_at('first', 'second').map do |program|
         case step['what']
         when 'code', 'functions'
-          r = execute(scratch, ['inspect', program])
-          return ["inspect #{program} failed: #{r[:stderr]}"] unless r[:status].success?
+          r = execute(scratch, ['disassemble', program])
+          return ["disassemble #{program} failed: #{r[:stderr]}"] unless r[:status].success?
 
           step['what'] == 'code' ? r[:stdout] : r[:stdout].lines.grep(/^func/).join
         else
-          execute(scratch, [program])[:stdout]
+          execute(scratch, ['run', program])[:stdout]
         end
       end
       return [] if first == second

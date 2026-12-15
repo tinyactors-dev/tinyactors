@@ -171,7 +171,11 @@ void ta_tinyscript_cbor_writer_init(ta_tinyscript_cbor_writer *writer, ta_buffer
 
 static void ta_cbor_put(ta_tinyscript_cbor_writer *writer, ta_bytes bytes)
 {
-    if (!ta_buffer_put(writer->output, bytes) && writer->status == TA_TINYSCRIPT_OK) writer->status = TA_TINYSCRIPT_LIMIT;
+    ta_buffer *output = writer->output;
+    if (output->length <= output->capacity && bytes.length <= output->capacity - output->length) {
+        if (bytes.length) ta_copy(output->data + output->length, bytes.data, bytes.length);
+    } else if (writer->status == TA_TINYSCRIPT_OK) writer->status = TA_TINYSCRIPT_LIMIT;
+    output->length += bytes.length;
 }
 
 static void ta_cbor_invalid(ta_tinyscript_cbor_writer *writer)
@@ -193,7 +197,7 @@ static void ta_cbor_put_head(ta_tinyscript_cbor_writer *writer, uint8_t major, u
 {
     uint8_t head[9];
     ta_buffer buffer = {head, sizeof head, 0};
-    ta_writer bytes = {&buffer, false, false};
+    ta_writer bytes = {&buffer, false};
     ta_cbor_head(&bytes, major, value);
     ta_cbor_put(writer, (ta_bytes){head, buffer.length});
 }

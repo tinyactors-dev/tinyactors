@@ -110,7 +110,31 @@ static size_t ta_linked_copy_head(uint8_t *dst, ta_bytes head, bool templates)
  * does not have, so a position on its first line is moved back by its length. */
 static const uint32_t TA_LINKED_FUNCTION_START = sizeof "export function main(){return " - 1;
 
+/* A linked image beside one program: the program's session state and the image's code. */
+struct ta_linked_instance {
+    ta_tinyscript_module module; /* First: a running instance is the invocation's module. */
+    ta_linked_instance *next;
+    ta_linked_entry *entry;
+    const ta_tinyscript_module *program;
+    uint32_t links;
+    uint16_t guest_realm; /* The guest realm its code runs in (p4-realms): its calls switch to it. */
+    uint32_t session_links; /* During a collection: how many of the running session's links name it. */
+    bool seen; /* Found by the running session's last collection. */
+};
 
+/* One compiled source: its block holds this header, the key, the image and the prepared module. */
+struct ta_linked_entry {
+    ta_linked_entry *next;
+    size_t bytes;
+    ta_bytes key;
+    ta_bytes image; /* The linked image the module was prepared from, which an offload bundles. */
+    const ta_tinyscript_module *module;
+    const ta_prepared_function *main;
+    ta_linked_instance *instances; /* None: no session holds it, and it may be evicted. */
+    uint32_t literal_base;
+    uint32_t first_line_shift; /* The wrapper's text before the source on its first line (positions). */
+    uint32_t serial; /* Its number in the order entries are made (ta_linked_cache.kept). */
+};
 
 static void *ta_linked_allocate(ta_tinyscript_executor *state, size_t bytes)
 {
@@ -150,6 +174,22 @@ static bool ta_linked_outgrown(const char *message)
     return false;
 }
 
+/* The instance a linked closure runs in: its last two cells hold the pointer. */
+static ta_linked_instance *ta_linked_closure_instance(const ta_closure *closure)
+{
+    if (!(closure->function & TA_LINKED_FLAG) || closure->capacity < 2) return NULL;
+    uint64_t bits = closure->cells[closure->capacity - 2] | (uint64_t)closure->cells[closure->capacity - 1] << 32;
+    return (ta_linked_instance *)(uintptr_t)bits;
+}
+
+static ta_linked_instance *ta_linked_closure(const ta_tinyscript_executor *state, ta_binary64 value, uint32_t *slot)
+{
+    if (ta_tag_kind(value.bits) != TA_FUNCTION) return NULL;
+    const ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(value));
+    ta_linked_instance *instance = closure ? ta_linked_closure_instance(closure) : NULL;
+    if (instance && slot) *slot = closure->function & ~TA_LINKED_FLAG;
+    return instance;
+}
 
 /* The constructor of a dynamic function's kind, ta_dynamic_kind's inverse. */
 static uint32_t ta_dynamic_native(uint32_t kind)
@@ -180,16 +220,21 @@ const ta_prepared_function ta_bridge_function = {
     .local_types = (uint8_t *)(uintptr_t)ta_bridge_locals,
 };
 
-/* A bridge frame under the frame a call is about to start: it keeps the module to go back to, and
- * the guest realm its exit makes current again. */
-static bool ta_push_bridge(ta_tinyscript_executor *state, const ta_bridge *bridge, uint32_t realm)
+/* A bridge frame under the frame a call is about to start: it keeps the module to go back to. */
+static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta_binary64 callee)
 {
-    ta_frame *frame = ta_new_frame(state, &ta_bridge_function, &(ta_frame_start){.position = TA_BRIDGE_RETURNED, .base = bridge->base,
-        .realm = (uint16_t)realm, .return_mode = bridge->return_mode, .truth_result = bridge->truth_result});
-    if (frame == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_frame *frame = ta_push_frame(state, TA_BRIDGE_SLOTS);
+    if (frame == NULL) return NULL;
+    frame->function = &ta_bridge_function;
+    frame->position = 2;
+    frame->generator = 0;
+    frame->value_base = base;
+    frame->truth_result = false;
+    frame->return_mode = TA_RETURN_PLAIN;
     frame->locals[0].bits = (uint64_t)(uintptr_t)state->session.module;
-    frame->locals[1] = bridge->box;
-    return true;
+    frame->locals[1] = callee;
+    frame->guest_realm = state->session.guest_realm;
+    return frame;
 }
 
 static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed);
@@ -267,8 +312,8 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
         closure->cells[k] = cells->cells[cell_index + 2];
     }
     state->hot.value_count = base;
-    return ta_call_value(state, &(ta_call){.receiver = receiver, .callee = link->closure, .new_target = ta_pack_value(TA_VOID, 0),
-        .base = base, .truth_result = link->truth_result});
+    if (!ta_push_slot(state, receiver) || !ta_push_slot(state, link->closure)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_linked_call(state, &(ta_linked_site){base, base, 0, false, link->truth_result});
 }
 
 /* Eval code that takes no compile (PerformEval, 19.2.1.1): a source of white space and comments
@@ -396,10 +441,19 @@ bool ta_direct_eval(ta_tinyscript_executor *state, const ta_direct_call *call)
     return ta_compile_source(state, false);
 }
 
-
-bool ta_linked_bridge(ta_tinyscript_executor *state, const ta_bridge *bridge)
+const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure, uint32_t *realm)
 {
-    return ta_push_bridge(state, bridge, state->session.guest_realm);
+    const ta_linked_instance *instance = ta_linked_closure(state, closure, NULL);
+    if (instance) *realm = instance->guest_realm;
+    return instance ? &instance->module : NULL;
+}
+
+bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_result)
+{
+    ta_frame *bridge = ta_push_bridge(state, base, ta_pack_value(TA_VOID, 0));
+    if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    bridge->truth_result = truth_result;
+    return true;
 }
 
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
@@ -446,9 +500,70 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
     }
     state->hot.value_count = base;
     if (mode > TA_RETURN_SAVED) return ta_trap_return(state, mode, value); /* A listing's handle, an own test's answer. */
-    if (mode == TA_RETURN_SAVED) value = state->hot.values[--state->hot.value_count]; /* A setter's: the value assigned. */
     if (!ta_push_slot(state, value)) return false;
     return !truth_result || ta_boolean_result(state);
+}
+
+bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site)
+{
+    ta_binary64 *window = state->hot.values + site->frame;
+    /* A construct's window holds new.target where a call's holds its receiver, which lies below at
+     * base, made by ta_construct_receiver (as a program closure's, ta_call_native). */
+    ta_binary64 callee = window[1], receiver = site->construct ? state->hot.values[site->base] : window[0];
+    ta_binary64 new_target = site->construct ? window[0] : ta_pack_value(TA_VOID, 0);
+    uint32_t slot;
+    ta_linked_instance *instance = ta_linked_closure(state, callee, &slot);
+    /* A built-in's closure runs in the built-ins' module, in the realm that made it. */
+    ta_builtins_closure_info builtin = {0};
+    if (!instance && !ta_builtins_closure(state, callee, &builtin)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_tinyscript_module *code = instance ? instance->entry->module : &ta_builtins_module;
+    if (!instance) slot = builtin.slot;
+    const ta_prepared_function *fn = &code->functions[code->tables[0].slots[slot] - 1];
+    /* Compiled at least as wide as its program, it takes every argument of the program's calls; past
+     * its width, the window holds the rest after it (ta_call_native), as for a program function. */
+    uint32_t width = fn->type->count - 4u, count = site->count;
+    uint32_t base = site->base;
+    /* More than it takes: a function that reads only its formals gets those. */
+    if (count > width && fn->argument_reach && fn->argument_reach - 1u <= width) count = fn->argument_reach - 1u;
+    /* One that reads its arguments or a rest parameter takes the rest in its prologue (d-call-overflow). */
+    if (count > width && !fn->argument_reach) {
+        if (!ta_array_from_arguments(state, (ta_native_arguments){window + 2 + width, count - width}, false)) return false;
+        state->session.call_overflow = (uint32_t)ta_pop_slot(state).bits; /* Nothing runs before its prologue takes it. */
+    } else if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (base + width + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* The window becomes the callee's generic entry's: each value moves down or stays. */
+    ta_binary64 *values = state->hot.values;
+    values[base] = receiver;
+    for (uint32_t i = 0; i < width; ++i) values[base + 1 + i] = i < count ? window[2 + i] : ta_pack_value(TA_VOID, 0);
+    values[base + 1 + width] = callee;
+    values[base + 2 + width] = new_target;
+    values[base + 3 + width] = (ta_binary64){.number = count};
+    state->hot.value_count = base + width + 4u;
+    ta_frame *bridge = ta_push_bridge(state, base, callee);
+    if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    bridge->truth_result = site->truth_result;
+    if (!ta_start_frame(state, fn)) {
+        ta_pop_frame(state);
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    state->session.module = instance ? &instance->module : code;
+    uint32_t realm = instance ? instance->guest_realm : builtin.realm;
+    return realm == state->session.guest_realm || ta_guest_realm_switch(state, realm);
+}
+
+bool ta_linked_function(const ta_tinyscript_executor *state, ta_binary64 value, ta_guest_function *info)
+{
+    uint32_t slot;
+    const ta_linked_instance *instance = ta_linked_closure(state, value, &slot);
+    if (!instance) return false;
+    if (!info) return true;
+    const ta_linked_entry *entry = instance->entry;
+    const ta_tinyscript_module *code = entry->module;
+    const ta_prepared_function *fn = &code->functions[code->tables[0].slots[slot] - 1];
+    /* Its name is a literal of its image: a reference in the image's range. */
+    *info = (ta_guest_function){fn->callable_kind, fn->source_arity, entry->literal_base + fn->name_offset,
+        code->source_text ? code->source_text[slot] : (ta_bytes){0}, fn->argument_reach};
+    return true;
 }
 
 /* GetFunctionRealm (ECMA-262 7.3.24): a realm's built-in's realm, a bound function's or a Proxy's
@@ -466,8 +581,11 @@ uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 func
             function = bound ? bound->target : proxy->value.proxy.target;
             continue;
         }
-        ta_callee found = ta_callee_of(state, function);
-        if (found.kind == TA_CALLEE_LINKED || found.kind == TA_CALLEE_BUILTIN) return found.realm; /* The realm that made it. */
+        uint32_t slot;
+        const ta_linked_instance *instance = ta_linked_closure(state, function, &slot);
+        if (instance) return instance->guest_realm;
+        ta_builtins_closure_info builtin;
+        if (ta_builtins_closure(state, function, &builtin)) return builtin.realm; /* The realm that made it. */
         return proxy ? state->session.guest_realm : 0;
     }
     return state->session.guest_realm;
@@ -491,8 +609,7 @@ bool ta_linked_slot(ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary
 {
     (void)intrinsic;
     /* As a bound function's: the native forwarding slot, which reaches ta_linked_call. */
-    ta_callee found = ta_callee_of(state, value);
-    if (found.kind == TA_CALLEE_LINKED) return ta_push(state, 1);
+    if (ta_linked_closure(state, value, NULL)) return ta_push(state, 1);
     return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
@@ -567,7 +684,7 @@ static bool ta_linked_call_out(ta_tinyscript_executor *state)
         state->hot.value_count = frame + 3 + wanted;
         width = wanted;
     }
-    if (!ta_linked_bridge(state, &(ta_bridge){.base = base})) return false;
+    if (!ta_push_bridge(state, base, ta_pack_value(TA_VOID, 0))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->session.module = program;
     return ta_call_native(state, (ta_native_frame){width, counted, construct, has_receiver, false, counted});
 }
@@ -1186,6 +1303,9 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->segment_count = program->segment_count;
         module->dispatch = code->dispatch;
         module->plain_dispatch = code->plain_dispatch;
+        module->definition_driver = code->definition_driver;
+        module->own_value_driver = code->own_value_driver;
+        module->iterable_driver = code->iterable_driver;
         module->literal_layouts = NULL;
         module->layout_count = 0;
         module->regexp_count = 0;
@@ -1309,7 +1429,7 @@ static __attribute__((noinline, cold)) bool ta_compile_ask(ta_tinyscript_executo
     if (state->session.next_request == UINT64_MAX || !state->host_packet.data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_buffer packet = state->host_packet;
     packet.length = 0;
-    ta_writer writer = {&packet, false, false};
+    ta_writer writer = {&packet, false};
     static const char method[] = "compiler.allow";
     ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, state->session.next_request});
     ta_cbor_head(&writer, TA_CBOR_TEXT, sizeof method - 1);
@@ -1443,18 +1563,17 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
      * (evaluateScript's caller takes undefined). */
     bool completion = dynamic && ((uint32_t)word.number & TA_LINKED_WORD_COMPLETION) != 0;
     bool constructed = dynamic && ((uint32_t)word.number & TA_LINKED_WORD_NEW_TARGET) != 0;
-    ta_bridge bridge = {.base = state->hot.value_count, .truth_result = truth_result, .box.bits = constructed ?
+    ta_frame *bridge = ta_push_bridge(state, state->hot.value_count, (ta_binary64){.bits = constructed ?
         TA_LINKED_BOX_CONSTRUCTED + ta_dynamic_native(kind) : kind == TA_LINKED_KIND_EVAL ? 0 :
         kind == TA_LINKED_KIND_DIRECT_EVAL ? TA_LINKED_BOX_DIRECT :
         kind == TA_LINKED_KIND_SCRIPT || kind == TA_LINKED_KIND_EVALUATION || kind == TA_LINKED_KIND_MODULE ?
             (completion ? 0 : TA_LINKED_BOX_SCRIPT) :
-        TA_LINKED_BOX_FUNCTION};
-    if (!ta_push_bridge(state, &bridge, caller)) return false; /* Its exit gives the caller's realm back. */
+        TA_LINKED_BOX_FUNCTION});
+    if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    bridge->truth_result = truth_result;
+    bridge->guest_realm = (uint16_t)caller; /* Its exit gives the caller's realm back. */
     state->session.module = &instance->module;
-    uint32_t taken = entry->main->type->count; /* Its parameters, the value stack's top. */
-    if (state->hot.value_count < taken || !ta_enter_direct(state, entry->main, &(ta_direct_entry){
-            .values = state->hot.values + state->hot.value_count - taken, .count = taken, .base = state->hot.value_count - taken}))
-        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_start_frame(state, entry->main)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return true;
 }
 

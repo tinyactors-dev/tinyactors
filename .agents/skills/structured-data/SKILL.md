@@ -14,7 +14,7 @@ Both tools are pinned in the repository root `mise.toml`. Invoke them through `m
 - **XML, XSD, XSLT, XQuery, specs, site pages, JSON-to-XML, code-to-data extraction:** `mise exec -- sxml` (`xpath`, `xquery`, `transform`, `validate`, `check`).
 - **Structural code search, renames, argument-list refactors, bulk rewrites, lint rules:** `mise exec -- ast-grep` (`run` for one-off queries/rewrites; `scan` and `test` for YAML rules).
 - **Small targeted edits to one non-XML source file:** `edit_file`.
-- **Updating `tinyscript/spec/tinyscript.xml`:** always write an `.xq` XQuery Update file and apply it with `sxml xquery --context-item=spec/tinyscript.xml --force --output=spec/tinyscript.xml <file.xq>`, then validate (never edit `spec/tinyscript.xml` directly).
+- **Updating `tinyscript/spec/tinyscript.xml`:** always write an `.xq` XQuery Update file and apply it with `mise run spec:update <file.xq>` (never edit `spec/tinyscript.xml` directly).
 
 ## Step-by-step workflow for structured data
 
@@ -25,7 +25,7 @@ Both tools are pinned in the repository root `mise.toml`. Invoke them through `m
 2. **Model invariants in a schema.** Before writing consumers or generators, encode allowed elements, required attributes, enums, and value bounds in XSD 1.1 (`*.xsd`) and cross-element rules in Schematron (`*.sch`) or a semantic validator (`validate.xq`). Check with `mise exec -- sxml validate --schema=SCHEMA.xsd DATA.xml`.
 3. **Query, update, and emit outputs structurally.**
    - Read/aggregate/filter: `sxml xpath` or `sxml xquery` (`--method=xml|json|csv|text|html`).
-   - Edit XML in place cleanly: XQuery Update (`copy $d := . modify (...) return $d`) with `--force --output=FILE` (for `tinyscript/spec/tinyscript.xml`, a pure updating expression; `tinyscript/AGENTS.md`).
+   - Edit XML in place cleanly: XQuery Update (`copy $d := . modify (...) return $d`) with `--force --output=FILE` (or `mise run spec:update` for `tinyscript/spec/tinyscript.xml`).
    - Generate code, docs, or HTML: XSLT 4.0 via `sxml transform --force --output=OUT SHEET.xsl DATA.xml`.
 4. **Refactor code structurally with `ast-grep`.**
    - Preview matches first: `mise exec -- ast-grep run --lang c -p 'old_fn($A, $B)' path/`

@@ -201,7 +201,7 @@ typedef struct {
 static void reply_start(reply_frame *frame, uint64_t kind, uint64_t id)
 {
     frame->output = (ta_buffer){frame->bytes, sizeof frame->bytes, 0};
-    frame->writer = (ta_writer){&frame->output, false, false};
+    frame->writer = (ta_writer){&frame->output, false};
     ta_wire_prefix(&frame->writer, &(ta_wire_head){3, kind, id});
 }
 

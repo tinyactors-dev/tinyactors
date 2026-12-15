@@ -2,6 +2,20 @@
  * properties, constructors and receivers, class linking, fields and methods. */
 #include "builtin.h"
 
+uint32_t ta_function_target(const ta_tinyscript_executor *state, double ref)
+{
+    if (ref >= 0) return ta_guest_function_reference(state, ref) ? (uint32_t)ref : 0;
+    const ta_closure *closure = ta_closure_at(state, ref); /* The common negative reference first. */
+    if (closure) return closure->count == closure->capacity ? closure->function : 0;
+    if (ta_bound_at(state, ta_pack_value(TA_FUNCTION, ref))) return 1; /* Native forwarding table slot. */
+    return ta_proxy_object(state, ta_pack_value(TA_FUNCTION, ref)) ? 1 : 0; /* A callable Proxy forwards there too. */
+}
+
+bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref)
+{
+    return ta_function_target(state, ref) != 0 || ta_linked_function(state, ta_pack_value(TA_FUNCTION, ref), NULL);
+}
+
 bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_CELL_NEW)
@@ -1037,25 +1051,25 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, new_target, prototype);
     }
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
-    if (ta_temporal_constructor(id)) return ta_temporal_construct(state, &(ta_native_call){id, new_target, args});
-    if (ta_typedarray_type(id) >= 0) return ta_typedarray_construct(state, &(ta_native_call){id, new_target, args});
+    if (ta_temporal_constructor(id)) return ta_temporal_construct(state, &(ta_temporal_call){id, new_target, args});
+    if (ta_typedarray_type(id) >= 0) return ta_typedarray_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_TYPEDARRAY) return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
-    if (id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_arraybuffer_construct(state, &(ta_native_call){id, new_target, args});
-    if (id == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER) return ta_sharedarraybuffer_construct(state, &(ta_native_call){id, new_target, args});
-    if (id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_dataview_construct(state, &(ta_native_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_arraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER) return ta_sharedarraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_dataview_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_PROXY) return ta_proxy_construct(state, args);
-    if (id == TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY) return ta_finalization_construct(state, &(ta_native_call){id, new_target, args});
-    if (id == TA_NATIVE_GLOBAL_DISPOSABLESTACK || id == TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK) return ta_disposable_construct(state, &(ta_native_call){id, new_target, args});
-    if (id == TA_NATIVE_GLOBAL_SHADOWREALM) return ta_shadow_realm_construct(state, &(ta_native_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY) return ta_finalization_construct(state, &(ta_registry_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_DISPOSABLESTACK || id == TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK) return ta_disposable_construct(state, &(ta_registry_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_SHADOWREALM) return ta_shadow_realm_construct(state, &(ta_registry_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
-    if (id == TA_NATIVE_GLOBAL_URL || id == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return ta_url_construct(state, &(ta_native_call){id, new_target, args});
-    if (id == TA_NATIVE_GLOBAL_HEADERS) return ta_headers_construct(state, &(ta_native_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_URL || id == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return ta_url_construct(state, &(ta_web_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_HEADERS) return ta_headers_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_ABORTCONTROLLER || id == TA_NATIVE_GLOBAL_ABORTSIGNAL)
-        return ta_abort_construct(state, &(ta_native_call){id, new_target, args});
-    if (id == TA_NATIVE_GLOBAL_REQUEST || id == TA_NATIVE_GLOBAL_RESPONSE) return ta_fetch_construct(state, &(ta_native_call){id, new_target, args});
-    if (ta_events_interface(id)) return ta_events_construct(state, &(ta_native_call){id, new_target, args});
+        return ta_abort_construct(state, &(ta_web_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_REQUEST || id == TA_NATIVE_GLOBAL_RESPONSE) return ta_fetch_construct(state, &(ta_web_call){id, new_target, args});
+    if (ta_events_interface(id)) return ta_events_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
-        return ta_encoding_construct(state, &(ta_native_call){id, new_target, args});
+        return ta_encoding_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_REGEXP)
         return ta_regexp_construct(state, &(ta_regexp_construction){new_target, first,
             args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)});
@@ -1303,6 +1317,7 @@ bool ta_define_public_field(ta_tinyscript_executor *state)
         for (unsigned i = 0; i < TA_DESC_COUNT + 3; ++i)
             if (!ta_push_slot(state, cells[i]) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
         uint32_t log = (uint32_t)ta_pop(state);
+        ta_new_array_at(state, log)->descriptor_log = true;
         return ta_commit_descriptors(state, ta_pack_value(TA_ARRAY, log), 1);
     }
     if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, receiver, key, descriptor})) return false;

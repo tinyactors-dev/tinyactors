@@ -1,0 +1,16 @@
+#!/usr/bin/env ruby
+#MISE description="List all Tinyscript audits in docs/audits/"
+# vim:ft=ruby
+
+require_relative '../../lib/tinyscript/audits'
+
+Tinyscript::Audits.task do
+  files = Tinyscript::Audits.all
+  next "No audit files in #{Tinyscript::Audits.relative(Tinyscript::Audits::DIR)}.\n" if files.empty?
+
+  lines = files.map do |path|
+    cols = Tinyscript::Audits.query(path, action: 'list-line').chomp.split("\t")
+    format('%-22s %-10s %-10s %-10s %-8s %-22s %-12s %s', *cols)
+  end
+  "#{lines.join("\n")}\n"
+end

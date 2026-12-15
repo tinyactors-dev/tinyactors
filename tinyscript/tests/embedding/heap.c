@@ -667,10 +667,7 @@ static int abandoned_runs(regions memory)
 }
 
 /* A host's shared memory for one test: up to eight blocks of 32 bytes, each with the references
- * the engine holds, and the calls counted. Engines on two threads call it at once (each module's
- * top level makes a SharedArrayBuffer on its own thread), so its calls take a lock. */
-static pthread_mutex_t shared_lock = PTHREAD_MUTEX_INITIALIZER;
-
+ * the engine holds, and the calls counted. */
 typedef struct {
     ta_tinyscript_shared_block blocks[8];
     uint64_t words[8][4];
@@ -681,40 +678,28 @@ typedef struct {
 static ta_tinyscript_shared_block *shared_create(void *context, const ta_tinyscript_shared_request *request)
 {
     shared_host *host = context;
-    ta_tinyscript_shared_block *block = NULL;
-    pthread_mutex_lock(&shared_lock);
-    if (host->count < 8 && request->max_length <= sizeof host->words[0]) {
-        uint32_t at = host->count++;
-        host->blocks[at] = (ta_tinyscript_shared_block){(uint8_t *)host->words[at], request->max_length, request->length, at + 1u, request->growable};
-        host->references[at] = 1;
-        ++host->created;
-        block = &host->blocks[at];
-    }
-    pthread_mutex_unlock(&shared_lock);
-    return block;
+    if (host->count == 8 || request->max_length > sizeof host->words[0]) return NULL;
+    uint32_t at = host->count++;
+    host->blocks[at] = (ta_tinyscript_shared_block){(uint8_t *)host->words[at], request->max_length, request->length, at + 1u, request->growable};
+    host->references[at] = 1;
+    ++host->created;
+    return &host->blocks[at];
 }
 
 static ta_tinyscript_shared_block *shared_open(void *context, uint64_t id)
 {
     shared_host *host = context;
-    ta_tinyscript_shared_block *block = NULL;
-    pthread_mutex_lock(&shared_lock);
-    if (id != 0 && id <= host->count && host->references[id - 1] != 0) {
-        ++host->references[id - 1];
-        ++host->opened;
-        block = &host->blocks[id - 1];
-    }
-    pthread_mutex_unlock(&shared_lock);
-    return block;
+    if (id == 0 || id > host->count || host->references[id - 1] == 0) return NULL;
+    ++host->references[id - 1];
+    ++host->opened;
+    return &host->blocks[id - 1];
 }
 
 static void shared_release(void *context, ta_tinyscript_shared_block *block)
 {
     shared_host *host = context;
-    pthread_mutex_lock(&shared_lock);
     --host->references[block->id - 1];
     ++host->released;
-    pthread_mutex_unlock(&shared_lock);
 }
 
 /* SharedArrayBuffer's blocks go back to the host that lent them: a collection releases the ones

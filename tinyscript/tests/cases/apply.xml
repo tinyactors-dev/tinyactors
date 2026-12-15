@@ -12,7 +12,7 @@ export function main() {
   return [s.length, s.codePointAt(7777), s.slice(-2), String.fromCharCode.apply(null, a).length, Math.max.apply(null, a),
     Math.min.apply(null, a), Array.prototype.push.apply(t, a), t[10000], rest.apply(null, a), args.apply(null, a), two.apply(null, a)].join(' ');
 }</file>
-    <command args="--raw wide.js">
+    <command args="run --raw wide.js">
       <stdout>10001 128512 OP 10000 128512 1 10001 80 10000:80 10000:80 131</stdout>
     </command>
   </case>

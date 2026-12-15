@@ -332,21 +332,45 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
 
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
+    if (!state->session.module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
+    const ta_tinyscript_module *module = state->session.module;
+    const ta_prepared_function *fn = &module->functions[module->dispatch - 1];
     unsigned trap = call->trap & ~(unsigned)TA_TRAP_CHECKED;
+    unsigned width = fn->type->count - 3u;
     unsigned count = call->arity ? call->arity : trap == TA_TRAP_SET ? 4 : trap == TA_TRAP_GET ? 3 : 2;
     ta_binary64 arguments[4];
     state->hot.value_count -= count;
     for (unsigned i = 0; i < count; ++i) arguments[i] = state->hot.values[state->hot.value_count + i];
+    if (count > width) return ta_unsupported(state, "a Proxy trap with more arguments than the program's widest call");
     /* A checked trap's target and key, for ta_checked_trap_return. */
     if ((call->trap & TA_TRAP_CHECKED) && (!ta_push_slot(state, arguments[0]) || !ta_push_slot(state, arguments[1]))) return false;
     if (trap == TA_TRAP_SET && !ta_push_slot(state, arguments[2])) return false; /* The assignment's value, returned. */
-    uint32_t base = state->hot.value_count;
-    for (unsigned i = 0; i < count; ++i) /* The arguments again, above what the return reads. */
-        if (!ta_push_slot(state, arguments[i])) return false;
-    /* A set's mode returns the saved value. */
-    return ta_call_value(state, &(ta_call){.receiver = call->receiver, .callee = call->target, .new_target = ta_pack_value(TA_VOID, 0),
-        .arguments = state->hot.values + base, .count = count, .base = base,
-        .return_mode = call->trap == TA_TRAP_GET ? TA_RETURN_PLAIN : call->trap, .held = true});
+    const ta_prepared_function *direct = NULL;
+    if (module->plain_dispatch && ta_tag_kind(call->target.bits) == TA_FUNCTION) {
+        uint32_t slot = ta_function_target(state, ta_unpack_scalar(call->target));
+        const ta_funcref_table *table = &module->tables[module->plain_dispatch->table_index];
+        if (slot >= TA_FIRST_GUEST_SLOT && slot < table->length && table->slots[slot]) {
+            uint32_t target = table->slots[slot] - 1;
+            if (target >= module->import_count && module->functions[target].dispatch_match)
+                direct = &module->functions[target];
+        }
+    }
+    if (direct) {
+        if (!ta_push_slot(state, call->receiver)) return false;
+        for (unsigned i = 0; i < width; ++i)
+            if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+        if (!ta_push_slot(state, call->target) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+            !ta_push(state, count) || !ta_start_frame(state, direct))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else {
+        if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target)) return false;
+        for (unsigned i = 0; i < width; ++i)
+            if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+        if (!ta_push(state, count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ta_frame *frame = ta_frame_top(state);
+    frame->return_mode = call->trap == TA_TRAP_GET ? TA_RETURN_PLAIN : call->trap; /* A set's mode returns the saved value. */
+    return true;
 }
 
 /* Whether a target may gain properties. */
@@ -462,12 +486,16 @@ static bool ta_own_answer(ta_tinyscript_executor *state, uint8_t mode, ta_binary
 
 bool ta_proxy_own_test(ta_tinyscript_executor *state, const ta_own_route *route)
 {
-    /* The native's answer, or its trap's frame's when it returns, is converted by the call's mode. */
-    uint32_t base = state->hot.value_count;
-    if (!ta_push_slot(state, route->proxy) || !ta_push_slot(state, route->name)) return false;
-    return ta_call_value(state, &(ta_call){.receiver = ta_pack_value(TA_VOID, 0),
-        .callee = ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR), .new_target = ta_pack_value(TA_VOID, 0),
-        .arguments = state->hot.values + base, .count = 2, .base = base, .return_mode = route->mode});
+    uint32_t frames = state->session.frame_count;
+    if (!ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+        !ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR)) ||
+        !ta_push_slot(state, route->proxy) || !ta_push_slot(state, route->name) || !ta_push(state, 2) ||
+        !ta_call_native(state, (ta_native_frame){.width = 2, .counted = true})) return false;
+    if (state->session.frame_count > frames) { /* The trap's frame answers when it returns. */
+        ta_frame_at(state, frames)->return_mode = route->mode;
+        return true;
+    }
+    return ta_own_answer(state, route->mode, ta_pop_slot(state));
 }
 
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)

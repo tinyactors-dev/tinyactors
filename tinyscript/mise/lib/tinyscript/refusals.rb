@@ -77,7 +77,7 @@ module Tinyscript
 
     def initialize(workspace, build:, jobs:, suites:, t262:, sample:, run_sample:)
       @workspace = workspace
-      @root = workspace.repository.join('tinyscript')
+      @root = workspace.directory.join('tinyscript')
       @build = build
       @jobs = jobs
       @suites = suites
@@ -92,7 +92,7 @@ module Tinyscript
 
     def run
       started = Time.now
-      @compiler = Images.new(@workspace.repository, build: @build, workspace: @workspace, out: @out.join('images')).build
+      @compiler = Images.new(@workspace.directory, build: @build, workspace: @workspace, out: @out.join('images')).build
       @timings = { 'build' => Time.now - started }
       timed('test262 run') { test262 } if @suites.include?('t262')
       timed('test262 probe') { probe } if @suites.include?('probe')
@@ -169,7 +169,7 @@ module Tinyscript
     def key(status, message) = JSON.generate([status, message.to_s.gsub(/\s+/, ' ').strip[0, 160]])
 
     def checkout
-      @checkout ||= Test262.checkout(@workspace.repository, root: @root, sxml: Tinyscript.sxml)
+      @checkout ||= Test262.checkout(@workspace.repository, root: @root, sxml: Tinyscript.sxml(@workspace))
     end
 
     def t262_tests
@@ -236,7 +236,7 @@ module Tinyscript
       lock = Mutex.new
       queue = Queue.new
       tests.each { |test| queue << test }
-      skips = Test262.skips(@root, sxml: Tinyscript.sxml)
+      skips = Test262.skips(@root, sxml: Tinyscript.sxml(@workspace))
       results = Queue.new
       Array.new(@jobs) do |worker|
         Thread.new do
@@ -284,7 +284,7 @@ module Tinyscript
     # Compiles a module with the CLI into image: nil, or its blocker [key, "line:column"] (lines less offset).
     def probe_compile(path, image, offset:)
       FileUtils.rm_f(image)
-      output, = @compiler.run([@compiler.cli.to_s, 'build', '--out', image.to_s, path.to_s], {}, timeout: 60)
+      output, = @compiler.run([@compiler.cli.to_s, 'compile', '--out', image.to_s, path.to_s], {}, timeout: 60)
       return nil if File.file?(image)
 
       line = output.lines.first.to_s.sub(/\Atinyscript: /, '').strip
@@ -352,7 +352,7 @@ module Tinyscript
             next if File.file?(target) && File.file?(stamp) && File.read(stamp) == digest
 
             FileUtils.rm_f([target, stamp])
-            next unless system(Tinyscript.sxml, 'xquery', '--allow-file-access', "--param=transcript=#{input.source}",
+            next unless system(Tinyscript.sxml(@workspace), 'xquery', '--allow-file-access', "--param=transcript=#{input.source}",
                                "--param=output=#{target}", 'tests/transcripts/compile.xq', chdir: @root.to_s, out: File::NULL, err: File::NULL)
 
             File.write(stamp, digest)
@@ -368,7 +368,7 @@ module Tinyscript
       case input.kind
       when :cli
         image = "#{prefix}.0.wasm"
-        output, = @compiler.run([@compiler.cli.to_s, 'build', '--out', image, *input.arguments])
+        output, = @compiler.run([@compiler.cli.to_s, 'compile', '--out', image, *input.arguments])
         return nil if File.file?(image)
 
         line = output.lines.first.to_s.sub(/\Atinyscript: /, '').strip

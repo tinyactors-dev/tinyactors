@@ -1,0 +1,23 @@
+#!/usr/bin/env ruby
+#MISE description="Validate Tinyscript audit XML files against docs/audits/audit.xsd (XSD 1.1)"
+#USAGE arg "[audit]..." var=#true help="Audit ids, prefixes, or paths (default: all docs/audits/*.xml)"
+# vim:ft=ruby
+
+require_relative '../../lib/tinyscript/audits'
+
+names = (ENV['usage_audit'] || '').split
+names = ARGV if names.empty?
+
+Tinyscript::Audits.task do
+  files = names.empty? ? Tinyscript::Audits.all : names.map { |name| Tinyscript::Audits.file(name) }
+  raise Tinyscript::Audits::Error, "no audit files in #{Tinyscript::Audits.relative(Tinyscript::Audits::DIR)}" if files.empty?
+
+  failed = files.reject do |path|
+    problems = Tinyscript::Audits.problems(path)
+    problems.each { |problem| warn problem }
+    puts "#{Tinyscript::Audits.relative(path)}: #{problems.empty? ? 'valid' : "#{problems.size} problem(s)"}"
+    problems.empty?
+  end
+  exit 1 unless failed.empty?
+  nil
+end

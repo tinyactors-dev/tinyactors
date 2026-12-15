@@ -15,9 +15,7 @@
 
 import { QuickJS, EvalFlags } from '../../corpus/vendor/quickjs-wasi@3.6.2/dist/index.js';
 import { Runtime } from '../../tests/wasm-host/host.mjs';
-import { decodeCBOR, encodeCBOR as encode } from '../../protocol/cbor.mjs';
-
-const decode = (bytes) => decodeCBOR(bytes, { allowBytes: true });
+import { decode, encode } from './cbor.mjs';
 import { REPLY } from './host.mjs';
 
 const STATUS = ['OK', 'INVALID', 'UNSUPPORTED', 'LIMIT', 'TRAP', 'YIELD', 'EFFECT', 'DONE', 'SUSPENDED', 'THROWN', 'NOTIFY', 'WAITING'];

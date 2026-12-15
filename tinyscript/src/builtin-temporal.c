@@ -213,7 +213,7 @@ bool ta_temporal_get(ta_tinyscript_executor *state, ta_temporal_property propert
             return ta_replay_invoke(state, &(ta_replay_invocation){call.target, call.receiver, reason}, value);
         if (ta_tag_kind(call.target.bits) != TA_NATIVE || !ta_temporal_native((uint32_t)call.target.bits))
             return ta_unsupported(state, reason);
-        if (!ta_temporal_method(state, &(ta_native_call){(uint32_t)call.target.bits, call.receiver, {NULL, 0}})) return false;
+        if (!ta_temporal_method(state, &(ta_temporal_call){(uint32_t)call.target.bits, call.receiver, {NULL, 0}})) return false;
     }
     *value = ta_pop_slot(state);
     return true;
@@ -258,8 +258,7 @@ bool ta_temporal_integer(ta_tinyscript_executor *state, ta_binary64 value, doubl
     return true;
 }
 
-/* ToIntegerIfIntegral */
-static bool ta_temporal_integral(ta_tinyscript_executor *state, ta_binary64 value, double *integer)
+bool ta_temporal_integral(ta_tinyscript_executor *state, ta_binary64 value, double *integer)
 {
     double number;
     if (!ta_temporal_number(state, value, &number)) return false;
@@ -269,7 +268,7 @@ static bool ta_temporal_integral(ta_tinyscript_executor *state, ta_binary64 valu
     return true;
 }
 
-static bool ta_temporal_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string)
+bool ta_temporal_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string)
 {
     if (ta_tag_kind(value.bits) == TA_SYMBOL) return ta_temporal_type_error(state, "Cannot convert a Symbol to a string");
     if (!ta_value_string(state, value)) return false;
@@ -765,7 +764,7 @@ static bool ta_duration_string(ta_tinyscript_executor *state, const ta_duration 
     return ta_temporal_push_text(state, &text);
 }
 
-static bool ta_duration_method(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_duration_method(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), first = call->args.count ? call->args.values[0] : undefined;
     if (call->id == TA_NATIVE_TEMPORAL_DURATION_FROM) {
@@ -803,7 +802,7 @@ static bool ta_duration_method(ta_tinyscript_executor *state, const ta_native_ca
     }
 }
 
-static bool ta_duration_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_duration_construct(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
     ta_duration duration = {{0}};
     for (uint32_t index = 0; index < call->args.count && index < TA_DURATION_FIELDS; ++index)
@@ -817,7 +816,7 @@ static bool ta_duration_construct(ta_tinyscript_executor *state, const ta_native
 /* Temporal.Now: instant is the clock effect, whose reply makes it (ta_temporal_from_clock); the
  * others read the clock through Date.now, journaled (d-native-coercion-replay), after their time
  * zone, and make their result here. */
-static bool ta_now(ta_tinyscript_executor *state, const ta_native_call *call)
+static bool ta_now(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
     if (call->id == TA_NATIVE_TEMPORAL_NOW_TIMEZONEID) return ta_ascii_value(state, ta_text("UTC"));
     if (call->id == TA_NATIVE_TEMPORAL_NOW_INSTANT) return ta_clock_effect(state, (enum ta_date_form)TA_DATE_TEMPORAL);
@@ -852,12 +851,12 @@ bool ta_temporal_from_clock(ta_tinyscript_executor *state)
 bool ta_temporal_primitive(ta_tinyscript_executor *state, const ta_primitive_call *call)
 {
     ta_binary64 receiver = ta_pack_value(TA_RECORD, call->record->identity);
-    if (!ta_temporal_method(state, &(ta_native_call){(uint32_t)call->method, receiver, {NULL, 0}})) return false;
+    if (!ta_temporal_method(state, &(ta_temporal_call){(uint32_t)call->method, receiver, {NULL, 0}})) return false;
     *call->result = ta_pop_slot(state);
     return true;
 }
 
-bool ta_temporal_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_temporal_method(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
     if (ta_temporal_constructor(call->id)) return ta_temporal_type_error(state, "A Temporal constructor requires 'new'");
     if (call->id >= TA_NATIVE_TEMPORAL_NOW_INSTANT && call->id <= TA_NATIVE_TEMPORAL_NOW_PLAINTIMEISO) return ta_now(state, call);
@@ -868,7 +867,7 @@ bool ta_temporal_method(ta_tinyscript_executor *state, const ta_native_call *cal
     return ta_temporal_type_method(state, call, (ta_temporal_kind)type->kind);
 }
 
-bool ta_temporal_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_temporal_construct(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
     const ta_temporal_type *type = ta_temporal_type_of(call->id);
     if (!type) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

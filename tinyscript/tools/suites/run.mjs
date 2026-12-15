@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync
 import { cpus } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { decodeCBOR } from '../../protocol/cbor.mjs';
+import { decode } from './cbor.mjs';
 import { runInterpreted, runQuickJS, runWASMHost } from './engines.mjs';
 import { NodeHost } from './host.mjs';
 
@@ -149,7 +149,7 @@ async function main() {
     const cli = join(build, 'tinyscript');
     const work = join(build, 'suites');
     mkdirSync(work, { recursive: true });
-    const programs = opts.files.map((file) => ({ file, data: decodeCBOR(readFileSync(file), { allowBytes: true }) }))
+    const programs = opts.files.map((file) => ({ file, data: decode(readFileSync(file)) }))
         .filter(({ data }) => !opts.filter || opts.filter.test(data.name));
     const runtime = await WebAssembly.compile(readFileSync(join(build, 'tinyscript-runtime.wasm')));
     const quickjs = await WebAssembly.compile(readFileSync(join(ROOT, 'corpus/vendor/quickjs-wasi@3.6.2/quickjs.wasm')));

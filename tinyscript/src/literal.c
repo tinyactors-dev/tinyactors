@@ -229,7 +229,7 @@ static bool ta_collect_pattern(ta_emitter at, ta_literal literal)
      * width and end_only, the flag set, and the program's index in tinyscript.regexp. */
     uint32_t fields[] = {spelling, flags, table.classes, table.transitions, table.accepting, table.width, table.end_only,
                          request.flags, item->record};
-    ta_writer writer = {data, false, false};
+    ta_writer writer = {data, false};
     for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; ++i)
         for (unsigned shift = 0; shift < 32; shift += 8)
             ta_write_byte(&writer, (uint8_t)(fields[i] >> shift));

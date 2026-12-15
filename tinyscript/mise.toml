@@ -11,9 +11,11 @@
 #   mise run bench        the workloads against QuickJS-ng
 #   mise run callgrind    the same, counted by Callgrind
 #   mise run images       every image the compiler makes, against the base commit's, byte for byte
-#   mise run work         outstanding work, measured (--show ID, --clear ID); work/README.md
-#   mise run modules      the module graph against work/modules.xml
-#   mise run plan         the closed plan's record (status, show <packet>, ids)
+#   mise run plan         where the plan stands (status, next, show <packet>)
+#   mise run audit        architecture audits in docs/audits/ (list, check, findings, proposals, show, render)
+#   mise run workspace    an agent's private workspace: an export of origin/main
+#   mise run spec:update  an XQuery Update file applied to the workspace's specification
+#   mise run land         a workspace's change merged, checked on a clean export, pushed
 #   mise run release      the release: the CLI per target and the source tarball; --dev a snapshot
 #                         in tinyactors-dev/tinyscript (from main only)
 #
@@ -25,7 +27,7 @@
 # checks the archive against the release's digest); tinyparse is this
 # repository's own CLI, built by `mise run //tinyparse:cli` into
 # ../tinyparse/build/bin, which the `tools` task runs (and `build` runs
-# first). $SXML still wins over PATH, so a session can pin another build.
+# first). $SXML still wins over PATH, so a workspace can pin another build.
 [tools]
 "github:tinyactors-dev/sxml" = "0.5.0"
 

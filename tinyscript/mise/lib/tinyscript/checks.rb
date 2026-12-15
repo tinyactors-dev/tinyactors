@@ -8,17 +8,19 @@ require_relative 'test262'
 require_relative '../../../../mise/lib/acronym_case'
 
 module Tinyscript
-# What mise run counts runs on a clean export of a commit. Gates must pass:
-# the acronym rule, the build's test-gates (the lint, the build, the
-# specification, the grammars' totality, the IR, regexp, ESTree and operator
-# tests) and spec.valid. Counted suites are a ratchet against
-# tests/counts.txt: the CLI cases, the embedding test, the datamodel test,
-# the SCXML fixtures, the W3C suite, the transcripts, a sample of test262
-# (every Test262::SAMPLE-th test, run as mise run t262 runs it) and
-# g-real-code's programs (mise run real-code --programs). With sanitizers,
-# the embedding and regexp tests, the datamodel test, the fixtures, the W3C
-# suite and every command-line case run under ASan and UBSan: the build must
-# pass and nothing may make a sanitizer report.
+# The checks a commit passes before it lands, on a clean export of its
+# tree. Gates must pass: the acronym rule, the build's test-gates (the lint,
+# the build, the specification, the grammars' totality, the IR, regexp, ESTree
+# and operator tests) and spec.valid. Counted suites
+# are a ratchet (d-delete-token-compiler): the CLI test, the embedding test,
+# the datamodel test, the SCXML fixtures, the W3C suite, the transcripts
+# and a sample of test262 (every Test262::SAMPLE-th test, run as mise run
+# t262 runs it) and g-real-code's programs (mise run real-code --programs) are counted, and Land refuses a commit that makes a count worse than
+# tests/counts.txt on origin, and writes the file into the commit when a
+# count changes. With sanitizers, the embedding and regexp tests, the
+# datamodel test, the fixtures, the W3C suite and every command-line case under ASan and UBSan: the
+# build must pass and nothing may make a sanitizer report. Quick (a retry after origin moved without
+# touching the change's files): the transcripts, test262 and the real-code programs are not counted again.
 class Checks
   # The counts origin holds; a name ending in .failures may not rise, any
   # other may not fall.
@@ -36,8 +38,8 @@ class Checks
   end
 
   def self.format_counts(counts)
-    header = "# The counts of the last checkpoint that changed one (mise run counts --write).\n" \
-             "# A .failures count may not rise, any other may not fall.\n"
+    header = "# The ratchet: what land counted on the last commit that changed a count.\n" \
+             "# Written by land (mise/lib/tinyscript/checks.rb): a .failures count may not rise, any other may not fall.\n"
     header + counts.sort.map { |name, value| "#{name} #{value}\n" }.join
   end
 
@@ -48,13 +50,17 @@ class Checks
       before && (name.end_with?('.failures') ? value > before : value < before)
     end.keys
   end
+    # What an export holds: Tinyscript and the projects its build reads.
+    PROJECTS = %w[tinyscript tinyparse tinyactors-core tinyxml].freeze
     SANITIZERS = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer'
 
-    def initialize(workspace, tree, sanitizers: false, fast: false)
+    def initialize(workspace, tree, sanitizers: false, quick: false, fast: false, out: $stdout)
       @workspace = workspace
+      @quick = quick
       @fast = fast
       @tree = tree
       @sanitizers = sanitizers
+      @out = out
       @directory = workspace.scratch.join("clean-#{tree[0, 12]}")
       @counts = {}
     end
@@ -66,7 +72,7 @@ class Checks
     def run
       FileUtils.rm_rf(@directory)
       FileUtils.mkdir_p(@directory)
-      @workspace.export(@tree, @directory)
+      Workspace.export(@workspace.git, @tree, @directory, PROJECTS)
       return false unless core_libraries && w3c_fixtures
       passed = if @fast
                  # --fast: the C build and the suites that take seconds (the command-line cases,
@@ -82,7 +88,7 @@ class Checks
                    check('gates', 'test-gates') &&
                    check('spec.valid', 'spec.valid') &&
                    counted &&
-                   (!@sanitizers || sanitizer_checks)
+                   (@quick || !@sanitizers || sanitizer_checks)
                end
       FileUtils.rm_rf(@directory) if passed
       passed
@@ -134,7 +140,7 @@ def fast_counted
   # counts, known or not. A run that does not report (a timeout, an invalid
   # file) counts as UNFINISHED, worse than any count, so the ratchet refuses it.
   count('cli.failures') do |log|
-    run_logged(log, { 'SXML' => Tinyscript.sxml }, 'timeout', '1800', 'ruby', 'mise/tasks/cases',
+    run_logged(log, { 'SXML' => Tinyscript.sxml(@workspace) }, 'timeout', '1800', 'ruby', 'mise/tasks/cases',
                '--build', 'build/v', chdir: tinyscript)
     summary = log.read[/^cases: \d+ run, \d+ passed, (\d+) known failures, (\d+) failed/]
     summary ? Regexp.last_match(1).to_i + Regexp.last_match(2).to_i : UNFINISHED
@@ -156,23 +162,25 @@ def slow_counted
     build(log, 'count-w3c')
     log.read.scan(%r{^(\d+)/\d+ fixtures passed}).last&.first.to_i
   end
-  count('t262.passed') do |log|
-    checkout = Test262.checkout(@workspace.repository, root: tinyscript, sxml: Tinyscript.sxml)
-    tests = Test262.tests(checkout, every: Test262::SAMPLE)
-    rows = Test262.run(tests, root: tinyscript, checkout: checkout, tinyscript: tinyscript.join('build/v/tinyscript'),
-                              results: log, jobs: Tinyscript.jobs)
-    rows.count { |row| row[1] == 'pass' }
-  end
-  count('transcripts.passed') do |log|
-    build(log, 'count-transcripts')
-    log.read.scan(/^ok   /).size
-  end
-  # g-real-code's programs (zod, xstate, @xstate/store, Pi): the published
-  # entries and selected tests that run on Tinyscript, without the per-file pass.
-  count('real.passed') do |log|
-    run_logged(log, { 'SXML' => Tinyscript.sxml }, 'timeout', '1800', 'ruby', 'mise/tasks/real-code',
-               '--programs', '--build', 'build/v', chdir: tinyscript)
-    log.read[/^real-code: (\d+) programs run on Tinyscript$/, 1].to_i
+  unless @quick
+    count('t262.passed') do |log|
+      checkout = Test262.checkout(@workspace.repository, root: tinyscript, sxml: Tinyscript.sxml(@workspace))
+      tests = Test262.tests(checkout, every: Test262::SAMPLE)
+      rows = Test262.run(tests, root: tinyscript, checkout: checkout, tinyscript: tinyscript.join('build/v/tinyscript'),
+                                results: log, jobs: Tinyscript.jobs)
+      rows.count { |row| row[1] == 'pass' }
+    end
+    count('transcripts.passed') do |log|
+      build(log, 'count-transcripts')
+      log.read.scan(/^ok   /).size
+    end
+    # g-real-code's programs (zod, xstate, @xstate/store, Pi): the published
+    # entries and selected tests that run on Tinyscript, without the per-file pass.
+    count('real.passed') do |log|
+      run_logged(log, { 'SXML' => Tinyscript.sxml(@workspace) }, 'timeout', '1800', 'ruby', 'mise/tasks/real-code',
+                 '--programs', '--build', 'build/v', chdir: tinyscript)
+      log.read[/^real-code: (\d+) programs run on Tinyscript$/, 1].to_i
+    end
   end
   true
 end
@@ -214,19 +222,20 @@ end
       false
     end
 
-    def check(name, *goals)
+    def check(name, *goals, summary: false, **options)
       log = @directory.join("#{name}.log")
       started = Time.now
-      report(name, build(log, *goals), log, started)
+      passed = build(log, *goals, **options)
+      report(name, passed, log, started, summary ? log.readlines.last&.strip : nil)
     end
 
     def report(name, passed, log, started, detail = nil)
       seconds = (Time.now - started).round
       if passed
-        puts "counts: #{name} ok (#{seconds} s)#{detail ? ": #{detail}" : ''}"
+        @out.puts "land: #{name} ok (#{seconds} s)#{detail ? ": #{detail}" : ''}"
       else
-        puts "counts: #{name} FAILED (#{seconds} s); the log is #{log}"
-        puts log.readlines.last(25).map { |line| "  #{line}" }.join
+        @out.puts "land: #{name} FAILED (#{seconds} s); the log is #{log}"
+        @out.puts log.readlines.last(25).map { |line| "  #{line}" }.join
       end
       passed
     end
@@ -276,7 +285,7 @@ end
       started = Time.now
       environment = { 'ASAN_OPTIONS' => "detect_leaks=0:log_path=#{reports.join('asan')}",
                       'UBSAN_OPTIONS' => "print_stacktrace=1:log_path=#{reports.join('ubsan')}",
-                      'SXML' => Tinyscript.sxml }
+                      'SXML' => Tinyscript.sxml(@workspace) }
       run_logged(log, environment, 'timeout', '3600', 'ruby', 'mise/tasks/cases', '--build', 'build/san',
                  chdir: @directory.join('tinyscript'))
       cases = log.read[/^cases: (\d+) run/, 1]

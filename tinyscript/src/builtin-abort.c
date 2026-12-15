@@ -38,7 +38,7 @@ bool ta_signal_new(ta_tinyscript_executor *state)
 }
 
 /* new AbortController(): a controller and its signal, not aborted. */
-bool ta_abort_construct(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_abort_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     if (call->id == TA_NATIVE_GLOBAL_ABORTSIGNAL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal constructor");
     ta_binary64 prototype;
@@ -54,7 +54,7 @@ bool ta_abort_construct(ta_tinyscript_executor *state, const ta_native_call *cal
 }
 
 /* AbortController's and AbortSignal's members and statics, and a call of either without new. */
-bool ta_abort_method(ta_tinyscript_executor *state, const ta_native_call *call)
+bool ta_abort_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     uint32_t id = call->id;
     ta_binary64 first = call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0);

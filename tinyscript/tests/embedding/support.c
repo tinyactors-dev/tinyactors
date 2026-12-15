@@ -81,7 +81,7 @@ ta_tinyscript_status reply(ta_tinyscript_session *invocation, ta_wire_reply resp
     if (response.value.kind == TA_WIRE_NULL) return TA_TINYSCRIPT_OK;
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false, false};
+    ta_writer writer = {&output, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, response.id});
     ta_wire_value_write(&writer, &response.value, NULL);
     if (writer.failed) return TA_TINYSCRIPT_INVALID;
@@ -154,19 +154,6 @@ void counted_release(void *context, void *pointer, size_t size)
     --count->blocks;
     count->bytes -= size;
     free(pointer);
-}
-
-void *rationed_allocate(void *context, size_t size, size_t align)
-{
-    ration *ration = context;
-    if (ration->left == 0) return NULL;
-    --ration->left;
-    return counted_allocate(&ration->count, size, align);
-}
-
-void rationed_release(void *context, void *pointer, size_t size)
-{
-    counted_release(&((ration *)context)->count, pointer, size);
 }
 
 ta_tinyscript_status run_to_end(ta_tinyscript_session *realm, slot_call export, ta_tinyscript_step *out)

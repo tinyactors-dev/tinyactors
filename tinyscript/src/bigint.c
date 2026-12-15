@@ -190,7 +190,7 @@ bool ta_bigint_encode(const ta_bigint *value, ta_buffer *output, ta_bigint_encod
     if (encoding == TA_BIGINT_CBOR_NEGATIVE) {
         while (value->limbs[first_nonzero] == 0) ++first_nonzero;
     }
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     for (uint32_t index = value->count; index != 0;) {
         --index;
         uint32_t limb = value->limbs[index];
@@ -437,7 +437,7 @@ bool ta_bigint_format(const ta_bigint *value, ta_bigint_notation notation, ta_bu
     uint32_t divisor = radix;
     while (divisor <= UINT32_MAX / radix) { divisor *= radix; ++width; }
     ta_copy(words, value->limbs, (size_t)count * sizeof *words);
-    ta_writer writer = {output, false, false};
+    ta_writer writer = {output, false};
     size_t start = output->length, stride = utf16 ? 2 : 1;
     do {
         uint64_t remainder = 0;

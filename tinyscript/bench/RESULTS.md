@@ -152,9 +152,9 @@ type. At bbc9b820 the generic constraint saved 9,760,000 instructions inside
 
 ```sh
 for sample in entry any; do
-    build/tinyscript build --no-link --target wasm --out /tmp/ts-layout/ "bench/types/$sample.ts"
+    build/tinyscript compile --out /tmp/ts-layout/ "bench/types/$sample.ts"
     valgrind --tool=callgrind --collect-atstart=no --toggle-collect=ta_tinyscript_run \
-        --callgrind-out-file="/tmp/ts-layout/$sample.cg" build/tinyscript "/tmp/ts-layout/$sample.wasm"
+        --callgrind-out-file="/tmp/ts-layout/$sample.cg" build/tinyscript run "/tmp/ts-layout/$sample.wasm"
 done
 grep '^summary:' /tmp/ts-layout/*.cg
 ```

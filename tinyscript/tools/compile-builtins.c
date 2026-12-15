@@ -197,10 +197,10 @@ static int emit_module(const ta_tinyscript_program *module)
         const ta_prepared_function *fn = &module->functions[i];
         fprintf(out, "    {.type = &ta_bb_types[%u], .coercion = %u, .name_offset = %u, .callable_kind = %u, .source_arity = %u, "
             ".argument_reach = %u, .coercion_depth = %u, .coercion_mask = %u, .local_count = %u, .root_count = %u, "
-            ".suspended_width = %u, .const_base = %u, .dropped_lanes = %u, .lanes = %u, .width = %u, .frame_width = %u, .fast_entry = %s, .dispatch_match = %s",
+            ".suspended_width = %u, .const_base = %u, .dropped_lanes = %u, .lanes = %u, .frame_width = %u, .fast_entry = %s, .dispatch_match = %s",
             type_index(module, fn->type), fn->coercion, fn->name_offset, fn->callable_kind, fn->source_arity, fn->argument_reach,
             fn->coercion_depth, fn->coercion_mask, fn->local_count, fn->root_count, fn->suspended_width, fn->const_base,
-            fn->dropped_lanes, fn->lanes, fn->width, fn->frame_width, fn->fast_entry ? "true" : "false", fn->dispatch_match ? "true" : "false");
+            fn->dropped_lanes, fn->lanes, fn->frame_width, fn->fast_entry ? "true" : "false", fn->dispatch_match ? "true" : "false");
         if (fn->name.length) fprintf(out, ",\n        .name = {ta_bb_name%u, %zu}", i, fn->name.length);
         if (fn->source_signature) fprintf(out, ", .source_signature = ta_bb_signature%u", i);
         if (fn->local_types) fprintf(out, ", .local_types = ta_bb_locals%u", i);
@@ -231,11 +231,12 @@ static int emit_module(const ta_tinyscript_program *module)
         "    .functions = ta_bb_functions, .function_count = %u, .slot_functions = ta_bb_functions,\n"
         "    .data = {ta_bb_data, %zu}, .tags = ta_bb_tags, .tag_count = %u, .exception_tag = %u,\n"
         "    .import_count = %u, .callable_version = %u,\n"
-        "    .length_offset = -1, .dispatch = %u,\n"
+        "    .length_offset = -1, .dispatch = %u, .definition_driver = %u, .own_value_driver = %u, .iterable_driver = %u,\n"
         "    .plain_native_dispatch = %s, .explicit_abi = %s, .scalar_abi = %s,\n"
         "    .unbuilt_families = %u, .families_known = %s,\n",
         module->table_count, module->type_count, module->function_count, module->data.length, module->tag_count,
         module->exception_tag, module->import_count, module->callable_version, module->dispatch,
+        module->definition_driver, module->own_value_driver, module->iterable_driver,
         module->plain_native_dispatch ? "true" : "false", module->explicit_abi ? "true" : "false",
         module->scalar_abi ? "true" : "false", module->unbuilt_families, module->families_known ? "true" : "false");
     fprintf(out, "    .imports = {");

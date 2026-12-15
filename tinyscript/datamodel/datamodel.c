@@ -20,7 +20,6 @@ enum {
     COMPILE_SPACE = 16 * 1024 * 1024,
     FUEL = 1000000,                           /* instructions per call of an export */
     JOB_RUNS = 4,                             /* runs of queued promise jobs per stable point */
-    PACKET_SPACE = 64 * 1024,                   /* a request's frame (the host protocol) */
     NAME_SPACE = 32,                          /* a script entry's name: "$tsDeclare" and a number */
     XML_STAGING = 4096                        /* txml's input window */
 };
@@ -128,13 +127,11 @@ typedef struct {
     ta_tinyscript_session *realm;
     uint8_t *old_variables; /* After the deserialize of another chart's blob: its "v", until migrate. */
     uint8_t *membership; /* code->states bytes, when the chart names In. */
-    /* The running call's, which answers the session's clock; NULL outside a step (instance_of). */
-    const ta_datamodel_environment *environment;
     ta_payload pending_data; /* The waiting event's data, or 0. */
     uint32_t old_size;
     uint32_t loops;
     uint32_t pending_name; /* The waiting event's name, an image event name's id. */
-    uint8_t pending_type : 2; /* Its type: 0 platform, 1 internal, 2 external. */
+    uint8_t pending_type : 2; /* Its type, a ta_event_type. */
     bool event_pending : 1;
     bool has_initial_data : 1, has_dom : 1, has_event : 1;
 } ta_adapter_session;
@@ -263,10 +260,8 @@ static void ta_adapter_entry_name(char *out, const char *prefix, uint32_t number
 
 /* ---- the datamodel's rows ---------------------------------------------------------------------- */
 
-/* The session a call names, which runs in the call's environment from here on. */
 static ta_adapter_session *ta_adapter_instance_of(const ta_datamodel_call *call) {
     ta_adapter_session **row = ta_table_get(&((ta_tinyscript_datamodel *)call->datamodel)->sessions, call->instance);
-    if (row && *row) (*row)->environment = call->environment;
     return row ? *row : NULL;
 }
 
@@ -971,52 +966,10 @@ typedef struct {
     uint32_t count;
 } ta_adapter_call;
 
-/* The reply to a request of the session (the host protocol, spec/host-protocol.xml): clock.now is
- * the system's time of day in the call's environment, in milliseconds. The datamodel serves nothing
- * else, and no clock outside a step. */
-static bool ta_adapter_answer(ta_adapter_session *instance, ta_tinyscript_bytes message) {
-    static const char clock[] = "clock.now";
-    ta_tinyscript_cbor_frame frame;
-    ta_datamodel_time time;
-    if (ta_tinyscript_cbor_read_frame(message, &frame) != TA_TINYSCRIPT_OK || frame.kind != TA_TINYSCRIPT_FRAME_REQUEST ||
-        !ta_adapter_same((ta_string_view){(const char *)frame.method.data, (uint32_t)frame.method.length}, clock) ||
-        ta_datamodel_environment_time(instance->environment, &time) != TA_OK) return false;
-    uint8_t bytes[32];
-    ta_tinyscript_buffer reply = {bytes, sizeof bytes, 0};
-    ta_tinyscript_cbor_writer writer;
-    ta_tinyscript_cbor_writer_init(&writer, &reply);
-    ta_tinyscript_cbor_write_frame(&writer, &(ta_tinyscript_cbor_frame){.kind = TA_TINYSCRIPT_FRAME_REPLY, .id = frame.id});
-    ta_tinyscript_cbor_write_number(&writer, (double)(time.wall_ns / 1000000u));
-    return ta_tinyscript_cbor_writer_end(&writer) == TA_TINYSCRIPT_OK &&
-           ta_tinyscript_reply(instance->realm, (ta_tinyscript_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
-}
-
-/* Runs the session's call to its end on FUEL instructions, as the call's host: a request is
- * answered (ta_adapter_answer) and the run goes on; a notification, which takes no answer, is
- * dropped. A request the datamodel does not serve ends the call, cancelled, as UNSUPPORTED: the
- * evaluation fails, and the session takes its next call. */
-static ta_tinyscript_status ta_adapter_drive(ta_adapter_session *instance) {
-    uint64_t fuel = FUEL;
-    for (;;) {
-        ta_tinyscript_step step;
-        ta_tinyscript_status status = ta_tinyscript_run(instance->realm, fuel, &step);
-        fuel -= step.instructions < fuel ? step.instructions : fuel;
-        if (status == TA_TINYSCRIPT_NOTIFY) {
-            ta_tinyscript_cbor_frame frame;
-            if (ta_tinyscript_cbor_read_frame(step.message, &frame) == TA_TINYSCRIPT_OK && frame.kind == TA_TINYSCRIPT_FRAME_NOTIFICATION) continue;
-        } else if (status != TA_TINYSCRIPT_EFFECT) {
-            return status;
-        } else if (ta_adapter_answer(instance, step.message)) {
-            continue;
-        }
-        ta_tinyscript_cancel(instance->realm);
-        return TA_TINYSCRIPT_UNSUPPORTED;
-    }
-}
-
 static ta_tinyscript_status ta_adapter_run_request(ta_adapter_session *instance, const ta_tinyscript_call_request *request) {
+    ta_tinyscript_step result;
     ta_tinyscript_status status = ta_tinyscript_call(instance->realm, request);
-    return status == TA_TINYSCRIPT_OK ? ta_adapter_drive(instance) : status;
+    return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(instance->realm, FUEL, &result) : status;
 }
 
 static ta_tinyscript_status ta_adapter_run_status(ta_adapter_session *instance, const ta_adapter_call *call) {
@@ -1036,7 +989,9 @@ static bool ta_adapter_run_jobs(ta_adapter_session *instance) {
     for (unsigned run = 0; run < JOB_RUNS; ++run) {
         ta_tinyscript_status status = ta_tinyscript_run_jobs(instance->realm);
         if (status == TA_TINYSCRIPT_DONE) return true;
-        if (status != TA_TINYSCRIPT_OK || ta_adapter_drive(instance) != TA_TINYSCRIPT_DONE) return false;
+        ta_tinyscript_step result;
+        if (status != TA_TINYSCRIPT_OK || ta_tinyscript_run(instance->realm, FUEL, &result) != TA_TINYSCRIPT_DONE)
+            return false;
     }
     /* Jobs left set up the driver again: the session's next call abandons it before it takes one. */
     return ta_tinyscript_run_jobs(instance->realm) == TA_TINYSCRIPT_DONE;
@@ -2492,7 +2447,6 @@ static ta_status ta_adapter_output_rows(ta_tinyscript_datamodel *datamodel) {
         ta_adapter_session **row = ta_table_at(&datamodel->sessions, slot);
         if (!row) continue;
         ta_adapter_session *instance = *row;
-        instance->environment = NULL; /* A snapshot is no step's: the last call's environment has ended. */
         ta_adapter_output_head(out, (ta_adapter_head){CBOR_ARRAY_MAJOR, 5});
         ta_adapter_output_head(out, (ta_adapter_head){CBOR_UNSIGNED, ta_table_handle(&datamodel->sessions, slot)});
         ta_adapter_output_head(out, (ta_adapter_head){CBOR_UNSIGNED, instance->code->segment});
@@ -2679,7 +2633,6 @@ ta_status ta_tinyscript_datamodel_new(const ta_tinyscript_datamodel_config *conf
     else if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
                  .workspace = datamodel->executor_memory,
                  .allocator = {allocator.context, allocator.alloc, allocator.free},
-                 .host_packet = {NULL, PACKET_SPACE, 0},
                  .host_scratch = {NULL, REALM_SPACE, 0}}, &datamodel->executor) != TA_TINYSCRIPT_OK)
         status = TA_ERROR_NO_MEMORY;
     if (status != TA_OK) {
