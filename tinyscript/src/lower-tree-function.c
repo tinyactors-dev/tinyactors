@@ -205,7 +205,7 @@ static uint32_t ta_tree_first_reference(const ta_resolved_source *resolved, uint
 }
 
 /* The closure made from its nested function at node, with the cells of this function's bindings it
- * refers to: their names are the captures its body binds (ta_compile_body's prologue). 0 refuses:
+ * refers to: their names are the captures its body binds (the prologue). 0 refuses:
  * a binding it refers to that has no cell yet (declared after it in a block). */
 typedef struct {
     ta_lexical *fn;

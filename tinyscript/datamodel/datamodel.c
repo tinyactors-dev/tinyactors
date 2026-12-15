@@ -134,7 +134,7 @@ typedef struct {
     uint32_t old_size;
     uint32_t loops;
     uint32_t pending_name; /* The waiting event's name, an image event name's id. */
-    uint8_t pending_type : 2; /* Its type, a ta_event_type. */
+    uint8_t pending_type : 2; /* Its type: 0 platform, 1 internal, 2 external. */
     bool event_pending : 1;
     bool has_initial_data : 1, has_dom : 1, has_event : 1;
 } ta_adapter_session;

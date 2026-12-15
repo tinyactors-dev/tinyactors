@@ -119,7 +119,7 @@ typedef struct {
 } ta_global;
 
 /* The image heap: the intrinsics every session of a module reads, built once by
- * ta_tinyscript_prepare in the module's workspace and never changed after (d-image-heap). The slot
+ * ta_prepare_module in the module's workspace and never changed after (d-image-heap). The slot
  * of handle TA_IMAGE_BASE + k is top - k. A session starts with its well-known ids and root, and
  * copies an image record or array into its own heap before it changes one. */
 typedef struct {
@@ -358,7 +358,7 @@ typedef struct {
     bool truth_result; /* Return conversion for bound target @@hasInstance. */
     /* What a return does beyond pushing the result, one byte the common return tests once:
      * TA_RETURN_SAVED, a setter's, returns the assignment value saved below its frame; a Proxy
-     * trap's mode (TA_TRAP_HAS to TA_TRAP_CONSTRUCT, ta_trap_result) converts the result, and a
+     * trap's mode (TA_TRAP_HAS to TA_TRAP_CONSTRUCT, ta_trap_return) converts the result, and a
      * set's then returns the saved value too. */
     uint8_t return_mode;
     /* A bridge's: the guest realm its exit makes current again (ta_guest_realm_switch). */
@@ -571,7 +571,7 @@ struct ta_tinyscript_engine {
      * that deep and kept until the executor closes; frame_limit frames in all (a RangeError past it). */
     ta_frame **frame_chunks;
     uint32_t frame_chunk_count, frame_chunk_capacity, frame_limit;
-    /* The executor's own workspace past it (ta_tinyscript_open_executor), which frames and locals
+    /* The executor's own workspace past it (ta_tinyscript_engine_open), which frames and locals
      * past the inline ones take first, before the allocator; NULL for an executor in a realm's. */
     uint8_t *rest_base, *rest_top, *rest_end;
     /* Where the next frame's locals go, and the end of their segment: local_inline, or a segment of
@@ -748,7 +748,7 @@ static inline void ta_clear_frames(ta_tinyscript_executor *state)
     state->local_top = state->local_inline;
     state->local_end = state->local_inline + TA_LOCAL_INLINE;
 }
-/* The chunks back to the allocator (ta_tinyscript_close_executor). */
+/* The chunks back to the allocator (ta_tinyscript_engine_close). */
 void ta_release_frames(ta_tinyscript_executor *state);
 
 enum {

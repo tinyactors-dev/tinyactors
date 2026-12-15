@@ -137,7 +137,7 @@ typedef struct ta_dependency {
 typedef struct {
     ta_module_step *first, *last;
     ta_dependency *dependency, *last_dependency;
-    bool awaits; /* The module's top level awaits ([[HasTLA]], ta_top_level_await). */
+    bool awaits; /* The module's top level awaits ([[HasTLA]]). */
     /* A module evaluated only when an import() asks for it (ta_plan_dynamic_imports): one-based, its
      * evaluator function and the global that marks it evaluated; 0 for a module the start evaluates. */
     uint32_t evaluator, evaluated;
@@ -351,7 +351,7 @@ typedef struct {
     bool library;
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
     ta_bytes initializing;
-    const ta_place *place; /* While ta_compile_body runs: the source its throw sites are in (ta_mark_token). */
+    const ta_place *place; /* While the body is lowered: the source its throw sites are in (ta_mark_token). */
     ta_bc_series *bc_series; /* While its trees are written one after another (a module's start): their bytecode so far. */
     ta_program *program;
     ta_writer writer;

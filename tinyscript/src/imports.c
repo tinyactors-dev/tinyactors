@@ -1861,7 +1861,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_type) type_only = true;
-        /* An import phase: import source x binds its module's source (ta_source_phase_module);
+        /* An import phase: import source x binds its module's source;
          * import defer * as ns binds its module's deferred namespace object (ta_deferred_module). */
         else if (symbol == TA_GRAMMAR_kw_source) {
             phased = true;

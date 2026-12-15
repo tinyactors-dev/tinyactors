@@ -164,7 +164,7 @@ struct ta_tree_lowering {
     const ta_tree_case *const *cases; /* By symbol. */
     ta_ir ir;
     /* The walk's frames, in chunks of TA_TREE_FRAME_CHUNK from the arena's top that never move, so a
-     * frame stays where it is while the walk goes deeper (ta_tree_frame_at, ta_tree_push_frame). */
+     * frame stays where it is while the walk goes deeper (ta_tree_frame_at, ta_tree_frame_room). */
     ta_tree_frame **frame_chunks;
     uint32_t frame_count, frame_capacity, frame_chunk_capacity;
     uint32_t reentries; /* The walks open on the C stack (ta_tree_lower). */
@@ -486,7 +486,7 @@ uint32_t ta_tree_slot(ta_tree_lowering *lowering, uint8_t type);
 /* Appends slot to slots, the table doubled at the arena's top when full; false when the workspace
  * has no room (the IR is then failed, a LIMIT). */
 bool ta_tree_keep_slot(ta_tree_lowering *lowering, ta_tree_slots *slots, uint32_t slot);
-/* A completion local's write of value: undefined for a statement of no value (ta_tree_completes). */
+/* A completion local's write of value: undefined for a statement of no value. */
 uint32_t ta_tree_completion_write(ta_tree_lowering *lowering, uint32_t value);
 /* The temporaries taken since lowering->taken_count was taken, given back as spares. */
 void ta_tree_give_back(ta_tree_lowering *lowering, uint32_t taken);

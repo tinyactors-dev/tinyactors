@@ -2,7 +2,7 @@
  * brand TA_BRAND_SHADOW_REALM whose primitive is the index of a guest realm of its own (realm.c).
  * evaluate, importValue and a WrappedFunction's call are builtins/shadow-realm.ts (d-bc-builtins),
  * entered from here once the receiver is checked; this file keeps their leaf operations
- * (ta_shadow_realm_operation): evaluate compiles its source as eval code in that realm
+ * (ta_shadow_realm_intrinsic): evaluate compiles its source as eval code in that realm
  * (ta_guest_realm_eval), and importValue compiles a module text the image keeps as an instance of
  * the realm's own. A WrappedFunction is a built-in closure over WRAPPED_FUNCTION_CALL whose state is
  * the array [target, realm]; its [[Realm]] is the realm the array names (ta_wrapped_function_realm). */

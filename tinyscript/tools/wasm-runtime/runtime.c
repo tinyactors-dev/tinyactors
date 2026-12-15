@@ -150,7 +150,7 @@ static struct {
     uint32_t external_depth;
     bool draining;
     uint32_t stress, stress_count;
-    /* The host frame (ta_host_frame): under an intrinsic's operands, where a guest frame it starts
+    /* The host frame (ta_host_frame_function): under an intrinsic's operands, where a guest frame it starts
      * returns or a value it throws is caught. */
     ta_prepared_function frame;
     ta_instruction frame_code[4];

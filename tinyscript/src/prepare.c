@@ -100,7 +100,7 @@ typedef struct {
     uint32_t position, limit;
 } ta_dispatch_scan;
 
-/* Matches ta_value_is_native(id): local.get 1; i64.const (TA_NATIVE | id); i64.eq. */
+/* Matches ta_ir_value_is_native(id): local.get 1; i64.const (TA_NATIVE | id); i64.eq. */
 static bool ta_match_native_guard(ta_dispatch_scan *scan, uint32_t *native_id)
 {
     if (scan->limit - scan->position < 3) return false;

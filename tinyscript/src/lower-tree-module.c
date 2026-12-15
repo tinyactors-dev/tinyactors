@@ -627,7 +627,7 @@ static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_curso
     return true;
 }
 
-/* export default's expression: its value is the binding "default"'s (ta_default_export). */
+/* export default's expression: its value is the binding "default"'s. */
 static bool ta_module_default(ta_module_walk *walk, const tinyparse_tree_cursor_storage *node)
 {
     ta_tree_lowering *lowering = walk->lowering;

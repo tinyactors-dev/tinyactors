@@ -966,7 +966,7 @@ ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *aren
     }
     if ((image->data.length != 0 || image->export_memory) && ta_host_abi(image)) {
         /* The literals stay with the image for the runtime, which reads them from its prepared copy;
-         * the shared memory's addresses are the runtime's (ta_wasm_host_image). */
+         * the shared memory's addresses are the runtime's (ta_tinyscript_runtime_image). */
         ta_name(&body, ta_text("tinyscript.data"));
         ta_write_byte(&body, 1);
         ta_write_byte(&body, image->export_memory ? 1 : 0);

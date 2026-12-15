@@ -743,7 +743,7 @@ typedef struct {
     /* A prototype whose Object.keys lists nothing (a for-in reaching Object.prototype), while no
      * prototype has been written since (field_epoch). */
     struct { uint32_t prototype, epoch; } keyless;
-    /* The field_epoch at which RegExp.prototype.exec was last found to be the built-in (ta_bc_plain_regexp). */
+    /* The field_epoch at which RegExp.prototype.exec was last found to be the built-in (ta_plain_regexp). */
     uint32_t regexp_exec_epoch;
     /* The field_epoch at which RegExp.prototype's @@match, exec, flags getter and flag getters were
      * last found to be the built-in ones (ta_regexp_string_match). */

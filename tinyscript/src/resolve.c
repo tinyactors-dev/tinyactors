@@ -100,8 +100,7 @@ static bool ta_erased_symbol(ta_grammar_symbol symbol)
     }
 }
 
-/* A field initializer or a static block runs as a function of its own (the token compiler's
- * closures: ta_inventory_field). */
+/* A field initializer or a static block runs as a function of its own. */
 static bool ta_initializer_node(const ta_node_view *view)
 {
     return view->field == TA_GRAMMAR_FIELD_value && view->parent == TA_GRAMMAR_field_definition;

@@ -2,7 +2,7 @@
  * (TA_TINYSCRIPT_TARGET_WASM, docs/wasm-host.md). Such a module imports the runtime's memory and
  * exception tag, names its variable-width imports with their parameter count after a slash, and keeps
  * its literals in the custom section tinyscript.data; the runtime prepares the same module with its
- * own memory and tag, as ta_tinyscript_prepare reads every image. Only those parts differ: every
+ * own memory and tag, as ta_prepare_module reads every image. Only those parts differ: every
  * function, type and table index is the same in both, so a function index means the same function to
  * the engine and to the runtime. */
 #include "runtime.h"
