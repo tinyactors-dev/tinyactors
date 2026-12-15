@@ -22,61 +22,14 @@ typedef struct {
     bool writes_memory; /* The body stores to linear memory. */
 } ta_validation;
 
-uint8_t ta_byte(ta_input *input)
-{
-    if (input->position >= input->bytes.length) {
-        input->failed = true;
-        return 0;
-    }
-    return input->bytes.data[input->position++];
-}
-
-uint32_t ta_unsigned(ta_input *input)
-{
-    uint32_t value = 0;
-    for (uint32_t shift = 0; shift < 35; shift += 7) {
-        uint8_t byte = ta_byte(input);
-        if (input->failed || (shift == 28 && (byte & 240) != 0)) break;
-        value |= (uint32_t)(byte & 127) << shift;
-        if ((byte & 128) == 0) return value;
-    }
-    input->failed = true;
-    return 0;
-}
-
 static int32_t ta_signed(ta_input *input)
 {
-    uint64_t value = 0;
-    for (uint32_t shift = 0; shift < 35; shift += 7) {
-        uint8_t byte = ta_byte(input);
-        if (input->failed || (shift == 28 && (byte & 120) != 0 && (byte & 120) != 120)) break;
-        value |= (uint64_t)(byte & 127) << shift;
-        if ((byte & 128) == 0) {
-            if ((byte & 64) != 0) value |= UINT64_MAX << (shift + 7);
-            uint32_t low = (uint32_t)value;
-            int32_t signed_value;
-            ta_copy(&signed_value, &low, sizeof low);
-            return signed_value;
-        }
-    }
-    input->failed = true;
-    return 0;
+    return (int32_t)ta_leb_signed(input, 32);
 }
 
 static uint64_t ta_signed64(ta_input *input)
 {
-    uint64_t bits = 0;
-    for (unsigned shift = 0; shift <= 63; shift += 7) {
-        uint8_t byte = ta_byte(input);
-        if (input->failed || (shift == 63 && byte != 0 && byte != 127)) break;
-        bits |= (uint64_t)(byte & 127) << shift;
-        if ((byte & 128) == 0) {
-            if (shift < 63 && (byte & 64) != 0) bits |= UINT64_MAX << (shift + 7);
-            return bits;
-        }
-    }
-    input->failed = true;
-    return 0;
+    return (uint64_t)ta_leb_signed(input, 64);
 }
 
 static double ta_double(ta_input *input)
@@ -87,25 +40,6 @@ static double ta_double(ta_input *input)
     double number;
     ta_copy(&number, &bits, sizeof number);
     return number;
-}
-
-ta_bytes ta_slice(ta_input *input, size_t count)
-{
-    if (input->failed || count > input->bytes.length - input->position) {
-        input->failed = true;
-        return (ta_bytes){0};
-    }
-    ta_bytes result = {input->bytes.data + input->position, count};
-    input->position += count;
-    return result;
-}
-
-ta_bytes ta_read_name(ta_input *input)
-{
-    uint32_t length = ta_unsigned(input);
-    ta_bytes name = ta_slice(input, length);
-    if (!ta_valid_utf8(name)) input->failed = true;
-    return name;
 }
 
 bool ta_find_position(ta_bytes records, ta_throw_position *position)

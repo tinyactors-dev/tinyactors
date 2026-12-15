@@ -589,50 +589,38 @@ static bool ta_valid_session_variables(const ta_tinyscript_compile_request *requ
     return true;
 }
 
-/* The unsigned LEB128 at code[*at], moved past; a signed one is skipped the same way. */
-static uint32_t ta_code_unsigned(ta_bytes code, size_t *at)
-{
-    uint32_t value = 0;
-    for (unsigned shift = 0; *at < code.length; shift += 7) {
-        uint8_t byte = code.data[(*at)++];
-        if (shift < 32) value |= (uint32_t)(byte & 127) << shift;
-        if (!(byte & 128)) break;
-    }
-    return value;
-}
-
 /* Where the instruction at code[at] ends, read as the runtime decodes it (ta_decode_instruction):
  * a position entry names an instruction by its ordinal in the prepared function. */
 static size_t ta_instruction_end(ta_bytes code, size_t at)
 {
-    uint8_t opcode = code.data[at++];
+    ta_input input = {code, at, false};
+    uint8_t opcode = ta_byte(&input);
     switch (ta_instructions[opcode].operand) {
-        case TA_INDEX: case TA_SIGNED: case TA_SIGNED64: ta_code_unsigned(code, &at); break;
+        case TA_INDEX: case TA_SIGNED: case TA_SIGNED64: ta_skip_number(&input); break;
         case TA_INDIRECT: case TA_MEMORY:
-            ta_code_unsigned(code, &at);
-            ta_code_unsigned(code, &at);
+            ta_skip_number(&input);
+            ta_skip_number(&input);
             break;
-        case TA_SINGLE: at += 4; break;
-        case TA_DOUBLE: at += 8; break;
-        case TA_BLOCK: at += 1; break;
+        case TA_SINGLE: ta_slice(&input, 4); break;
+        case TA_DOUBLE: ta_slice(&input, 8); break;
+        case TA_BLOCK: ta_byte(&input); break;
         case TA_LABELS: {
-            uint32_t count = ta_code_unsigned(code, &at);
-            for (uint64_t label = 0; label <= count && at < code.length; ++label) ta_code_unsigned(code, &at);
+            uint32_t count = ta_unsigned(&input);
+            for (uint64_t label = 0; label <= count && !input.failed; ++label) ta_skip_number(&input);
             break;
         }
         case TA_HANDLERS: {
-            at += 1;
-            uint32_t count = ta_code_unsigned(code, &at);
-            for (uint32_t handler = 0; handler < count && at < code.length; ++handler) {
-                uint8_t kind = code.data[at++];
-                if (kind < 2) ta_code_unsigned(code, &at); /* catch and catch_ref name a tag */
-                ta_code_unsigned(code, &at);
+            ta_byte(&input);
+            uint32_t count = ta_unsigned(&input);
+            for (uint32_t handler = 0; handler < count && !input.failed; ++handler) {
+                if (ta_byte(&input) < 2) ta_skip_number(&input); /* catch and catch_ref name a tag */
+                ta_skip_number(&input);
             }
             break;
         }
         default: break;
     }
-    return at;
+    return input.failed ? code.length : input.position;
 }
 
 /* Lines and byte columns in the sources: each source's line starts, found once when a site first

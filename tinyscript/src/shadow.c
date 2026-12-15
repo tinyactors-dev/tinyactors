@@ -30,45 +30,6 @@
 #include "compiler-internal.h"
 #include "shadow.h"
 
-typedef struct {
-    const uint8_t *data;
-    size_t length, position;
-    bool failed;
-} ta_code_input;
-
-static uint8_t ta_code_byte(ta_code_input *input)
-{
-    if (input->position >= input->length) {
-        input->failed = true;
-        return 0;
-    }
-    return input->data[input->position++];
-}
-
-static uint32_t ta_code_unsigned(ta_code_input *input)
-{
-    uint32_t value = 0;
-    for (uint32_t shift = 0; shift < 35; shift += 7) {
-        uint8_t byte = ta_code_byte(input);
-        if (input->failed) return 0;
-        value |= (uint32_t)(byte & 127) << shift;
-        if ((byte & 128) == 0) return value;
-    }
-    input->failed = true;
-    return 0;
-}
-
-static void ta_code_skip_number(ta_code_input *input)
-{
-    while (!input->failed && (ta_code_byte(input) & 128) != 0) {}
-}
-
-static void ta_code_skip(ta_code_input *input, size_t count)
-{
-    if (input->length - input->position < count) input->failed = true;
-    else input->position += count;
-}
-
 /* One instruction: its opcode, the index it names (a call's function or type, a local, a global, a
  * branch's depth), its block type, and where it starts and ends in the code. */
 typedef struct {
@@ -82,52 +43,52 @@ static bool ta_lane(uint8_t type)
     return type == TA_I64 || type == TA_BOOLEAN || type == TA_NUMBER || type == TA_F32;
 }
 
-static bool ta_code_next(ta_code_input *input, ta_code_instruction *op)
+static bool ta_code_next(ta_input *input,ta_code_instruction *op)
 {
     op->start = input->position;
-    op->opcode = ta_code_byte(input);
+    op->opcode = ta_byte(input);
     op->index = 0;
     op->block = TA_VOID;
     switch (ta_instructions[op->opcode].operand) {
         case TA_NONE: break;
-        case TA_INDEX: op->index = ta_code_unsigned(input); break;
-        case TA_SIGNED: case TA_SIGNED64: ta_code_skip_number(input); break;
-        case TA_SINGLE: ta_code_skip(input, 4); break;
-        case TA_DOUBLE: ta_code_skip(input, 8); break;
+        case TA_INDEX: op->index = ta_unsigned(input); break;
+        case TA_SIGNED: case TA_SIGNED64: ta_skip_number(input); break;
+        case TA_SINGLE: ta_slice(input, 4); break;
+        case TA_DOUBLE: ta_slice(input, 8); break;
         case TA_BLOCK:
-            op->block = ta_code_byte(input);
+            op->block = ta_byte(input);
             if (op->block != TA_VOID && !ta_lane(op->block)) input->failed = true; /* Multi-value types: none emitted. */
             break;
         case TA_MEMORY:
-            ta_code_unsigned(input);
-            op->index = ta_code_unsigned(input);
+            ta_unsigned(input);
+            op->index = ta_unsigned(input);
             break;
         case TA_INDIRECT:
-            op->index = ta_code_unsigned(input);
-            ta_code_unsigned(input);
+            op->index = ta_unsigned(input);
+            ta_unsigned(input);
             break;
         case TA_HANDLERS: {
-            op->block = ta_code_byte(input);
+            op->block = ta_byte(input);
             if (op->block != TA_VOID && !ta_lane(op->block)) input->failed = true;
-            uint32_t count = ta_code_unsigned(input);
+            uint32_t count = ta_unsigned(input);
             for (uint32_t i = 0; i < count && !input->failed; ++i) {
-                uint8_t kind = ta_code_byte(input);
-                if (kind == 0 || kind == 1) ta_code_unsigned(input);
-                ta_code_unsigned(input);
+                uint8_t kind = ta_byte(input);
+                if (kind == 0 || kind == 1) ta_unsigned(input);
+                ta_unsigned(input);
             }
             break;
         }
         case TA_LABELS: {
-            uint32_t count = ta_code_unsigned(input);
+            uint32_t count = ta_unsigned(input);
             for (uint32_t i = 0; i <= count && !input->failed; ++i) {
-                uint32_t label = ta_code_unsigned(input);
+                uint32_t label = ta_unsigned(input);
                 if (label > op->index) op->index = label;
             }
             break;
         }
         default: input->failed = true; break;
     }
-    if (op->opcode == TA_OP_MEMORY_SIZE || op->opcode == TA_OP_MEMORY_GROW) ta_code_byte(input);
+    if (op->opcode == TA_OP_MEMORY_SIZE || op->opcode == TA_OP_MEMORY_GROW) ta_byte(input);
     op->end = input->position;
     return !input->failed;
 }
@@ -135,10 +96,10 @@ static bool ta_code_next(ta_code_input *input, ta_code_instruction *op)
 bool ta_shadow_calls_of(const ta_shadow_module *module, const ta_function *function, ta_shadow_calls *calls)
 {
     uint32_t imports = module->image->import_count;
-    ta_code_input input = {function->code.data, function->code.length, 0, false};
+    ta_input input = {function->code, 0, false};
     calls->calls_runtime = false;
     calls->callee_count = 0;
-    while (input.position < input.length) {
+    while (input.position < input.bytes.length) {
         ta_code_instruction op;
         if (!ta_code_next(&input, &op)) return false;
         if (op.opcode == TA_OP_CALL_INDIRECT || (op.opcode == TA_OP_CALL && op.index < imports)) calls->calls_runtime = true;
@@ -329,13 +290,13 @@ typedef struct { ta_shadow_signature signature; bool collects; } ta_shadow_calle
  * A catch to the function's own label would return without the pointer's reset: none is emitted. */
 static void ta_mark_landings(ta_shadow_state *state, const ta_code_instruction *op)
 {
-    ta_code_input input = {state->function->code.data, op->end, op->start + 1, false};
-    ta_code_byte(&input);
-    uint32_t count = ta_code_unsigned(&input);
+    ta_input input = {{state->function->code.data, op->end}, op->start + 1, false};
+    ta_byte(&input);
+    uint32_t count = ta_unsigned(&input);
     for (uint32_t i = 0; i < count && !input.failed; ++i) {
-        uint8_t kind = ta_code_byte(&input);
-        if (kind == 0 || kind == 1) ta_code_unsigned(&input);
-        uint32_t label = ta_code_unsigned(&input);
+        uint8_t kind = ta_byte(&input);
+        if (kind == 0 || kind == 1) ta_unsigned(&input);
+        uint32_t label = ta_unsigned(&input);
         if (label + 1 >= state->block_count) state->failed = true;
         else {
             state->blocks[state->block_count - 1 - label].landing = true;
@@ -373,8 +334,8 @@ static uint32_t ta_live_locals(const ta_shadow_state *state, ta_arena *arena)
     for (uint32_t local = 0; local < locals; ++local) slots[local] = UINT32_MAX;
     /* open: the block stack, each block's loop ordinal (UINT32_MAX for another block). */
     uint32_t loops = 0, depth = 0;
-    ta_code_input input = {code.data, code.length, 0, false};
-    while (input.position < input.length) {
+    ta_input input = {code, 0, false};
+    while (input.position < input.bytes.length) {
         ta_code_instruction op;
         if (!ta_code_next(&input, &op) || depth == capacity) return UINT32_MAX;
         if (op.opcode == TA_OP_BLOCK || op.opcode == TA_OP_IF || op.opcode == TA_OP_TRY_TABLE) open[depth++] = UINT32_MAX;
@@ -387,8 +348,8 @@ static uint32_t ta_live_locals(const ta_shadow_state *state, ta_arena *arena)
     bool called = false;
     uint32_t marked_open = 0, count = 0;
     loops = depth = 0;
-    input = (ta_code_input){code.data, code.length, 0, false};
-    while (input.position < input.length) {
+    input = (ta_input){code, 0, false};
+    while (input.position < input.bytes.length) {
         ta_code_instruction op;
         if (!ta_code_next(&input, &op)) return UINT32_MAX;
         if (op.opcode == TA_OP_BLOCK || op.opcode == TA_OP_IF || op.opcode == TA_OP_TRY_TABLE) open[depth++] = UINT32_MAX;
@@ -643,8 +604,8 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, const ta_function *functi
         return false;
     }
     state.blocks[state.block_count++] = (ta_shadow_block){function->result_type == TA_VOID ? TA_VOID : ta_wasm_type(function->result_type), 0, false, false};
-    ta_code_input input = {code.data, code.length, 0, false};
-    while (input.position < input.length && !state.failed) {
+    ta_input input = {code, 0, false};
+    while (input.position < input.bytes.length && !state.failed) {
         ta_code_instruction op;
         if (!ta_code_next(&input, &op)) state.failed = true;
         else ta_step(&state, &op);

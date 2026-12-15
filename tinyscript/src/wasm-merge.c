@@ -77,21 +77,6 @@ static void ta_merge_copy_bytes(ta_merge_code *code, size_t count)
     ta_write(code->output, ta_slice(&code->input, count));
 }
 
-/* A signed LEB128 number of up to 33 bits. */
-static int64_t ta_merge_signed(ta_input *input)
-{
-    int64_t value = 0;
-    unsigned shift = 0;
-    uint8_t byte;
-    do {
-        byte = ta_byte(input);
-        value |= (int64_t)(byte & 127) << shift;
-        shift += 7;
-    } while ((byte & 128) && shift < 35 && !input->failed);
-    if (shift < 64 && (byte & 64)) value |= -((int64_t)1 << shift);
-    return value;
-}
-
 /* A block's type: empty, one value type, or a type index. */
 static void ta_merge_block_type(ta_merge_code *code)
 {
@@ -101,7 +86,7 @@ static void ta_merge_block_type(ta_merge_code *code)
         ta_write_byte(code->output, ta_byte(&code->input));
         return;
     }
-    int64_t index = ta_merge_signed(&code->input);
+    int64_t index = ta_leb_signed(&code->input, 33);
     if (index < 0) code->input.failed = true;
     ta_write_signed(code->output, (int32_t)(index + code->map->types));
 }

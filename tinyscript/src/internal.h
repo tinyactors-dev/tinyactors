@@ -645,6 +645,25 @@ static inline bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *un
     return true;
 }
 bool ta_image_field_name(ta_bytes units);
+/* Bytes read from position; failed once a read passes their end or meets a malformed number, and
+ * every read after that gives 0. */
+typedef struct {
+    ta_bytes bytes;
+    size_t position;
+    bool failed;
+} ta_input;
+uint8_t ta_byte(ta_input *input);
+ta_bytes ta_slice(ta_input *input, size_t count);
+/* A LEB128 number of at most bits bits. One that goes on past them, or whose last byte holds bits
+ * beyond them (for a signed one, bits that differ from its sign), fails the input. */
+uint64_t ta_leb_unsigned(ta_input *input, uint32_t bits);
+int64_t ta_leb_signed(ta_input *input, uint32_t bits);
+/* ta_leb_unsigned of 32 bits. */
+uint32_t ta_unsigned(ta_input *input);
+/* Past a LEB128 number of any width, unread. */
+void ta_skip_number(ta_input *input);
+/* A length and that many bytes of UTF-8. */
+ta_bytes ta_read_name(ta_input *input);
 void ta_write(ta_writer *writer, ta_bytes bytes);
 /* A counting buffer: every write into it fails, as into a full buffer, and adds its length to the
  * buffer's (SIZE_MAX once past it), so a pass that writes into one learns how many bytes it writes.

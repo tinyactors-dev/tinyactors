@@ -14,39 +14,6 @@ ta_bytes ta_type_name_units(unsigned index)
     return (ta_bytes){ta_name_atoms[index].units, ta_name_atoms[index].length};
 }
 
-/* Source text is UTF-8. JavaScript strings are sequences of UTF-16 code
- * units and may contain an unpaired surrogate, including in strict mode. */
-bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)
-{
-    uint8_t first = text.data[(*position)++];
-    if (first < 0x80) {
-        *point = first;
-        return true;
-    }
-    if (first < 0xc2 || first > 0xf4) return false;
-    size_t count = first < 0xe0 ? 1u : first < 0xf0 ? 2u : 3u;
-    if (count > text.length - *position) return false;
-    uint32_t value = first & (0x3fu >> count);
-    for (size_t i = 0; i < count; ++i) {
-        uint8_t next = text.data[(*position)++];
-        if ((next & 0xc0) != 0x80) return false;
-        value = (value << 6) | (next & 0x3fu);
-    }
-    static const uint32_t minimum[] = {0, 0x80, 0x800, 0x10000};
-    if (value < minimum[count] || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return false;
-    *point = value;
-    return true;
-}
-
-bool ta_valid_utf8(ta_bytes text)
-{
-    for (size_t offset = 0; offset < text.length;) {
-        uint32_t point;
-        if (!ta_source_point(text, &offset, &point)) return false;
-    }
-    return true;
-}
-
 static uint32_t ta_hex_digit(uint8_t byte)
 {
     if (byte >= '0' && byte <= '9') return byte - (uint32_t)'0';

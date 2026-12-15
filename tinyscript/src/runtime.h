@@ -29,12 +29,6 @@ enum {
 static const uint32_t TA_NO_TARGET = UINT32_MAX;
 
 typedef struct {
-    ta_bytes bytes;
-    size_t position;
-    bool failed;
-} ta_input;
-
-typedef struct {
     const uint8_t *arguments; /* Borrow the standard WASM signature bytes. */
     uint8_t count;
     uint8_t result;
@@ -933,10 +927,6 @@ static inline ta_tinyscript_executor *ta_enter(ta_tinyscript_invocation *session
  * malformed. */
 typedef struct { uint32_t function, instruction; ta_bytes file; uint32_t line, column; } ta_throw_position;
 bool ta_find_position(ta_bytes records, ta_throw_position *position);
-uint8_t ta_byte(ta_input *input);
-uint32_t ta_unsigned(ta_input *input);
-ta_bytes ta_slice(ta_input *input, size_t count);
-ta_bytes ta_read_name(ta_input *input);
 
 /* wasm.c: a prepare; a linked one builds no image heap, and reports the workspace it used. */
 typedef struct {

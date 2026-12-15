@@ -690,26 +690,21 @@ typedef struct { uint32_t first, end; } ta_string_group;
 typedef struct {
     ta_string_group group;
     uint32_t property, left, length;
-    const uint8_t *at;
+    ta_input at;
     uint32_t points[TA_UCD_SEQUENCE_MAX];
 } ta_sequence_cursor;
 
-static uint32_t ta_ucd_leb(const uint8_t **at)
+/* The string properties' bytes, read from offset. */
+static ta_input ta_ucd_strings_at(uint32_t offset)
 {
-    uint32_t value = 0, shift = 0, byte;
-    do {
-        byte = *(*at)++;
-        value |= (byte & 127u) << shift;
-        shift += 7;
-    } while (byte & 128u);
-    return value;
+    return (ta_input){{ta_ucd_string_bytes, sizeof ta_ucd_string_bytes}, offset, false};
 }
 
 static void ta_sequence_begin(ta_sequence_cursor *cursor, ta_string_group group)
 {
     const ta_ucd_string_property *first = &ta_ucd_string_properties[group.first];
     *cursor = (ta_sequence_cursor){.group = group, .property = group.first, .left = first->sequence_count,
-                                   .at = ta_ucd_string_bytes + first->sequences};
+                                   .at = ta_ucd_strings_at(first->sequences)};
 }
 
 /* The next sequence into points and length; false after the last. */
@@ -719,10 +714,10 @@ static bool ta_sequence_next(ta_sequence_cursor *cursor)
         if (++cursor->property >= cursor->group.end) return false;
         const ta_ucd_string_property *next = &ta_ucd_string_properties[cursor->property];
         cursor->left = next->sequence_count;
-        cursor->at = ta_ucd_string_bytes + next->sequences;
+        cursor->at = ta_ucd_strings_at(next->sequences);
     }
-    uint32_t shared = *cursor->at++, rest = *cursor->at++;
-    for (uint32_t index = 0; index < rest; ++index) cursor->points[shared + index] = ta_ucd_leb(&cursor->at);
+    uint32_t shared = ta_byte(&cursor->at), rest = ta_byte(&cursor->at);
+    for (uint32_t index = 0; index < rest; ++index) cursor->points[shared + index] = ta_unsigned(&cursor->at);
     cursor->length = shared + rest;
     --cursor->left;
     return true;
@@ -781,15 +776,15 @@ static ta_pattern_word ta_pattern_word_read(ta_parser *parser)
 }
 
 /* A set's count bounds as LEB128 differences, from first in bytes. */
-typedef struct { const uint8_t *bytes; uint32_t first, count; } ta_encoded_bounds;
+typedef struct { ta_bytes bytes; uint32_t first, count; } ta_encoded_bounds;
 
 /* The set's bounds, decoded from their LEB128 differences, as ranges added to part. */
 static void ta_pattern_property_ranges(ta_parser *parser, ta_range_set *part, ta_encoded_bounds encoded)
 {
-    const uint8_t *at = encoded.bytes + encoded.first;
+    ta_input at = {encoded.bytes, encoded.first, false};
     uint32_t bound = 0, first = 0;
     for (uint32_t index = 0; index < encoded.count; ++index) {
-        bound += ta_ucd_leb(&at);
+        bound += ta_unsigned(&at);
         if (index % 2 == 0) first = bound;
         else ta_pattern_add(parser, part, (ta_range){first, bound - 1});
     }
@@ -827,7 +822,7 @@ static bool ta_pattern_property(ta_parser *parser, ta_range_set *set, bool negat
             ta_range_set part;
             ta_pattern_set_begin(parser, &part);
             for (uint32_t index = group.first; index < group.end; ++index)
-                ta_pattern_property_ranges(parser, &part, (ta_encoded_bounds){ta_ucd_string_bytes,
+                ta_pattern_property_ranges(parser, &part, (ta_encoded_bounds){{ta_ucd_string_bytes, sizeof ta_ucd_string_bytes},
                     ta_ucd_string_properties[index].bounds, ta_ucd_string_properties[index].bound_count});
             if (parser->failed) return false;
             ta_pattern_range_normalize(&part);
@@ -839,8 +834,8 @@ static bool ta_pattern_property(ta_parser *parser, ta_range_set *set, bool negat
     if (!property) return ta_pattern_fail(parser, "invalid property name");
     ta_range_set part;
     ta_pattern_set_begin(parser, &part);
-    ta_encoded_bounds encoded = extensions ? (ta_encoded_bounds){ta_ucd_property_bounds, property->extensions, property->extension_count} :
-                                             (ta_encoded_bounds){ta_ucd_property_bounds, property->start, property->count};
+    ta_encoded_bounds encoded = extensions ? (ta_encoded_bounds){{ta_ucd_property_bounds, sizeof ta_ucd_property_bounds}, property->extensions, property->extension_count} :
+                                             (ta_encoded_bounds){{ta_ucd_property_bounds, sizeof ta_ucd_property_bounds}, property->start, property->count};
     ta_pattern_property_ranges(parser, &part, encoded);
     if (parser->failed) return false;
     ta_pattern_range_normalize(&part);

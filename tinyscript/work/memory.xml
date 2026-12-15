@@ -205,7 +205,7 @@
     <solution>One unsigned and one signed reader over ta_bytes and a position in common.c, strict about overlong numbers, with 32 and 64 bit wrappers. Every site calls them.</solution>
     <done>One definition decides what a malformed LEB128 number is.</done>
     <measure at-most="2" baseline="9">grep -cE 'shift \+= 7u?[;)]' src/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="a5fd535d4595" value="2" met="true"/></item>
 
   <item id="w-counting-mark-global" priority="consolidate" kind="structure" verdict="confirmed" effort="small">
     <title>A counting buffer is a buffer whose data pointer equals a mutable global</title>

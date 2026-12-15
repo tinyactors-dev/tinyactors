@@ -2210,16 +2210,9 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
 /* The lanes a payload's generic entry drops: the eighth number of its header (ta_bc_write_payload). */
 static uint32_t ta_bc_payload_dropped(ta_bytes payload)
 {
-    size_t at = 0;
-    for (uint32_t field = 0; field < 7u; ++field)
-        while (at < payload.length && (payload.data[at++] & 0x80u)) {}
-    uint32_t value = 0;
-    for (uint32_t shift = 0; at < payload.length && shift < 32u; shift += 7u) {
-        uint8_t byte = payload.data[at++];
-        value |= (uint32_t)(byte & 0x7fu) << shift;
-        if (!(byte & 0x80u)) break;
-    }
-    return value;
+    ta_input input = {payload, 0, false};
+    for (uint32_t field = 0; field < 7u; ++field) ta_skip_number(&input);
+    return ta_unsigned(&input);
 }
 
 /* Patches Backend A call aux fields once program->intrinsic_count and program->dispatch settle. */

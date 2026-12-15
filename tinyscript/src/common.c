@@ -23,6 +23,110 @@ void ta_heap_room_keep(ta_arena *arena, const ta_buffer *room)
     if (room->data == arena->data + arena->used) arena->used += room->length;
 }
 
+/* Source text is UTF-8. JavaScript strings are sequences of UTF-16 code
+ * units and may contain an unpaired surrogate, including in strict mode. */
+bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point)
+{
+    uint8_t first = text.data[(*position)++];
+    if (first < 0x80) {
+        *point = first;
+        return true;
+    }
+    if (first < 0xc2 || first > 0xf4) return false;
+    size_t count = first < 0xe0 ? 1u : first < 0xf0 ? 2u : 3u;
+    if (count > text.length - *position) return false;
+    uint32_t value = first & (0x3fu >> count);
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t next = text.data[(*position)++];
+        if ((next & 0xc0) != 0x80) return false;
+        value = (value << 6) | (next & 0x3fu);
+    }
+    static const uint32_t minimum[] = {0, 0x80, 0x800, 0x10000};
+    if (value < minimum[count] || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return false;
+    *point = value;
+    return true;
+}
+
+bool ta_valid_utf8(ta_bytes text)
+{
+    for (size_t offset = 0; offset < text.length;) {
+        uint32_t point;
+        if (!ta_source_point(text, &offset, &point)) return false;
+    }
+    return true;
+}
+
+uint8_t ta_byte(ta_input *input)
+{
+    if (input->position >= input->bytes.length) {
+        input->failed = true;
+        return 0;
+    }
+    return input->bytes.data[input->position++];
+}
+
+ta_bytes ta_slice(ta_input *input, size_t count)
+{
+    if (input->failed || count > input->bytes.length - input->position) {
+        input->failed = true;
+        return (ta_bytes){0};
+    }
+    ta_bytes result = {input->bytes.data + input->position, count};
+    input->position += count;
+    return result;
+}
+
+uint64_t ta_leb_unsigned(ta_input *input, uint32_t bits)
+{
+    uint64_t value = 0;
+    for (uint32_t shift = 0; shift < bits; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        uint32_t left = bits - shift;
+        if (input->failed || (left < 7 && (byte & 127) >> left)) break;
+        value |= (uint64_t)(byte & 127) << shift;
+        if (!(byte & 128)) return value;
+    }
+    input->failed = true;
+    return 0;
+}
+
+int64_t ta_leb_signed(ta_input *input, uint32_t bits)
+{
+    uint64_t value = 0;
+    for (uint32_t shift = 0; shift < bits; shift += 7) {
+        uint8_t byte = ta_byte(input);
+        uint32_t left = bits - shift;
+        /* The last byte's sign bit and the bits above it are all alike. */
+        uint32_t sign = left < 7 ? 127u & ~((1u << (left - 1)) - 1u) : 0;
+        if (input->failed || ((byte & sign) != 0 && (byte & sign) != sign)) break;
+        value |= (uint64_t)(byte & 127) << shift;
+        if (!(byte & 128)) {
+            if (shift + 7 < 64 && (byte & 64)) value |= UINT64_MAX << (shift + 7);
+            return (int64_t)value;
+        }
+    }
+    input->failed = true;
+    return 0;
+}
+
+uint32_t ta_unsigned(ta_input *input)
+{
+    return (uint32_t)ta_leb_unsigned(input, 32);
+}
+
+void ta_skip_number(ta_input *input)
+{
+    while (!input->failed && (ta_byte(input) & 128)) {}
+}
+
+ta_bytes ta_read_name(ta_input *input)
+{
+    uint32_t length = ta_unsigned(input);
+    ta_bytes name = ta_slice(input, length);
+    if (!ta_valid_utf8(name)) input->failed = true;
+    return name;
+}
+
 void ta_copy_long(void *destination, const void *source, size_t length)
 {
     typedef struct { uint64_t words[4]; } ta_copy_block;
