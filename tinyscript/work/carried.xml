@@ -48,7 +48,7 @@
     <evidence>
       <ref path="tests/counts.txt" lines="7">real.passed 138</ref>
       <ref path="corpus/tools/real-code.xq" lines="10-25">the plan: every bare specifier of a library's vendor records and every selected test</ref>
-      <ref path="src/imports.c" lines="941-943">specifier forms still refused: node:, URLs, a backslash or percent in a package specifier</ref>
+      <ref path="src/imports.c" lines="815-817">specifier forms still refused: node:, URLs, a backslash or percent in a package specifier</ref>
     </evidence>
     <solution>Run mise run real-code --programs and read the row that is not ok. Fix its first blocker, or, when the blocker belongs to another item, name that item here. Then the ratchet holds the full count.</solution>
     <done>Every program of g-real-code's plan runs on Tinyscript and prints what QuickJS-ng prints.</done>
@@ -115,9 +115,9 @@
     <title>Dynamic code cannot reach a module the image does not hold, and five refusals remain</title>
     <problem>A computed import() resolves only among the modules discovery put in the image: any other path gets the missing module's rejection, and the realm never asks the host (no module.load request exists). Five refusals of dynamic code remain: a computed import() in a program with top-level await, import.defer() of a module the program lacks, a direct eval at a module's top level or inside code compiled at run time, a direct eval that reads a module's binding, and super() in eval code of a constructor whose class has fields. tinyscript:compiler exports compile, evaluateScript and createRealm, but no syntax tree, diagnostics, declarations or imports, though src/estree.c builds the ESTree form for the test tool. Done elsewhere: eval, new Function, the function constructors and import() pass test262, the resolve callback is gone, and a compile stops for its sources through compile_begin, _run and _reply.</problem>
     <evidence>
-      <ref path="src/imports.c" lines="1400-1401">computedImport: a path that is not among the image's names gets the missing module</ref>
+      <ref path="src/imports.c" lines="1274-1275">computedImport: a path that is not among the image's names gets the missing module</ref>
       <ref path="src/binding.c" lines="1703-1704">a computed import() beside top-level await is refused</ref>
-      <ref path="src/imports.c" lines="1711">import.defer() of a module the program lacks</ref>
+      <ref path="src/imports.c" lines="1585">import.defer() of a module the program lacks</ref>
       <ref path="src/interpreter.c" lines="642">direct eval at a module's top level, or in code compiled at run time</ref>
       <ref path="src/linked.c" lines="308-309">a direct eval reading a binding of a module</ref>
       <ref path="src/internal.h" lines="231">the one construct run-time compiling still refuses</ref>

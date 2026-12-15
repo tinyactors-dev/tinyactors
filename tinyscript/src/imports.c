@@ -1,5 +1,6 @@
 /* Modules: source resolution, imports, the host module and module bindings. */
 #include "compiler-internal.h"
+#include "json.h"
 #include "lower-tree.h"
 
 static bool ta_relative_path(ta_bytes path)
@@ -428,119 +429,15 @@ static void ta_put(ta_buffer *text, ta_bytes bytes);
 
 /* ---- JSON modules (import ... with { type: "json" }; ECMA-262 16.2.1.7.1, ParseJSONModule). */
 
-/* JSON's whitespace (ECMA-404). */
-static void ta_json_space(ta_bytes text, size_t *at)
-{
-    while (*at < text.length && (text.data[*at] == ' ' || text.data[*at] == '\t' || text.data[*at] == '\n' || text.data[*at] == '\r'))
-        ++*at;
-}
-
-static bool ta_json_digits(ta_bytes text, size_t *at)
-{
-    size_t start = *at;
-    while (*at < text.length && text.data[*at] >= '0' && text.data[*at] <= '9') ++*at;
-    return *at > start;
-}
-
-/* A JSON string at *at (its opening quote), past its closing quote. */
-static bool ta_json_string(ta_bytes text, size_t *at)
-{
-    if (*at >= text.length || text.data[*at] != '"') return false;
-    for (++*at; *at < text.length; ++*at) {
-        uint8_t byte = text.data[*at];
-        if (byte == '"') { ++*at; return true; }
-        if (byte < 0x20) return false;
-        if (byte != '\\') continue;
-        if (++*at >= text.length) return false;
-        byte = text.data[*at];
-        if (byte == 'u') {
-            for (int i = 0; i < 4; ++i) {
-                uint8_t digit = ++*at < text.length ? (uint8_t)(text.data[*at] | 0x20) : 0;
-                if (!((digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f'))) return false;
-            }
-        } else if (byte != '"' && byte != '\\' && byte != '/' && byte != 'b' && byte != 'f' && byte != 'n' && byte != 'r' && byte != 't')
-            return false;
-    }
-    return false;
-}
-
-/* A number, true, false or null at *at. */
-static bool ta_json_scalar(ta_bytes text, size_t *at)
-{
-    static const char *const words[] = {"true", "false", "null"};
-    for (size_t i = 0; i < sizeof words / sizeof words[0]; ++i) {
-        ta_bytes word = ta_text(words[i]);
-        if (text.length - *at >= word.length && ta_equal((ta_bytes){text.data + *at, word.length}, word)) {
-            *at += word.length;
-            return true;
-        }
-    }
-    if (*at < text.length && text.data[*at] == '-') ++*at;
-    if (*at < text.length && text.data[*at] == '0') ++*at;
-    else if (!ta_json_digits(text, at)) return false;
-    if (*at < text.length && text.data[*at] == '.' && (++*at, !ta_json_digits(text, at))) return false;
-    if (*at < text.length && (text.data[*at] | 0x20) == 'e') {
-        ++*at;
-        if (*at < text.length && (text.data[*at] == '+' || text.data[*at] == '-')) ++*at;
-        if (!ta_json_digits(text, at)) return false;
-    }
-    return true;
-}
-
-/* An object's key and its colon, at *at after a brace or a comma. */
-static bool ta_json_key(ta_bytes text, size_t *at)
-{
-    ta_json_space(text, at);
-    if (!ta_json_string(text, at)) return false;
-    ta_json_space(text, at);
-    if (*at >= text.length || text.data[*at] != ':') return false;
-    ++*at;
-    return true;
-}
-
 /* Whether text is one JSON text (ECMA-404): what JSON.parse accepts, its nesting kept on a stack
  * of open containers in the arena, at most one per byte of the text, given back after. */
-static ta_tinyscript_status ta_json_nesting(ta_bytes text, uint8_t *open);
-
 static ta_tinyscript_status ta_json_text(ta_arena *arena, ta_bytes text)
 {
     uint8_t *open = ta_allocate(arena, text.length + 1, 1);
     if (open == NULL) return TA_TINYSCRIPT_LIMIT;
-    ta_tinyscript_status status = ta_json_nesting(text, open);
+    bool valid = ta_json_valid((ta_json_reader){text, 0, 1}, open);
     ta_arena_trim(arena, open + text.length + 1, text.length + 1);
-    return status;
-}
-
-static ta_tinyscript_status ta_json_nesting(ta_bytes text, uint8_t *open)
-{
-    size_t depth = 0, at = 0;
-    for (;;) {
-        /* A value. */
-        ta_json_space(text, &at);
-        if (at >= text.length) return TA_TINYSCRIPT_INVALID;
-        uint8_t byte = text.data[at];
-        if (byte == '{' || byte == '[') {
-            open[depth++] = byte;
-            ++at;
-            ta_json_space(text, &at);
-            if (at < text.length && text.data[at] == (byte == '{' ? '}' : ']')) { --depth; ++at; }
-            else if (byte == '[' || ta_json_key(text, &at)) continue;
-            else return TA_TINYSCRIPT_INVALID;
-        } else if (!(byte == '"' ? ta_json_string(text, &at) : ta_json_scalar(text, &at))) return TA_TINYSCRIPT_INVALID;
-        /* After a value: the end, a comma, or a container's close. */
-        for (;;) {
-            ta_json_space(text, &at);
-            if (depth == 0) return at == text.length ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
-            if (at >= text.length) return TA_TINYSCRIPT_INVALID;
-            byte = text.data[at++];
-            if (byte == ',') {
-                if (open[depth - 1] == '{' && !ta_json_key(text, &at)) return TA_TINYSCRIPT_INVALID;
-                break;
-            }
-            if (byte != (open[depth - 1] == '{' ? '}' : ']')) return TA_TINYSCRIPT_INVALID;
-            --depth;
-        }
-    }
+    return valid ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
 }
 
 /* The generated module of a JSON module: its one export, default, is the value JSON.parse makes of
@@ -653,49 +550,30 @@ static uint32_t ta_typed_module(const ta_module_reader *reader, uint32_t source,
 
 /* ---- Reading package.json: a member, a target through its conditions, a subpath map's entry. */
 
-/* A JSON value at *at skipped (the text is valid JSON: ta_json_text checked it). */
-static void ta_json_skip(ta_bytes text, size_t *at)
+/* The token at a byte of a package.json's text (which is JSON: ta_json_text checked it). */
+static ta_json_token ta_json_at(ta_bytes text, size_t at)
 {
-    ta_json_space(text, at);
-    if (*at >= text.length) return;
-    uint8_t byte = text.data[*at];
-    if (byte == '"') { (void)ta_json_string(text, at); return; }
-    if (byte != '{' && byte != '[') { (void)ta_json_scalar(text, at); return; }
-    uint32_t depth = 0;
-    do {
-        byte = text.data[*at];
-        if (byte == '"') { (void)ta_json_string(text, at); continue; }
-        if (byte == '{' || byte == '[') ++depth;
-        else if (byte == '}' || byte == ']') --depth;
-        ++*at;
-    } while (depth != 0 && *at < text.length);
+    ta_json_reader reader = {text, at, 1};
+    return ta_json_next(&reader);
 }
 
 /* An object's members in order: *at at its brace, then after each member; false past the last. The
- * key is a string's raw contents (escapes left as written: such a key matches nothing). */
+ * key is a string's raw contents (escapes left as written: such a key matches nothing), the value
+ * where its token is read from. */
 typedef struct { ta_bytes key; size_t value; } ta_json_member;
 
 static bool ta_json_next_member(ta_bytes text, size_t *at, ta_json_member *member)
 {
-    ta_json_space(text, at);
-    if (*at >= text.length) return false;
-    if (text.data[*at] == '{' || text.data[*at] == ',') ++*at;
-    ta_json_space(text, at);
-    if (*at >= text.length || text.data[*at] != '"') return false;
-    size_t start = *at + 1;
-    if (!ta_json_string(text, at)) return false;
-    member->key = (ta_bytes){text.data + start, *at - start - 1};
-    ta_json_space(text, at);
-    ++*at; /* the colon */
-    ta_json_space(text, at);
-    member->value = *at;
-    ta_json_skip(text, at);
+    ta_json_reader reader = {text, *at, 1};
+    ta_json_kind opened = ta_json_next(&reader).kind;
+    ta_json_token key = ta_json_next(&reader);
+    if ((opened != TA_JSON_OBJECT && opened != TA_JSON_COMMA) || key.kind != TA_JSON_TEXT) return false;
+    (void)ta_json_next(&reader); /* the colon */
+    member->key = key.text;
+    member->value = reader.position;
+    ta_json_skip(&reader);
+    *at = reader.position;
     return true;
-}
-
-static bool ta_json_is(ta_bytes text, size_t at, uint8_t byte)
-{
-    return at < text.length && text.data[at] == byte;
 }
 
 /* The target a value of the imports field gives: a string's contents, or a conditions object's first
@@ -703,13 +581,12 @@ static bool ta_json_is(ta_bytes text, size_t at, uint8_t byte)
 static bool ta_subpath_target(ta_bytes text, size_t at, ta_bytes *target)
 {
     for (uint32_t depth = 0; depth < 16; ++depth) {
-        if (ta_json_is(text, at, '"')) {
-            size_t end = at;
-            if (!ta_json_string(text, &end)) return false;
-            *target = (ta_bytes){text.data + at + 1, end - at - 2};
+        ta_json_token value = ta_json_at(text, at);
+        if (value.kind == TA_JSON_TEXT) {
+            *target = value.text;
             return true;
         }
-        if (!ta_json_is(text, at, '{')) return false;
+        if (value.kind != TA_JSON_OBJECT) return false;
         size_t cursor = at;
         ta_json_member member;
         bool chosen = false;
@@ -763,19 +640,16 @@ static size_t ta_json_field(ta_bytes text, const char *key)
 {
     size_t cursor = 0, found = SIZE_MAX;
     ta_json_member member;
-    ta_json_space(text, &cursor);
-    if (ta_json_is(text, cursor, '{'))
-        while (found == SIZE_MAX && ta_json_next_member(text, &cursor, &member))
-            if (ta_equal(member.key, ta_text(key))) found = member.value;
+    while (found == SIZE_MAX && ta_json_next_member(text, &cursor, &member))
+        if (ta_equal(member.key, ta_text(key))) found = member.value;
     return found;
 }
 
 /* A string value's raw contents, or {0}. */
 static ta_bytes ta_json_string_at(ta_bytes text, size_t at)
 {
-    size_t end = at;
-    if (at == SIZE_MAX || !ta_json_is(text, at, '"') || !ta_json_string(text, &end)) return (ta_bytes){0};
-    return (ta_bytes){text.data + at + 1, end - at - 2};
+    ta_json_token value = at == SIZE_MAX ? (ta_json_token){0} : ta_json_at(text, at);
+    return value.kind == TA_JSON_TEXT ? value.text : (ta_bytes){0};
 }
 
 /* folder + below + "package.json", read by name: a package.json that is JSON, or {0}. */
@@ -879,7 +753,7 @@ static bool ta_package_exports(ta_bytes package, ta_subpath_match *match)
     /* A subpath map's keys start with "."; anything else is the "." entry's value itself. */
     size_t cursor = exports;
     ta_json_member member;
-    if (ta_json_is(package, exports, '{') && ta_json_next_member(package, &cursor, &member) &&
+    if (ta_json_next_member(package, &cursor, &member) &&
         member.key.length != 0 && member.key.data[0] == '.') return ta_subpath_entry(package, exports, match);
     return ta_equal(match->specifier, ta_text(".")) && ta_subpath_target(package, exports, &match->target);
 }
@@ -1034,7 +908,7 @@ static uint32_t ta_subpath_import(const ta_module_reader *reader, ta_specifier s
     if (compilation->status != TA_TINYSCRIPT_OK) return UINT32_MAX;
     if (!package.text.data) return ta_error(&place, "a # specifier with no package.json at or above its module"), UINT32_MAX;
     size_t imports = ta_json_field(package.text, "imports");
-    if (imports == SIZE_MAX || !ta_json_is(package.text, imports, '{') || !ta_subpath_entry(package.text, imports, &match)) {
+    if (imports == SIZE_MAX || ta_json_at(package.text, imports).kind != TA_JSON_OBJECT || !ta_subpath_entry(package.text, imports, &match)) {
         if (dynamic) return TA_SOURCE_MISSING;
         return ta_error(&place, "the package's imports field maps no target for this # specifier"), UINT32_MAX;
     }

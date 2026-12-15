@@ -788,21 +788,14 @@ static int cbor_payload(ta_bytes *in, const cbor_item *item, ta_bytes *payload)
     return 1;
 }
 
-static void put_json_string(text_buffer *out, ta_bytes utf8)
+/* Text as a JSON string, quoted by the library into a scratch block. */
+static void put_quoted(text_buffer *out, ta_bytes utf8)
 {
-    static const char hex[] = "0123456789abcdef";
-    put(out, "\"", 1);
-    for (size_t i = 0; i < utf8.length; ++i) {
-        uint8_t unit = utf8.data[i];
-        const char *escape = unit == '"' ? "\\\"" : unit == '\\' ? "\\\\" : unit == '\b' ? "\\b" : unit == '\f' ? "\\f" :
-            unit == '\n' ? "\\n" : unit == '\r' ? "\\r" : unit == '\t' ? "\\t" : NULL;
-        if (escape) put_text(out, escape);
-        else if (unit < 0x20) {
-            char code[6] = {'\\', 'u', '0', '0', hex[unit >> 4], hex[unit & 15]};
-            put(out, code, sizeof code);
-        } else put(out, (const char *)&utf8.data[i], 1);
-    }
-    put(out, "\"", 1);
+    ta_buffer quoted = {malloc(6 * utf8.length + 2), 6 * utf8.length + 2, 0};
+    if (quoted.data == NULL) { out->failed = 1; return; }
+    ta_json_quote_utf8(&(ta_writer){&quoted, false, false}, utf8);
+    put(out, (const char *)quoted.data, quoted.length);
+    free(quoted.data);
 }
 
 static void put_base64url(text_buffer *out, ta_bytes bytes)
@@ -858,7 +851,7 @@ static int put_leaf(result_writer *writer, ta_bytes *in, const cbor_item *item)
         if (!cbor_payload(in, item, &payload)) return 0;
         if (item->major == TA_CBOR_BYTES) put_base64url(out, payload);
         else if (writer->raw) put(out, (const char *)payload.data, payload.length);
-        else put_json_string(out, payload);
+        else put_quoted(out, payload);
         return 1;
     }
     if (item->major == TA_CBOR_TAG) {
@@ -985,14 +978,14 @@ static int write_result(result_writer *writer, ta_bytes cbor)
             if (!writer->flat && frame->written) put(&writer->out, ",", 1);
             frame->written = 1;
             if (!writer->flat && frame->map) {
-                put_json_string(&writer->out, key);
+                put_quoted(&writer->out, key);
                 put(&writer->out, ":", 1);
             } else if (writer->flat && frame->map && plain_key(key)) {
                 if (writer->path.length) put(&writer->path, ".", 1);
                 put(&writer->path, (const char *)key.data, key.length);
             } else if (writer->flat && frame->map) {
                 put(&writer->path, "[", 1);
-                put_json_string(&writer->path, key);
+                put_quoted(&writer->path, key);
                 put(&writer->path, "]", 1);
             } else if (writer->flat) {
                 char digits[24];
@@ -1276,7 +1269,7 @@ static int json_file_cbor(const char *path, ta_writer *writer)
             ta_write(&unit_writer, (ta_bytes){pair, 4});
         } else ta_write(&unit_writer, (ta_bytes){(const uint8_t[]){(uint8_t)point, (uint8_t)(point >> 8)}, 2});
     }
-    ta_json_reader reader = {{units.data, units.length}, 0};
+    ta_json_reader reader = {{units.data, units.length}, 0, 2};
     good = good && json_cbor(&reader, ta_json_next(&reader), writer) && ta_json_next(&reader).kind == TA_JSON_END;
     free(units.data);
     free((void *)json.data);

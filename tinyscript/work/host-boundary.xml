@@ -152,7 +152,7 @@
       <ref path="src/discovery.c" lines="232-270">compile_run, and the strays check</ref>
       <ref path="src/discovery.c" lines="303-330">compile_reply keeps the frame's bytes; compile_close is empty</ref>
       <ref path="src/host-protocol.inc" lines="53-67">the method table, without source.read</ref>
-      <ref path="src/imports.c" lines="2822-2828">a linear lookup</ref>
+      <ref path="src/imports.c" lines="2696-2702">a linear lookup</ref>
     </evidence>
     <solution>Declare source.read in spec/host-protocol.xml as a built-in async request, generate it, and write its frame with the same writer the session's requests use. State one ownership rule for a reply frame in both machines. Keep the two-phase design, which keeps images byte for byte the same, but ask a step's independent candidates in one round.</solution>
     <done>source.read is a row of the generated method table with a vector, and discovery.c names it through the table.</done>
@@ -173,18 +173,18 @@
     <solution>json.c's tokenizer reads UTF-16 units; give it a UTF-8 entry and build the JSON module check and the package.json reader on it. The adapter's line protocol and the CLI's printer use ta_json_quote, or move to TypeScript with the rest of the CLI's logic.</solution>
     <done>One tokenizer and one quoting function; the five functions named in the measure are gone.</done>
     <measure at-most="0" baseline="6">grep -cE '^static .* (ta_json_nesting|ta_json_skip|find_json_value|put_json_string|write_json_string)\(' src/imports.c protocol/engine-adapter.c apps/cli/main.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="0faea6c5fa2f" value="0" met="true"/></item>
 
   <item id="w-cli-on-the-public-api" priority="consolidate" kind="structure" verdict="confirmed" effort="large">
     <title>The CLI's main.c reads four internal headers, has a second host loop and a second CBOR codec</title>
     <problem>main.c includes wire.h, bigint.h, number.h and json.h from src/, so the reference host cannot be written from the public header, and a change inside the library can break the shipped tool. It answers a program's requests in service_frame with the internal wire functions, while shell.c answers cli.ts with the public ones; the "write, LIMIT, allocate, write again" loop is written out in both files. Each Intl reply and each --host-replies reply allocates four megabytes whatever its size. The file keeps mutable file-scope state for its directories and timers. CBOR has four layers in C: wire.c's primitives, the public cursor and writer over them, realm.c's value import and export, which does not use the cursor, and the datamodel's own scalar reader.</problem>
     <evidence>
       <ref path="apps/cli/main.c" lines="2-9">the includes</ref>
-      <ref path="apps/cli/main.c" lines="1532-1601">service_frame on ta_wire_ and ta_cbor_ internals</ref>
+      <ref path="apps/cli/main.c" lines="1525-1594">service_frame on ta_wire_ and ta_cbor_ internals</ref>
       <ref path="apps/cli/main.c" lines="386-407">the retry loop, as in shell.c</ref>
       <ref path="apps/cli/shell.c" lines="80-97">cbor_message, the same loop</ref>
-      <ref path="apps/cli/main.c" lines="1574">malloc(1 &lt;&lt; 22) for a reply</ref>
-      <ref path="apps/cli/main.c" lines="1584">the same again</ref>
+      <ref path="apps/cli/main.c" lines="1567">malloc(1 &lt;&lt; 22) for a reply</ref>
+      <ref path="apps/cli/main.c" lines="1577">the same again</ref>
       <ref path="src/realm.c" lines="1835-1933">the value import, a reader of its own</ref>
       <ref path="datamodel/datamodel.c" lines="1178">ta_adapter_read_scalar</ref>
     </evidence>

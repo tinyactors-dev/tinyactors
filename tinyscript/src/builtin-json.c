@@ -103,7 +103,7 @@ static bool ta_parse_json_with(ta_tinyscript_executor *state, ta_binary64 *snaps
     if (!ta_value_string(state, source)) return false;
     ta_string_view text;
     if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_json_reader reader = {text.units, 0};
+    ta_json_reader reader = {text.units, 0, 2};
     ta_json_token token = ta_json_next(&reader);
     ta_json_frame local_frames[16];
     uint32_t local_used = 0;
