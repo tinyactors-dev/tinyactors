@@ -504,7 +504,7 @@ getter, a construct trap that is a built-in, a get trap that reads the new targe
 called through `proxyCall` or `proxyConstruct`. `Object.prototype.toString` whose `this` is a Proxy
 or inherits from one is `objToString`, which takes an ordinary object's builtin tag from
 `ordinary_operation` and reads `@@toStringTag` through the chain. ToPrimitive of a Proxy or a module
-namespace runs in the coercion driver, whose property reads run the traps or read the exports; a
+namespace runs in `p6rCoerce` (`builtins/object.ts`), whose property reads run the traps or read the exports; a
 namespace met on another object's chain answers that object's reads and `in` by its exports.
 
 `objCopy` is CopyDataProperties (7.3.25): an object spread of a Proxy, and an object rest whose

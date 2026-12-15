@@ -1306,8 +1306,7 @@ static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_p
         if (!(mask & (1u << i))) continue;
         uint8_t kind = ta_tag_kind(args[i].bits);
         /* A Proxy's and a module namespace's methods are read as properties too: through the traps,
-         * or the namespace's exports (none: a TypeError). The coercion driver names their tags as literals. */
-        _Static_assert(TA_PROXY == 23 && TA_NAMESPACE == 22, "the coercion driver's tag prefixes (spec/tinyscript.xml)");
+         * or the namespace's exports (none: a TypeError). */
         if (kind == TA_RECORD) return true;
         if (__builtin_expect(kind == TA_PROXY || kind == TA_NAMESPACE, 0)) return true;
         /* An array or a function whose conversion is the program's: its methods run on guest frames too. */
@@ -1315,6 +1314,21 @@ static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_p
             (ta_guest_conversion(state, args[i]) || (state->hot.has_proxies && ta_proxy_object(state, args[i])))) return true;
     }
     return false;
+}
+
+/* A coercion adapter's ToPrimitive (7.1.1) of an argument (value, then a TA_HINT_*, on the stack):
+ * an ordinary object, an array, a function, a Proxy or a module namespace is converted by p6rCoerce
+ * (builtins/object.ts), whose reads and calls are the program's; any other value, a primitive or an
+ * object the kernels take as it is, is the answer. */
+static bool ta_to_primitive(ta_tinyscript_executor *invocation)
+{
+    double hint = (double)(int32_t)ta_pop(invocation);
+    ta_binary64 value = ta_pop_slot(invocation);
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(value) && kind != TA_PROXY && kind != TA_NAMESPACE)
+        return ta_push_slot(invocation, value);
+    const ta_binary64 operands[] = {value, {.number = hint}};
+    return ta_call_builtin_bc(invocation, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_COERCE, operands, 2, false, TA_RETURN_PLAIN});
 }
 
 typedef struct { uint32_t slot; unsigned intrinsic; } ta_session_operand;
@@ -1553,6 +1567,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     }
     case TA_INTRINSIC_STRING_EQUAL: case TA_INTRINSIC_STRING_CONCAT: case TA_INTRINSIC_STRING_LENGTH:
         return ta_string_operation(invocation, intrinsic);
+    case TA_INTRINSIC_TO_PRIMITIVE: return ta_to_primitive(invocation);
     case TA_INTRINSIC_STRING_PART_DEFAULT: case TA_INTRINSIC_STRING_PART_TEXT:
         return ta_string_part(invocation, intrinsic == TA_INTRINSIC_STRING_PART_TEXT);
     case TA_INTRINSIC_STRING_JOIN_2: case TA_INTRINSIC_STRING_JOIN_3: case TA_INTRINSIC_STRING_JOIN_4:

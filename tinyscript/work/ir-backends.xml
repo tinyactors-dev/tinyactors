@@ -173,7 +173,7 @@
     <solution>The descriptor, own_value, iterable and coercion drivers become functions of builtins/*.ts, prepared once in the built-ins' module and entered with ta_call_builtin_bc. The specification keeps only the entries a program's image must hold (dispatch, construct, the native entries). The replaces attributes go.</solution>
     <done>A specification algorithm that runs guest code is TypeScript; an image carries no driver for one.</done>
     <measure at-most="0" baseline="4">grep -cE '&lt;driver name="(descriptor|own_value|iterable|coercion)"' spec/tinyscript.xml</measure>
-  </item>
+  <cleared date="2026-12-15" commit="b4515cc4bb4a" value="0" met="true"/></item>
   <item id="w-bc-decline-reasons" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>The register emitter declines for 73 reasons and reports all of them as a frame limit</title>
     <problem>ta_bc_walk and its helpers set declined = true at 73 places: a missing child, a branch to an unknown label, a br_table to a label with a result, a typed try_table, a throw of two values, more than 127 arguments, a full pool. Every one reaches the user as "function exceeds the register bytecode frame limit", a LIMIT. A compiler bug reads as the program being too large. The walk itself is one 711-line switch with numeric phases, and the file's header still says a declined function is handled by a prepare-time decoder that no longer exists.</problem>

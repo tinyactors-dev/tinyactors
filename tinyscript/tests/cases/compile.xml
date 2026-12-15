@@ -108,7 +108,7 @@ console.log(log.join(' '));
     <command args="host.wasm"><stdout>ReferenceError 27 44 3 3</stdout></command>
   </case>
   <case id="inlined-helpers">
-    <description>A small helper of the same source that reads properties, arrays, strings or module consts is inlined where it is called (7 calls left of 11): a getter it reads runs, an operator converts as it did, and what it throws is the TypeError the call threw, at the helper's own line and column. From source and from an image of either target.</description>
+    <description>A small helper of the same source that reads properties, arrays, strings or module consts is inlined where it is called (the image has no call_guest): a getter it reads runs, an operator converts as it did, and what it throws is the TypeError the call threw, at the helper's own line and column. From source and from an image of either target.</description>
     <file name="helpers.js">
 const K = 3;
 function get(o) { return o.v; }
@@ -132,7 +132,7 @@ export function main() {
 }
 </file>
     <command args="helpers.js"><stdout>"107|1x2|true|TypeError|3|a1"</stdout></command>
-    <command args="inspect helpers.js"><matches pattern=" call_guest " count="3"/></command>
+    <command args="inspect helpers.js"><matches pattern=" call_guest " count="0"/></command>
     <command args="build -o helpers.wasm helpers.js"/>
     <command args="helpers.wasm"><stdout>"107|1x2|true|TypeError|3|a1"</stdout></command>
     <command args="build --target wasm --no-link -o host.wasm helpers.js"/>

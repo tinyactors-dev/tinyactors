@@ -702,6 +702,12 @@ export function p6rToPrimitive(input: unknown, hint: unknown): unknown {
     return objToPrimitive(input, hint);
 }
 
+// ToPrimitive(input, hint) for a coercion adapter's argument (the to_primitive intrinsic,
+// interpreter.c): hint is a TA_HINT_* (src/internal.h), 1 number, 2 default, 0 and 3 string.
+export function p6rCoerce(input: unknown, hint: unknown): unknown {
+    return objToPrimitive(input, hint === 1 ? "number" : hint === 2 ? "default" : "string");
+}
+
 // Date.prototype[@@toPrimitive](hint) (21.4.4.45) and Date.prototype.toJSON(key) (21.4.4.37) of a this
 // value that is a Proxy or inherits from one: generic methods, whose Gets run its traps here.
 export function objDateToPrimitive(receiver: unknown, hint: unknown): unknown {

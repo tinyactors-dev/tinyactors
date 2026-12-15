@@ -356,9 +356,9 @@ static uint32_t ta_coercion_string(ta_place *reader, ta_body *body, const char *
     return offset;
 }
 
-/* What an adapter shares: the coercion driver's index and the messages its checks throw. */
+/* What the adapters share: the messages their checks throw. */
 typedef struct {
-    uint32_t driver, symbol_message, regexp_message;
+    uint32_t symbol_message, regexp_message;
 } ta_coercion_adapter;
 
 /* Where an adapter's argument is: the adapter, its intrinsic and the argument's index. */
@@ -367,14 +367,14 @@ typedef struct {
     uint32_t id, index;
 } ta_adapter_place;
 
-/* An intrinsic's argument as its adapter passes it: converted by the driver with the intrinsic's
+/* An intrinsic's argument as its adapter passes it: converted by to_primitive with the intrinsic's
  * hint, then checked as the intrinsic needs (the fragments coerced_argument, symbol_refused,
  * numeric_operand and regexp_refused). */
 static uint32_t ta_adapter_argument(ta_ir *ir, ta_adapter_place place, const ta_coercion_adapter *adapter)
 {
     uint32_t index = place.index, id = place.id;
     unsigned hint = ta_intrinsics[id].coerce_hint[index];
-    uint32_t value = ta_ir_coerced_argument(ir, (ta_ir_coerced_argument_parameters){.argument = index, .hint = (int32_t)hint, .driver = adapter->driver});
+    uint32_t value = ta_ir_coerced_argument(ir, (ta_ir_coerced_argument_parameters){.argument = index, .hint = (int32_t)hint});
     if (hint == TA_HINT_TEXT)
         value = ta_ir_symbol_refused(ir, (ta_ir_symbol_refused_parameters){.value = value, .text = ta_frame_local(ir->arena, place.function, TA_DYNAMIC), .message = (int32_t)adapter->symbol_message});
     if (id == TA_INTRINSIC_VALUE_ARITHMETIC && index == 0)
@@ -421,9 +421,9 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
     return ta_body_written(&body) && emitted;
 }
 
-/* ToPrimitive for the native intrinsics that convert their arguments: the coercion driver (in the
- * spec) and an adapter per such intrinsic the program imports. */
-bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
+/* ToPrimitive for the native intrinsics that convert their arguments: an adapter per such
+ * intrinsic the program imports. */
+bool ta_build_coercion_adapters(ta_compilation *compilation, ta_program *program)
 {
     bool needed = false;
     for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot)
@@ -431,20 +431,8 @@ bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
     if (!needed) return true;
     ta_place reader = {compilation, program->sources[0], 0, 0};
     ta_body strings = {.program = program};
-    ta_driver_coercion_parameters coercion = {
-        .padding = program->arity,
-        .rest = program->arity - 1u,
-        .default_name = (int32_t)ta_coercion_string(&reader, &strings, "default"),
-        .not_callable = (int32_t)ta_coercion_string(&reader, &strings, "Symbol.toPrimitive is not callable"),
-        .symbol_string = (int32_t)ta_coercion_string(&reader, &strings, "Cannot convert a Symbol to a string"),
-        .returned_object = (int32_t)ta_coercion_string(&reader, &strings, "Symbol.toPrimitive returned an object"),
-        .no_primitive = (int32_t)ta_coercion_string(&reader, &strings, "Cannot convert object to a primitive"),
-    };
-    ta_coercion_adapter adapter = {program->function_count, (uint32_t)coercion.symbol_string, UINT32_MAX};
-    if ((uint32_t)coercion.no_primitive == UINT32_MAX || (uint32_t)coercion.default_name == UINT32_MAX ||
-        (uint32_t)coercion.not_callable == UINT32_MAX || adapter.symbol_message == UINT32_MAX ||
-        (uint32_t)coercion.returned_object == UINT32_MAX || !ta_driver_coercion(program, coercion))
-        return false;
+    ta_coercion_adapter adapter = {ta_coercion_string(&reader, &strings, "Cannot convert a Symbol to a string"), UINT32_MAX};
+    if (adapter.symbol_message == UINT32_MAX) return false;
     program->exception_tag = true;
     for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot) {
         unsigned id = program->intrinsics[slot];

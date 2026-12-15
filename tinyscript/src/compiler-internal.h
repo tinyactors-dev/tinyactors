@@ -605,7 +605,7 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type);
 bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type);
 /* protocol.c */
 /* A name as the source uses it: after a dot or not. */
-bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program);
+bool ta_build_coercion_adapters(ta_compilation *compilation, ta_program *program);
 struct ta_tree_unit;
 /* The generic entries: each addressed definition's, lowered from the tree when it covers one
  * (lower-tree.h), else by the token compiler. */
