@@ -1089,21 +1089,6 @@ bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args)
 
 /* Case mapping (ECMA-262, 22.1.3.28 and 22.1.3.30): Unicode's full mappings in the root locale. */
 
-/* The code point at index, and its width in units; an unpaired surrogate is itself. */
-static uint32_t ta_point_at(ta_bytes text, size_t index, size_t *width)
-{
-    uint32_t unit = ta_text_unit(text, index);
-    *width = 1;
-    if (unit >= 0xD800 && unit < 0xDC00 && index + 1 < text.length / 2) {
-        uint32_t next = ta_text_unit(text, index + 1);
-        if (next >= 0xDC00 && next < 0xE000) {
-            *width = 2;
-            return 0x10000 + ((unit - 0xD800) << 10) + (next - 0xDC00);
-        }
-    }
-    return unit;
-}
-
 /* The code point that ends before index. */
 static uint32_t ta_point_before(ta_bytes text, size_t index, size_t *width)
 {
@@ -1132,8 +1117,8 @@ static bool ta_final_sigma(ta_bytes text, size_t index)
         position -= width;
     }
     if (!before) return false;
-    for (position = index + 1; position < text.length / 2; position += width) {
-        uint32_t point = ta_point_at(text, position, &width);
+    for (size_t cursor = 2 * (index + 1); cursor < text.length;) {
+        uint32_t point = ta_next_codepoint(text, &cursor);
         if (!ta_unicode_case_ignorable(point)) return !ta_unicode_cased(point);
     }
     return true;
@@ -1157,7 +1142,9 @@ typedef struct { ta_bytes text; size_t index; bool upper; } ta_case_site;
  * changes; width receives the code point's width in units. */
 static bool ta_map_case(const ta_case_site *site, ta_writer *out, size_t *width)
 {
-    uint32_t point = ta_point_at(site->text, site->index, width);
+    size_t cursor = 2 * site->index;
+    uint32_t point = ta_next_codepoint(site->text, &cursor);
+    *width = cursor / 2 - site->index;
     uint16_t special = ta_unicode_special_case(point, site->upper);
     if (special) {
         if (out)
@@ -1269,8 +1256,7 @@ static void ta_decompose_point(ta_point_list *list, uint32_t point)
         ta_append_point(list, point);
         return;
     }
-    size_t width;
-    for (size_t index = 0; index < units.length / 2; index += width) ta_append_point(list, ta_point_at(units, index, &width));
+    for (size_t cursor = 0; cursor < units.length;) ta_append_point(list, ta_next_codepoint(units, &cursor));
 }
 
 /* Canonical ordering (Unicode 3.11, D109): each run of non-starters sorted by class, stably. */
@@ -1345,9 +1331,8 @@ static bool ta_normal_points(ta_tinyscript_executor *state, ta_normalization nor
     ta_bytes text = normalization.text;
     ta_normal_form form = normalization.form;
     *list = (ta_point_list){NULL, 0, form == TA_FORM_NFKC || form == TA_FORM_NFKD};
-    size_t width;
     for (int pass = 0; pass < 2; ++pass) {
-        for (size_t index = 0; index < text.length / 2; index += width) ta_decompose_point(list, ta_point_at(text, index, &width));
+        for (size_t cursor = 0; cursor < text.length;) ta_decompose_point(list, ta_next_codepoint(text, &cursor));
         if (pass) break;
         if (list->count > SIZE_MAX / sizeof *list->points) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         list->points = list->count ? ta_allocate(ta_heap_arena(state), list->count * sizeof *list->points, _Alignof(uint32_t)) : NULL;

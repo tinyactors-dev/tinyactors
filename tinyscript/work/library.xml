@@ -183,7 +183,7 @@
     <solution>One inline ta_utf16_next(units, position) in a shared header, which answers a lone surrogate as itself, and one ta_utf16_previous for the backward readers. The private copies call it or go.</solution>
     <done>One function pairs surrogates; the four private decoders are gone.</done>
     <measure at-most="0" baseline="4">grep -hE '^static uint32_t ta_(point_at|url_next_point|seg_point_at|key_code_point)\(.*[^;]$' src/*.c | wc -l</measure>
-  </item>
+  <cleared date="2026-12-15" commit="91eaf7cbeff1" value="1" met="false">ta_point_at, ta_url_next_point and ta_seg_point_at are gone: their callers read through ta_next_codepoint. The fourth, ta_key_code_point (imports.c), was listed in error: it decodes the escapes of an import attribute key in UTF-8 source text and pairs no surrogates, so it stays and the measure reads 1.</cleared></item>
 
   <item id="w-error-messages-declared" priority="declare-once" kind="duplication" verdict="confirmed" effort="medium">
     <title>621 error calls with 330 distinct TypeError strings written in place</title>

@@ -34,18 +34,12 @@ static uint32_t ta_seg_unit(ta_bytes units, uint32_t index) { return units.data[
 static uint32_t ta_seg_length(ta_bytes units) { return (uint32_t)(units.length / 2); }
 
 /* The code point starting at index, and the index after it. */
-static uint32_t ta_seg_point_at(ta_bytes units, uint32_t index, uint32_t *next)
+static uint32_t ta_seg_point(ta_bytes units, uint32_t index, uint32_t *next)
 {
-    uint32_t unit = ta_seg_unit(units, index);
-    *next = index + 1;
-    if (unit >= 0xd800 && unit < 0xdc00 && index + 1 < ta_seg_length(units)) {
-        uint32_t low = ta_seg_unit(units, index + 1);
-        if (low >= 0xdc00 && low < 0xe000) {
-            *next = index + 2;
-            return 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00);
-        }
-    }
-    return unit;
+    size_t cursor = 2 * (size_t)index;
+    uint32_t point = ta_next_codepoint(units, &cursor);
+    *next = (uint32_t)(cursor / 2);
+    return point;
 }
 
 /* The start of the code point ending at index (index > 0). */
@@ -65,7 +59,7 @@ typedef struct { ta_bytes units; ta_segment_granularity granularity; } ta_seg_co
 static unsigned ta_seg_after(const ta_seg_context *context, uint32_t index)
 {
     uint32_t next;
-    return ta_seg_lookup(ta_seg_tables[context->granularity], ta_seg_point_at(context->units, index, &next));
+    return ta_seg_lookup(ta_seg_tables[context->granularity], ta_seg_point(context->units, index, &next));
 }
 
 static unsigned ta_seg_before(const ta_seg_context *context, uint32_t index)
@@ -143,10 +137,10 @@ static int ta_seg_word_forward(const ta_seg_context *context, uint32_t *at)
     uint32_t length = ta_seg_length(context->units);
     if (*at >= length) return -1;
     uint32_t next;
-    unsigned value = ta_seg_lookup(ta_seg_tables[TA_SEGMENT_WORD], ta_seg_point_at(context->units, *at, &next));
+    unsigned value = ta_seg_lookup(ta_seg_tables[TA_SEGMENT_WORD], ta_seg_point(context->units, *at, &next));
     *at = next;
     while (*at < length) {
-        unsigned following = ta_seg_lookup(ta_seg_tables[TA_SEGMENT_WORD], ta_seg_point_at(context->units, *at, &next));
+        unsigned following = ta_seg_lookup(ta_seg_tables[TA_SEGMENT_WORD], ta_seg_point(context->units, *at, &next));
         if (!ta_seg_ignorable_word(following)) break;
         *at = next;
     }
@@ -236,7 +230,7 @@ static bool ta_seg_sentence_break(const ta_seg_context *context, uint32_t index)
         /* SB8: ... × ( ¬(OLetter | Upper | Lower | ParaSep | SATerm) )* Lower. */
         uint32_t length = ta_seg_length(context->units), next;
         for (uint32_t ahead = index; ahead < length; ahead = next) {
-            int d = (int)ta_seg_lookup(ta_seg_tables[TA_SEGMENT_SENTENCE], ta_seg_point_at(context->units, ahead, &next));
+            int d = (int)ta_seg_lookup(ta_seg_tables[TA_SEGMENT_SENTENCE], ta_seg_point(context->units, ahead, &next));
             if (d == TA_SEGMENT_SENTENCE_LOWER) return false;
             if (d == TA_SEGMENT_SENTENCE_OLETTER || d == TA_SEGMENT_SENTENCE_UPPER || ta_seg_parasep(d) || ta_seg_saterm(d)) break;
         }
@@ -267,8 +261,8 @@ uint32_t ta_segment_next(const ta_segment_text *text, uint32_t from)
     ta_seg_context context = {text->units, text->granularity};
     uint32_t length = ta_seg_length(text->units), index = from, next;
     if (index >= length) return length;
-    ta_seg_point_at(text->units, index, &next);
-    for (index = next; index < length && !ta_seg_break(&context, index); index = next) ta_seg_point_at(text->units, index, &next);
+    (void)ta_seg_point(text->units, index, &next);
+    for (index = next; index < length && !ta_seg_break(&context, index); index = next) ta_seg_point(text->units, index, &next);
     return index;
 }
 
@@ -284,7 +278,7 @@ bool ta_segment_word_like(const ta_segment_text *text, uint32_t start, uint32_t 
 {
     uint32_t next;
     for (uint32_t index = start; index < end; index = next) {
-        unsigned value = ta_seg_lookup(ta_seg_tables[TA_SEGMENT_WORD], ta_seg_point_at(text->units, index, &next));
+        unsigned value = ta_seg_lookup(ta_seg_tables[TA_SEGMENT_WORD], ta_seg_point(text->units, index, &next));
         unsigned c = value & TA_SEG_W_CLASS;
         if ((value & TA_SEG_W_IDEOGRAPH) || ta_seg_ahletter((int)c) || c == TA_SEGMENT_WORD_NUMERIC || c == TA_SEGMENT_WORD_KATAKANA)
             return true;

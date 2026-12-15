@@ -113,20 +113,12 @@ static uint32_t ta_url_lower(uint32_t c) { return c >= 'A' && c <= 'Z' ? c + 32 
 
 /* The code point at the units' index *at as a USVString reads it (a lone surrogate is U+FFFD);
  * *at moves past it. */
-static uint32_t ta_url_next_point(ta_bytes units, size_t *at)
+static uint32_t ta_url_scalar(ta_bytes units, size_t *at)
 {
-    size_t count = units.length / 2, i = *at;
-    uint32_t unit = (uint32_t)units.data[2 * i] | (uint32_t)units.data[2 * i + 1] << 8;
-    *at = i + 1;
-    if (unit < 0xD800 || unit > 0xDFFF) return unit;
-    if (unit <= 0xDBFF && i + 1 < count) {
-        uint32_t trail = (uint32_t)units.data[2 * i + 2] | (uint32_t)units.data[2 * i + 3] << 8;
-        if (trail >= 0xDC00 && trail <= 0xDFFF) {
-            *at = i + 2;
-            return 0x10000 + ((unit - 0xD800) << 10) + (trail - 0xDC00);
-        }
-    }
-    return 0xFFFD;
+    size_t cursor = 2 * *at;
+    uint32_t point = ta_next_codepoint(units, &cursor);
+    *at = cursor / 2;
+    return point >= 0xD800 && point <= 0xDFFF ? 0xFFFD : point;
 }
 
 static uint32_t ta_url_hex_value(uint32_t c)
@@ -977,7 +969,7 @@ static bool ta_url_points_of(ta_url_context *context, ta_url_source source, ta_u
     uint32_t *points = ta_allocate(ta_heap_arena(context->state), (count ? count : 1) * sizeof *points, _Alignof(uint32_t));
     if (!points) return ta_runtime_error(context->state, TA_TINYSCRIPT_LIMIT);
     uint32_t length = 0;
-    for (size_t at = 0; at < count;) points[length++] = ta_url_next_point(source.units, &at);
+    for (size_t at = 0; at < count;) points[length++] = ta_url_scalar(source.units, &at);
     uint32_t start = 0;
     if (source.trim) {
         while (start < length && points[start] <= 0x20) ++start;
@@ -1230,7 +1222,7 @@ static bool ta_url_utf8(ta_url_context *context, ta_bytes units, ta_url_text *ou
 {
     for (size_t at = 0; at < units.length / 2;) {
         uint8_t bytes[4];
-        size_t length = ta_url_utf8_bytes(ta_url_next_point(units, &at), bytes);
+        size_t length = ta_url_utf8_bytes(ta_url_scalar(units, &at), bytes);
         if (!ta_url_append(context, out, (ta_bytes){bytes, length})) return false;
     }
     return true;
@@ -1461,7 +1453,7 @@ static bool ta_url_set(ta_url_context *context, ta_url_record *url, ta_url_sette
             /* The value itself, tabs and newlines encoded, not removed as the parser removes them. */
             ta_url_text text = {0};
             for (size_t at = 0; at < setter.value.length / 2;)
-                if (!ta_url_encode(context, &text, (ta_url_encoding){ta_url_next_point(setter.value, &at), TA_URL_USERINFO_SET})) return false;
+                if (!ta_url_encode(context, &text, (ta_url_encoding){ta_url_scalar(setter.value, &at), TA_URL_USERINFO_SET})) return false;
             *into = text;
             return true;
         }
@@ -1627,7 +1619,7 @@ static bool ta_url_entry_text(ta_url_context *context, ta_binary64 value, ta_byt
     if (!copy) return ta_runtime_error(context->state, TA_TINYSCRIPT_LIMIT);
     size_t written = 0;
     for (size_t at = 0; at < text.length / 2;) {
-        uint32_t c = ta_url_next_point(text, &at);
+        uint32_t c = ta_url_scalar(text, &at);
         uint32_t lead = c >= 0x10000 ? 0xD800 + ((c - 0x10000) >> 10) : c, trail = 0xDC00 + ((c - 0x10000) & 0x3FF);
         copy[written++] = (uint8_t)lead;
         copy[written++] = (uint8_t)(lead >> 8);
