@@ -147,9 +147,9 @@
       <ref path="src/lower-tree-function.c" lines="255-258">a closure's function "found by its source text"</ref>
     </evidence>
     <solution>The resolved function's index is the key. ta_function and ta_lexical each store it when they are made, and the lookups by text go.</solution>
-    <done>No function finds another record of the same function by its text offset or range.</done>
-    <measure at-most="0" baseline="8">grep -c 'ta_lexical_function(\|ta_lifted_definition(' src/*.c src/*.h | awk -F: '{n += $2} END {print n + 0}'</measure>
-  <cleared date="2026-12-15" commit="e078f87fc2ef" value="0" met="true"/></item>
+    <done>ta_callee_of is the only decoder of a function value: its record has a kind (program, linked, built-in, bound, proxy, native) and the prepared function, and ta_function_target, ta_function_info, ta_guest_function_value and the inlined closure decodes are gone. A function's definition index is stored at resolve, so ta_definition_of's scan is gone. Reopened 2026-12-15: the first measure counted two deleted names and cleared while four decoders remained.</done>
+    <measure at-most="0" baseline="45">grep -c 'ta_function_target(\|ta_function_info(\|ta_guest_function_value(\|ta_definition_of(\|ta_bc_slot_target(\|ta_bc_closure_target(' src/*.c src/*.h | awk -F: '{n += $NF} END {print n + 0}'</measure>
+  </item>
 
   <item id="w-lowering-one-helper" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
     <title>Eight helpers make a temporary and seven make undefined</title>

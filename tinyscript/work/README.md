@@ -78,3 +78,39 @@ clean export of HEAD and compares them with `tests/counts.txt`; a count that got
 before the next move starts, and `mise run counts --write` records one that got better. Speed,
 memory, image bytes and the documents' numbers are measured once, at the end, against
 `bench/before.md`, the record of the commit the rework started from.
+
+## The three contracts
+
+Every change to the call path, the natives and the built-ins is built to these. They are the
+coordinator's; an agent that finds one wrong says so and does not build around it.
+
+**1. One call.** `ta_call` is the whole call: receiver, callee, new.target, arguments, where the
+frame's values start, the return mode and the truth flag. One function of exec is the only way C
+calls a function value. It decodes the callee, switches realm, fits the arguments, and enters the
+frame or calls the native. `ta_callee_of` is the only decoder of a function value, and its record
+has a kind (program, linked, built-in, bound, proxy, native) and the prepared function. Nothing
+writes a frame's header after entry. A function's width and lanes are fields, computed once at
+prepare. The runtime never starts an image's `dispatch` function: C calls a native as C.
+
+**2. A built-in is its TypeScript; a C kernel is a leaf.** A built-in that can run guest code is
+defined in `builtins/*.ts`. A C kernel works on primitives and ordinary records, never calls guest
+code, and never answers UNSUPPORTED to mean "this needs the full algorithm". Whether a call runs
+the kernel directly or the TypeScript is decided in one place, from the native's row, by one
+predicate on the operands (ordinary: no proxy, no accessor, no user coercion), never by a
+predicate at a call site. C never builds half an object for TypeScript to finish. Numbers the two
+sides share (operations, well-known symbols, hints) are generated into one TypeScript constants
+file from the declaration the C enum comes from. A built-in's exports are named by their file's
+prefix and what they do (`objCoerce`, `rxTest`); no name carries a plan packet's id.
+
+**3. One row per native.** A native is declared once: id, name, length, receiver requirement,
+whether it counts its arguments, constructs or takes a receiver, its TypeScript entry and argument
+shape if it has one, and its kernel. Dispatch, the frame a native gets and the route to TypeScript
+are read from the row; no second table repeats part of it, and no ladder of id tests finds it.
+
+## What cleared means
+
+An item is cleared when its Done text is true. Its measure counts the remaining uses of the old
+mechanism, not the absence of one spelling; a measure that can be met while the Done text is false
+is fixed before the item is cleared. A fix in code that a move will replace is either the planned
+abstraction or names the item that deletes it. A reviewer who built none of it reads each move's
+result against the contracts before the next move builds on it.

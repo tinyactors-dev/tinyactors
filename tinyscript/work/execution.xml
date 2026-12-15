@@ -131,10 +131,10 @@
       <ref path="src/native.c" lines="1987-1992">the same layout pushed on the value stack</ref>
     </evidence>
     <solution>One always-inline frame-enter primitive that takes the callee's function, the receiver, the arguments and their count, and writes the layout once. Every path above calls it. The call's arity is a field of the prepared function, not type-&gt;count minus a constant. ta_native_frame's flags get names at each call.</solution>
-    <done>The frame layout is written in one function, which every call path uses.</done>
-    <measure at-most="1" baseline="6">grep -cE '\[lanes \+ 3u?\]' src/interpreter.c</measure>
+    <done>ta_call carries the return mode and the truth flag, and one function of exec is the only way C calls a function value: it decodes the callee, switches realm, fits the arguments and enters the frame or calls the native. ta_start_frame and ta_open_frame are static to the stack machine. Nothing writes a frame's header after entry, nothing computes a width from a type's count, no ta_native_frame is written positionally, and the runtime never starts an image's dispatch function. Reopened 2026-12-15: the first measure counted one spelling and cleared while five ways into a frame remained.</done>
+    <measure at-most="0" baseline="67">{ grep -c 'ta_start_frame(\|ta_open_frame(' src/*.c | grep -v '^src/interpreter.c:'; grep -cE '(-&gt;|\.)(return_mode|truth_result) = ' src/*.c; grep -cE 'count - [34]u' src/*.c; grep -cE '\(ta_native_frame\)\{[0-9a-z]' src/*.c; } | awk -F: '{n += $NF} END {print n + 0}'</measure>
     <from packet="p7-calling-convention"/>
-  <cleared date="2026-12-15" commit="875614e55e2e" value="0" met="true"/></item>
+  </item>
   <item id="w-stack-machine-under-register-vm" priority="semantic-ir" kind="structure" verdict="confirmed" effort="large" after="w-one-frame-enter">
     <title>The register VM still calls the stack machine for intrinsics, scalar operators and indirect calls</title>
     <problem>ta_step, the stack machine's instruction switch, is called from three places in the register VM. TA_BC_SCALAR copies two registers to the value stack and runs one stack instruction. Every slow intrinsic copies its registers to the value stack, calls ta_step_intrinsic (475 lines), and pops the result. A value returned from a callee is put in the caller's register by decoding the instruction before the resume point. Drivers and bridges are functions of stack instructions whose UNREACHABLE is the hook that resumes them. ta_step keeps cases for locals, blocks and branches that none of its three callers pass. One comment still says the stack machine runs a function without register code; the run loop refuses it instead.</problem>
