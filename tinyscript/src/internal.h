@@ -189,17 +189,9 @@ static inline uint8_t ta_wasm_type(uint8_t type)
     return type == TA_SYMBOL || type == TA_BIGINT || type == TA_NULL || type == TA_STRING || ta_object_type(type) ? TA_BOOLEAN : type;
 }
 
-/* Source-only TypeScript spans from the generated parse tree. */
-enum { TA_TS_NONE, TA_TS_DECLARATION, TA_TS_OBJECT, TA_TS_FIELD, TA_TS_OTHER_MEMBER, TA_LITERAL_LAYOUT, TA_LITERAL_MEMBER, TA_TS_PARAMETERS, TA_TS_PARAMETER, TA_TS_ARGUMENTS, TA_TS_HERITAGE, TA_TS_ANNOTATION };
-
-
 enum { TA_FIELD_INSTANCE = 1, TA_FIELD_STATIC, TA_FIELD_BLOCK };
 /* What a private name names (a private name is a ta_symbol at run time, builtin.h). */
 enum { TA_PRIVATE_NONE, TA_PRIVATE_FIELD, TA_PRIVATE_METHOD, TA_PRIVATE_ACCESSOR, TA_PRIVATE_BRAND };
-
-enum { TA_HAS_CATCH = 1, TA_HAS_FINALLY = 2 };
-
-enum { TA_LEXICAL_NONE, TA_LEXICAL_LET, TA_LEXICAL_CONST };
 
 /* class_method accepts raw constructor or literal record handles at its
  * boundary. Existing images use zero/one for an ordinary instance/static method. */

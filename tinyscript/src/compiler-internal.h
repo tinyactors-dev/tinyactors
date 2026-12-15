@@ -104,10 +104,6 @@ typedef struct ta_class_field {
     bool brand; /* The class's private brand: its table's first entry, added before its fields. */
 } ta_class_field;
 
-/* A class element's private name (ECMA-262 15.7.3, PrivateBoundIdentifiers): its key's start byte,
- * whether it is static, what it declares (TA_PRIVATE_*) and, for an accessor, TA_METHOD_GET or _SET. */
-typedef struct { uint32_t key; bool is_static; uint8_t kind, accessor; } ta_private_declaration;
-
 typedef struct {
     ta_function source;
     ta_class_field *fields;

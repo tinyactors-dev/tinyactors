@@ -572,11 +572,6 @@ static inline uint8_t *ta_string_bytes(const ta_object *object)
     return (object->flags & TA_OBJECT_FLAT) ? object->value.string.data : object->value.string.storage->data;
 }
 
-static inline ta_buffer *ta_string_storage(const ta_object *object)
-{
-    return (object->flags & TA_OBJECT_FLAT) ? NULL : object->value.string.storage;
-}
-
 static inline ta_object ta_flat_string(uint8_t *data, uint32_t length)
 {
     return (ta_object){.kind = TA_OBJECT_STRING, .flags = TA_OBJECT_FLAT,

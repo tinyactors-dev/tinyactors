@@ -82,7 +82,6 @@ int ta_iso_compare_date(ta_iso_date left, ta_iso_date right);
 int ta_iso_compare_time(ta_iso_time left, ta_iso_time right);
 int ta_iso_compare_date_time(const ta_iso_date_time *left, const ta_iso_date_time *right);
 bool ta_iso_valid_date(ta_iso_date date);
-bool ta_iso_valid_time(ta_iso_time time);
 /* RegulateISODate: false when overflow is reject and the date is out of range. */
 bool ta_iso_regulate_date(ta_iso_date *date, ta_overflow overflow);
 /* BalanceISOYearMonth: a month of any size folded into the year. */

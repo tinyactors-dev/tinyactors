@@ -277,13 +277,6 @@ bool ta_iso_valid_date(ta_iso_date date)
     return date.month >= 1 && date.month <= 12 && date.day >= 1 && date.day <= ta_iso_days_in_month(date.year, date.month);
 }
 
-bool ta_iso_valid_time(ta_iso_time time)
-{
-    return time.hour >= 0 && time.hour <= 23 && time.minute >= 0 && time.minute <= 59 && time.second >= 0 && time.second <= 59 &&
-        time.millisecond >= 0 && time.millisecond <= 999 && time.microsecond >= 0 && time.microsecond <= 999 &&
-        time.nanosecond >= 0 && time.nanosecond <= 999;
-}
-
 static int32_t ta_clamp(int32_t value, int32_t low, int32_t high)
 {
     return value < low ? low : value > high ? high : value;
