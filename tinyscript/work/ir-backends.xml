@@ -68,7 +68,7 @@
     <solution>A suspending function without register code is a compile error with the decline's reason (w-bc-decline-reasons); for any other function the discard is written as a decision, not a cast.</solution>
     <done>No call of ta_ir_emit_bc discards its result; a case compiles a declined generator for the WebAssembly target and gets a diagnostic.</done>
     <measure at-most="0" baseline="2">grep -c '(void)ta_ir_emit_bc' src/ir.c src/compiler.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="890a5d446e43" value="0" met="true"/></item>
   <item id="w-ir-semantic-nodes" priority="semantic-ir" kind="structure" verdict="confirmed" effort="large">
     <title>ta_ir has only WebAssembly-shaped nodes, so Backend A and the loader match JavaScript operations back out</title>
     <problem>The 28 node kinds are WebAssembly's. A JavaScript operation reaches the back ends as an intrinsic's index or as a WebAssembly idiom, and the primary back end recognizes it again: a 50-case switch from intrinsic to fused op, a matcher for the tag pack (i64.or of an extended i32), one for a module binding's checked read, one for a padded dispatch call. The loader does the same one level later: ta_plain_dispatch reads the compiler's dispatch function instruction by instruction to learn whether calls may bypass it. A change to a fragment or to lowering turns a fast path off without an error.</problem>

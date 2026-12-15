@@ -70,14 +70,19 @@ static bool ta_tag(const ta_image *image)
  * runs the function's register code (tinyscript.bc) there (docs/wasm-host.md, suspension). The call goes through a slot of the module's table past the
  * image's own, one per parameter count, which the host fills with the runtime's export. An
  * exported generator keeps its body: the embedder's generator parks its run, which an engine's
- * call cannot. */
-static bool ta_interpreted(const ta_image *image, const ta_function *function)
+ * call cannot. Such a function has nothing else to run on: the compile refuses one the register
+ * walk declined (ta_compile_lowered). */
+bool ta_runs_on_registers(const ta_image *image, const ta_function *function)
 {
     bool suspends = function->generator || function->async || function->callable_kind == TA_JS_GENERATOR ||
         function->callable_kind == TA_JS_ASYNC || function->callable_kind == TA_JS_ASYNC_GENERATOR ||
         (image->module_body && function == &image->functions[image->module_body - 1]);
-    return ta_host_abi(image) && suspends && function->bc_code.length != 0 &&
-        !(function->exported && function->generator && !function->async);
+    return ta_host_abi(image) && suspends && !(function->exported && function->generator && !function->async);
+}
+
+static bool ta_interpreted(const ta_image *image, const ta_function *function)
+{
+    return ta_runs_on_registers(image, function) && function->bc_code.length != 0;
 }
 
 /* The parameter counts of the module's interpreted functions, one bit each. */

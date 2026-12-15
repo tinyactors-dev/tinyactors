@@ -329,7 +329,11 @@ bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
         return false;
     }
     if (!ta_ir_emit(ir, body, root)) return false;
-    if (!registers) (void)ta_ir_emit_bc(ir, body, root);
+    /* The WebAssembly target, or a tree of a series: the body, and register code beside it when the
+     * walk gives some. A function the walk declines has none, and runs on its body; the compile
+     * refuses one a --target wasm module could only run on register code (ta_runs_on_registers). */
+    if (!registers && !ta_ir_emit_bc(ir, body, root))
+        return !body->writer.failed && (body->bc_series != NULL || body->function->bc_code.length == 0);
     return !body->writer.failed;
 }
 

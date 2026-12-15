@@ -743,6 +743,8 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
  * out first. */
 typedef enum { TA_EMITTED, TA_EMIT_IMAGE_FULL, TA_EMIT_WORKSPACE_EXHAUSTED } ta_emit_outcome;
 ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
+/* Whether a --target wasm module runs the function on its register code alone (emit.c). */
+bool ta_runs_on_registers(const ta_image *image, const ta_function *function);
 
 typedef struct {
     uint32_t classes, transitions, accepting, width;

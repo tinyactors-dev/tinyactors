@@ -317,9 +317,12 @@ bool ta_start_write(ta_start_tree *tree, uint32_t root)
 {
     ta_ir *ir = &tree->ir;
     bool written = root != 0 && !ir->failed && ta_ir_represent(ir) && ta_ir_emit(ir, tree->body, root);
-    (void)ta_ir_emit_bc(ir, tree->body, written ? root : 0);
+    /* The tree joins the body's series of register code; one not written declines the series, and
+     * a declined series writes none when it closes (ta_bc_series_close). */
+    bool coded = ta_ir_emit_bc(ir, tree->body, written ? root : 0);
     ta_ir_end(ir);
-    return ta_body_written(tree->body) && written;
+    return ta_body_written(tree->body) && written &&
+           (coded || tree->body->bc_series != NULL || tree->body->function->bc_code.length == 0);
 }
 
 static uint32_t ta_start_undefined(ta_ir *ir)
@@ -1019,6 +1022,14 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
             "a regular expression matched by a table needs the image's own memory, which a --target wasm module does not have",
             request->entry_source, 0, {0}});
         return TA_TINYSCRIPT_UNSUPPORTED;
+    }
+    for (uint32_t index = 0; index < image.count; ++index) {
+        const ta_function *function = &image.functions[index];
+        if (function->bc_code.length != 0 || !ta_runs_on_registers(&image, function)) continue;
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+            "a generator, an async function or a module with a top-level await exceeds the register bytecode frame limit, and a --target wasm module runs it on register code only",
+            function->source, 0, {0}});
+        return TA_TINYSCRIPT_LIMIT;
     }
     ta_emit_outcome emitted = ta_emit(&image, &result->image, &compilation->arena);
     if (emitted == TA_EMITTED) return TA_TINYSCRIPT_OK;

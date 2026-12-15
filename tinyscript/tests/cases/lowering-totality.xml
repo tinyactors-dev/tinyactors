@@ -711,4 +711,14 @@ export function main() {
   const <repeat count="260">[</repeat>x<repeat count="260">]</repeat> = v;
   console.log(x);
 }
-    </file><command args="check deep-limit.ts"><exit>failure</exit><contains stream="output">function exceeds the register bytecode frame limit</contains></command></case></cases>
+    </file><command args="check deep-limit.ts"><exit>failure</exit><contains stream="output">function exceeds the register bytecode frame limit</contains></command></case><case id="wasm-target-declined-generator"><description>Under --target wasm a generator the register walk declines is a compile error: the module could run it on register code only, so it is not emitted without.</description><file name="invoice-lines.ts">
+function* invoiceLines(order: any): Generator&lt;number&gt; {
+  const <repeat count="260">[</repeat>line<repeat count="260">]</repeat> = order;
+  yield line;
+}
+export function main(): number {
+  let total = 0;
+  for (const line of invoiceLines(7)) total += line;
+  return total;
+}
+    </file><command args="build --target wasm --no-link invoice-lines.ts"><exit>failure</exit><contains stream="output">a --target wasm module runs it on register code only</contains></command></case></cases>
