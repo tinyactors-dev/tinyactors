@@ -549,6 +549,12 @@ static bool ta_kernel_object_method(ta_tinyscript_executor *state, const ta_nati
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ta_push_text(state, ta_pack_value(TA_ERROR_TEXT, record->identity));
 }
+/* A native's row (spec native-abi): its kernel; and, for a native that can meet guest code, one more
+ * than the built-in that defines it and how the call's operands become its arguments: as they are;
+ * after the receiver; with the count after them (an argument left out differs from undefined); or
+ * the first and an array of the rest. */
+typedef enum { TA_PASSES_ARGUMENTS, TA_PASSES_RECEIVER, TA_PASSES_COUNTED, TA_PASSES_REST } ta_native_passes;
+typedef struct { ta_native_kernel *kernel; uint16_t builtin; uint8_t passes; } ta_native_row;
 #include "native-kernels.inc"
 
 /* A native called: its row's kernel (spec native-abi). A locale-sensitive method of another family
@@ -558,7 +564,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     uint32_t id = (uint32_t)invocation->method.bits;
     if (ta_tag_kind(invocation->method.bits) != TA_NATIVE) return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not callable");
     if (!id || id >= TA_NATIVE_COUNT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_native_kernel *kernel = ta_intl_routed(id) && !(ta_unbuilt_families(state) & TA_FAMILY_INTL) ? ta_kernel_intl : ta_native_kernels[id];
+    ta_native_kernel *kernel = ta_intl_routed(id) && !(ta_unbuilt_families(state) & TA_FAMILY_INTL) ? ta_kernel_intl : ta_native_rows[id].kernel;
     if (!kernel) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return kernel(state, &(ta_native_call){id, invocation->receiver, invocation->args});
 }
@@ -883,91 +889,36 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
 }
 
-/* The Object, Reflect and Error natives that run in bytecode (builtins/object.ts, and iterator.ts for
- * Object.fromEntries) when they meet a Proxy (on an
- * argument, the receiver or a prototype chain), and how their arguments become the built-in's: as
- * they are; after the receiver; with the count after them (an argument left out differs from
- * undefined); or the first and an array of the rest. */
-typedef enum { TA_ROUTE_ARGUMENTS, TA_ROUTE_RECEIVER, TA_ROUTE_COUNTED, TA_ROUTE_REST } ta_route_shape;
-static const struct { uint16_t native, builtin; uint8_t shape; } ta_builtin_routes[] = {
-    {TA_NATIVE_STATIC_OBJECT_KEYS, TA_BUILTIN_BC_OBJ_KEYS, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_VALUES, TA_BUILTIN_BC_OBJ_VALUES, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_ENTRIES, TA_BUILTIN_BC_OBJ_ENTRIES, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_NAMES, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_SYMBOLS, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_DESCRIPTOR, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_DESCRIPTORS, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, TA_BUILTIN_BC_OBJ_DEFINE_PROPERTY, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES, TA_BUILTIN_BC_OBJ_DEFINE_PROPERTIES, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_ASSIGN, TA_BUILTIN_BC_OBJ_ASSIGN, TA_ROUTE_REST},
-    {TA_NATIVE_STATIC_OBJECT_CREATE, TA_BUILTIN_BC_OBJ_CREATE, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_FREEZE, TA_BUILTIN_BC_OBJ_FREEZE, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_SEAL, TA_BUILTIN_BC_OBJ_SEAL, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_ISFROZEN, TA_BUILTIN_BC_OBJ_IS_FROZEN, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_ISSEALED, TA_BUILTIN_BC_OBJ_IS_SEALED, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE, TA_BUILTIN_BC_OBJ_OBJECT_IS_EXTENSIBLE, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS, TA_BUILTIN_BC_OBJ_OBJECT_PREVENT_EXTENSIONS, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_OBJECT_GET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_OBJECT_SET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_OBJECT_HASOWN, TA_BUILTIN_BC_OBJ_HAS_OWN, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_HASOWNPROPERTY, TA_BUILTIN_BC_OBJ_HAS_OWN_PROPERTY, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_PROPERTYISENUMERABLE, TA_BUILTIN_BC_OBJ_PROPERTY_IS_ENUMERABLE, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_ISPROTOTYPEOF, TA_BUILTIN_BC_OBJ_IS_PROTOTYPE_OF, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_OBJECT_LOOKUPGETTER, TA_BUILTIN_BC_OBJ_LOOKUP_GETTER, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_OBJECT_LOOKUPSETTER, TA_BUILTIN_BC_OBJ_LOOKUP_SETTER, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_OBJECT_DEFINEGETTER, TA_BUILTIN_BC_OBJ_DEFINE_GETTER, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_OBJECT_DEFINESETTER, TA_BUILTIN_BC_OBJ_DEFINE_SETTER, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_GET_OBJECT_PROTO, TA_BUILTIN_BC_OBJ_PROTO_GET, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_SET_OBJECT_PROTO, TA_BUILTIN_BC_OBJ_PROTO_SET, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_PROTO_FUNCTION_HASINSTANCE, TA_BUILTIN_BC_OBJ_HAS_INSTANCE, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_ERROR_TOSTRING, TA_BUILTIN_BC_OBJ_ERROR_TO_STRING, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_PROTO_DATE_TOPRIMITIVE, TA_BUILTIN_BC_OBJ_DATE_TO_PRIMITIVE, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_PROTO_DATE_TOJSON, TA_BUILTIN_BC_OBJ_DATE_TO_JSON, TA_ROUTE_RECEIVER},
-    {TA_NATIVE_STATIC_OBJECT_FROMENTRIES, TA_BUILTIN_BC_ITER_FROM_ENTRIES, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DEFINE_PROPERTY, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DELETE_PROPERTY, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_GET, TA_BUILTIN_BC_OBJ_REFLECT_GET, TA_ROUTE_COUNTED},
-    {TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR, TA_BUILTIN_BC_OBJ_REFLECT_GET_OWN_PROPERTY_DESCRIPTOR, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_REFLECT_GET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_HAS, TA_BUILTIN_BC_OBJ_REFLECT_HAS, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE, TA_BUILTIN_BC_OBJ_REFLECT_IS_EXTENSIBLE, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_OWNKEYS, TA_BUILTIN_BC_OBJ_REFLECT_OWN_KEYS, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS, TA_BUILTIN_BC_OBJ_REFLECT_PREVENT_EXTENSIONS, TA_ROUTE_ARGUMENTS},
-    {TA_NATIVE_STATIC_REFLECT_SET, TA_BUILTIN_BC_OBJ_REFLECT_SET_VALUE, TA_ROUTE_COUNTED},
-    {TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_REFLECT_SET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
-    /* Last, and taken only for this a Proxy or an object whose chain holds one (ta_proxy_reached). */
-    {0, TA_BUILTIN_BC_OBJ_TO_STRING, TA_ROUTE_RECEIVER},
-};
+/* A native's built-in (its row's, spec native-abi): the Object, Reflect and Error natives run in
+ * bytecode (builtins/object.ts, and iterator.ts for Object.fromEntries) when they meet a Proxy (on an
+ * argument, the receiver or a prototype chain) or an accessor. The call's operands become the
+ * built-in's arguments in place, at the window's base, as the row passes them. */
+typedef struct { uint32_t native; const ta_native_invocation *call; uint32_t base; bool truth_result; } ta_route_call;
 
-/* A routed native's call (ta_builtin_routes): its row, its call and the frame's base. */
-typedef struct { uint32_t row; const ta_native_invocation *call; uint32_t base; bool truth_result; } ta_route_call;
-
+static bool ta_native_routed(uint32_t native)
+{
+    return native < TA_NATIVE_COUNT && ta_native_rows[native].builtin;
+}
 static bool ta_route_builtin(ta_tinyscript_executor *state, const ta_route_call *route)
 {
-    uint32_t id = ta_builtin_routes[route->row].builtin, shape = ta_builtin_routes[route->row].shape;
+    uint32_t id = ta_native_rows[route->native].builtin - 1u, passes = ta_native_rows[route->native].passes;
     uint32_t width = ta_builtins_module.functions[ta_builtins_entries[id]].type->count, count = 0;
     ta_native_arguments args = route->call->args;
-    ta_binary64 values[8], undefined = ta_pack_value(TA_VOID, 0);
-    if (width > 8) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (shape == TA_ROUTE_REST) { /* Made while the window still roots the arguments. */
-        values[count++] = args.count ? args.values[0] : undefined;
+    ta_binary64 *values = state->hot.values + route->base, undefined = ta_pack_value(TA_VOID, 0);
+    if (route->base + width > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (passes == TA_PASSES_REST) { /* Made while the window still roots the arguments. */
+        ta_binary64 first = args.count ? args.values[0] : undefined;
         if (!ta_array_from_arguments(state, (ta_native_arguments){args.values + 1, args.count ? args.count - 1 : 0}, false)) return false;
-        values[count++] = ta_pop_slot(state);
-    } else {
-        if (shape == TA_ROUTE_RECEIVER) values[count++] = route->call->receiver;
-        for (uint32_t i = 0; count < width - (shape == TA_ROUTE_COUNTED); ++i) values[count++] = i < args.count ? args.values[i] : undefined;
-        if (shape == TA_ROUTE_COUNTED) values[count++] = (ta_binary64){.number = args.count};
+        ta_binary64 rest = ta_pop_slot(state);
+        values[count++] = first;
+        values[count++] = rest;
+    } else { /* Each argument is at or above the slot it moves to, so they are written in order. */
+        if (passes == TA_PASSES_RECEIVER) values[count++] = route->call->receiver;
+        for (uint32_t i = 0; count < width - (passes == TA_PASSES_COUNTED); ++i) values[count++] = i < args.count ? args.values[i] : undefined;
+        if (passes == TA_PASSES_COUNTED) values[count++] = (ta_binary64){.number = args.count};
     }
     state->hot.value_count = route->base;
     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){id, values, count, route->truth_result, TA_RETURN_PLAIN});
-}
-
-/* The row of ta_builtin_routes that runs a native, or -1. */
-static int ta_builtin_route(uint32_t native)
-{
-    for (unsigned row = 0; row < sizeof ta_builtin_routes / sizeof ta_builtin_routes[0]; ++row)
-        if (ta_builtin_routes[row].native == native) return (int)row;
-    return -1;
 }
 
 bool ta_ordinary_operation_intrinsic(ta_tinyscript_executor *state)
@@ -2326,7 +2277,7 @@ elements_route:
     /* An Object or Reflect native that meets a Proxy runs in builtins/object.ts (below), before a
      * visitor would take it. */
     if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-        ta_builtin_route(id) >= 0 && ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], {frame + 2, count}}))
+        ta_native_routed(id) && id != TA_NATIVE_TOSTRING && ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], {frame + 2, count}}))
         goto invoke;
 visitor:;
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
@@ -2412,25 +2363,22 @@ invoke:;
     if (!construct && id == TA_NATIVE_ERROR_TOSTRING && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         ta_object_type(ta_tag_kind(frame[0].bits)) &&
         (ta_tag_kind(frame[0].bits) != TA_RECORD || state->hot.has_guest_accessors)) {
-        int row = ta_builtin_route(id);
-        return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
+        return ta_route_builtin(state, &(ta_route_call){id, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
     }
     if (!construct && id == TA_NATIVE_GET_ERROR_STACK && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         state->hot.has_guest_accessors && ta_tag_kind(frame[0].bits) == TA_RECORD) {
         const ta_object *object = ta_object_at(state, ta_unpack_scalar(frame[0]), TA_OBJECT_RECORD);
         if (object && object->value.ordinary.error) {
-            int row = ta_builtin_route(TA_NATIVE_ERROR_TOSTRING);
-            return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
+            return ta_route_builtin(state, &(ta_route_call){TA_NATIVE_ERROR_TOSTRING, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
         }
     }
     /* An Object or Reflect native that meets a Proxy runs in builtins/object.ts; OrdinaryHasInstance
      * of a bound function asks its target's instanceof, as the native does. */
     if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args})) {
-        int row = ta_builtin_route(id);
-        if (id == TA_NATIVE_TOSTRING && ta_proxy_reached(state, frame[0])) row = (int)(sizeof ta_builtin_routes / sizeof ta_builtin_routes[0]) - 1;
-        if (row >= 0 && !(id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && ta_bound_at(state, frame[0])))
-            return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
+        bool routed = ta_native_routed(id) && (id != TA_NATIVE_TOSTRING || ta_proxy_reached(state, frame[0]));
+        if (routed && !(id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && ta_bound_at(state, frame[0])))
+            return ta_route_builtin(state, &(ta_route_call){id, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
     }
     /* Object.prototype.valueOf is ToObject(this), which reads nothing of a Proxy, on it or on its chain: it answers it. */
     if (__builtin_expect(state->hot.has_proxies, 0) && !construct && id == TA_NATIVE_VALUEOF && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
@@ -2503,7 +2451,7 @@ invoke:;
             (id == TA_NATIVE_STATIC_OBJECT_CREATE && count >= 2 && ta_tag_kind(args.values[1].bits) != TA_VOID) ||
             ((id == TA_NATIVE_STATIC_OBJECT_VALUES || id == TA_NATIVE_STATIC_OBJECT_ENTRIES) && count && ta_needs_own_visits(state, args.values[0])) ||
             (defines && state->hot.has_guest_accessors && ta_descriptor_reads_accessors(state, count > 2 ? args.values[2] : ta_pack_value(TA_VOID, 0)))))
-        return ta_route_builtin(state, &(ta_route_call){(uint32_t)ta_builtin_route(id), &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
+        return ta_route_builtin(state, &(ta_route_call){id, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_DIRECT_EVAL)
         return ta_direct_eval(state, &(ta_direct_call){args, frame[0], base, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_GLOBAL_EVAL)
