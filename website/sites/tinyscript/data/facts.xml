@@ -95,5 +95,5 @@
   <fact id="protocol.transitions.count" value="105" raw="105" source="tinyscript/spec/host-protocol.xml">Host protocol (version 1) state transitions</fact>
   <fact id="protocol.methods.count" value="16" raw="16" source="tinyscript/spec/host-protocol.xml">Host protocol (version 1) service methods</fact>
   <fact id="api.operations.count" value="68" raw="68" source="tinyscript/spec/api.xml">Public C11 API operations in spec/api.xml</fact>
-  <fact id="cli.commands.count" value="8" raw="8" source="tinyscript/spec/cli.xml">CLI subcommands defined in spec/cli.xml</fact>
+  <fact id="cli.commands.count" value="6" raw="6" source="tinyscript/spec/cli.xml">CLI subcommands defined in spec/cli.xml</fact>
 </facts>
