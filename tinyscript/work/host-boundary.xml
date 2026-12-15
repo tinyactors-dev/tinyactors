@@ -238,13 +238,13 @@
     <evidence>
       <ref path="spec/host-protocol.xml" lines="179">"Five built-in sync requests"</ref>
       <ref path="src/host-protocol.inc" lines="53-67">thirteen methods</ref>
-      <ref path="docs/resumable-compile.md" lines="7">"Next: the callers move off resolve"</ref>
-      <ref path="docs/resumable-compile.md" lines="18-22">"What exists" describes the callback</ref>
+      
+      
       <ref path="apps/cli/main.c" lines="441-448">the CLI on compile_begin</ref>
       <ref path="src/timers.c" lines="40">the version comment</ref>
     </evidence>
-    <solution>Generate the summary's counts from the method elements, or drop the counts. Rewrite the note's "What exists" as the current state and move the history to its end. Fix the comment.</solution>
-    <done>The summary, the note and the comment say what the code does.</done>
-    <measure at-most="0" baseline="3">cat spec/host-protocol.xml docs/resumable-compile.md | grep -cE 'Five built-in sync requests|ta_tinyscript_compile_request.resolve|callers move off .resolve.'</measure>
+    <solution>Generate the summary's counts from the method elements, or drop the counts. Fix the comment.</solution>
+    <done>The summary and the comment say what the code does.</done>
+    <measure at-most="0" baseline="3">cat spec/host-protocol.xml | grep -cE 'Five built-in sync requests|ta_tinyscript_compile_request.resolve|callers move off .resolve.'</measure>
   </item>
 </audit>

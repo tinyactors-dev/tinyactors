@@ -40,7 +40,7 @@ declare variable $scripts := (
 
 (: Prose and the commands it shows: documentation, comments, help texts, web pages. :)
 declare variable $prose := (
-  'README.md', 'bench/RESULTS.md', 'docs/compiler.md', 'docs/ir.md', 'docs/library-ahead.md',
+  'README.md', 'bench/RESULTS.md', 'docs/compiler.md', 'docs/ir.md',
   'docs/typescript.md', 'docs/wasm-host.md', 'spec/tinyscript.xml', 'test262/host-262.js',
   'mise/tasks/images', 'mise/tasks/wasm-host/t262', 'mise/tasks/wasm-host/test',
   'tests/wasm-host/bench.mjs', 'tests/wasm-host/host.mjs', 'tests/wasm-host/run.mjs',

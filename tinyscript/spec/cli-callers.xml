@@ -110,9 +110,7 @@
     <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
     <use legacy="disassemble" modern="tinyscript inspect" count="3">shows the command</use>
   </caller>
-  <caller file="docs/library-ahead.md">
-    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
-  </caller>
+  
   <caller file="docs/typescript.md">
     <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
   </caller>

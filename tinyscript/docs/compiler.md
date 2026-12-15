@@ -108,8 +108,9 @@ An application compiles with `ta_tinyscript_compile` (declared in
 `include/tinyscript.h`). The request holds:
 
 - **sources**: name and text pairs, and which one is the entry;
-- **a resolver**: a function the compiler calls for an import it does not
-  have yet, with a canonical relative path;
+- **files**: what an import may read by name beyond the sources (modules,
+  `package.json` files). `ta_tinyscript_compile` is a closed world: a name
+  that is neither a source nor a file is missing;
 - **scripts**: classic, non-module scripts to compile as entries;
 - **layouts**, also called hints: the field order the application expects
   for a record, such as an SCXML event (see "Object shapes");
@@ -117,6 +118,18 @@ An application compiles with `ta_tinyscript_compile` (declared in
   SCXML chart's `<data>` elements, each with a slot and a read-only flag;
 - **a workspace**: one block of memory the compiler works in and gives
   back when it returns.
+
+A host that cannot hand over every file at once compiles in rounds instead
+(`ta_tinyscript_compile_begin`, `_run`, `_reply` and `_close`, in
+`src/discovery.c`). Discovery parses each file only for what it imports and
+resolves each specifier with the compiler's own resolution functions over a
+table of answers (bytes, missing, or asked). When every remaining specifier
+waits for a name, the compile stops and hands out the round's `source.read`
+requests through the host protocol. With the answers in, no file is parsed
+twice in discovery, and the compile itself then runs as the closed-world one
+does over the request's files and the answers, so the image is the same. The
+request, the discovery workspace and each reply's bytes are borrowed until
+`compile_close`.
 
 The result is an image or a diagnostic: a message, the source, and the byte
 offset. The status is one of these:
@@ -237,9 +250,10 @@ about the program as a whole:
 - **a token list** of the source, which gives each call and throw its
   *site* (the position an error reports) and each literal its text.
 
-The scan also runs the resolve pass on the same tree, described next. Then
-the tree is freed: a function's tree is parsed again when the function
-compiles ("Memory while compiling").
+The scan also runs the resolve pass on the same tree, described next. The
+compilation keeps the scan's tree for lowering, so a source is parsed once
+per compile ("Memory while compiling"). An error's line and column come
+from a table of each source's line starts, found once and searched.
 
 ## Values and their representations
 
@@ -813,11 +827,12 @@ at the end that matches how long it lives:
 | a function | the walk's stacks and the function's IR | the top, given back when the function is done |
 | a pass | a pass's scratch, such as the representation pass's | the top, above the function's memory, given back before it |
 
-**The tree.** The scan parses each source, walks it and frees it, so the
-parser's peak is the largest tree. When lowering reaches a function, it
-parses the function's source again (`ta_tree_hold` in `src/lower-tree.c`)
-and keeps that tree until a function of another source needs one, or the
-compilation ends. The tree is never copied into the arena.
+**The tree.** The scan parses each source and the compilation keeps a few
+of the trees (`TA_TREE_KEPT`). When lowering reaches a function, it takes
+its source's kept tree (`ta_tree_hold` in `src/lower-tree.c`), or parses
+the source again when the tree was given up for another's. A parse that
+runs out of parser memory frees every kept tree and starts the engine
+over. The tree is never copied into the arena.
 
 **The top.** A function takes its memory from the top and gives it back
 when it ends; a pass inside it does the same, above it. Nothing else grows

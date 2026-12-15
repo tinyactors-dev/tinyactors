@@ -102,13 +102,13 @@
     <title>orders.js's compile was not measured after the promise drivers left the guest library</title>
     <problem>The last recorded compile of orders.js is 134.2 M instructions against a target of 104 M, and the note says the target waits on the promise drivers moving to C. They moved: ta_link_promise now only detects whether a program reaches promises. Nobody measured the compile since, so the packet's check is open and the note is stale. The rest is done: each source is parsed once, a small new Function compiles in 0.718 M, and a tree costs 9 to 19 B per source byte. The parser still costs about 900 instructions per byte, spread thin.</problem>
     <evidence>
-      <ref path="docs/library-ahead.md" lines="3-9">134.2 M recorded; the 104 M target waits on the promise drivers</ref>
+      
       <ref path="src/binding.c" lines="1595-1596">ta_link_promise today: a detection, no guest drivers to link</ref>
-      <ref path="docs/library-ahead.md" lines="118-122">what remains of the parser: node pushes, hidden-rule collapse, sink growth</ref>
+      
     </evidence>
-    <solution>Measure orders.js's once profile and a small new Function with Callgrind, and record both in docs/library-ahead.md under "after the native drivers", with the guest library's remainder per compile. Above 104 M: give tinyparse's child sinks an initial capacity (the cheapest of the note's three), under cc-diff and vm-diff. A prebuilt library only if the guest remainder exceeds about 10 M.</solution>
-    <done>docs/library-ahead.md records orders.js's compile after the native drivers, at most 104 M instructions.</done>
-    <measure at-least="1" baseline="0">grep -c 'after the native drivers' docs/library-ahead.md</measure>
+    <solution>Measure orders.js's once profile and a small new Function with Callgrind, and record both in docs/compiler.md ("Memory while compiling") under "after the native drivers", with the guest library's remainder per compile. Above 104 M: give tinyparse's child sinks an initial capacity (the cheapest of the three the design note named (docs/library-ahead.md in git history: node pushes, hidden-rule collapse, sink growth)), under cc-diff and vm-diff. A prebuilt library only if the guest remainder exceeds about 10 M.</solution>
+    <done>docs/compiler.md records orders.js's compile after the native drivers, at most 104 M instructions.</done>
+    <measure at-least="1" baseline="0">grep -c 'after the native drivers' docs/compiler.md</measure>
     <from packet="p2-library-ahead"/>
   </item>
   <item id="w-import-outside-image" priority="carried" kind="gap" verdict="confirmed" effort="large">
@@ -122,9 +122,9 @@
       <ref path="src/linked.c" lines="308-309">a direct eval reading a binding of a module</ref>
       <ref path="src/internal.h" lines="231">the one construct run-time compiling still refuses</ref>
       <ref path="src/imports.c" lines="223-226">tinyscript:compiler's three exports</ref>
-      <ref path="docs/resumable-compile.md" lines="7">the note still says the callers have to move off resolve</ref>
+      
     </evidence>
-    <solution>Run time first: a computed import() whose module the image lacks emits [1, id, "module.load", [specifier, referrer]] as an async request, and the engine compiles the answer with the run-time compiler, whose own imports go through source.read (the design note's fifth step). That needs linked images to import. Then close the five refusals, each with a case in tests/cases. Then tinyscript:compiler gains parse (the ESTree tree of src/estree.c), diagnostics, declarations and imports. Bring docs/resumable-compile.md up to what landed.</solution>
+    <solution>Run time first: a computed import() whose module the image lacks emits [1, id, "module.load", [specifier, referrer]] as an async request, and the engine compiles the answer with the run-time compiler, whose own imports go through source.read (the design note's fifth step). That needs linked images to import. Then close the five refusals, each with a case in tests/cases. Then tinyscript:compiler gains parse (the ESTree tree of src/estree.c), diagnostics, declarations and imports.</solution>
     <done>An embedding test's import() of a computed specifier loads a module answered after the program started, none of the five refusals is in src/, and tinyscript:compiler's tree of every test262 parse test matches its ESTree shape.</done>
     <measure at-most="0" baseline="5">grep -hE "direct eval at a module's top level, or in code compiled at run time|a direct eval reading a binding of a module|super\(\) in eval code of a constructor whose class has instance fields|an import\(\) of a computed specifier in a program with top-level await|import\.defer\(\) of a module the program lacks" src/*.c src/*.h | wc -l</measure>
     <from packet="p2-dynamic-code"/>

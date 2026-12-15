@@ -227,14 +227,14 @@
     <title>Two documents under docs/ are packet status notes, and one cites a packet that never existed</title>
     <problem>docs/library-ahead.md opens with "Status: step 1 landed" and docs/resumable-compile.md with its packet, its draft's refutation and "Next: the callers move off resolve". Both describe work in progress against a plan that is now closed, beside documents that describe the engine. docs/optimizations.md says commits of p7-runtime landed; the plan never had that packet. A reader of docs/ cannot tell a description of the engine from a diary.</problem>
     <evidence>
-      <ref path="docs/library-ahead.md" lines="1-10">a design note whose status is a list of steps</ref>
-      <ref path="docs/resumable-compile.md" lines="3-7">the packet, the draft's review, what is next</ref>
+      
+      
       <ref path="docs/optimizations.md" lines="5">p7-runtime</ref>
     </evidence>
     <solution>What each note says the engine does today moves into docs/compiler.md or the embedding guide, in the present tense. What is still owed becomes items in work/. The notes go.</solution>
     <done>No file of docs/ opens with a status or a packet id.</done>
     <measure at-most="0" baseline="2">grep -lE '^(Status:|Packet p)' docs/*.md | wc -l</measure>
-  </item>
+  <cleared date="2026-12-15" commit="2f98170b0bf0" value="0" met="true"/></item>
 
   <item id="w-orphan-tree-fixtures" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>Ten tests/tree-*.js programs are checked by no case</title>

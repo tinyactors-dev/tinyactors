@@ -2,7 +2,7 @@
 
 This document records the measured gaps between Tinyscript's native register bytecode interpreter (`ta_run_bc`) and Expo's Ibex bytecode interpreter (`standalone-v0.1.1`, pure C `dispatch.c` without `--aot`) on the nine real npm libraries and the 1,000-session round-robin benchmark, together with the architectural ideas that fit Tinyscript's constraints and the ones that do not.
 
-It extends [the Phase p7 Callgrind profile](audits/compiler-p7.md) after the initial `p7-calling-convention`, `p7-runtime`, and `p7-typed-shapes` commits landed on `main`.
+It extends [the Phase p7 Callgrind profile](audits/compiler-p7.md).
 
 ## Baseline and constraints
 

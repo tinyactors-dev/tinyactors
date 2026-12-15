@@ -1,4 +1,4 @@
-/* A compile that asks the host for its files (d-compile-rounds, docs/resumable-compile.md).
+/* A compile that asks the host for its files (d-compile-rounds, docs/compiler.md).
  * Discovery finds every file the compile will read: each source is parsed once for the specifiers
  * of its imports, exports and import()s, and each specifier is resolved by the compiler's own
  * resolution (ta_import_path) over the lookup table, in a compilation of discovery's own whose
