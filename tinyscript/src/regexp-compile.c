@@ -413,7 +413,7 @@ static bool ta_pattern_scan(ta_parser *parser)
     uint32_t depth = 0, disjunctions = 1, record_count = 0, class_depth = 0;
     ta_name_path_step *stack = (ta_name_path_step *)(void *)(scratch->data + stack_start);
     stack[0] = (ta_name_path_step){0, 0};
-    ta_writer names = {parser->code, false};
+    ta_writer names = {parser->code, false, false};
     parser->captures = 1;
     parser->position = 0;
     while (parser->position < parser->length) {
@@ -478,7 +478,7 @@ static bool ta_pattern_scan(ta_parser *parser)
 
 static void ta_pattern_emit(ta_parser *parser, const uint8_t *bytes, size_t length)
 {
-    ta_writer writer = {parser->code, false};
+    ta_writer writer = {parser->code, false, false};
     ta_write(&writer, (ta_bytes){bytes, length});
     if (writer.failed) ta_pattern_short(parser);
 }
@@ -1733,7 +1733,7 @@ static bool ta_pattern_named_backreference(ta_parser *parser)
 {
     ta_buffer *scratch = parser->scratch;
     size_t mark = scratch->length;
-    ta_writer out = {scratch, false};
+    ta_writer out = {scratch, false, false};
     if (!ta_pattern_group_name(parser, &out)) return false;
     if (out.failed) return ta_pattern_short(parser);
     ta_bytes name = {scratch->data + mark, scratch->length - mark};

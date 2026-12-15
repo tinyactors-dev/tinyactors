@@ -42,7 +42,7 @@ static void ta_test_reset(ta_test_side *side)
     side->program.arity = 3;
     side->body.program = &side->program;
     side->body.place = &ta_test_place;
-    side->body.writer = (ta_writer){&side->code, false};
+    side->body.writer = (ta_writer){&side->code, false, false};
 }
 
 static void ta_test_begin(ta_test_pair *pair)
@@ -272,7 +272,7 @@ static bool ta_test_printer(ta_test_pair *pair)
     bool represented = ta_ir_represent(ir);
     char text[TA_TEST_TEXT] = {0};
     ta_buffer buffer = {(uint8_t *)text, sizeof text - 1, 0};
-    ta_writer writer = {&buffer, false};
+    ta_writer writer = {&buffer, false, false};
     ta_ir_print(ir, root, &writer);
     ta_ir_print(ir, search, &writer);
     ta_ir_end(ir);

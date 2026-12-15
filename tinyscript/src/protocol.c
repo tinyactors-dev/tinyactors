@@ -418,7 +418,7 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
     program->coercions[id] = (uint16_t)program->function_count;
     fn->result_type = ta_signatures[signature].result;
     ta_copy(fn->parameter_types, ta_signatures[signature].arguments, count);
-    ta_body body = {.function = fn, .program = program, .writer = {&program->code, false}};
+    ta_body body = {.function = fn, .program = program, .writer = {&program->code, false, false}};
     size_t start = program->code.length;
     ta_ir tree;
     ta_ir *ir = &tree;
@@ -528,7 +528,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             fn->end = source->end;
             program->table_functions[slot] = program->function_count;
             if (slot >= program->table_count) program->table_count = slot + 1;
-            ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .library = program->builtins, .writer = {&program->code, false}};
+            ta_body body = {.function = fn, .generic_source = source, .lexical = lexical, .owner = i, .program = program, .library = program->builtins, .writer = {&program->code, false, false}};
             ta_place reader = {compilation, program->sources[source->source], source->source, source->body};
             if (!ta_describe_callable((ta_emitter){&reader, &body}, source, fn)) return false;
             if (lexical && lexical->implicit_derived) fn->argument_reach = 0; /* It passes them all to super. */
@@ -559,7 +559,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
     program->dispatch = program->function_count;
     ta_function *dispatch = ta_generic_entry(program, program->arity + 3u);
     if (!dispatch) return false;
-    ta_body body = {.function = dispatch, .program = program, .writer = {&program->code, false}};
+    ta_body body = {.function = dispatch, .program = program, .writer = {&program->code, false, false}};
     size_t start = program->code.length;
     /* The search protocol is a tree before the driver's: it depends on the program's patterns
      * (d-dispatch-hook). The two are one function's bytecode. */

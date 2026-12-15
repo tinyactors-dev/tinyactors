@@ -207,7 +207,7 @@ static bool ta_source_request(ta_tinyscript_compilation *c, uint32_t index, ta_t
     uint8_t *frame = ta_allocate(&c->discovery.arena, bytes, 1);
     if (frame == NULL) return false;
     ta_buffer output = {frame, bytes, 0};
-    ta_writer writer = {&output, false};
+    ta_writer writer = {&output, false, false};
     ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_ASYNC_REQUEST, (uint64_t)index + 1});
     ta_cbor_head(&writer, TA_CBOR_TEXT, sizeof "source.read" - 1);
     ta_write(&writer, ta_text("source.read"));

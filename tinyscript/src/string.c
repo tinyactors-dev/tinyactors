@@ -73,8 +73,8 @@ ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
     if (!output || (output->capacity && !output->data) || (text.length && !text.data))
         return TA_TINYSCRIPT_INVALID;
     /* Into the output, then, when it is short, counted: malformed UTF-8 past its end is INVALID too. */
-    ta_buffer result = {output->data, output->capacity, 0}, counted = ta_counting_buffer();
-    ta_writer writer = {&result, false};
+    ta_buffer result = {output->data, output->capacity, 0}, counted = {0};
+    ta_writer writer = {&result, false, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return TA_TINYSCRIPT_INVALID;
@@ -83,12 +83,12 @@ ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
         if (ta_writer_full(&writer)) {
             /* The count goes on from the bytes before this point, which may have half fit. */
             counted.length = counted.capacity = before;
-            writer = (ta_writer){&counted, true};
+            writer = (ta_writer){&counted, true, true};
             ta_write_point(&writer, point);
         }
     }
-    output->length = ta_counting(writer.output) ? ta_counted(&counted) : result.length;
-    return ta_counting(writer.output) ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+    output->length = writer.counting ? ta_counted(&counted) : result.length;
+    return writer.counting ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }
 
 bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point)
@@ -102,7 +102,7 @@ bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point)
 
 bool ta_identifier_string(ta_bytes text, ta_buffer *units)
 {
-    ta_writer writer = {units, false};
+    ta_writer writer = {units, false, false};
     for (size_t pos = 0; pos < text.length;) {
         uint32_t point;
         if (!ta_identifier_point(text, &pos, &point)) return false;
@@ -114,7 +114,7 @@ bool ta_identifier_string(ta_bytes text, ta_buffer *units)
 
 static bool ta_cook_string(ta_bytes text, ta_buffer *units, uint8_t quote)
 {
-    ta_writer out = {units, false};
+    ta_writer out = {units, false, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return false;
@@ -171,7 +171,7 @@ bool ta_template_decode(ta_bytes text, ta_buffer *units)
  * CR and CR LF read as LF. */
 bool ta_template_raw(ta_bytes text, ta_buffer *units)
 {
-    ta_writer out = {units, false};
+    ta_writer out = {units, false, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return false;
@@ -208,7 +208,7 @@ void ta_write_utf8_point(ta_writer *out, uint32_t point)
 bool ta_string_utf8(ta_bytes units, ta_buffer *output)
 {
     if ((units.length & 1u) != 0) return false;
-    ta_writer out = {output, false};
+    ta_writer out = {output, false, false};
     for (size_t pos = 0; pos < units.length;) {
         uint32_t point = ta_next_codepoint(units, &pos);
         if (point >= 0xd800 && point <= 0xdfff) point = 0xfffd;
@@ -282,7 +282,7 @@ static void ta_write_percent_point(ta_writer *output, uint32_t point)
 {
     uint8_t bytes[4];
     ta_buffer encoded = {bytes, sizeof bytes, 0};
-    ta_write_utf8_point(&(ta_writer){&encoded, false}, point);
+    ta_write_utf8_point(&(ta_writer){&encoded, false, false}, point);
     for (size_t i = 0; i < encoded.length; ++i) ta_write_percent_hex(output, bytes[i], 2);
 }
 
@@ -294,7 +294,7 @@ ta_tinyscript_status ta_string_uri(ta_escape_operation operation, ta_bytes input
     bool encode = operation == TA_URI_ENCODE || operation == TA_URI_ENCODE_COMPONENT;
     bool preserve = operation == TA_URI_ENCODE || operation == TA_URI_DECODE;
     size_t copied = 0;
-    ta_writer out = {output, false};
+    ta_writer out = {output, false, false};
     for (size_t cursor = 0; cursor < input.length;) {
         size_t start = cursor;
         uint32_t point;
@@ -348,7 +348,7 @@ static bool ta_legacy_hex(ta_bytes digits, uint32_t *value)
 ta_tinyscript_status ta_string_legacy_escape(ta_escape_operation operation, ta_bytes input, ta_buffer *output)
 {
     size_t copied = 0;
-    ta_writer out = {output, false};
+    ta_writer out = {output, false, false};
     for (size_t cursor = 0; cursor < input.length;) {
         size_t start = cursor;
         uint32_t unit = ta_unit_at(input, cursor);
@@ -393,7 +393,7 @@ ta_tinyscript_status ta_string_regexp_escape(ta_bytes input, ta_buffer *output)
 {
     static const char control[] = "tnvfr";
     size_t copied = 0;
-    ta_writer out = {output, false};
+    ta_writer out = {output, false, false};
     for (size_t cursor = 0; cursor < input.length;) {
         size_t start = cursor;
         uint32_t point = ta_next_codepoint(input, &cursor);

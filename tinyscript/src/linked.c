@@ -1342,7 +1342,7 @@ static __attribute__((noinline, cold)) bool ta_compile_ask(ta_tinyscript_executo
     if (state->session.next_request == UINT64_MAX || !state->host_packet.data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_buffer packet = state->host_packet;
     packet.length = 0;
-    ta_writer writer = {&packet, false};
+    ta_writer writer = {&packet, false, false};
     static const char method[] = "compiler.allow";
     ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, state->session.next_request});
     ta_cbor_head(&writer, TA_CBOR_TEXT, sizeof method - 1);

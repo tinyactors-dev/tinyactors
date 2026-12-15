@@ -1993,7 +1993,7 @@ ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_expor
     uint8_t empty;
     ta_arena frames = {scratch.data ? scratch.data : &empty, scratch.capacity, 0, NULL};
     ta_buffer encoded = *output;
-    ta_writer writer = {&encoded, false};
+    ta_writer writer = {&encoded, false, source.counting};
     ta_data_output_frame *frame = NULL;
     uint8_t *active = NULL;
     for (;;) {
@@ -2098,7 +2098,8 @@ ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_expor
  * or the refusal the count found past where the output ended (UNSUPPORTED for a function, say). */
 static ta_tinyscript_status ta_export_limit(ta_tinyscript_executor *realm, ta_cbor_export source, ta_buffer *output)
 {
-    ta_buffer counted = ta_counting_buffer();
+    ta_buffer counted = {0};
+    source.counting = true;
     ta_tinyscript_status status = ta_export_cbor(realm, source, &counted);
     output->length = status == TA_TINYSCRIPT_OK ? ta_counted(&counted) : 0;
     return status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_LIMIT : status;
@@ -2113,7 +2114,7 @@ static ta_tinyscript_status ta_executor_read_cbor_slot(ta_tinyscript_executor *r
     if (!ta_between_calls(realm) || slot >= realm->session.slot_count || !output || (output->capacity && !output->data) ||
         (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
     ta_buffer packet = {output->data, output->capacity, 0};
-    const ta_cbor_export source = {realm->session.slots[slot], scratch, false};
+    const ta_cbor_export source = {realm->session.slots[slot], scratch, false, false};
     ta_tinyscript_status status = ta_export_cbor(realm, source, &packet);
     if (status == TA_TINYSCRIPT_OK) output->length = packet.length;
     return status == TA_TINYSCRIPT_LIMIT ? ta_export_limit(realm, source, output) : status;
@@ -2260,11 +2261,12 @@ static ta_tinyscript_status ta_global_name(ta_tinyscript_executor *realm, ta_wri
 static ta_tinyscript_status ta_global_value(ta_tinyscript_executor *realm, ta_writer *writer, ta_cbor_export value)
 {
     ta_buffer *encoded = writer->output;
-    /* Into a counting buffer, the value is counted on its own and its count added. */
-    ta_buffer rest = ta_counting(encoded) ? ta_counting_buffer() :
+    /* By a counting writer, the value is counted on its own and its count added. */
+    ta_buffer rest = writer->counting ? (ta_buffer){0} :
         (ta_buffer){encoded->data + encoded->length, encoded->capacity - encoded->length, 0};
+    value.counting = writer->counting;
     ta_tinyscript_status status = ta_export_cbor(realm, value, &rest);
-    if (status == TA_TINYSCRIPT_OK && ta_counting(&rest)) {
+    if (status == TA_TINYSCRIPT_OK && writer->counting) {
         writer->failed = true;
         ta_write_counted(writer, rest.length);
     } else if (status == TA_TINYSCRIPT_OK) encoded->length += rest.length;
@@ -2303,7 +2305,7 @@ static ta_tinyscript_status ta_write_globals_part(ta_tinyscript_executor *realm,
             ta_cbor_head(out->writer, TA_CBOR_UNSIGNED, ta_global_attributes(&pair.key));
         }
         if (status == TA_TINYSCRIPT_OK && !ta_writer_full(out->writer))
-            status = ta_global_value(realm, out->writer, (ta_cbor_export){{.bits = pair.value}, out->scratch, false});
+            status = ta_global_value(realm, out->writer, (ta_cbor_export){{.bits = pair.value}, out->scratch, false, false});
         if (status == TA_TINYSCRIPT_UNSUPPORTED || status == TA_TINYSCRIPT_INVALID) ta_refuse_global(realm, &pair.key, out->refused);
         if (status != TA_TINYSCRIPT_OK) return status;
     }
@@ -2311,7 +2313,7 @@ static ta_tinyscript_status ta_write_globals_part(ta_tinyscript_executor *realm,
 }
 
 /* The map read_globals writes, into encoded from its start. */
-static ta_tinyscript_status ta_write_globals(ta_tinyscript_executor *realm, const ta_globals_read *request, ta_buffer *encoded)
+static ta_tinyscript_status ta_write_globals(ta_tinyscript_executor *realm, const ta_globals_read *request, ta_writer *writer)
 {
     ta_globals_records records = ta_session_globals(realm);
     bool written[TA_GLOBALS_PARTS];
@@ -2320,12 +2322,11 @@ static ta_tinyscript_status ta_write_globals(ta_tinyscript_executor *realm, cons
         written[part] = part <= TA_GLOBALS_LEXICALS || ta_globals_count(&records, (ta_globals_part)part);
         parts += written[part];
     }
-    ta_writer writer = {encoded, false};
-    ta_cbor_head(&writer, TA_CBOR_MAP, parts);
+    ta_cbor_head(writer, TA_CBOR_MAP, parts);
     for (unsigned part = 0; part < TA_GLOBALS_PARTS; ++part) {
         if (!written[part]) continue;
         ta_tinyscript_status status = ta_write_globals_part(realm, &records,
-            &(ta_globals_output){(ta_globals_part)part, &writer, request->scratch, request->refused});
+            &(ta_globals_output){(ta_globals_part)part, writer, request->scratch, request->refused});
         if (status != TA_TINYSCRIPT_OK) return status;
     }
     return TA_TINYSCRIPT_OK;
@@ -2343,12 +2344,12 @@ static ta_tinyscript_status ta_executor_read_globals(ta_tinyscript_executor *rea
      * resident (d-shared-memory). */
     if (realm->hot.has_shared) return TA_TINYSCRIPT_INVALID;
     ta_buffer encoded = {output->data, output->capacity, 0};
-    ta_tinyscript_status status = ta_write_globals(realm, request, &encoded);
+    ta_tinyscript_status status = ta_write_globals(realm, request, &(ta_writer){&encoded, false, false});
     if (status == TA_TINYSCRIPT_OK) output->length = encoded.length;
     if (status != TA_TINYSCRIPT_LIMIT) return status;
     /* Counted again: the size the map needs, 0 when the scratch ran out, or a refusal past the output's end. */
-    ta_buffer counted = ta_counting_buffer();
-    status = ta_write_globals(realm, request, &counted);
+    ta_buffer counted = {0};
+    status = ta_write_globals(realm, request, &(ta_writer){&counted, false, true});
     output->length = status == TA_TINYSCRIPT_OK ? ta_counted(&counted) : 0;
     return status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_LIMIT : status;
 }
@@ -3480,7 +3481,7 @@ static ta_tinyscript_status ta_executor_read_result_cbor(ta_tinyscript_executor 
         settlement.state == TA_TINYSCRIPT_PROMISE_FULFILLED)
         value = settlement.result;
     ta_buffer packet = {output->data, output->capacity, 0};
-    const ta_cbor_export source = {value, scratch, false};
+    const ta_cbor_export source = {value, scratch, false, false};
     ta_tinyscript_status exported = ta_export_cbor(realm, source, &packet);
     if (exported == TA_TINYSCRIPT_OK) output->length = packet.length;
     return exported == TA_TINYSCRIPT_LIMIT ? ta_export_limit(realm, source, output) : exported;

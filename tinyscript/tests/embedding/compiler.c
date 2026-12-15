@@ -358,7 +358,7 @@ static size_t source_reply(file_table table, const ta_wire_frame *frame, ta_buff
     uint64_t count;
     if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count) || count != 1 || !ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &name))
         return 0;
-    ta_writer writer = {output, false};
+    ta_writer writer = {output, false, false};
     for (uint32_t i = 0; i < table.count; ++i) {
         if (!ta_equal(table.files[i].name, name)) continue;
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame->id});

@@ -33,7 +33,9 @@ typedef struct {
  * overflow block from the host allocator there (realm.c); every other arena has none. */
 typedef struct ta_arena_spill ta_arena_spill;
 typedef struct { uint8_t *data; size_t capacity; size_t used; ta_arena_spill *spill; } ta_arena;
-typedef struct { ta_buffer *output; bool failed; } ta_writer;
+/* counting: nothing is written; every write fails, as into a full buffer, and adds its length to
+ * the output's (SIZE_MAX once past it), so a pass a LIMIT stopped runs again to learn the size it needs. */
+typedef struct { ta_buffer *output; bool failed; bool counting; } ta_writer;
 
 enum {
     TA_NUMBER = 0x7c,
@@ -663,17 +665,14 @@ void ta_skip_number(ta_input *input);
 /* A length and that many bytes of UTF-8. */
 ta_bytes ta_read_name(ta_input *input);
 void ta_write(ta_writer *writer, ta_bytes bytes);
-/* A counting buffer: every write into it fails, as into a full buffer, and adds its length to the
- * buffer's (SIZE_MAX once past it), so a pass that writes into one learns how many bytes it writes.
- * A pass a LIMIT stopped runs again over one to say how large an output it needs. */
-extern uint8_t ta_counting_mark[1];
-static inline ta_buffer ta_counting_buffer(void) { return (ta_buffer){ta_counting_mark, 0, 0}; }
-static inline bool ta_counting(const ta_buffer *buffer) { return buffer->data == ta_counting_mark; }
-/* The bytes a counting buffer counted; 0 when past SIZE_MAX. */
+/* bytes at the buffer's end when they fit, and the length moved past them either way, so a short
+ * buffer's length says the size it needs; whether they fit. */
+bool ta_buffer_put(ta_buffer *output, ta_bytes bytes);
+/* The bytes a counting writer counted into buffer; 0 when past SIZE_MAX. */
 static inline size_t ta_counted(const ta_buffer *buffer) { return buffer->length == SIZE_MAX ? 0 : buffer->length; }
-/* Whether a writer ran out of room: a counting buffer's never does. */
-static inline bool ta_writer_full(const ta_writer *writer) { return writer->failed && !ta_counting(writer->output); }
-/* n bytes counted as written, by a writer that already failed (into a counting buffer, its count). */
+/* Whether a writer ran out of room: a counting one never does. */
+static inline bool ta_writer_full(const ta_writer *writer) { return writer->failed && !writer->counting; }
+/* n bytes counted as written, by a writer that already failed (a counting one adds them to its count). */
 static inline void ta_write_counted(ta_writer *writer, size_t n)
 {
     if (writer->failed) ta_write(writer, (ta_bytes){NULL, n});

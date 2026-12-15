@@ -116,10 +116,7 @@ typedef struct {
 
 static void ta_put(ta_offload *offload, ta_bytes bytes)
 {
-    ta_buffer *output = offload->output;
-    if (output->length <= output->capacity && bytes.length <= output->capacity - output->length && bytes.length)
-        ta_copy(output->data + output->length, bytes.data, bytes.length);
-    output->length += bytes.length;
+    (void)ta_buffer_put(offload->output, bytes);
 }
 
 static void ta_put_word(ta_offload *offload, uint64_t word, unsigned bytes)

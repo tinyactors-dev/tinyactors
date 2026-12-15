@@ -284,7 +284,7 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
             }
             ta_widen_parameters(compilation, program, function);
             ta_place reader = {compilation, program->sources[function->source], function->source, function->body};
-            ta_body body = {.function = function, .owner = entry->index, .program = program, .library = program->builtins, .writer = {&program->code, false}};
+            ta_body body = {.function = function, .owner = entry->index, .program = program, .library = program->builtins, .writer = {&program->code, false, false}};
             size_t start = program->code.length;
             if (function->generator && function->result_type == TA_VOID) {
                 /* A host generator's return at a yield completes with the value a RETURN resume sends, of any type. */
@@ -445,7 +445,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
 {
     if (!p->start_function) return true;
     ta_function *fn = &p->functions[ta_module_steps(p) - 1];
-    ta_body body = {.function = fn, .owner = ta_module_steps(p) - 1, .program = p, .library = p->builtins, .writer = {&p->code, false}};
+    ta_body body = {.function = fn, .owner = ta_module_steps(p) - 1, .program = p, .library = p->builtins, .writer = {&p->code, false, false}};
     size_t start = p->code.length;
     if (!ta_bc_series_open(&body, &compilation->arena)) return false;
     if (p->module_body) {
@@ -520,7 +520,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
         fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
         (void)ta_bc_series_close(&body);
         fn = &p->functions[p->start_function - 1];
-        body = (ta_body){.function = fn, .owner = p->start_function - 1, .program = p, .library = p->builtins, .writer = {&p->code, body.writer.failed}};
+        body = (ta_body){.function = fn, .owner = p->start_function - 1, .program = p, .library = p->builtins, .writer = {&p->code, body.writer.failed, false}};
         start = p->code.length;
         /* The start calls the body, runs the jobs, then settles on the body's promise (d-tla-settle). */
         p->exception_tag = true;
@@ -680,7 +680,7 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
     uint32_t index = count;
     for (const ta_position_site *site = program->positions; site != NULL; site = site->previous) sites[--index] = site;
     ta_buffer entry_buffer = {entry_bytes, (size_t)count * 25, 0};
-    ta_writer entries = {&entry_buffer, false};
+    ta_writer entries = {&entry_buffer, false, false};
     ta_line_starts *lines = ta_allocate(program->scratch, compilation->source_count * sizeof *lines, _Alignof(ta_line_starts));
     if (lines == NULL) return false;
     for (uint32_t source = 0; source < compilation->source_count; ++source) lines[source] = (ta_line_starts){0};
@@ -729,7 +729,7 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
         }
     }
     ta_buffer section_buffer = {section_bytes, names + 5 + (size_t)count * 25, 0};
-    ta_writer section = {&section_buffer, false};
+    ta_writer section = {&section_buffer, false, false};
     ta_write_unsigned(&section, compilation->source_count);
     for (uint32_t source = 0; source < compilation->source_count; ++source) {
         ta_write_unsigned(&section, (uint32_t)compilation->sources[source].name.length);
@@ -762,7 +762,7 @@ static bool ta_collect_bc_positions(const ta_compilation *compilation, ta_progra
         if (site->owner < program->function_count && program->functions[site->owner].bc_code.length != 0)
             sites[--index] = site;
     ta_buffer entry_buffer = {entry_bytes, (size_t)count * 25, 0};
-    ta_writer entries = {&entry_buffer, false};
+    ta_writer entries = {&entry_buffer, false, false};
     ta_line_starts *lines = ta_allocate(program->scratch, compilation->source_count * sizeof *lines, _Alignof(ta_line_starts));
     if (lines == NULL) return false;
     for (uint32_t source = 0; source < compilation->source_count; ++source) lines[source] = (ta_line_starts){0};
@@ -800,7 +800,7 @@ static bool ta_collect_bc_positions(const ta_compilation *compilation, ta_progra
     }
     if (entries.failed || entry_count == 0) return !entries.failed;
     ta_buffer section_buffer = {section_bytes, names + 5 + entry_buffer.length, 0};
-    ta_writer section = {&section_buffer, false};
+    ta_writer section = {&section_buffer, false, false};
     ta_write_unsigned(&section, compilation->source_count);
     for (uint32_t source = 0; source < compilation->source_count; ++source) {
         ta_write_unsigned(&section, (uint32_t)compilation->sources[source].name.length);

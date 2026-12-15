@@ -278,7 +278,7 @@ static const char *const ta_ir_type_names[256] = {
       </xsl:for-each>
     </xsl:if>
     <xsl:value-of select="'    function->result_type = ' || ir:type(@result) || ';&#xA;'"/>
-    <xsl:value-of select="'    ta_body body = {.function = function, .program = program, .writer = {&amp;program->code, false}};&#xA;    size_t start = program->code.length;&#xA;    bool emitted = ta_driver_' || $name || '_body(&amp;body' || $passed || ');&#xA;'"/>
+    <xsl:value-of select="'    ta_body body = {.function = function, .program = program, .writer = {&amp;program->code, false, false}};&#xA;    size_t start = program->code.length;&#xA;    bool emitted = ta_driver_' || $name || '_body(&amp;body' || $passed || ');&#xA;'"/>
     <xsl:text>    ta_write_byte(&amp;body.writer, TA_OP_END);
     function->code = (ta_bytes){program->code.data + start, program->code.length - start};
     return emitted &amp;&amp; !body.writer.failed;

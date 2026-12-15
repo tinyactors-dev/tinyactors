@@ -219,7 +219,7 @@
     <solution>Give ta_writer a counting flag, or make every ta_writer count past capacity as ta_put does, with data never written beyond it. The offload and the CBOR writer then use ta_writer, and ta_counting_mark goes.</solution>
     <done>The library has no writable global, and one sink says how a short buffer reports the size it needs.</done>
     <measure at-most="0" baseline="5">grep -c 'ta_counting_mark' src/*.c src/*.h | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="ca693fe7d559" value="0" met="true"/></item>
 
   <item id="w-shadow-c-misnamed" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>shadow.c is the WebAssembly back end's stack of roots, not copy-on-write and not ShadowRealm</title>

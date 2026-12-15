@@ -117,7 +117,7 @@ bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, co
     output->length = 0;
     bool notification = request->kind == TA_WIRE_NOTIFICATION;
     if (request->argument_count > 1 || (request->id == 0) != notification) return false;
-    ta_writer writer = {output, false};
+    ta_writer writer = {output, false, false};
     ta_wire_prefix(&writer, &(ta_wire_head){.fields = notification ? 3 : 4, .kind = request->kind, .id = request->id});
     ta_cbor_head(&writer, TA_CBOR_TEXT, request->method.length);
     ta_write(&writer, request->method);

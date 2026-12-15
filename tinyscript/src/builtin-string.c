@@ -15,7 +15,7 @@ bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
     builder->before = arena->used;
     builder->room = arena->capacity - arena->used;
     builder->storage = (ta_buffer){arena->data + arena->used, builder->room, 0};
-    builder->writer = (ta_writer){&builder->storage, false};
+    builder->writer = (ta_writer){&builder->storage, false, false};
     return true;
 }
 

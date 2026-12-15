@@ -81,7 +81,7 @@ ta_tinyscript_status reply(ta_tinyscript_session *invocation, ta_wire_reply resp
     if (response.value.kind == TA_WIRE_NULL) return TA_TINYSCRIPT_OK;
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false};
+    ta_writer writer = {&output, false, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, response.id});
     ta_wire_value_write(&writer, &response.value, NULL);
     if (writer.failed) return TA_TINYSCRIPT_INVALID;

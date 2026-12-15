@@ -1796,13 +1796,13 @@ ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *modul
 {
     if (module == NULL || output == NULL || output->data == NULL) return TA_TINYSCRIPT_INVALID;
     output->length = 0;
-    ta_writer writer = {output, false};
+    ta_writer writer = {output, false, false};
     for (uint32_t index = 0; index < module->function_count; ++index)
         ta_disassemble_function(&writer, &module->functions[index], index);
     if (!writer.failed) return TA_TINYSCRIPT_OK;
     /* Short: the listing counted, its length the capacity it needs. */
-    ta_buffer counted = ta_counting_buffer();
-    writer = (ta_writer){&counted, false};
+    ta_buffer counted = {0};
+    writer = (ta_writer){&counted, false, true};
     for (uint32_t index = 0; index < module->function_count; ++index)
         ta_disassemble_function(&writer, &module->functions[index], index);
     output->length = ta_counted(&counted);

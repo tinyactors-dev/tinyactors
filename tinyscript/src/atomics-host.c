@@ -18,7 +18,7 @@ bool ta_atomics_ask_host(ta_tinyscript_executor *state, const ta_atomics_request
     ta_bytes method = ta_text(ta_atomics_methods[request->method]);
     ta_buffer packet = state->host_packet;
     packet.length = 0;
-    ta_writer writer = {&packet, false};
+    ta_writer writer = {&packet, false, false};
     ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, id});
     ta_cbor_head(&writer, TA_CBOR_TEXT, method.length);
     ta_write(&writer, method);
@@ -30,7 +30,7 @@ bool ta_atomics_ask_host(ta_tinyscript_executor *state, const ta_atomics_request
     for (uint32_t i = 0; i <= request->count; ++i) {
         if (i == request->count && !queued) break;
         ta_binary64 value = i < request->count ? request->values[i] : ta_pack_value(TA_NUMBER, (double)async);
-        ta_tinyscript_status status = ta_export_cbor(state, (ta_cbor_export){value, state->host_scratch, true}, &packet);
+        ta_tinyscript_status status = ta_export_cbor(state, (ta_cbor_export){value, state->host_scratch, true, false}, &packet);
         if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
     }
     if (queued && !ta_pending_add(state, async, request->settle)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

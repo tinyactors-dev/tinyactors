@@ -1875,7 +1875,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         return false;
     }
     ta_buffer buffer = {payload, max_bytes, 0};
-    ta_writer writer = {&buffer, false};
+    ta_writer writer = {&buffer, false, false};
     ta_write_unsigned(&writer, root_count);
     ta_write_unsigned(&writer, emitter.constant_count);
     ta_write_unsigned(&writer, emitter.op_count);

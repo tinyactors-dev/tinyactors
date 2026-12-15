@@ -77,7 +77,7 @@ static ta_tinyscript_status reply(intl_host *session, const host_reply *answer)
 {
     uint8_t bytes[256];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false};
+    ta_writer writer = {&output, false, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, answer->kind, answer->id});
     ta_write(&writer, answer->value);
     if (writer.failed) return TA_TINYSCRIPT_INVALID;

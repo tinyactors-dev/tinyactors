@@ -706,7 +706,7 @@ static __attribute__((noinline)) bool ta_value_text(ta_tinyscript_executor *stat
     uint32_t cursor = state->replay ? state->replay->cursor : 0;
 again:;
     if (state->replay) state->replay->cursor = cursor;
-    ta_writer writer = {storage, false};
+    ta_writer writer = {storage, false, false};
     ta_join_frame *frame = NULL;
     value = original;
     for (;;) {

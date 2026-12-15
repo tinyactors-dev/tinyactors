@@ -1012,7 +1012,7 @@ static int write_result(result_writer *writer, ta_bytes cbor)
 /* The CBOR of a primitive ta_tinyscript_read_result or read_settled gives, for write_result. */
 static int value_cbor(ta_tinyscript_value value, ta_buffer *cbor)
 {
-    ta_writer writer = {cbor, false};
+    ta_writer writer = {cbor, false, false};
     switch ((uint32_t)value.kind) {
         case TA_TINYSCRIPT_STRING_VALUE: {
             size_t units = value.bytes.length / 2;
@@ -1233,7 +1233,7 @@ static int json_cbor(ta_json_reader *reader, ta_json_token token, ta_writer *out
             /* The members into a buffer of their own, counted, then the head and the members. */
             int object = token.kind == TA_JSON_OBJECT;
             ta_buffer members = {malloc(reader->source.length + 16), reader->source.length + 16, 0};
-            ta_writer inner = {&members, false};
+            ta_writer inner = {&members, false, false};
             uint64_t count = 0;
             int good = members.data != NULL;
             ta_json_token next = ta_json_next(reader);
@@ -1269,7 +1269,7 @@ static int json_file_cbor(const char *path, ta_writer *writer)
     for (size_t i = 0; good && i < json.length;) {
         uint32_t point;
         if (!ta_source_point((ta_bytes){json.data, json.length}, &i, &point)) { good = 0; break; }
-        ta_writer unit_writer = {&units, false};
+        ta_writer unit_writer = {&units, false, false};
         if (point >= 0x10000) {
             uint8_t pair[4] = {(uint8_t)(0xd800 + ((point - 0x10000) >> 10)), (uint8_t)((0xd800 + ((point - 0x10000) >> 10)) >> 8),
                                (uint8_t)(0xdc00 + ((point - 0x10000) & 0x3ff)), (uint8_t)((0xdc00 + ((point - 0x10000) & 0x3ff)) >> 8)};
@@ -1329,7 +1329,7 @@ static int json_part_file_cbor(const path_parts *parts, ta_writer *writer)
  * file is found; null when none is, or without --locale-data. */
 static int locale_data(ta_bytes tag, ta_buffer *output)
 {
-    ta_writer writer = {output, false};
+    ta_writer writer = {output, false, false};
     size_t length = tag.length;
     while (locale_directory && length) {
         const ta_bytes parts[] = {text(locale_directory), text("/"), {tag.data, length}, text(".json")};
@@ -1346,7 +1346,7 @@ static int locale_data(ta_bytes tag, ta_buffer *output)
  * (tools/intl-calendar-data.mjs); null when there is none, or without --locale-data. */
 static int calendar_data(ta_bytes name, ta_buffer *output)
 {
-    ta_writer writer = {output, false};
+    ta_writer writer = {output, false, false};
     bool plain = name.length > 0;
     for (size_t i = 0; i < name.length; ++i) plain &= (name.data[i] >= 'a' && name.data[i] <= 'z') || name.data[i] == '-';
     if (locale_directory && plain) {
@@ -1401,7 +1401,7 @@ static bool time_zone_path(char *path, size_t start)
  * the default zone, for a name with no file, or without --time-zone-data. */
 static int time_zone_data(ta_bytes name, ta_buffer *output)
 {
-    ta_writer writer = {output, false};
+    ta_writer writer = {output, false, false};
     int dots = 0;
     for (size_t i = 0; i + 1 < name.length; ++i) dots |= name.data[i] == '.' && name.data[i + 1] == '.';
     if (time_zone_directory && name.length && !dots) {
@@ -1437,7 +1437,7 @@ typedef struct { ta_bytes method, arguments; uint64_t count; } host_reply_reques
 
 static int host_reply_data(const host_reply_request *request, ta_buffer *output)
 {
-    ta_writer writer = {output, false};
+    ta_writer writer = {output, false, false};
     ta_bytes arguments = request->arguments, name = {0};
     if (request->count >= 1 && ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &name) && host_reply_part(request->method) &&
         host_reply_part(name)) {
@@ -1500,7 +1500,7 @@ static int next_event(ta_tinyscript_session *invocation)
     timer_remove(next);
     uint8_t bytes[TA_WIRE_REPLY_BYTES + 16];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false};
+    ta_writer writer = {&output, false, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
     ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_UNDEFINED}, 1});
     return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK ? 1 : -1;
@@ -1542,7 +1542,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         ta_tinyscript_status collected = ta_tinyscript_collect(invocation, &collection);
         uint8_t bytes[TA_WIRE_REPLY_BYTES];
         ta_buffer output = {bytes, sizeof bytes, 0};
-        ta_writer writer = {&output, false};
+        ta_writer writer = {&output, false, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
         ta_wire_value_write(&writer, &(ta_wire_value){.kind = TA_WIRE_NULL}, NULL);
         return collected == TA_TINYSCRIPT_OK && !writer.failed &&
@@ -1568,7 +1568,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         if (zone && arguments.length && arguments.data[0] == TA_CBOR_NULL) arguments.length = 0;
         else if (!ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &tag)) return 0;
         ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
-        ta_writer writer = {&reply, false};
+        ta_writer writer = {&reply, false, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
         int good = reply.data && !writer.failed && (zone ? time_zone_data(tag, &reply) : calendar ? calendar_data(tag, &reply) : locale_data(tag, &reply)) &&
             ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
@@ -1578,7 +1578,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
     if (host_replies_directory && !ta_equal(frame.method, text("console.write")) && !ta_equal(frame.method, text("clock.now")) &&
         !ta_equal(frame.method, text("random.next"))) {
         ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
-        ta_writer writer = {&reply, false};
+        ta_writer writer = {&reply, false, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
         int good = reply.data && !writer.failed && host_reply_data(&(host_reply_request){frame.method, arguments, count}, &reply) &&
             ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
@@ -1591,7 +1591,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
     }
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    ta_writer writer = {&output, false};
+    ta_writer writer = {&output, false, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
     ta_wire_value_write(&writer, &value, NULL);
     return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;

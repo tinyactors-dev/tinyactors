@@ -212,16 +212,13 @@ bool ta_equal_units(ta_bytes left, ta_bytes right)
     return true;
 }
 
-uint8_t ta_counting_mark[1];
-
 void ta_write(ta_writer *writer, ta_bytes bytes)
 {
     ta_buffer *output = writer->output;
     if (writer->failed || bytes.length > output->capacity - output->length) {
         writer->failed = true;
-        /* A counting buffer counts what does not fit, and its capacity follows, so no writer copies
-         * into it. */
-        if (output->data == ta_counting_mark) {
+        /* The count's capacity follows it, so nothing copies into its buffer. */
+        if (writer->counting) {
             output->length = bytes.length > SIZE_MAX - output->length ? SIZE_MAX : output->length + bytes.length;
             output->capacity = output->length;
         }
@@ -229,6 +226,14 @@ void ta_write(ta_writer *writer, ta_bytes bytes)
     }
     ta_copy(writer->output->data + writer->output->length, bytes.data, bytes.length);
     writer->output->length += bytes.length;
+}
+
+bool ta_buffer_put(ta_buffer *output, ta_bytes bytes)
+{
+    bool fits = output->length <= output->capacity && bytes.length <= output->capacity - output->length;
+    if (fits && bytes.length) ta_copy(output->data + output->length, bytes.data, bytes.length);
+    output->length += bytes.length;
+    return fits;
 }
 
 void ta_write_byte(ta_writer *writer, uint8_t value)

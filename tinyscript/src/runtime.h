@@ -1113,7 +1113,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
 /* A value to write as CBOR, and the scratch its frames take. */
 /* shared: a SharedArrayBuffer may be written, as the host protocol's shared tag (a request's
  * arguments); the slot and result readers leave it false, so they refuse one (d-shared-memory). */
-typedef struct { ta_binary64 value; ta_buffer scratch; bool shared; } ta_cbor_export;
+typedef struct { ta_binary64 value; ta_buffer scratch; bool shared; bool counting; /* ta_writer's */ } ta_cbor_export;
 /* compiler.allow's state on the executor (compile_vet): none; asked, its request parked; allowed
  * once; allowed and cached for the session (linked.c). */
 enum { TA_VET_NONE, TA_VET_ASKED, TA_VET_ONCE, TA_VET_CACHE };

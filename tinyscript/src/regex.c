@@ -237,7 +237,7 @@ bool ta_compile_regex(ta_regex_request request, ta_buffer *data, ta_regex_table 
     ta_classify_atoms(&automaton, request.ignore_case, &alphabet);
     uint64_t initial = ta_regex_closure(&automaton, automaton.start);
     ta_deterministic deterministic = {{initial}, 1};
-    ta_writer writer = {data, false};
+    ta_writer writer = {data, false, false};
     size_t start = data->length;
     ta_write(&writer, (ta_bytes){alphabet.bytes, sizeof alphabet.bytes});
     size_t rows = data->length;
