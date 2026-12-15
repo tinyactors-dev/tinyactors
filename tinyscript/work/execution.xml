@@ -143,8 +143,8 @@
       <ref path="src/interpreter.c" lines="4061-4089">TA_BC_SCALAR through the value stack and ta_step</ref>
       <ref path="src/interpreter.c" lines="3392-3422">an intrinsic's registers copied to the value stack</ref>
       <ref path="src/interpreter.c" lines="4309-4314">the returned value written by decoding the previous instruction</ref>
-      <ref path="src/interpreter.c" lines="6160-6176">the UNREACHABLE resume hook, and the stale comment at 6304</ref>
-      <ref path="src/interpreter.c" lines="6217-6223">a function without register code is refused</ref>
+      <ref path="src/interpreter.c" lines="6136-6152">the UNREACHABLE resume hook, and the stale comment at 6304</ref>
+      <ref path="src/interpreter.c" lines="6193-6199">a function without register code is refused</ref>
     </evidence>
     <solution>Give intrinsics a register calling convention: a pointer to the operands and a destination. Make the scalar operators register cases. Give a frame a kind (bytecode, driver, bridge) so a driver resumes by its kind, not by an instruction. Then delete ta_step and the instruction arrays of the driver and the bridge.</solution>
     <done>interpreter.c has no ta_step, and no frame is resumed by finding an UNREACHABLE instruction.</done>
