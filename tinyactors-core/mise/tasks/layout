@@ -4,6 +4,7 @@
 #USAGE flag "--types" help="The region's types: each one's size and padding"
 #USAGE flag "--members" help="The region's types with their members (implies --types)"
 #USAGE flag "--json" help="Print what build/debuginfo/layout.json holds instead of the text, for other programs"
+#USAGE flag "--costs <path>" help="Also write the memory calculator's data there (website/examples/memory-calculator/costs.json)"
 # vim:ft=ruby
 
 # It builds the layers with the release flags and debug information
@@ -48,6 +49,7 @@ all = flag.('all')
 members = flag.('members')
 types = members || flag.('types')
 json = flag.('json')
+option_costs = ENV['usage_costs'] || ((index = ARGV.index('--costs')) && ARGV[index + 1])
 out = json ? StringIO.new : $stdout
 
 layers = %w[base trace core system host]
@@ -246,17 +248,27 @@ else
   problems.each { |problem| warn "  #{problem}" }
 end
 
-# ---- the "ecmascript" datamodel: what a session costs quickjs ------------------------------
+# ---- a chart's actors, in whole bytes ------------------------------------------------------
 #
-# quickjs-ng as the bindings build it (the 'bindings' build: no NDEBUG, so
-# a string keeps its ENABLE_DUMPS link). Its allocator serves a block of up
-# to JS_ARENA_MAX_SMALL_SIZE from 4 KiB arenas of one size class each
-# (js_arena_malloc in third_party/quickjs-ng/quickjs.c), and the datamodel's
-# allocator puts its header before every arena (ecmascript_alloc_malloc in
-# src/datamodel_ecmascript/datamodel_ecmascript.c). From the types and those
-# rules, what each block a session makes costs, and what the memory
-# program's counter chart costs: started, after an event, and a message's
-# data. ta-layout-quickjs runs the chart and checks the sums.
+# What a population of the memory program's chart takes, part by part, in
+# whole bytes: memory comes in records, slots and pages, and on quickjs in
+# blocks and arenas, so a cost is a count of them, never a share of one.
+#
+# In the core: the pools maxActors sizes (carve() in src/system/system.c):
+# the records, links and generations, the two indexes (a power of two of
+# 4-byte slots, at least 2 and 1.25 times maxActors), and the slab's pages
+# of instances and strings, each with a page record (src/base/slab.c).
+# ta-layout's region of the chart at two populations checks the sum.
+#
+# On quickjs-ng as the bindings build it (the 'bindings' build: no NDEBUG,
+# so a string keeps its ENABLE_DUMPS link): its allocator serves a block of
+# up to JS_ARENA_MAX_SMALL_SIZE from 4 KiB arenas of one size class each
+# (js_arena_malloc in third_party/quickjs-ng/quickjs.c), and the
+# datamodel's allocator puts its header before every arena
+# (ecmascript_alloc_malloc in src/datamodel_ecmascript/datamodel_ecmascript.c).
+# The blocks a session makes follow from ecmascript_create and
+# ecmascript_bind_event. ta-layout-quickjs runs the chart and checks the
+# sums, to within the arenas the warm sessions left part full.
 Core.build_layers('bindings', (layers + %w[image compile] + Core::ECMASCRIPT).uniq)
 Core.build_program('bindings', Core::TOOLS.find { |tool| tool.name == 'ta-layout-quickjs' })
 quickjs = Dwarf.read(Core::ECMASCRIPT.map { |layer| Core.archive_path('bindings', layer) })
@@ -271,15 +283,6 @@ malloc_header = qsize.('ecmascript_header')
 # arena_get_size_index's classes: by 8 to 128, by 16 to 256, by 32 to 512
 classes = (16..128).step(8).to_a + (144..256).step(16).to_a + (288..512).step(32).to_a
 abort "layout: quickjs's largest arena block is #{arena_largest} B, its classes end at #{classes.last} B" if classes.last != arena_largest
-# What a block of `bytes` costs: its class's share of an arena, or a block of its own.
-block_cost = lambda do |bytes|
-  with_header = (bytes + arena_align - 1) / arena_align * arena_align + block_header
-  return (bytes + block_header + malloc_header).to_f if with_header > arena_largest
-
-  block = classes.find { |c| c >= with_header }
-  blocks = (arena_bytes - arena_header) / block
-  (arena_header + blocks * block + malloc_header).to_f / blocks
-end
 object = qsize.('JSObject')
 property = qsize.('JSProperty')
 string_header = qsize.('JSString')
@@ -291,7 +294,7 @@ slots = lambda do |count|
   capacity
 end
 string = ->(characters) { string_header + characters + 1 } # 8-bit text and its NUL (js_alloc_string)
-plain = ->(properties) { block_cost.(object) + block_cost.(property * slots.(properties)) }
+plain = ->(name, properties) { [[name, object], ["#{name}'s properties", property * slots.(properties)]] }
 
 # The memory program's chart (tinyactors-napi/examples/memory/main.mjs,
 # CHART) and its data, {"text": "hello"}, on a host named "memory".
@@ -307,94 +310,172 @@ File.write(counter, <<~SCXML)
 SCXML
 base = 'tinyactors://memory/'.length
 data_count = 1
-data = plain.(1) + block_cost.(string.('hello'.length))
+data = plain.('the data', 1) + [['"hello"', string.(5)]]
 # A started session (ecmascript_create): its global object, with
 # _sessionid, _name, _ioprocessors and each <data>; _ioprocessors, with the
 # SCXML processor's type and its alias "scxml"; that processor's object,
-# with its location; and three strings.
+# with its location; and the strings of its session id (the serial's
+# digits), its name and its location.
 started = lambda do |digits|
-  [['global object', plain.(3 + data_count)], ['_ioprocessors', plain.(2)], ['the SCXML processor', plain.(1)],
-   ['_sessionid', block_cost.(string.(digits))], ['_name', block_cost.(string.('counter'.length))],
-   ['its location', block_cost.(string.(base + '#_scxml_'.length + digits))]]
+  plain.('the global object', 3 + data_count) + plain.('_ioprocessors', 2) + plain.('the SCXML processor', 1) +
+    [['_sessionid', string.(digits)], ['_name', string.('counter'.length)],
+     ['its location', string.(base + '#_scxml_'.length + digits)]]
 end
-# An event (ecmascript_bind_event): _event, with name, type, sendid,
-# origin, origintype, invokeid and data; its name and type strings; the
-# global's one more property; and the data the event brought.
-event = [['_event', plain.(7)], ['its name', block_cost.(string.('message'.length))],
-         ['its type', block_cost.(string.('external'.length))],
-         ['_event on the global', block_cost.(property * slots.(4 + data_count)) - block_cost.(property * slots.(3 + data_count))],
-         ['its data', data]]
-record = qsize.('ecmascript_instance') # a session's record; the list of them holds a pointer to it
-payload_row = qsize.('JSValue') + 2 * 4 # ecmascript_payload's value and two counts (table_bytes)
+# After an event (ecmascript_bind_event): the global object has one more
+# property, _event, an object with name, type, sendid, origin, origintype,
+# invokeid and data; its name and type strings; and the data it brought.
+handled = lambda do |digits|
+  started.(digits).map do |part, bytes|
+    part == "the global object's properties" ? [part, property * slots.(4 + data_count)] : [part, bytes]
+  end + plain.('_event', 7) + [['its name', string.('message'.length)], ['its type', string.('external'.length)]] + data
+end
+
+# A block of `bytes`: its class, how many share an arena and the arena's
+# bytes; nil for a block of its own.
+arena_of = lambda do |bytes|
+  with_header = (bytes + arena_align - 1) / arena_align * arena_align + block_header
+  return nil if with_header > arena_largest
+
+  block = classes.find { |c| c >= with_header }
+  count = (arena_bytes - arena_header) / block
+  { 'block' => block, 'perArena' => count, 'arena' => arena_header + count * block + malloc_header }
+end
+# The bytes quickjs holds for `count` sessions with serials 1..count, each
+# making the blocks `blocks` gives for its serial's digits: each class's
+# blocks in whole arenas.
+quickjs_bytes = lambda do |count, blocks|
+  by_size = Hash.new(0)
+  (1..count.to_s.length).each do |digits|
+    first = 10**(digits - 1)
+    last = [10**digits - 1, count].min
+    blocks.(digits).each { |_, bytes| by_size[bytes] += last - first + 1 } if first <= count
+  end
+  by_class = Hash.new(0)
+  alone = 0
+  by_size.each do |bytes, n|
+    arena = arena_of.(bytes)
+    arena ? by_class[arena] += n : alone += n * (bytes + block_header + malloc_header)
+  end
+  by_class.sum { |arena, n| (n + arena['perArena'] - 1) / arena['perArena'] * arena['arena'] } + alone
+end
 
 measured_count = 1 << 16
 output, status = Open3.capture2(Core.program_path('bindings', 'ta-layout-quickjs').to_s, counter.to_s, measured_count.to_s)
 abort 'layout: ta-layout-quickjs failed' unless status.success?
 run = output.lines.to_h { |line| name, *values = line.split; [name, values.map { |v| Integer(v) }] }
 first, last = run.fetch('serials')
-expected_started = (first..last).sum { |serial| started.(serial.to_s.length).sum { |_, b| b } } / (last - first + 1)
-per = ->(name) { (run.fetch(name)[0] + malloc_header * run.fetch(name)[1]).to_f / measured_count }
-quickjs_checks = { 'started' => [expected_started, per.('started')], 'event' => [event.sum { |_, b| b }, per.('event')],
-                   'payload' => [data, per.('payload')] }
-quickjs_wrong = quickjs_checks.reject { |_, (want, got)| (want - got).abs < 1 }
+held = ->(name) { run.fetch(name)[0] + malloc_header * run.fetch(name)[1] }
+# The run's sessions have serials first..last, after the warm ones: what
+# they make, as the difference of two populations.
+span = ->(blocks) { quickjs_bytes.(last, blocks) - quickjs_bytes.(first - 1, blocks) }
+slack = classes.size * (arena_bytes + malloc_header) # an arena of each class the warm sessions may have left part full
+quickjs_checks = {
+  'started' => [span.(started), held.('started')],
+  'an event each' => [quickjs_bytes.(last, handled) - quickjs_bytes.(last, started) -
+                      (quickjs_bytes.(first - 1, handled) - quickjs_bytes.(first - 1, started)), held.('event')],
+  'a payload each' => [quickjs_bytes.(measured_count, ->(_) { data }), held.('payload')]
+}
+quickjs_wrong = quickjs_checks.reject { |_, (want, got)| (want - got).abs <= slack }
 
-million = started.(7) # serials of seven digits, as at a million actors
-# The chart in the core: its record, its instance in a slab slot (a class
-# of 16 or 24 B times a power of two, whole slots to a page, and the page's
-# record: class_size in src/base/slab.c), and its share of the strings.
+# The chart in the core: the pools maxActors sizes. The instance takes a
+# slab slot (a class of 16 or 24 B times a power of two, whole slots to a
+# page: class_size in src/base/slab.c); strings take the config's
+# TA_STRING_BYTES_BASE and TA_STRING_BYTES_PER_ACTOR.
 instance = run.fetch('instance')[0]
 slab_slot = (0..).lazy.map { |c| c.odd? ? 24 << (c >> 1) : 16 << (c >> 1) }.find { |c| c >= instance }
 page_record = size.('ta_slab_page')
-in_core = [['record', total.('actor')],
-           ['instance', (page + page_record).to_f / (page / slab_slot)],
-           ['strings', strings * (page + page_record).to_f / page]]
+string_base = dwarf.macro('TA_STRING_BYTES_BASE')
+power_of_two = ->(least) { n = 16; n <<= 1 while n < least; n }
+core_parts = lambda do |actors|
+  instances = (actors + page / slab_slot - 1) / (page / slab_slot)
+  strings_pages = (string_base + strings * actors + page - 1) / page
+  [['records', slot.('ta_actor') * actors], ['links', size.('ta_actor_links') * actors], ['generations', actors],
+   ['session index', 4 * power_of_two.(2 * actors)], ['name index', 4 * power_of_two.(actors + actors / 4)],
+   ['instance pages', instances * (page + page_record)], ['string pages', strings_pages * (page + page_record)]]
+end
+core_bytes = ->(actors) { core_parts.(actors).sum { |_, b| b } }
+region_of = lambda do |actors|
+  text, ok = Open3.capture2(program, counter.to_s, "maxActors=#{actors}")
+  abort "layout: ta-layout #{counter} failed" unless ok.success?
+  Integer(text[/\Aregion (\d+)$/, 1])
+end
+core_check = [core_bytes.(1_000_000) - core_bytes.(1000), region_of.(1_000_000) - region_of.(1000)]
+core_wrong = (core_check[0] - core_check[1]).abs > 64 # alignment between the pools
+
+million = 1_000_000
+grouped = ->(bytes) { bytes.to_s.reverse.scan(/\d{1,3}/).join(',').reverse }
+blocks_table = lambda do |list|
+  list.each do |part, bytes|
+    arena = arena_of.(bytes)
+    where = arena ? "a block of #{arena['block']} B, #{arena['perArena']} to an arena of #{arena['arena']} B" : 'a block of its own'
+    out.puts format('    %-34<part>s %4<bytes>d B  %<where>s', part: part, bytes: bytes, where: where)
+  end
+end
+
 out.puts
-out.puts "The memory program's chart in the core: #{format('%.1f', in_core.sum { |_, b| b })} B an actor, " \
-         "#{actor_most - total.('actor')} B more at most with the indexes rounded up"
-out.puts format('    %-22<part>s %7<bytes>d B', part: 'record', bytes: total.('actor'))
-out.puts format('    %-22<part>s %7.1<bytes>f B  its instance, %<instance>d B, in a %<slot>d B slot, %<per>d to a page',
-                part: 'instance', bytes: in_core[1][1], instance: instance, slot: slab_slot, per: page / slab_slot)
-out.puts format('    %-22<part>s %7.1<bytes>f B  the default config reserves %<strings>d B of strings an actor',
-                part: 'strings', bytes: in_core[2][1], strings: strings)
+out.puts "The memory program's chart, in the core, for N actors (maxActors = N):"
+out.puts format('    %-34<part>s %4<bytes>d B  each', part: 'record', bytes: slot.('ta_actor'))
+out.puts format('    %-34<part>s %4<bytes>d B  each', part: 'links', bytes: size.('ta_actor_links'))
+out.puts format('    %-34<part>s %4<bytes>d B  each', part: 'generation', bytes: 1)
+out.puts '    session index                         4 B  a slot, a power of two of them, at least 2 N'
+out.puts '    name index                            4 B  a slot, a power of two of them, at least 1.25 N'
+out.puts format('    %-34<part>s %4<bytes>d B  in a %<slot>d B slot, %<per>d to a %<page>d B page and its %<record>d B record',
+                part: 'instance', bytes: instance, slot: slab_slot, per: page / slab_slot, page: page, record: page_record)
+out.puts "    strings                          #{string_base} + #{strings} N B, in #{page} B pages with a #{page_record} B record"
+out.puts "  A million actors: #{grouped.(core_bytes.(million))} B " \
+         "(#{core_parts.(million).map { |part, bytes| "#{part} #{grouped.(bytes)}" }.join(', ')})"
 out.puts
-out.puts 'What a session costs the "ecmascript" datamodel, as the bindings build quickjs-ng:'
+out.puts 'What its sessions make on the "ecmascript" datamodel, as the bindings build quickjs-ng:'
+out.puts "  A block of n B is n rounded up to #{arena_align}, and #{block_header} B, rounded up to a class of " \
+         "#{classes.first} to #{classes.last} B; an arena"
+out.puts "  of a class holds as many as fit in #{arena_bytes - arena_header} B, after its #{arena_header} B header, " \
+         "and the C library's #{malloc_header} B are before it."
+out.puts '  A started session (_sessionid of seven digits):'
+blocks_table.(started.(7))
+out.puts "  An event with {\"text\": \"hello\"} (the global object's properties grow to #{property * slots.(4 + data_count)} B):"
+blocks_table.(handled.(7) - started.(7))
+out.puts "  A million actors, started: #{grouped.(quickjs_bytes.(million, started))} B; " \
+         "each after an event: #{grouped.(quickjs_bytes.(million, handled))} B; " \
+         "a million messages' data: #{grouped.(quickjs_bytes.(million, ->(_) { data }))} B"
+out.puts "  Beside quickjs, the datamodel's tables: a #{qsize.('ecmascript_instance')} B record for each session and an 8 B " \
+         'pointer to it, and a 24 B row for each value, in lists that double'
 out.puts
-out.puts "  a block of n B costs its size class's share of a #{arena_bytes} B arena: n rounded up to #{arena_align}, " \
-         "plus #{block_header} B, rounded up"
-out.puts "  to a class of #{classes.first} to #{classes.last} B; each arena has a #{arena_header} B header, and the C library's " \
-         "#{malloc_header} B before it"
-out.puts format('  %-24<name>s %7.1<cost>f B  a block of %<bytes>d B', name: 'an object', cost: block_cost.(object), bytes: object)
-out.puts format('  %-24<name>s %9<cost>s  %<rule>s', name: 'its properties', cost: '',
-                rule: "#{property} B a slot: #{initial_properties} slots, then max(count, 1.5 x)")
-out.puts format('  %-24<name>s %9<cost>s  %<rule>s', name: 'a string of n characters', cost: '',
-                rule: "a block of #{string_header} + n + 1 B")
-out.puts
-out.puts "  The memory program's chart, started (serials of seven digits): #{format('%.1f', million.sum { |_, b| b })} B"
-million.each { |part, bytes| out.puts format('    %-22<part>s %7.1<bytes>f B', part: part, bytes: bytes) }
-out.puts "  After an event with {\"text\": \"hello\"}: #{format('%.1f', event.sum { |_, b| b })} B more"
-event.each { |part, bytes| out.puts format('    %-22<part>s %7.1<bytes>f B', part: part, bytes: bytes) }
-out.puts "  A message's data, {\"text\": \"hello\"}: #{format('%.1f', data)} B"
-out.puts "  Beside quickjs, in the datamodel's tables: a session's record, #{record} B, and 8 B to point to it; " \
-         "a payload's row, #{payload_row} B"
-out.puts '  (the pointers and the rows are in lists that double)'
-out.puts
+if core_wrong
+  warn "  the core: the types give #{core_check[0]} B from 1000 to a million actors, ta-layout #{core_check[1]} B"
+else
+  out.puts "Checked against ta-layout: from 1000 to a million actors, the core's pools grow #{grouped.(core_check[0])} B, " \
+           "the region #{grouped.(core_check[1])} B."
+end
 if quickjs_wrong.empty?
   out.puts "Checked against ta-layout-quickjs at #{measured_count} sessions: " +
-           quickjs_checks.map { |name, (want, got)| "#{name} #{format('%.1f', want)} B (ran #{format('%.1f', got)} B)" }.join(', ') + '.'
+           quickjs_checks.map { |name, (want, got)| "#{name} #{grouped.(want)} B (ran #{grouped.(got)} B)" }.join(', ') +
+           ", each within an arena of each class."
 else
-  quickjs_wrong.each { |name, (want, got)| warn "  #{name}: quickjs's types give #{format('%.1f', want)} B, the run #{format('%.1f', got)} B" }
+  quickjs_wrong.each { |name, (want, got)| warn "  #{name}: quickjs's types give #{want} B, the run #{got} B" }
 end
+
+# The calculator's data (website/examples/memory-calculator/costs.json):
+# every rule and size above, so a page can work out any population.
+calculator = {
+  'chart' => 'the memory program\'s counter chart, one <data>, messages of {"text": "hello"}, on a host named "memory"',
+  'core' => { 'record' => slot.('ta_actor'), 'links' => size.('ta_actor_links'), 'generation' => 1, 'indexSlot' => 4,
+              'instance' => instance, 'slabSlot' => slab_slot, 'page' => page, 'pageRecord' => page_record,
+              'stringBase' => string_base, 'stringsPerActor' => strings },
+  'quickjs' => { 'align' => arena_align, 'blockHeader' => block_header, 'classes' => classes, 'arena' => arena_bytes,
+                 'arenaHeader' => arena_header, 'mallocHeader' => malloc_header,
+                 'started' => started.(0).map { |part, bytes| { 'part' => part, 'bytes' => bytes, 'digits' => started.(1).assoc(part)[1] - bytes } },
+                 'handled' => handled.(0).map { |part, bytes| { 'part' => part, 'bytes' => bytes, 'digits' => handled.(1).assoc(part)[1] - bytes } } },
+  'check' => { 'actors' => million, 'core' => core_bytes.(million), 'started' => quickjs_bytes.(million, started),
+               'handled' => quickjs_bytes.(million, handled) }
+}
+File.write(option_costs, "#{JSON.pretty_generate(calculator)}\n") if option_costs
 
 document = JSON.pretty_generate(
   'layoutID' => layout_id,
   'costs' => COSTS.to_h { |name, list| [name, { 'bytes' => total.(name), 'parts' => list.to_h }] }
                   .merge('message, tracing off' => { 'bytes' => untraced, 'parts' => untraced_message.to_h },
                          'actor, most' => { 'bytes' => actor_most }),
-  'quickjs' => { 'started' => { 'bytes' => million.sum { |_, b| b }.round(1), 'parts' => million.to_h { |p, b| [p, b.round(1)] } },
-                 'event' => { 'bytes' => event.sum { |_, b| b }.round(1), 'parts' => event.to_h { |p, b| [p, b.round(1)] } },
-                 'data' => { 'bytes' => data.round(1) }, 'session record' => record, 'payload row' => payload_row,
-                 'in the core' => { 'bytes' => in_core.sum { |_, b| b }.round(1), 'instance' => instance,
-                                    'parts' => in_core.to_h { |p, b| [p, b.round(1)] } } },
+  'memory' => calculator,
   'types' => TYPES.to_h do |name|
     type = dwarf.struct(name)
     [name, { 'size' => type.size, 'padding' => type.padding, 'declared' => type.declared,
@@ -405,4 +486,5 @@ File.write(Core.directory('debuginfo').join('layout.json'), document)
 puts document if json
 abort "layout: #{wrong.keys.join(', ')} differ from ta_system_layout: carve() changed, and COSTS must follow it" if wrong.any?
 abort "layout: the region's description (src/system/region_layout.c) differs from the types: change its table" if problems.any?
+abort 'layout: the core\'s pools for N actors differ from ta-layout\'s region: carve() changed' if core_wrong
 abort "layout: #{quickjs_wrong.keys.join(', ')} differ from ta-layout-quickjs: quickjs's allocator or the datamodel changed" if quickjs_wrong.any?
