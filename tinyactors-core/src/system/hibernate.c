@@ -1183,6 +1183,7 @@ static ta_status arm_timers(ta_system *system, uint32_t index, uint32_t chart,
         event->type = (uint8_t)r.type;
         event->flags = (uint16_t)r.flags;
         event->origin = handle;
+        event->origin_session = actor->serial;
         if (r.trace_high || r.trace_low) { /* untraced if the pool is full or tracing is off */
             ta_trace_id trace = {r.trace_high, r.trace_low};
             ta_step_key cause = {r.cause_session, r.cause_macrostep, r.cause_microstep, 0};

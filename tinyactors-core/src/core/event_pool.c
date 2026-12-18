@@ -195,11 +195,11 @@ void ta_event_view_of(ta_core *core, uint32_t event_index, ta_event_view *view) 
         view->origin = ta_shared_string_get(core, event->origin_string);
         view->origintype = ta_shared_string_get(core, event->origintype);
         view->origintype_id = io_processor_id(core, view->origintype);
-    } else if (event->origin && core->serial_of) {
+    } else if (event->origin_session) {
         static const char pre[] = "#_scxml_";
         ta_memcpy(core->scratch, pre, sizeof pre - 1);
         uint32_t n = (uint32_t)sizeof pre - 1;
-        n += ta_format_u64(core->scratch + n, core->serial_of(core->system, event->origin));
+        n += ta_format_u64(core->scratch + n, event->origin_session);
         view->origin.pointer = core->scratch;
         view->origin.length = n;
         view->origintype.pointer = TA_SCXML_IO_PROCESSOR;

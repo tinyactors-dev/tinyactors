@@ -222,6 +222,7 @@ static const layout_member event_members[] = {
     MEMBER(ta_event, raw, "u32", "string"),
     MEMBER(ta_event, trace, "u32", "index:contexts"),
     MEMBER(ta_event, payload, "u64", 0),
+    MEMBER(ta_event, origin_session, "u64", 0),
 };
 static const layout_member trace_entry_members[] = {
     MEMBER(ta_trace_entry, trace, "ta_trace_id", 0),

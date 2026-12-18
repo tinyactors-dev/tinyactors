@@ -53,10 +53,13 @@ typedef struct ta_event {
     uint32_t raw;           /* string reference (I/O-processor raw message) or NIL */
     uint32_t trace; /* the context of the step that caused it (context pool), TA_NIL if untraced */
     uint64_t payload;
+    uint64_t origin_session; /* the sender's session, 0 = none: `origin` is a handle, which
+                                names another actor once the sender ended and its slot was
+                                reused, so _event.origin and traces read this */
 } ta_event;
 /* The trace reference took its four bytes from invoke_slot and flags: an event
  * costs nothing more with tracing (docs/adr/0006). */
-TA_STATIC_ASSERT(sizeof(ta_event) == 56, event_record_is_56_bytes);
+TA_STATIC_ASSERT(sizeof(ta_event) == 64, event_record_is_64_bytes);
 #define TA_EVENT_NO_SLOT 0xFFFFu
 TA_STATIC_ASSERT(TA_CHART_MAX_INVOKES < TA_EVENT_NO_SLOT, invoke_slots_fit_events);
 

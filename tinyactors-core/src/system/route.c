@@ -755,6 +755,7 @@ void ta_system_autoforward(ta_system *system, uint32_t parent, const ta_core_out
     n->sendid = event->sendid;
     ta_shared_string_retain(core, event->sendid);
     n->origin = event->origin;
+    n->origin_session = event->origin_session;
     n->origin_string = event->origin_string;
     ta_shared_string_retain(core, event->origin_string);
     n->origintype = event->origintype;
@@ -859,6 +860,7 @@ void ta_system_done(ta_system *system, uint32_t index, ta_payload done, uint32_t
             ta_event *event = ta_event_at(core, event_index);
             event->type = TA_EVENT_TYPE_EXTERNAL;
             event->origin = self;
+            event->origin_session = actor->serial;
             event->invokeid = id;
             ta_shared_string_retain(core, id);
             event->invoke_slot = (uint16_t)actor->parent_slot;

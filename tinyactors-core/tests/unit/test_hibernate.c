@@ -381,6 +381,66 @@ static int64_t js_malloc_size(ta_datamodel_ecmascript *ecmascript) {
     return mu.malloc_size;
 }
 
+/* An event names its sender by session, not by the pool handle it was sent
+ * from. While `paid` waits in a hibernated ledger's mailbox, the payment that
+ * sent it ends and a checkout (the same chart here) takes its exact handle.
+ * The ledger's _event.origin is still the payment's session, so its receipt
+ * is error.communication, never the checkout's. */
+static void test_origin_outlives_its_sender(void) {
+    ecmascript_test x;
+    CHECK(ecmascript_open(
+        &x, ESSC("initial='w'><state id='w'>"
+                 "<transition event='pay'><send event='paid' targetexpr='_event.data.to'/></transition>"
+                 "<transition event='paid'><log label='paid' expr='_event.origin'/>"
+                 "<send event='receipt' targetexpr='_event.origin'/></transition>"
+                 "<transition event='receipt'><log label='receipt' expr='_sessionid'/></transition>"
+                 "<transition event='error.communication'><log label='ledger' expr='_event.name'/>"
+                 "</transition></state>")));
+    test_system *t = &x.test_system;
+    uint32_t ledger = ta_system_actor_by_name(t->system, (ta_string_view){"es.scxml", 8});
+    uint32_t payment = 0, checkout = 0;
+    CHECK_EQUAL(ta_system_spawn(t->system, &(ta_spawn){0, 0, {0, 0}, 0, {0, 0}}, &payment), TA_OK);
+    run_all(t);
+    ta_actor_info info;
+    info.size = sizeof info;
+    CHECK_EQUAL(ta_actor_info_get(t->system, ledger, &info), TA_OK);
+    uint64_t ledger_session = info.serial;
+    CHECK_EQUAL(ta_actor_info_get(t->system, payment, &info), TA_OK);
+    uint64_t payment_session = info.serial;
+    ta_status status;
+    size_t length = hibernate(t, ledger, &status);
+    CHECK_EQUAL(status, TA_OK);
+    char data[64], expected[128];
+    snprintf(data, sizeof data, "{\"to\": \"#_scxml_%llu\"}", (unsigned long long)ledger_session);
+    ta_event_in event;
+    memset(&event, 0, sizeof event);
+    event.size = sizeof event;
+    event.target = payment;
+    event.name = (ta_string_view){"pay", 3};
+    event.data = ta_datamodel_ecmascript_payload_eval(x.ecmascript, 0,
+                                                      (ta_string_view){data, (uint32_t)strlen(data)});
+    CHECK_EQUAL(ta_system_send(t->system, &event), TA_OK);
+    run_all(t); /* `paid` waits in the ledger's mailbox */
+    CHECK_EQUAL(ta_system_terminate(t->system, payment), TA_OK);
+    run_all(t);
+    for (int i = 0; i < 200 && checkout != payment; i++) {
+        if (checkout) {
+            CHECK_EQUAL(ta_system_terminate(t->system, checkout), TA_OK);
+            run_all(t);
+        }
+        CHECK_EQUAL(ta_system_spawn(t->system, &(ta_spawn){0, 0, {0, 0}, 0, {0, 0}}, &checkout), TA_OK);
+        run_all(t);
+    }
+    CHECK_EQUAL(checkout, payment); /* the generation wrapped: the same handle, another actor */
+    t->log[0] = 0;
+    CHECK_EQUAL(ta_actor_wake(t->system, ledger, (ta_bytes){blob, length}), TA_OK);
+    run_all(t);
+    snprintf(expected, sizeof expected, "paid=#_scxml_%llu;ledger=error.communication;",
+             (unsigned long long)payment_session);
+    CHECK(strcmp(t->log, expected) == 0);
+    ecmascript_close(&x);
+}
+
 static void test_ecmascript_state_survives(void) {
     ecmascript_test x;
     CHECK(ecmascript_open(
@@ -944,6 +1004,7 @@ int main(void) {
     RUN(test_stable_point_counts_own_requests);
     RUN(test_wake_queue_unlinks);
     RUN(test_ecmascript_state_survives);
+    RUN(test_origin_outlives_its_sender);
     RUN(test_ecmascript_unsupported);
     TEST_MAIN_END();
 }

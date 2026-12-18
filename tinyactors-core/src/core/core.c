@@ -408,8 +408,7 @@ static void trace_macrostep_begin(ta_core *core, ta_instance *instance, uint32_t
         begin->type = event->type;
         begin->sendid = event->sendid;
         begin->origin = event->origin_string;
-        begin->origin_session =
-            event->origin && core->serial_of ? core->serial_of(core->system, event->origin) : 0;
+        begin->origin_session = event->origin_session;
         ta_shared_string_retain(core, begin->name);
         ta_shared_string_retain(core, begin->sendid);
         ta_shared_string_retain(core, begin->origin);
@@ -1305,6 +1304,8 @@ static uint32_t opcode_send(kernel_context *kernel, uint32_t index) {
         event->name = name;
         event->sendid = sendid;
         event->origin = internal ? 0 : kernel->instance->actor; /* #_internal: no origin */
+        event->origin_session =
+            event->origin && core->serial_of ? core->serial_of(core->system, event->origin) : 0;
         event->payload = payload;
         event->datamodel = core->chart_datamodel[kernel->instance->chart];
         event->trace = ta_core_step_context(core, kernel->instance);
