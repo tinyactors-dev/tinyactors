@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="What an actor, a message and a delayed send cost in a segment's region, from the types' debug information, checked against ta_system_layout; and the region's description (src/system/region_layout.c) checked against the types"
+#MISE description="What an actor, a message and a delayed send cost in a segment's region, from the types' debug information, checked against ta_system_layout; the region's description (src/system/region_layout.c) checked against the types; and what a session costs the ecmascript datamodel's quickjs, checked against a run"
 #USAGE flag "--all" help="Every capacity: also requests, outbox entries, trace rules, charts, slab pages and the segment's fixed cost"
 #USAGE flag "--types" help="The region's types: each one's size and padding"
 #USAGE flag "--members" help="The region's types with their members (implies --types)"
@@ -26,6 +26,12 @@
 # its members is there at the same offset and size, no member is missing,
 # and every struct a described member holds is described too. A difference
 # fails the task: the table in region_layout.c follows the types.
+#
+# Then what a session of the memory program's chart costs: its instance in
+# the core, and on the "ecmascript" datamodel quickjs's blocks, from
+# quickjs's types as the bindings build it and its allocator's rules,
+# checked against ta-layout-quickjs (tools/layout/quickjs.c), which runs
+# the chart and counts its heap.
 #
 # It writes the numbers to build/debuginfo/layout.json, and with --json
 # prints them instead of the text. The sizes are this
@@ -240,11 +246,155 @@ else
   problems.each { |problem| warn "  #{problem}" }
 end
 
+# ---- the "ecmascript" datamodel: what a session costs quickjs ------------------------------
+#
+# quickjs-ng as the bindings build it (the 'bindings' build: no NDEBUG, so
+# a string keeps its ENABLE_DUMPS link). Its allocator serves a block of up
+# to JS_ARENA_MAX_SMALL_SIZE from 4 KiB arenas of one size class each
+# (js_arena_malloc in third_party/quickjs-ng/quickjs.c), and the datamodel's
+# allocator puts its header before every arena (ecmascript_alloc_malloc in
+# src/datamodel_ecmascript/datamodel_ecmascript.c). From the types and those
+# rules, what each block a session makes costs, and what the memory
+# program's counter chart costs: started, after an event, and a message's
+# data. ta-layout-quickjs runs the chart and checks the sums.
+Core.build_layers('bindings', (layers + %w[image compile] + Core::ECMASCRIPT).uniq)
+Core.build_program('bindings', Core::TOOLS.find { |tool| tool.name == 'ta-layout-quickjs' })
+quickjs = Dwarf.read(Core::ECMASCRIPT.map { |layer| Core.archive_path('bindings', layer) })
+qsize = ->(name) { quickjs.struct(name).size }
+arena_bytes = quickjs.macro('JS_ARENA_SIZE')
+arena_align = quickjs.macro('JS_ARENA_ALIGN')
+arena_largest = quickjs.macro('JS_ARENA_MAX_SMALL_SIZE')
+initial_properties = quickjs.macro('JS_PROP_INITIAL_SIZE')
+arena_header = qsize.('JSArena')
+block_header = qsize.('JSMallocBlockHeader')
+malloc_header = qsize.('ecmascript_header')
+# arena_get_size_index's classes: by 8 to 128, by 16 to 256, by 32 to 512
+classes = (16..128).step(8).to_a + (144..256).step(16).to_a + (288..512).step(32).to_a
+abort "layout: quickjs's largest arena block is #{arena_largest} B, its classes end at #{classes.last} B" if classes.last != arena_largest
+# What a block of `bytes` costs: its class's share of an arena, or a block of its own.
+block_cost = lambda do |bytes|
+  with_header = (bytes + arena_align - 1) / arena_align * arena_align + block_header
+  return (bytes + block_header + malloc_header).to_f if with_header > arena_largest
+
+  block = classes.find { |c| c >= with_header }
+  blocks = (arena_bytes - arena_header) / block
+  (arena_header + blocks * block + malloc_header).to_f / blocks
+end
+object = qsize.('JSObject')
+property = qsize.('JSProperty')
+string_header = qsize.('JSString')
+# An object's property array: JS_PROP_INITIAL_SIZE slots, then
+# max(count, 1.5 x) (resize_properties) as properties are added.
+slots = lambda do |count|
+  capacity = initial_properties
+  (1..count).each { |c| capacity = [c, capacity * 3 / 2].max if c > capacity }
+  capacity
+end
+string = ->(characters) { string_header + characters + 1 } # 8-bit text and its NUL (js_alloc_string)
+plain = ->(properties) { block_cost.(object) + block_cost.(property * slots.(properties)) }
+
+# The memory program's chart (tinyactors-napi/examples/memory/main.mjs,
+# CHART) and its data, {"text": "hello"}, on a host named "memory".
+counter = Core.directory('bindings').join('layout-counter.scxml')
+File.write(counter, <<~SCXML)
+  <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="counter" initial="idle">
+    <datamodel><data id="count" expr="0"/></datamodel>
+    <state id="idle">
+      <transition event="message"><assign location="count" expr="count + 1"/></transition>
+      <transition event="arm"><send event="later" delay="3600s"><content expr="_event.data"/></send></transition>
+    </state>
+  </scxml>
+SCXML
+base = 'tinyactors://memory/'.length
+data_count = 1
+data = plain.(1) + block_cost.(string.('hello'.length))
+# A started session (ecmascript_create): its global object, with
+# _sessionid, _name, _ioprocessors and each <data>; _ioprocessors, with the
+# SCXML processor's type and its alias "scxml"; that processor's object,
+# with its location; and three strings.
+started = lambda do |digits|
+  [['global object', plain.(3 + data_count)], ['_ioprocessors', plain.(2)], ['the SCXML processor', plain.(1)],
+   ['_sessionid', block_cost.(string.(digits))], ['_name', block_cost.(string.('counter'.length))],
+   ['its location', block_cost.(string.(base + '#_scxml_'.length + digits))]]
+end
+# An event (ecmascript_bind_event): _event, with name, type, sendid,
+# origin, origintype, invokeid and data; its name and type strings; the
+# global's one more property; and the data the event brought.
+event = [['_event', plain.(7)], ['its name', block_cost.(string.('message'.length))],
+         ['its type', block_cost.(string.('external'.length))],
+         ['_event on the global', block_cost.(property * slots.(4 + data_count)) - block_cost.(property * slots.(3 + data_count))],
+         ['its data', data]]
+record = qsize.('ecmascript_instance') # a session's record; the list of them holds a pointer to it
+payload_row = qsize.('JSValue') + 2 * 4 # ecmascript_payload's value and two counts (table_bytes)
+
+measured_count = 1 << 16
+output, status = Open3.capture2(Core.program_path('bindings', 'ta-layout-quickjs').to_s, counter.to_s, measured_count.to_s)
+abort 'layout: ta-layout-quickjs failed' unless status.success?
+run = output.lines.to_h { |line| name, *values = line.split; [name, values.map { |v| Integer(v) }] }
+first, last = run.fetch('serials')
+expected_started = (first..last).sum { |serial| started.(serial.to_s.length).sum { |_, b| b } } / (last - first + 1)
+per = ->(name) { (run.fetch(name)[0] + malloc_header * run.fetch(name)[1]).to_f / measured_count }
+quickjs_checks = { 'started' => [expected_started, per.('started')], 'event' => [event.sum { |_, b| b }, per.('event')],
+                   'payload' => [data, per.('payload')] }
+quickjs_wrong = quickjs_checks.reject { |_, (want, got)| (want - got).abs < 1 }
+
+million = started.(7) # serials of seven digits, as at a million actors
+# The chart in the core: its record, its instance in a slab slot (a class
+# of 16 or 24 B times a power of two, whole slots to a page, and the page's
+# record: class_size in src/base/slab.c), and its share of the strings.
+instance = run.fetch('instance')[0]
+slab_slot = (0..).lazy.map { |c| c.odd? ? 24 << (c >> 1) : 16 << (c >> 1) }.find { |c| c >= instance }
+page_record = size.('ta_slab_page')
+in_core = [['record', total.('actor')],
+           ['instance', (page + page_record).to_f / (page / slab_slot)],
+           ['strings', strings * (page + page_record).to_f / page]]
+out.puts
+out.puts "The memory program's chart in the core: #{format('%.1f', in_core.sum { |_, b| b })} B an actor, " \
+         "#{actor_most - total.('actor')} B more at most with the indexes rounded up"
+out.puts format('    %-22<part>s %7<bytes>d B', part: 'record', bytes: total.('actor'))
+out.puts format('    %-22<part>s %7.1<bytes>f B  its instance, %<instance>d B, in a %<slot>d B slot, %<per>d to a page',
+                part: 'instance', bytes: in_core[1][1], instance: instance, slot: slab_slot, per: page / slab_slot)
+out.puts format('    %-22<part>s %7.1<bytes>f B  the default config reserves %<strings>d B of strings an actor',
+                part: 'strings', bytes: in_core[2][1], strings: strings)
+out.puts
+out.puts 'What a session costs the "ecmascript" datamodel, as the bindings build quickjs-ng:'
+out.puts
+out.puts "  a block of n B costs its size class's share of a #{arena_bytes} B arena: n rounded up to #{arena_align}, " \
+         "plus #{block_header} B, rounded up"
+out.puts "  to a class of #{classes.first} to #{classes.last} B; each arena has a #{arena_header} B header, and the C library's " \
+         "#{malloc_header} B before it"
+out.puts format('  %-24<name>s %7.1<cost>f B  a block of %<bytes>d B', name: 'an object', cost: block_cost.(object), bytes: object)
+out.puts format('  %-24<name>s %9<cost>s  %<rule>s', name: 'its properties', cost: '',
+                rule: "#{property} B a slot: #{initial_properties} slots, then max(count, 1.5 x)")
+out.puts format('  %-24<name>s %9<cost>s  %<rule>s', name: 'a string of n characters', cost: '',
+                rule: "a block of #{string_header} + n + 1 B")
+out.puts
+out.puts "  The memory program's chart, started (serials of seven digits): #{format('%.1f', million.sum { |_, b| b })} B"
+million.each { |part, bytes| out.puts format('    %-22<part>s %7.1<bytes>f B', part: part, bytes: bytes) }
+out.puts "  After an event with {\"text\": \"hello\"}: #{format('%.1f', event.sum { |_, b| b })} B more"
+event.each { |part, bytes| out.puts format('    %-22<part>s %7.1<bytes>f B', part: part, bytes: bytes) }
+out.puts "  A message's data, {\"text\": \"hello\"}: #{format('%.1f', data)} B"
+out.puts "  Beside quickjs, in the datamodel's tables: a session's record, #{record} B, and 8 B to point to it; " \
+         "a payload's row, #{payload_row} B"
+out.puts '  (the pointers and the rows are in lists that double)'
+out.puts
+if quickjs_wrong.empty?
+  out.puts "Checked against ta-layout-quickjs at #{measured_count} sessions: " +
+           quickjs_checks.map { |name, (want, got)| "#{name} #{format('%.1f', want)} B (ran #{format('%.1f', got)} B)" }.join(', ') + '.'
+else
+  quickjs_wrong.each { |name, (want, got)| warn "  #{name}: quickjs's types give #{format('%.1f', want)} B, the run #{format('%.1f', got)} B" }
+end
+
 document = JSON.pretty_generate(
   'layoutID' => layout_id,
   'costs' => COSTS.to_h { |name, list| [name, { 'bytes' => total.(name), 'parts' => list.to_h }] }
                   .merge('message, tracing off' => { 'bytes' => untraced, 'parts' => untraced_message.to_h },
                          'actor, most' => { 'bytes' => actor_most }),
+  'quickjs' => { 'started' => { 'bytes' => million.sum { |_, b| b }.round(1), 'parts' => million.to_h { |p, b| [p, b.round(1)] } },
+                 'event' => { 'bytes' => event.sum { |_, b| b }.round(1), 'parts' => event.to_h { |p, b| [p, b.round(1)] } },
+                 'data' => { 'bytes' => data.round(1) }, 'session record' => record, 'payload row' => payload_row,
+                 'in the core' => { 'bytes' => in_core.sum { |_, b| b }.round(1), 'instance' => instance,
+                                    'parts' => in_core.to_h { |p, b| [p, b.round(1)] } } },
   'types' => TYPES.to_h do |name|
     type = dwarf.struct(name)
     [name, { 'size' => type.size, 'padding' => type.padding, 'declared' => type.declared,
@@ -255,3 +405,4 @@ File.write(Core.directory('debuginfo').join('layout.json'), document)
 puts document if json
 abort "layout: #{wrong.keys.join(', ')} differ from ta_system_layout: carve() changed, and COSTS must follow it" if wrong.any?
 abort "layout: the region's description (src/system/region_layout.c) differs from the types: change its table" if problems.any?
+abort "layout: #{quickjs_wrong.keys.join(', ')} differ from ta-layout-quickjs: quickjs's allocator or the datamodel changed" if quickjs_wrong.any?

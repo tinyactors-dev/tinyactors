@@ -339,6 +339,10 @@ module Core
     # What each capacity adds to a segment's region, by ta_system_layout;
     # `mise run layout` checks it against the types' debug information.
     Program.new(name: 'ta-layout', uses: %w[system compile], sources: %w[tools/layout/layout.c], defines: {}),
+    # What sessions add to the "ecmascript" datamodel's heap and tables;
+    # `mise run layout` checks it against quickjs's types.
+    Program.new(name: 'ta-layout-quickjs', uses: %w[system compile] + ECMASCRIPT, sources: %w[tools/layout/quickjs.c],
+                defines: {}),
     # What each host operation costs at a population, counted by callgrind
     # for the scaling gate (tools/scale/README.md, `mise run scale`).
     Program.new(name: 'ta-scale', uses: %w[host runtime compile], sources: %w[tools/scale/scale.c], defines: {})
@@ -363,6 +367,10 @@ module Core
     # The release build with debug information, macros included: `mise run
     # layout` reads the region's types and constants from its DWARF.
     'debuginfo' => { flags: %w[-O2 -DNDEBUG -g -fdebug-macro], link: [] },
+    # As the bindings compile core's amalgamation (-O2, no NDEBUG, so
+    # quickjs keeps its ENABLE_DUMPS fields), with debug information:
+    # `mise run layout` reads quickjs's types from it and measures its heap.
+    'bindings' => { flags: %w[-O2 -g -fdebug-macro], link: [] },
     # The test programs as WebAssembly (wasm32-wasi, the pinned zig), run
     # under wasmtime (mise run check:wasm).
     'wasi' => { flags: %w[-Os], link: [], wasi: true }
