@@ -326,8 +326,11 @@ static ta_bytes config_of(ta_cbor_writer *writer, uint32_t capacity) {
     ta_cbor_write_uint(writer, capacity);
     ta_cbor_write_text(writer, ta_string("maxTimers"));
     ta_cbor_write_uint(writer, 2 * (uint64_t)capacity);
+    /* a pending timer holds its event: as many as the timers, or the pool
+     * grows while the population is made, and the bytes per actor measure
+     * where its doublings stopped */
     ta_cbor_write_text(writer, ta_string("maxEvents"));
-    ta_cbor_write_uint(writer, SLACK);
+    ta_cbor_write_uint(writer, 2 * (uint64_t)capacity);
     ta_cbor_write_text(writer, ta_string("ticksPerSecond"));
     ta_cbor_write_uint(writer, 1000000000u);
     ta_bytes bytes = {NULL, 0};
