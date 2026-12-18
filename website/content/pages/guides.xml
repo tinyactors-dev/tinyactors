@@ -31,7 +31,7 @@
   <section id="operate">
     <heading>Run a host in production</heading>
     <list>
-      <item><term><link to="guide-capacity">Capacity and memory</link></term><text>A started actor takes about 530 bytes on Node.js, and a hibernated one about 120.</text></item>
+      <item><term><link to="guide-capacity">Capacity and memory</link></term><text>A started actor takes 195 bytes of the core and 536 of a Node.js process, and a hibernated one 81 and 118.</text></item>
       <item><term><link to="guide-hibernation">Hibernation</link></term><text>Two million actors ran with at most 1000 in memory and the rest as bytes in a database.</text></item>
       <item><term><link to="guide-migration">Migration</link></term><text>Running actors move to their chart's next version and keep the state they reached.</text></item>
       <item><term><link to="guide-snapshots">Snapshots</link></term><text>A host of two million actors copies into a 165 MB snapshot that another process restores.</text></item>

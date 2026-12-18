@@ -125,6 +125,9 @@ definitions, its own counters, or the bytes an allocator was asked for.
   header of 16 B beside each of its blocks (`host.quickjsHeapBytes` and
   `host.quickjsHeapBlocks`). An actor's variables and a message's data
   are here. On `"node"` it is empty: they are in your engine's heap.
+  QuickJS allocates by its types and fixed rules, so this column follows
+  from a formula: the capacity guide's "Work out what an actor costs",
+  which `mise run layout` in tinyactors-core prints and checks.
 - **accounted** is core reserved, host other and quickjs together.
 - **process** is what the process holds more for each thing, the host
   included: its own pages, not the code of mapped files. It is the
@@ -136,7 +139,9 @@ definitions, its own counters, or the bytes an allocator was asked for.
 - **blob** is what a hibernated actor leaves in your store.
 
 The binding's own tables and arenas (its session rows, for one) are not a
-column: the package has no API for them. Its tests count them.
+column: the package has no API for them. Its tests count them. Nor is
+the `"ecmascript"` datamodel's own table of sessions and values, beside
+QuickJS's heap: 160 B a session and 24 B a value, in the capacity guide.
 
 ## What the rows mean
 

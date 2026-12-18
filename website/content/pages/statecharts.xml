@@ -105,7 +105,7 @@
     <passage>An actor is one instance of a chart: its own state configuration, its own variables, its own queue of events and its own timers. The host is the part of tinyactors that runs actors in your process. It starts one with <code>spawn</code>, here under the name <code>order-1042</code>, and any part of the program finds it by that name.</passage>
     <passage>Events sent to an actor wait in its queue, and it handles them one at a time, each to completion. So an <code>add</code> and a <code>checkout</code> for one order never run halfway into each other, and your code holds no lock. That holds within one host: with several processes, give each order to one of them and send its events there.</passage>
     <code src="../../examples/order-chart/main.mjs" lines="20-30" language="javascript" file="main.mjs"/>
-    <passage>An actor is small: <link to="performance" section="actors">about 530 bytes</link> each for a one-variable chart, measured in Node.js with a million in one process. That is small enough to make each order, payment or chat session an actor of its own.</passage>
+    <passage>An actor is small: <link to="performance" section="actors">536 bytes</link> each for a one-variable chart, measured in Node.js with a million in one process, 195 of them its records in the core. That is small enough to make each order, payment or chat session an actor of its own.</passage>
   </section>
 
   <section id="run">

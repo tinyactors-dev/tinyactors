@@ -55,7 +55,7 @@
         <source to="guide-hibernation" section="at-scale">Hibernation, "Run two million actors with 1000 in memory"</source>
       </claim>
     </claims>
-    <p>An actor in memory takes about 530 bytes of a Node.js process holding a million, measured with a counter chart of one variable (<link to="guide-capacity" section="what-an-actor-costs"/>).</p>
+    <p>An actor in memory takes 536 bytes of a Node.js process holding a million, measured with a counter chart of one variable (<link to="guide-capacity" section="what-an-actor-costs"/>). 195 of them are its records in the core, which you can <link to="guide-capacity" section="work-out-what-an-actor-costs">work out for your chart</link>.</p>
   </section>
 
   <section id="tests">
