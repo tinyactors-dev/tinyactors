@@ -54,8 +54,15 @@ static uint32_t next_external(ta_system *system, uint32_t index) {
     uint32_t event_index = mailbox_pop(system, actor);
     if (event_index == TA_NIL) return TA_NIL;
     ta_event *event = ta_event_at(core, event_index);
+    uint32_t word = (event->flags & TA_EVENT_FLAG_FROM_CHILD)
+                        ? ta_core_invoke_child(core, instance, event->invoke_slot)
+                        : 0;
+    /* the slot still holds this invocation: the child's handle, or GONE once
+     * the child was reclaimed (the event holds the invocation's id) */
     if ((event->flags & TA_EVENT_FLAG_DONE) && (event->flags & TA_EVENT_FLAG_FROM_CHILD) &&
-        ta_core_invoke_child(core, instance, event->invoke_slot) == event->origin) {
+        (word == event->origin ||
+         (word == TA_INVOKE_CHILD_GONE &&
+          ta_core_invoke_id(core, instance, event->invoke_slot) == event->invokeid))) {
         uint32_t child = event->origin;
         if (child & TA_EXTERNAL_INVOKE_BIT) {
             uint32_t ri = ta_pool_resolve(&system->requests, child & ~TA_EXTERNAL_INVOKE_BIT);

@@ -246,6 +246,19 @@ void ta_system_cancel_timers(ta_system *system, uint32_t index) {
     }
 }
 
+/* A delayed send to an invoked child or service, when it fires: the handle it
+ * kept if the owner's slot still holds it, else GONE (error.communication).
+ * Once that invocation ended, the handle may name whoever took its place. */
+static uint32_t timer_child(ta_system *system, uint32_t owner, uint32_t child) {
+    if (owner == TA_NIL || actor_at(system, owner)->state == TA_ACTOR_HIBERNATED) return child;
+    ta_instance *instance = ta_actor_instance(system, actor_at(system, owner));
+    const ta_chart_record *chart = &system->core.image_view.charts[instance->chart];
+    const uint32_t *children = ta_instance_word(instance, ta_instance_layout_of(chart).invoke_children);
+    for (uint32_t i = 0; i < chart->invoke_count; i++)
+        if (children[i] == child) return child;
+    return TA_INVOKE_CHILD_GONE;
+}
+
 void ta_system_fire_timers(ta_system *system) {
     const ta_heap_node *top;
     while ((top = ta_heap_top(&system->heap)) && top->due <= system->now) {
@@ -265,7 +278,8 @@ void ta_system_fire_timers(ta_system *system) {
             event->trace = ta_system_start_trace(system, (ta_string_view){(const char *)0, 0}, 0,
                                                  &ask, &value);
         }
-        ta_system_deliver(system, owner, timer.event, timer.route, timer.arg, timer.target);
+        uint32_t arg = timer.route == TA_ROUTE_CHILD ? timer_child(system, owner, timer.arg) : timer.arg;
+        ta_system_deliver(system, owner, timer.event, timer.route, arg, timer.target);
     }
 }
 

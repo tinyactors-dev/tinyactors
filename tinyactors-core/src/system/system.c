@@ -880,9 +880,23 @@ static int unqueue(ta_system *system, ta_index_queue *queue, uint32_t index) {
     return 1;
 }
 
+/* An invoked child that ends: its parent's slot stops naming it
+ * (TA_INVOKE_CHILD_GONE). A parent that left the invoking state cleared the
+ * slot itself, or put another child in it; a hibernated one keeps no children. */
+static void forget_in_parent(ta_system *system, uint32_t index) {
+    ta_actor *actor = ta_actor_at(system, index);
+    uint32_t parent = ta_system_resolve_actor(system, actor->parent);
+    if (parent == TA_NIL || ta_actor_at(system, parent)->state == TA_ACTOR_HIBERNATED) return;
+    ta_instance *instance = ta_actor_instance(system, ta_actor_at(system, parent));
+    if (ta_core_invoke_child(&system->core, instance, actor->parent_slot) ==
+        ta_pool_handle(&system->actors, index))
+        ta_core_set_invoke_child(&system->core, instance, actor->parent_slot, TA_INVOKE_CHILD_GONE);
+}
+
 void ta_system_reclaim(ta_system *system, uint32_t index, uint32_t how) {
     ta_core *core = &system->core;
     ta_actor *actor = ta_actor_at(system, index);
+    if (how == RECLAIM_ENDED && actor->parent) forget_in_parent(system, index);
     ta_chart_stats *stats = &core->chart_stats[ta_actor_chart(system, actor)];
     stats->actors--;
     if (actor->state == TA_ACTOR_HIBERNATED) stats->hibernated--;

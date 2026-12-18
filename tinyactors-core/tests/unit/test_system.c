@@ -538,6 +538,70 @@ static void test_layout_description(void) {
     tsys_free(&t);
 }
 
+/* A child terminated from outside sends no done.invoke, and its pool slot is
+ * reused: after 128 reuses an 8-bit generation gives a checkout the payment's
+ * exact handle. The order's sends to #_pay, at once and delayed, are then
+ * error.communication (SCXML 6.2.4: it cannot be dispatched), never the
+ * checkout's, and leaving the invoking state does not cancel the checkout. */
+static void test_ended_child_is_not_its_successor(void) {
+    static const char order_chart[] =
+        SC("name='order' initial='paying'>"
+           "<state id='paying'><invoke id='pay' src='payment.scxml'/>"
+           "<transition event='refund'><send event='refund' target='#_pay'/></transition>"
+           "<transition event='later'><send event='refund' target='#_pay' delay='1s'/></transition>"
+           "<transition event='error.communication'><log label='order' expr='_event.name'/></transition>"
+           "<transition event='close' target='closed'/></state>"
+           "<state id='closed'/>"
+           "<state id='unused'><invoke src='checkout.scxml'/></state>");
+    static const char payment_chart[] =
+        SC("name='payment' initial='w'><state id='w'>"
+           "<transition event='refund'><log label='payment' expr='_event.name'/></transition></state>");
+    static const char checkout_chart[] =
+        SC("name='checkout' initial='w'><state id='w'>"
+           "<transition event='refund'><log label='checkout' expr='_event.name'/></transition></state>");
+    test_file files[] = {{"payment.scxml", payment_chart}, {"checkout.scxml", checkout_chart}, {0, 0}};
+    test_system t;
+    CHECK(tsys_init(&t, order_chart, files, NULL));
+    uint32_t checkout_index = ta_image_chart_by_name(&t.image, (ta_string_view){"checkout", 8});
+    uint32_t order_index = ta_image_chart_by_name(&t.image, (ta_string_view){"order", 5});
+    uint32_t order = 0, payment = 0, checkout = 0, cursor = 0, all[4];
+    CHECK_EQUAL(ta_system_spawn(t.system, &(ta_spawn){0, order_index, {"order", 5}, 0, {0, 0}}, &order), TA_OK);
+    tsys_run(&t, 100000, 10);
+    uint32_t count = ta_system_actors(t.system, &cursor, (ta_uint32_array){all, 4});
+    for (uint32_t k = 0; k < count; k++)
+        if (all[k] != order) payment = all[k];
+    CHECK(payment != 0);
+    tsys_send(&t, order, "later", NULL);
+    tsys_run(&t, 100000, 10);
+    CHECK_EQUAL(ta_system_terminate(t.system, payment), TA_OK);
+    tsys_run(&t, 100000, 10);
+    for (int i = 0; i < 200 && checkout != payment; i++) {
+        if (checkout) {
+            CHECK_EQUAL(ta_system_terminate(t.system, checkout), TA_OK);
+            tsys_run(&t, 100000, 10);
+        }
+        CHECK_EQUAL(ta_system_spawn(t.system, &(ta_spawn){0, checkout_index, {"checkout", 8}, 0, {0, 0}},
+                                    &checkout),
+                    TA_OK);
+        tsys_run(&t, 100000, 10);
+    }
+    CHECK_EQUAL(checkout, payment); /* the generation wrapped: the same handle, another actor */
+    t.log[0] = 0;
+    tsys_send(&t, order, "refund", NULL);
+    tsys_run(&t, 100000, 10);
+    CHECK(strcmp(t.log, "order=error.communication;") == 0);
+    t.log[0] = 0;
+    ta_system_advance_time(t.system, (ta_system_time){2000, 0}); /* the delayed send fires */
+    tsys_run(&t, 100000, 10);
+    CHECK(strcmp(t.log, "order=error.communication;") == 0);
+    tsys_send(&t, order, "close", NULL);
+    tsys_run(&t, 100000, 10);
+    ta_actor_info info;
+    info.size = sizeof info;
+    CHECK_EQUAL(ta_actor_info_get(t.system, checkout, &info), TA_OK); /* not cancelled by the order */
+    tsys_free(&t);
+}
+
 static void test_terminate_and_determinism(void) {
     const char *chart = SC("initial='a'><datamodel><data id='k' expr='0'/></datamodel>"
                            "<state id='p'><onexit><log label='bye' expr='k'/></onexit>"
@@ -923,6 +987,7 @@ int main(void) {
     RUN(test_snapshot_restore);
     RUN(test_layout_description);
     RUN(test_terminate_and_determinism);
+    RUN(test_ended_child_is_not_its_successor);
     RUN(test_cross_system);
     RUN(test_stale_refusals);
     RUN(test_session_index_churn);

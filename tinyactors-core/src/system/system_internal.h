@@ -18,6 +18,13 @@
 #define TA_SLAB_MAX_BYTES 0xFFF00000u
 TA_STATIC_ASSERT(TA_SYSTEM_MAX_ACTORS == TA_EXTERNAL_INVOKE_BIT - 2u, max_actors_matches_handles);
 TA_STATIC_ASSERT(TA_SYSTEM_MAX_POOL == TA_POOL_MAX_CAPACITY, max_pool_matches_handles);
+/* In an invoke slot: the invoked child ended without the parent taking its
+ * done.invoke (terminated, faulted, or its done.invoke still queued). It names
+ * no actor (its index part is 0), so a send to it is error.communication,
+ * never whoever took the child's place once the pool's 8-bit generation
+ * wrapped; the slot keeps the invocation's id, so <finalize> still runs for
+ * the events the child sent. */
+enum { TA_INVOKE_CHILD_GONE = 1 << TA_HANDLE_INDEX_BITS };
 
 enum {
     ACTOR_FLAG_CANCEL = 1u << 0,
