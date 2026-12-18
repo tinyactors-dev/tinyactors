@@ -13,50 +13,51 @@ python main.py --datamodel ecmascript
 python main.py --chart my-chart.scxml --data '{"text": "a longer message"}'
 ```
 
-One run of it at a million of each (2026-12-04; ta-bench on exe.dev: AMD
+One run of it at a million of each (2026-12-18; ta-bench on exe.dev: AMD
 EPYC 9554P, 2 CPUs, 8 GiB, Linux 6.12.115; CPython 3.13.18 with the GIL;
-the code of `tinyactors` 0.5.0 and core 0.6.0), on both datamodels:
+the code at `bea8c143`, after `tinyactors` 0.5.2 and core 0.7.0), on both
+datamodels:
 
 ```
 python 3.13.18, datamodel python, tracing on, 1000000 of each
 
                               core reserved  core used  host other  quickjs  accounted  process  blob
-per actor, started                    196 B      179 B         0 B               196 B    408 B
-per actor, after an event             196 B      179 B         0 B               196 B    714 B
+per actor, started                    196 B      179 B         0 B               196 B    416 B
+per actor, after an event             196 B      179 B         0 B               196 B    722 B
 per actor, hibernated                  82 B       81 B         0 B                82 B     85 B 154 B
-per message waiting                   106 B      106 B         0 B               106 B    325 B
-per delayed send pending              151 B      151 B         0 B               151 B    370 B
+per message waiting                   114 B      114 B         0 B               114 B    333 B
+per delayed send pending              159 B      159 B         0 B               159 B    379 B
 
-core's records: actor 81 B, event 106 B, timer 45 B
+core's records: actor 81 B, event 114 B, timer 45 B
 ```
 
 ```
 python 3.13.18, datamodel ecmascript, tracing on, 1000000 of each
 
                               core reserved  core used  host other  quickjs  accounted  process  blob
-per actor, started                    196 B      179 B         0 B    600 B      796 B   1087 B
+per actor, started                    196 B      179 B         0 B    600 B      796 B   1095 B
 per actor, after an event     failed: InvalidError: TA_ERROR_INVALID
-per actor, hibernated                  82 B       81 B         0 B      0 B       82 B     85 B 184 B
-per message waiting                   106 B      106 B         0 B    178 B      284 B    305 B
-per delayed send pending              151 B      151 B         0 B    178 B      329 B    354 B
+per actor, hibernated                  82 B       81 B         0 B      0 B       82 B     86 B 184 B
+per message waiting                   114 B      114 B         0 B    178 B      292 B    313 B
+per delayed send pending              159 B      159 B         0 B    178 B      337 B    362 B
 
-core's records: actor 81 B, event 106 B, timer 45 B
+core's records: actor 81 B, event 114 B, timer 45 B
 ```
 
 The process column by population, from the same run (bytes per thing):
 
 | datamodel, row | 10,000 | 100,000 | 1,000,000 | 2,000,000 |
 |---|---|---|---|---|
-| python, actor, started | 313 B | 349 B | 408 B | 408 B |
-| python, actor, after an event | 620 B | 655 B | 714 B | 714 B |
-| python, actor, hibernated | 98 B | 82 B | 85 B | 83 B |
-| python, message waiting | 338 B | 358 B | 325 B | 325 B |
-| python, delayed send pending | 421 B | 407 B | 370 B | 370 B |
-| ecmascript, actor, started | 928 B | 982 B | 1087 B | failed |
-| ecmascript, actor, after an event | 1534 B | 1584 B | failed | failed |
-| ecmascript, actor, hibernated | 185 B | 91 B | 85 B | 84 B |
-| ecmascript, message waiting | 252 B | 303 B | 305 B | 305 B |
-| ecmascript, delayed send pending | 298 B | 349 B | 354 B | 354 B |
+| python, actor, started | 314 B | 349 B | 416 B | 416 B |
+| python, actor, after an event | 620 B | 655 B | 722 B | 722 B |
+| python, actor, hibernated | 100 B | 82 B | 85 B | 83 B |
+| python, message waiting | 345 B | 366 B | 333 B | 333 B |
+| python, delayed send pending | 410 B | 413 B | 379 B | 378 B |
+| ecmascript, actor, started | 927 B | 982 B | 1095 B | failed |
+| ecmascript, actor, after an event | 1533 B | 1584 B | failed | failed |
+| ecmascript, actor, hibernated | 184 B | 91 B | 86 B | 84 B |
+| ecmascript, message waiting | 260 B | 311 B | 313 B | 313 B |
+| ecmascript, delayed send pending | 306 B | 357 B | 362 B | 362 B |
 
 The rows marked failed are quickjs's heap, limited to 1 GiB: a million
 started actors use 600 MB of it, and the events after them did not fit
@@ -72,11 +73,11 @@ run:
 
 | row | 1,000,000 | 2,000,000 |
 |---|---|---|
-| actor, started | 1087 B | 1087 B |
-| actor, after an event | 1687 B | 1687 B |
-| actor, hibernated | 85 B | 84 B |
-| message waiting | 305 B | 305 B |
-| delayed send pending | 354 B | 354 B |
+| actor, started | 1095 B | 1095 B |
+| actor, after an event | 1695 B | 1695 B |
+| actor, hibernated | 86 B | 84 B |
+| message waiting | 313 B | 313 B |
+| delayed send pending | 362 B | 362 B |
 
 Its other columns are the first run's, and an actor after an event
 accounts for 1372 B: core 196 B and quickjs 1176 B.
@@ -179,26 +180,26 @@ The process column varies between runs; the others do not.
 
 ## The data
 
-[`results/2026-12-04.csv`](results/2026-12-04.csv) holds the run the
+[`results/2026-12-18.csv`](results/2026-12-18.csv) holds the run the
 tables above come from: both datamodels at 10,000, 100,000, 1,000,000
 and 2,000,000 of each thing, on one machine with nothing else running
-(2026-12-04; ta-bench on exe.dev: AMD EPYC 9554P, 2 CPUs, 8 GiB, Linux
-6.12.115; CPython 3.13.18; the code of `tinyactors` 0.5.0 and core
-0.6.0). It came from:
+(2026-12-18; ta-bench on exe.dev: AMD EPYC 9554P, 2 CPUs, 8 GiB, Linux
+6.12.115; CPython 3.13.18; the code at `bea8c143`, after `tinyactors`
+0.5.2 and core 0.7.0). It came from:
 
 ```sh
 for datamodel in python ecmascript; do
   python main.py --counts 10000,100000,1000000,2000000 \
-    --datamodel $datamodel --csv results/2026-12-04.csv
+    --datamodel $datamodel --csv results/2026-12-18.csv
 done
 ```
 
-[`results/2026-12-04-quickjs-6gib.csv`](results/2026-12-04-quickjs-6gib.csv)
+[`results/2026-12-18-quickjs-6gib.csv`](results/2026-12-18-quickjs-6gib.csv)
 holds the second run, with quickjs's heap at 6 GiB, on the same machine:
 
 ```sh
 python main.py --counts 1000000,2000000 --datamodel ecmascript \
-  --quickjs-memory-limit 6442450944 --csv results/2026-12-04-quickjs-6gib.csv
+  --quickjs-memory-limit 6442450944 --csv results/2026-12-18-quickjs-6gib.csv
 ```
 
 Each line is one row at one count: `runtime`, `datamodel`, `tracing`,
@@ -207,6 +208,11 @@ Each line is one row at one count: `runtime`, `datamodel`, `tracing`,
 that failed), `machine` and `date`. Plot `process` against `count` for
 each `row`.
 
+[`results/2026-12-04.csv`](results/2026-12-04.csv) and
+[`results/2026-12-04-quickjs-6gib.csv`](results/2026-12-04-quickjs-6gib.csv)
+are the same runs on the same machine at `babcde60`, the code of
+`tinyactors` 0.5.0 and core 0.6.0, when a message took 106 B of the
+core's region.
 [`results/2026-11-25.csv`](results/2026-11-25.csv) is an earlier run, on
 another machine (Intel Xeon @ 2.10GHz, 4 CPUs, 16 GiB), with counts up
 to 4,000,000.

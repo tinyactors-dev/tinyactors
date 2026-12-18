@@ -144,9 +144,9 @@ datamodel, chart and data:
 node examples/memory/main.mjs --counts 1000000 --datamodel node
 ```
 
-One run of it (2026-12-04; ta-bench on exe.dev: AMD EPYC 9554P, 2 CPUs,
-8 GiB, Linux 6.12.115; node 22.23.5, bun 1.4.1; the code of
-`@tinyactors/node` 0.5.0 and core 0.6.0; a counter chart with one
+One run of it (2026-12-18; ta-bench on exe.dev: AMD EPYC 9554P, 2 CPUs,
+8 GiB, Linux 6.12.115; node 22.23.5, bun 1.4.1; the code at `bea8c143`,
+after `@tinyactors/node` 0.6.1 and core 0.7.0; a counter chart with one
 `<data>`, messages of `{"text": "hello"}`, tracing on, quickjs's heap at
 its default 1 GiB). The hibernated row keeps at most 1000 actors
 resident and the rest in a store. What the process holds more for each
@@ -154,10 +154,10 @@ thing, at a million:
 
 | runtime, datamodel | actor, started | actor, after an event | actor, hibernated | message waiting | delayed send pending |
 |---|---|---|---|---|---|
-| node, node | 526 B | 669 B | 119 B | 311 B | 355 B |
-| bun, node | 616 B | 832 B | 99 B | 383 B | 442 B |
-| node, ecmascript | 1100 B | failed | 93 B | 309 B | 358 B |
-| bun, ecmascript | 1103 B | failed | 96 B | 315 B | 362 B |
+| node, node | 536 B | 684 B | 118 B | 317 B | 363 B |
+| bun, node | 630 B | 808 B | 100 B | 398 B | 455 B |
+| node, ecmascript | 1108 B | failed | 93 B | 317 B | 366 B |
+| bun, ecmascript | 1112 B | failed | 97 B | 325 B | 371 B |
 
 What the parts account for, at a million, the same on node and bun: the
 core's reservation, what the host allocates beside it (0 B per thing in
@@ -167,8 +167,8 @@ engine's heap, which only the process column sees.
 
 | datamodel | actor, started | actor, after an event | actor, hibernated | message waiting | delayed send pending |
 |---|---|---|---|---|---|
-| node | 196 B | 196 B | 82 B | 106 B | 151 B |
-| ecmascript | 796 B | failed | 82 B | 284 B | 329 B |
+| node | 196 B | 196 B | 82 B | 114 B | 159 B |
+| ecmascript | 796 B | failed | 82 B | 292 B | 337 B |
 
 The cells marked failed are quickjs's heap at its default 1 GiB: a
 million actors after an event need about 1.2 GB of it (1372 B each are
@@ -176,36 +176,36 @@ accounted at 100,000, 1177 B of them quickjs's). A second run the same
 day on the same machine, with the heap raised to 6 GiB
 (`datamodels.ecmascript.memoryLimit`), fit: an actor after an event accounts for
 1372 B (1176 B of them quickjs's) at a million and at two million, and
-the process holds 1698 B more for it on node and 1706 B on bun at a
-million, 1696 B and 1704 B at two million. Size quickjs's heap for the
+the process holds 1706 B more for it on node and 1717 B on bun at a
+million, 1704 B and 1710 B at two million. Size quickjs's heap for the
 population: about 1.2 KB an actor of this chart after an event. The fixed costs of a
 host and of the engine spread over the population, so an actor costs
 less of the process in a larger one. Node on the `"node"` datamodel:
 
 | | 10,000 | 100,000 | 1,000,000 | 2,000,000 |
 |---|---|---|---|---|
-| per actor, started | 765 B | 716 B | 526 B | 515 B |
-| per actor, after an event | 1419 B | 862 B | 669 B | 657 B |
-| per actor, hibernated | 657 B | 269 B | 119 B | 100 B |
-| per message waiting | 580 B | 390 B | 311 B | 293 B |
-| per delayed send pending | 754 B | 488 B | 355 B | 338 B |
+| per actor, started | 765 B | 719 B | 536 B | 528 B |
+| per actor, after an event | 1417 B | 865 B | 684 B | 671 B |
+| per actor, hibernated | 651 B | 274 B | 118 B | 100 B |
+| per message waiting | 608 B | 399 B | 317 B | 303 B |
+| per delayed send pending | 749 B | 493 B | 363 B | 345 B |
 
 Each row's data, at every population and on every runtime, with every
 part, is in
-[the run's CSV](https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-napi/examples/memory/results/2026-12-04.csv), for a chart of your own.
+[the run's CSV](https://github.com/tinyactors-dev/tinyactors/blob/main/tinyactors-napi/examples/memory/results/2026-12-18.csv), for a chart of your own.
 
 - **A started actor** holds its variables in the datamodel and its
   records in the core: 196 B reserved for this chart at a million (81 B,
   its instance and its strings), 179 B of it used.
 - **After an event** an actor keeps that event as `_event` until the
-  next one. On `"ecmascript"` the event's record, 106 B, stays in the
+  next one. On `"ecmascript"` the event's record, 114 B, stays in the
   core too.
 - **A hibernated actor** uses 81 B of core records (the reservation is
   81 B to 83 B), and its blob is in your store (154 B on the `"node"` datamodel, 184 B on
   `"ecmascript"`, for this chart).
-- **A message** costs 106 B in the core (57 B with tracing off) and its
+- **A message** costs 114 B in the core (65 B with tracing off) and its
   data in the datamodel. **A delayed send** holds its message until it
-  falls due: 151 B in the core (102 B with tracing off).
+  falls due: 159 B in the core (110 B with tracing off).
 - **quickjs** keeps every actor's variables in its own heap, bounded by
   `datamodels.ecmascript.memoryLimit`, 1 GiB unless the host sets
   another. A million resident actors after an event need about 1.2 GB
