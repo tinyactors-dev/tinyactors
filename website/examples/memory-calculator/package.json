@@ -1,0 +1,7 @@
+{
+  "name": "tinyactors-website-example-memory-calculator",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "description": "The memory calculator: what N actors of the memory program's counter chart take in the core and on QuickJS, in whole bytes, from costs.json (written by `mise run layout -- --costs` in tinyactors-core). costs.mjs works it out; main.mjs prints it (test/examples runs it against output.txt) and page.mjs draws it in the browser."
+}

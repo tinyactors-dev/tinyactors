@@ -1,0 +1,13 @@
+1,000 actors
+  in the core: 212,968 B (213 KB)
+  on QuickJS, started: 598,552 B (598.6 KB)
+  on QuickJS, after an event each: 1,177,192 B (1.2 MB)
+1,000,000 actors
+  in the core: 195,765,968 B (195.8 MB)
+  on QuickJS, started: 600,240,752 B (600.2 MB)
+  on QuickJS, after an event each: 1,176,161,024 B (1.2 GB)
+8,388,606 actors
+  in the core: 1,635,521,230 B (1.6 GB)
+  on QuickJS, started: 5,035,196,616 B (5 GB)
+  on QuickJS, after an event each: 9,866,322,120 B (9.9 GB)
+1,000,000 actors work out to what mise run layout wrote

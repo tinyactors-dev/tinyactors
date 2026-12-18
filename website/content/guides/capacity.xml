@@ -118,17 +118,22 @@ host.close();
   <section id="work-out-what-an-actor-costs">
     <heading>Work out what an actor costs</heading>
     <p>An actor's memory has three parts: its records in the core, its variables in the datamodel's engine, and the binding's row for it. The core and QuickJS allocate by their C types and fixed rules, so their part follows from formulas you can work out for your chart. The <code>"node"</code> datamodel keeps an actor's variables in the JavaScript engine's heap, which only a measurement sees.</p>
+    <playground src="../../examples/memory-calculator/page.mjs">
+      <description>Choose a number of actors of the counter chart, and whether each has handled an event; it shows what they take in the core and on QuickJS, part by part.</description>
+    </playground>
+    <p>Memory comes in whole records, slots, pages, blocks and arenas, so each cost is a count of them.</p>
     <table src="../../../tinyactors-napi/docs/guide/capacity.md" section="Work out what an actor costs" index="1">
-      <caption>What a started actor costs in the core: its record, its chart's instance in a slab slot, and its strings.</caption>
+      <caption>What a host sized for N actors holds for them in the core.</caption>
     </table>
-    <p>On QuickJS, a block of n bytes is rounded up to 8, and an 8-byte header is added. The sum is rounded up to a size class: 16 to 128 bytes by 8, 144 to 256 by 16, 288 to 512 by 32. An arena of class c holds ⌊4056 / c⌋ blocks in 4 KiB, and a block costs its share of the arena and its headers.</p>
+    <p>On QuickJS, a block of n bytes is rounded up to 8, and an 8-byte header is added. The sum is rounded up to a size class: 16 to 128 bytes by 8, 144 to 256 by 16, 288 to 512 by 32.</p>
+    <p>An arena holds blocks of one class, as many as fit in 4056 bytes after its 40-byte header, and malloc adds 16 bytes. The first block of a class takes a whole arena, and the next ones fill it.</p>
     <table src="../../../tinyactors-napi/docs/guide/capacity.md" section="Work out what an actor costs" index="2">
-      <caption>What QuickJS's blocks cost.</caption>
+      <caption>QuickJS's blocks and the arenas they fill.</caption>
     </table>
-    <p>A started actor holds three objects: its global object, with <code>_sessionid</code>, <code>_name</code>, <code>_ioprocessors</code> and a property for each <code>&lt;data&gt;</code>; <code>_ioprocessors</code>; and one for each I/O processor. It also holds the strings of its session ID, its name and each processor's location. An event adds <code>_event</code>, its name and type, and its data, until the next event.</p>
+    <p>A started actor makes nine blocks: three objects, their properties, and the strings of its session ID, its name and its I/O processor's location. An event adds <code>_event</code>, its name and type, and its data, until the next event.</p>
     <p>Beside QuickJS's heap, the datamodel keeps 160 bytes for each session and 24 for each value it holds.</p>
     <table src="../../../tinyactors-napi/docs/guide/capacity.md" section="Work out what an actor costs" index="3">
-      <caption>The counter chart, worked out, on a host named memory. The run below measured 196 B in the core and 600 B on QuickJS for a started actor.</caption>
+      <caption>A million actors of the counter chart, on a host named memory. The run below measured 196 MB in the core and 600 MB on QuickJS for them.</caption>
     </table>
   </section>
 

@@ -135,65 +135,77 @@ actors sending to each other.
 An actor's memory has three parts: its records in the core, its
 variables in the datamodel's engine, and the binding's row for it. The
 core and QuickJS (the `"ecmascript"` datamodel) allocate by their C
-types and fixed rules, so you can work their part out for your chart
-from the formulas below. `mise run layout` in tinyactors-core reads the
-types from a debug build, prints these numbers and checks them against a
-run. The `"node"` datamodel keeps an actor's variables in your engine's
-heap, which only a measurement sees ([What an actor costs](#what-an-actor-costs)).
+types and fixed rules, so their part follows from formulas you can work
+out for your chart and population. `mise run layout` in tinyactors-core
+reads the types from a debug build, prints these numbers and checks them
+against a run, and the
+[memory calculator](https://tinyactors.dev/guides/capacity/#work-out-what-an-actor-costs)
+works them out for any population. The `"node"` datamodel keeps an
+actor's variables in your engine's heap, which only a measurement sees
+([What an actor costs](#what-an-actor-costs)).
 
-**In the core**, an actor costs its record, its instance and its strings:
+Memory comes in whole records, slots, pages, blocks and arenas, so each
+cost below is a count of them. **In the core**, a host sized for `N`
+actors (`maxActors`) holds:
 
-| Part | Bytes |
-|---|---|
-| record | 81 B: the record 48 B, its links 16 B, a slot in each of the two indexes 8 B, a generation 1 B. Up to 89 B: the indexes have a power of two of slots, at least twice `maxActors` and 1.25 times it. |
-| instance | Its chart's instance, `64 + 4 × (2w + h + 2i)` B, where `w` is `⌈states / 32⌉`; `h` adds `w` for a chart with `binding="late"`, `w` for one with history, and `⌈d / 32⌉` for each history state, `d` the states under its parent; `i` counts its `<invoke>`s. It takes a slot of the smallest size of 16, 24, 32, 48, 64, 96, 128, ... (16 B and 24 B doubled) that holds it, as many to a 4096 B page as fit, and the page has a 16 B record: `4112 / ⌊4096 / slot⌋` B. |
-| strings | 16 B of strings the default `stringBytes` reserves an actor, and its name, if it has one. |
+| Part | Size | How many |
+|---|---|---|
+| record | 48 B | `N` |
+| links | 16 B | `N` |
+| generation | 1 B | `N` |
+| session index | 4 B a slot | a power of two of slots, at least `2N` |
+| name index | 4 B a slot | a power of two of slots, at least `N + ⌊N / 4⌋` |
+| instance | `64 + 4 × (2w + h + 2i)` B: `w` is `⌈states / 32⌉`; `h` adds `w` for `binding="late"`, `w` for a chart with history, and `⌈d / 32⌉` for each history state, `d` the states under its parent; `i` counts the `<invoke>`s. It takes the smallest slot of 16, 24, 32, 48, 64, 96, 128, ... B (16 B and 24 B doubled) that holds it. | `⌈N / k⌉` pages of 4096 B and a 16 B record each, `k = ⌊4096 / slot⌋` slots to a page |
+| strings | `16384 + 16N` B by default (`stringBytes`) | in pages of 4096 B and a 16 B record each |
 
 A message costs 114 B in the core (65 B with tracing off) and its data in
 the datamodel. A delayed send holds its message until it falls due: 159 B
 in the core (110 B with tracing off).
 
-**On QuickJS**, each block the engine allocates costs its share of a
-4096 B arena. A block of `n` B is rounded up to 8 B, and an 8 B header is
-added; the sum is rounded up to a size class: 16 to 128 B by 8, 144 to
-256 B by 16, 288 to 512 B by 32. An arena of class `c` holds
-`k = ⌊4056 / c⌋` blocks and costs `40 + k × c + 16` B (its header, its
-blocks, the C library's header), so a block costs `(56 + k × c) / k` B. A
-block larger than 504 B is allocated alone and costs `n + 24` B.
+**On QuickJS**, every block the engine allocates sits in an arena of
+4096 B with blocks of one size. A block of `n` B is rounded up to 8 B,
+and an 8 B header is added; the sum is rounded up to a size class: 16 to
+128 B by 8, 144 to 256 B by 16, 288 to 512 B by 32. After the arena's
+40 B header, `k = ⌊4056 / class⌋` blocks fit, and the datamodel's
+allocator puts the C library's 16 B before the arena, so an arena takes
+`56 + k × class` B. The first block of a class takes a whole arena; the
+next `k - 1` take nothing more. A block larger than 504 B gets an
+allocation of its own, `n + 24` B.
 
-| Block | Size | Cost |
+| Block | Size | Its arena |
 |---|---|---|
-| an object | 72 B | 81.1 B |
-| its properties | 16 B a slot: 2 slots, then 3, 4, 6, 9, 13, ... (the count, or 1.5 times, whichever is more) as properties are added | 2 slots 40.6 B, 4 slots 73.0 B, 6 slots 105.4 B, 9 slots 162.2 B |
-| a string of `n` characters | `41 + n` B, or `40 + 2n` B with a character beyond Latin-1 | 5 characters 56.8 B, 8 characters 64.9 B |
+| an object | 72 B | blocks of 80 B, 50 to an arena of 4056 B |
+| its properties | 16 B a slot: 2 slots, then 3, 4, 6, 9, 13, ... (the count, or 1.5 times, whichever is more) as properties are added | 2 slots: blocks of 40 B, 101 to an arena of 4096 B; 4 slots: 72 B, 56 to 4088 B; 6 slots: 104 B, 39 to 4112 B; 9 slots: 160 B, 25 to 4056 B |
+| a string of `n` characters | `41 + n` B, or `40 + 2n` B with a character beyond Latin-1 | up to 7 characters: blocks of 56 B, 72 to an arena of 4088 B; 8 to 15: 64 B, 63 to 4088 B |
 
-A started actor holds its global object, with `_sessionid`, `_name`,
-`_ioprocessors` and a property for each `<data>`; the `_ioprocessors`
-object and one object for each I/O processor; and strings for its
-session ID, its name and each processor's location. An event it handles
-adds `_event`, an object with seven properties, its name and type as
-strings, and its data; they stay until the next event. A value a chart
-keeps costs an object and its properties, or a string, by the same
-table; a number, a boolean, `null` and `undefined` take no block. Beside
-QuickJS's heap, the datamodel keeps a 160 B record for each session and
-an 8 B pointer to it, and a 24 B row for each value it holds, in lists
-that double.
+A started actor makes nine blocks: its global object, with `_sessionid`,
+`_name`, `_ioprocessors` and a property for each `<data>`, and its
+properties; the `_ioprocessors` object and its properties; one object
+and its properties for each I/O processor; and strings for its session
+ID, its name and each processor's location. An event it handles makes
+`_event`, an object with seven properties, its name and type as strings,
+and its data, and the global object's properties grow to hold `_event`; they
+stay until the next event. A value a chart keeps is an object and its
+properties, or a string, by the same table; a number, a boolean, `null`
+and `undefined` take no block. Beside QuickJS's heap, the datamodel
+keeps a 160 B record for each session and an 8 B pointer to it, and a
+24 B row for each value it holds, in lists that double.
 
 The `"node"` datamodel keeps a 24 B row for each session in a table with
 an 8 B record for each slot, in a list that doubles.
 
-The memory program's chart, a counter with one `<data>`, on a host
-named `memory`, works out as:
+A million actors of the memory program's chart, a counter with one
+`<data>`, on a host named `memory`, work out as:
 
-| | In the core | On QuickJS |
+| A million actors | Bytes | Made of |
 |---|---|---|
-| actor, started | 195 B: record 81 B, instance 72 B in a 96 B slot 97.9 B, strings 16.1 B | 600 B: global object 154.1 B, `_ioprocessors` 121.7 B, its SCXML processor 121.7 B, `_sessionid` 56.8 B, `_name` 56.8 B, location 89.2 B |
-| after an event with `{"text": "hello"}` | 114 B more: the event stays as `_event` | 576 B more: `_event` 243.4 B, its name 56.8 B, its type 64.9 B, one more slot on the global 32.4 B, its data 178.5 B |
-| message waiting | 114 B | 178.5 B: its data, an object with one property and a string |
+| in the core | 195,765,968 B | records 48,000,000, links 16,000,000, generations 1,000,000, session index 8,388,608, name index 8,388,608, 23,810 pages of instances (72 B in 96 B slots, 42 to a page) 97,906,720, 3,911 pages of strings 16,082,032 |
+| on QuickJS, started | 600,240,752 B | 3,000,000 objects, 2,000,000 two-slot and 1,000,000 four-slot property arrays, 3,000,000 strings, in whole arenas |
+| on QuickJS, after an event each | 1,176,161,024 B | also `_event`, its strings and its data for each |
+| a million messages' data on QuickJS | 178,452,728 B | an object, its properties and the string `"hello"` each |
 
-The run below measured 196 B in the core and 600 B on QuickJS for a
-started actor, 1176 B on QuickJS after an event, and 178 B for a
-message's data.
+The run below measured the core's 195,765,968 B as 196 B an actor, and
+QuickJS's 600,240,752 B as 600 B.
 
 ## What an actor costs
 

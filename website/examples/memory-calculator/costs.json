@@ -1,0 +1,190 @@
+{
+  "chart": "the memory program's counter chart, one <data>, messages of {\"text\": \"hello\"}, on a host named \"memory\"",
+  "core": {
+    "record": 48,
+    "links": 16,
+    "generation": 1,
+    "indexSlot": 4,
+    "instance": 72,
+    "slabSlot": 96,
+    "page": 4096,
+    "pageRecord": 16,
+    "stringBase": 16384,
+    "stringsPerActor": 16
+  },
+  "quickjs": {
+    "align": 8,
+    "blockHeader": 8,
+    "classes": [
+      16,
+      24,
+      32,
+      40,
+      48,
+      56,
+      64,
+      72,
+      80,
+      88,
+      96,
+      104,
+      112,
+      120,
+      128,
+      144,
+      160,
+      176,
+      192,
+      208,
+      224,
+      240,
+      256,
+      288,
+      320,
+      352,
+      384,
+      416,
+      448,
+      480,
+      512
+    ],
+    "arena": 4096,
+    "arenaHeader": 40,
+    "mallocHeader": 16,
+    "started": [
+      {
+        "part": "the global object",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "the global object's properties",
+        "bytes": 64,
+        "digits": 0
+      },
+      {
+        "part": "_ioprocessors",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "_ioprocessors's properties",
+        "bytes": 32,
+        "digits": 0
+      },
+      {
+        "part": "the SCXML processor",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "the SCXML processor's properties",
+        "bytes": 32,
+        "digits": 0
+      },
+      {
+        "part": "_sessionid",
+        "bytes": 41,
+        "digits": 1
+      },
+      {
+        "part": "_name",
+        "bytes": 48,
+        "digits": 0
+      },
+      {
+        "part": "its location",
+        "bytes": 69,
+        "digits": 1
+      }
+    ],
+    "handled": [
+      {
+        "part": "the global object",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "the global object's properties",
+        "bytes": 96,
+        "digits": 0
+      },
+      {
+        "part": "_ioprocessors",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "_ioprocessors's properties",
+        "bytes": 32,
+        "digits": 0
+      },
+      {
+        "part": "the SCXML processor",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "the SCXML processor's properties",
+        "bytes": 32,
+        "digits": 0
+      },
+      {
+        "part": "_sessionid",
+        "bytes": 41,
+        "digits": 1
+      },
+      {
+        "part": "_name",
+        "bytes": 48,
+        "digits": 0
+      },
+      {
+        "part": "its location",
+        "bytes": 69,
+        "digits": 1
+      },
+      {
+        "part": "_event",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "_event's properties",
+        "bytes": 144,
+        "digits": 0
+      },
+      {
+        "part": "its name",
+        "bytes": 48,
+        "digits": 0
+      },
+      {
+        "part": "its type",
+        "bytes": 49,
+        "digits": 0
+      },
+      {
+        "part": "the data",
+        "bytes": 72,
+        "digits": 0
+      },
+      {
+        "part": "the data's properties",
+        "bytes": 32,
+        "digits": 0
+      },
+      {
+        "part": "\"hello\"",
+        "bytes": 46,
+        "digits": 0
+      }
+    ]
+  },
+  "check": {
+    "actors": 1000000,
+    "core": 195765968,
+    "started": 600240752,
+    "handled": 1176161024
+  }
+}
