@@ -619,6 +619,36 @@ static bool ta_locate(ta_source_cursor *cursor, uint32_t source, uint32_t offset
     return true;
 }
 
+typedef struct {
+    const uint8_t **instructions; /* Planned leaves, the body end marker, then one-past-code. */
+} ta_position_code;
+
+/* Planned instruction boundaries already exist before encoding; do not decode their selected
+ * leaves to recover them. Ordinary bodies retain the existing WebAssembly ordinal walk. */
+static bool ta_position_body(ta_program *program, const ta_function *function, ta_position_code *positions)
+{
+    *positions = (ta_position_code){0};
+    if (!ta_function_suspends(function,
+        program->module_body ? &program->functions[program->module_body - 1] : NULL)) return true;
+    const ta_frame_live *live = program->frame_liveness;
+    while (live != NULL && live->code.data != function->code.data) live = live->previous;
+    if (live == NULL || live->pieces == NULL || live->code.length != function->code.length) return false;
+    uint64_t count = 0;
+    for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous)
+        for (uint32_t step = 0; step < piece->plan.count; ++step) count += piece->selected[step].length != 0;
+    if (count >= UINT32_MAX || count + 2 > SIZE_MAX / sizeof *positions->instructions) return false;
+    positions->instructions = ta_take_top(program->scratch, (size_t)(count + 2) * sizeof *positions->instructions);
+    if (positions->instructions == NULL) return false;
+    uint32_t at = (uint32_t)count;
+    positions->instructions[at] = function->code.data + function->code.length - 1;
+    positions->instructions[at + 1] = function->code.data + function->code.length;
+    for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous)
+        for (uint32_t step = piece->plan.count; step != 0; --step)
+            if (piece->selected[step - 1].length != 0)
+                positions->instructions[--at] = piece->selected[step - 1].data;
+    return true;
+}
+
 /* tinyscript.positions: each function's position sites, by instruction ordinal, with their line and
  * column. The sites are in code order; a site that does not start an instruction says nothing. */
 static bool ta_collect_positions(const ta_compilation *compilation, ta_program *program)
@@ -645,6 +675,9 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
     for (uint32_t function = 0; function < program->function_count; ++function) {
         ta_bytes code = program->functions[function].code;
         if (code.data == NULL || code.length == 0) continue;
+        size_t top = program->scratch->capacity;
+        ta_position_code positions;
+        if (!ta_position_body(program, &program->functions[function], &positions)) return false;
         uint32_t next = 0, end = count;
         while (next < end) {
             uint32_t middle = next + (end - next) / 2;
@@ -681,8 +714,10 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
                     ++entry_count;
                 }
             }
-            at = ta_wasm_instruction_end(code, at);
+            at = positions.instructions != NULL ?
+                (size_t)(positions.instructions[ordinal + 1] - code.data) : ta_wasm_instruction_end(code, at);
         }
+        program->scratch->capacity = top;
     }
     ta_buffer section_buffer = {section_bytes, names + 5 + (size_t)count * 25, 0};
     ta_writer section = {&section_buffer, false};

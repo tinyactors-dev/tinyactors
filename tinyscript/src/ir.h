@@ -110,6 +110,10 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
  * exceptional successor. The caller supplies zeroed parameter_count + local_count bytes.
  * Uses the final prepared tree, restores all scratch, and returns false if unavailable. */
 bool ta_ir_frame_live(ta_ir *ir, uint32_t root, uint8_t *live);
+/* Flattens a prepared machine tree into backend-neutral continuation steps. Successful plans
+ * and their argument/edge arrays live at the arena's bottom, independently of the tree.
+ * Restores all temporary scratch; failure leaves the arena and output unchanged. */
+bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_continuation_plan *plan);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);
@@ -126,6 +130,9 @@ bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize);
 void ta_ir_share_boxes(ta_ir *ir, uint32_t root);
 /* Writes the tree at root into the body as WebAssembly (Backend B). */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
+/* Select only each planned operation's own instruction, never its children or control skeleton.
+ * selected spans borrow program code and retain ordinary call fixups and source positions. */
+bool ta_ir_select_continuation(ta_ir *ir, ta_body *body, ta_continuation_piece *piece);
 /* Emits only the selected target. A series appends a piece of the current function. */
 bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root);
 /* Opens a multi-piece function for the selected backend. */

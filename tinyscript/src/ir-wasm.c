@@ -119,6 +119,55 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
     return emitted;
 }
 
+bool ta_ir_select_continuation(ta_ir *ir, ta_body *body, ta_continuation_piece *piece)
+{
+    if (ir->failed || body->function == NULL || body->writer.failed) return false;
+    uint32_t count = piece->plan.count;
+    if ((uint64_t)count * sizeof *piece->selected > SIZE_MAX) return ir->failed = ir->exhausted = true, false;
+    piece->selected = count == 0 ? NULL :
+        ta_allocate(body->program->scratch, (size_t)count * sizeof *piece->selected, _Alignof(ta_bytes));
+    if (count != 0 && piece->selected == NULL) return ir->failed = ir->exhausted = true, false;
+    ta_buffer *output = body->writer.output;
+    if (body->function->code.data == NULL) body->function->code.data = output->data + output->length;
+    for (uint32_t at = 0; at < count; ++at) {
+        const ta_continuation_step *operation = &piece->plan.steps[at];
+        piece->selected[at] = (ta_bytes){0};
+        switch (operation->kind) {
+            case TA_IR_IF: case TA_IR_BR: case TA_IR_BR_IF: case TA_IR_BR_TABLE: case TA_IR_RETURN:
+                continue; /* Machine edges and returns are lowered by the continuation emitter. */
+            case TA_IR_NONE: case TA_IR_SEQUENCE: case TA_IR_BLOCK: case TA_IR_LOOP:
+            case TA_IR_THEN: case TA_IR_ELSE: case TA_IR_TRY_TABLE: case TA_IR_CASE:
+                return ir->failed = true, false;
+            default: break;
+        }
+        if (operation->node == 0 || operation->node >= ir->count) return ir->failed = true, false;
+        const ta_ir_node *node = &ir->nodes[operation->node];
+        if (operation->kind != node->kind) return ir->failed = true, false;
+        size_t start = output->length;
+        /* Some recipes (indirect calls and unreachable) have no explicit mark action. Their
+         * selected leaf is still a source site when the machine node carries one. */
+        if (node->site != 0 && !ta_mark_token(body, node->site - 1u))
+            return ir->failed = ir->exhausted = true, false;
+        uint8_t first_step = ta_ir_wasm_kinds[node->kind].first_step;
+        uint8_t step_count = ta_ir_wasm_kinds[node->kind].step_count;
+        for (uint8_t step = 0; step < step_count; ++step) {
+            uint8_t action = ta_ir_steps[first_step + step].action;
+            if (action == TA_IR_STEP_CHILD || action == TA_IR_STEP_CHILDREN) continue;
+            /* No structural recipe is a selectable operation. This also catches a planner
+             * accidentally handing selection a block, loop, case, try or arm. */
+            if (action == TA_IR_STEP_OPEN || action == TA_IR_STEP_CLOSE ||
+                action == TA_IR_STEP_DEPTH || action == TA_IR_STEP_BLOCK_TYPE)
+                return ir->failed = true, false;
+            if (!ta_ir_write_step(ir, body, (ta_ir_wasm_site){operation->node, step}))
+                return ir->failed = true, false;
+        }
+        if (body->writer.failed) return ir->failed = true, false;
+        if (output->length == start) return ir->failed = true, false;
+        piece->selected[at] = (ta_bytes){output->data + start, output->length - start};
+    }
+    return true;
+}
+
 bool ta_wasm_body_finish(ta_body *body)
 {
     ta_write_byte(&body->writer, TA_OP_END);

@@ -31,10 +31,6 @@ static ta_frame_live *ta_wasm_frame_live(ta_ir *ir, ta_body *body, uint32_t root
 {
     ta_function *function = body->function;
     if (ir->function != function || function == NULL || function->code.data != NULL) return NULL;
-    if (!function->generator && !function->async && !function->async_generator &&
-        function->callable_kind != TA_JS_GENERATOR && function->callable_kind != TA_JS_ASYNC &&
-        function->callable_kind != TA_JS_ASYNC_GENERATOR && body->owner + 1 != body->program->module_body)
-        return NULL;
     uint32_t count = function->parameter_count + function->local_count;
     if (count > TA_MAX_LOCALS) return NULL;
     ta_arena *arena = body->program->scratch;
@@ -49,21 +45,50 @@ static ta_frame_live *ta_wasm_frame_live(ta_ir *ir, ta_body *body, uint32_t root
     return NULL;
 }
 
+static bool ta_wasm_body_suspends(const ta_body *body)
+{
+    const ta_program *program = body->program;
+    return body->function != NULL && ta_function_suspends(body->function,
+        program->module_body ? &program->functions[program->module_body - 1] : NULL);
+}
+
+static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
+{
+    if (ir->failed || root == 0 || root >= ir->count) return false;
+    ta_emission_mark mark = ta_mark_emission(body);
+    ta_frame_live *live = ta_wasm_frame_live(ir, body, root);
+    ta_continuation_piece *piece = ta_allocate(body->program->scratch, sizeof *piece, _Alignof(ta_continuation_piece));
+    if (piece == NULL) ir->failed = ir->exhausted = true;
+    if (piece != NULL) {
+        *piece = (ta_continuation_piece){.previous = body->pieces};
+        if (!ta_ir_continuations(ir, root, &piece->plan)) {
+            /* Preparation has already verified the tree. A mandatory plan without workspace
+             * refuses compilation as a limit, never a fallback to encoded control flow. */
+            ir->exhausted = true;
+        } else if (ta_ir_select_continuation(ir, body, piece)) {
+            body->pieces = piece;
+            body->frame_live = live;
+            if (live != NULL) {
+                live->previous = body->program->frame_liveness;
+                live->pieces = piece;
+                live->code.data = body->function->code.data;
+                live->code.length = body->writer.output->length -
+                    (size_t)(live->code.data - body->writer.output->data) + 1;
+            }
+            return true;
+        }
+    }
+    ir->failed = true;
+    if (body->writer.failed) body->program->output_full = true;
+    ta_restore_emission(body, &mark);
+    return false;
+}
+
 bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (!ta_body_registers(body)) {
-        ta_frame_live *live = ta_wasm_frame_live(ir, body, root);
-        body->frame_live = NULL;
-        if (!ta_ir_emit(ir, body, root)) return false;
-        if (live != NULL) {
-            /* Only the final function terminator may follow this tree. A later piece clears the
-             * facts; a changed local count or appended instructions also refuses them at emit. */
-            live->code.data = body->function->code.data;
-            live->code.length = body->writer.output->length -
-                (size_t)(body->function->code.data - body->writer.output->data) + 1;
-            body->frame_live = live;
-        }
-        return true;
+        if (ta_wasm_body_suspends(body)) return ta_wasm_continuation(ir, body, root);
+        return ta_ir_emit(ir, body, root);
     }
     if (!ta_ir_emit_bc(ir, body, root)) {
         if (body->place && body->place->compilation->status == TA_TINYSCRIPT_OK)
@@ -79,14 +104,41 @@ bool ta_body_finish(ta_body *body)
 {
     if (body->bc_series != NULL && !ta_bc_series_close(body)) return false;
     if (!ta_body_registers(body)) {
-        if (!ta_wasm_body_finish(body)) return false;
-        ta_frame_live *live = body->frame_live;
-        body->frame_live = NULL;
-        if (live != NULL && live->code.length == body->function->code.length &&
-            live->count == body->function->parameter_count + body->function->local_count) {
-            live->previous = body->program->frame_liveness;
-            body->program->frame_liveness = live;
+        if (!ta_wasm_body_suspends(body)) return ta_wasm_body_finish(body);
+        if (body->pieces == NULL) return false;
+        ta_emission_mark mark = ta_mark_emission(body);
+        if (!ta_wasm_body_finish(body)) {
+            ta_restore_emission(body, &mark);
+            return false;
         }
+        const ta_frame_live *pending = body->frame_live;
+        uint32_t count = UINT32_MAX;
+        if (pending != NULL && body->pieces->previous == NULL &&
+            pending->code.data == body->function->code.data && pending->code.length == body->function->code.length &&
+            pending->count == body->function->parameter_count + body->function->local_count)
+            count = pending->count;
+        const ta_frame_live *live = pending;
+        /* A mark can retain pending: publish it without mutation, so restoring that mark keeps
+         * the same facts. Changed facts or an intervening completed body require a fresh record. */
+        if (count == UINT32_MAX || pending->previous != body->program->frame_liveness || pending->pieces != body->pieces) {
+            size_t bytes = count == UINT32_MAX ? 0 : count;
+            ta_frame_live *fresh = ta_allocate(body->program->scratch, sizeof *fresh + bytes, _Alignof(ta_frame_live));
+            if (fresh == NULL) {
+                ta_restore_emission(body, &mark);
+                if (body->place != NULL && body->place->compilation != NULL)
+                    ta_fail(body->place->compilation, TA_TINYSCRIPT_LIMIT,
+                        (ta_tinyscript_diagnostic){"continuation workspace exhausted",
+                            body->place->source_index, body->place->offset, {0}});
+                return false;
+            }
+            *fresh = (ta_frame_live){.previous = body->program->frame_liveness,
+                .code = body->function->code, .pieces = body->pieces, .count = count};
+            if (bytes != 0) ta_copy(fresh->locals, pending->locals, bytes);
+            live = fresh;
+        }
+        body->program->frame_liveness = live;
+        body->frame_live = NULL;
+        body->pieces = NULL;
         return true;
     }
     return ta_body_written(body);
@@ -111,12 +163,13 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .calls = program->calls, .positions = program->positions,
         .bc_calls = program->bc_calls, .bc_positions = program->bc_positions,
         .code = body->function->code, .bc_code = body->function->bc_code,
-        .frame_live = body->frame_live, .frame_liveness = program->frame_liveness,
+        .frame_live = body->frame_live, .pieces = body->pieces, .frame_liveness = program->frame_liveness,
         .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
         .input_memory = program->input_memory, .export_memory = program->export_memory,
+        .effectful = body->effectful,
     };
     return mark;
 }
@@ -140,9 +193,11 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     body->function->code = mark->code;
     body->function->bc_code = mark->bc_code;
     body->frame_live = mark->frame_live;
+    body->pieces = mark->pieces;
     program->frame_liveness = mark->frame_liveness;
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
+    if (!ta_body_registers(body) && ta_wasm_body_suspends(body)) body->effectful = mark->effectful;
     body->function->local_count = mark->local_count;
     /* A block of local types taken after the mark goes with the arena's part the mark gives back. */
     if ((uintptr_t)body->function->more_local_types >= (uintptr_t)(program->scratch->data + mark->arena_used))

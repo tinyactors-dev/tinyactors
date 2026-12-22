@@ -69,10 +69,8 @@ static uint32_t ta_host_functions(const ta_image *image)
 /* Suspending guest bodies are compiled as explicit resume states, not runtime bytecode calls. */
 static bool ta_suspending(const ta_image *image, const ta_function *function)
 {
-    bool suspends = function->generator || function->async || function->callable_kind == TA_JS_GENERATOR ||
-        function->callable_kind == TA_JS_ASYNC || function->callable_kind == TA_JS_ASYNC_GENERATOR ||
-        (image->module_body && function == &image->functions[image->module_body - 1]);
-    return suspends && !(function->exported && function->generator && !function->async);
+    return ta_function_suspends(function,
+        image->module_body ? &image->functions[image->module_body - 1] : NULL);
 }
 
 /* Whether the module needs the continuation helper in its table. */

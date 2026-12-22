@@ -230,6 +230,233 @@ bool ta_ir_frame_live(ta_ir *ir, uint32_t root, uint8_t *live)
     return true;
 }
 
+typedef struct {
+    uint32_t first, end, base, child;
+    bool dispatched;
+} ta_ir_continuation_frame;
+
+typedef struct {
+    ta_ir_flow *flow;
+    ta_ir_continuation_frame *frames;
+    ta_continuation_plan plan;
+    uint8_t *operands, *arguments;
+    ta_continuation_edge *branches;
+    uint32_t height, argument_count, branch_count;
+} ta_ir_continuation_state;
+
+static bool ta_ir_continuation_suspend(uint32_t intrinsic)
+{
+    return intrinsic == TA_INTRINSIC_GENERATOR_START || intrinsic == TA_INTRINSIC_ASYNC_START ||
+        intrinsic == TA_INTRINSIC_GENERATOR_YIELD || intrinsic == TA_INTRINSIC_GENERATOR_DELEGATE ||
+        intrinsic == TA_INTRINSIC_GENERATOR_RETURN;
+}
+
+static bool ta_ir_continuation_container(uint8_t kind)
+{
+    return kind == TA_IR_SEQUENCE || kind == TA_IR_BLOCK || kind == TA_IR_LOOP ||
+        kind == TA_IR_IF || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_TRY_TABLE;
+}
+
+static uint8_t ta_ir_continuation_result(uint8_t type)
+{
+    return type == TA_IR_NEVER ? TA_VOID : type;
+}
+
+/* Targets remain symbolic label nodes until every empty or unreachable region has an end.
+ * A loop rejoins its entry with no value; the other labels join at their ends. */
+static ta_continuation_edge ta_ir_continuation_edge(const ta_ir_continuation_state *state, uint32_t target)
+{
+    const ta_ir *ir = state->flow->ir;
+    return (ta_continuation_edge){.target = target, .base = state->frames[target].base,
+        .result = ir->nodes[target].kind == TA_IR_LOOP ? TA_VOID : ta_ir_continuation_result(ir->nodes[target].type)};
+}
+
+static bool ta_ir_continuation_operation(ta_ir_continuation_state *state, uint32_t node, bool synthetic)
+{
+    const ta_ir *ir = state->flow->ir;
+    const ta_ir_node *entry = &ir->nodes[node];
+    uint8_t kind = synthetic ? TA_IR_BR : entry->kind;
+    ta_continuation_step step = {.node = node, .index = entry->index, .height = state->height,
+        .kind = kind, .result = synthetic ? TA_VOID : ta_ir_continuation_result(entry->type),
+        .handler = UINT32_MAX, .handler_base = UINT32_MAX,
+        .branch = {.target = UINT32_MAX, .result = TA_VOID}};
+    if (!synthetic) {
+        if (kind == TA_IR_IF || kind == TA_IR_BR_TABLE) step.pops = 1;
+        else
+            for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next)
+                if (ir->nodes[child].type != TA_VOID && ir->nodes[child].type != TA_IR_NEVER) ++step.pops;
+    }
+    if (step.pops > state->height || state->argument_count > 2 * ir->count - step.pops) return false;
+    step.arguments = state->arguments + state->argument_count;
+    for (uint32_t at = 0; at < step.pops; ++at)
+        state->arguments[state->argument_count++] = state->operands[state->height - step.pops + at];
+    uint32_t handler = state->flow->handler[node];
+    if (kind == TA_IR_THROW)
+        while (handler != 0 && ir->nodes[handler].index != entry->index) handler = state->flow->handler[handler];
+    if (handler != 0) {
+        uint32_t target = ir->nodes[handler].target;
+        step.handler = target;
+        step.handler_base = state->frames[target].base;
+    }
+    if (synthetic) {
+        step.branch = (ta_continuation_edge){.target = entry->parent, .base = state->height, .result = TA_VOID};
+    } else if (kind == TA_IR_IF) {
+        /* The false target is patched specially to the else's entry, not the if's end. */
+        step.branch = (ta_continuation_edge){.target = node, .base = state->frames[node].base, .result = TA_VOID};
+        step.result = TA_VOID;
+    } else if (kind == TA_IR_BR || kind == TA_IR_BR_IF) {
+        step.branch = ta_ir_continuation_edge(state, entry->target);
+    } else if (kind == TA_IR_BR_TABLE) {
+        step.branches = state->branches + state->branch_count;
+        for (uint32_t child = ir->nodes[entry->first].next; child != 0; child = ir->nodes[child].next) {
+            if (state->branch_count == ir->count) return false;
+            state->branches[state->branch_count++] = ta_ir_continuation_edge(state, ir->nodes[child].target);
+            ++step.branch_count;
+        }
+    }
+    step.suspend = !synthetic && kind == TA_IR_CALL_INTRINSIC && ta_ir_continuation_suspend(entry->index);
+    state->height -= step.pops;
+    if (step.result != TA_VOID) {
+        if (state->height == ir->count) return false;
+        state->operands[state->height++] = step.result;
+    }
+    if (state->height > state->plan.maximum) state->plan.maximum = state->height;
+    if (state->plan.count == 2 * ir->count) return false;
+    state->plan.steps[state->plan.count++] = step;
+    return true;
+}
+
+/* Structural events only adjust the abstract operand stack. There are no control delimiters in
+ * the resulting plan. Graph reachability prevents stack-polymorphic dead code from popping real
+ * operands; structured joins restore the label's prefix and its one result (including catches). */
+static bool ta_ir_continuation_walk(ta_ir_continuation_state *state, uint32_t root)
+{
+    const ta_ir *ir = state->flow->ir;
+    uint32_t node = root;
+    bool entering = true;
+    for (;;) {
+        const ta_ir_node *entry = &ir->nodes[node];
+        ta_ir_continuation_frame *frame = &state->frames[node];
+        if (entering) {
+            if (entry->kind == TA_IR_ELSE) state->height = state->frames[entry->parent].base;
+            *frame = (ta_ir_continuation_frame){.first = state->plan.count, .base = state->height, .child = entry->first};
+        }
+        if (frame->child != 0) {
+            uint32_t child = frame->child;
+            if (entry->kind == TA_IR_IF && child != entry->first && !frame->dispatched) {
+                if (state->flow->points[3 * node + 1].reachable && !ta_ir_continuation_operation(state, node, false)) return false;
+                frame->dispatched = true;
+            }
+            frame->child = ir->nodes[child].next;
+            node = child;
+            entering = true;
+            continue;
+        }
+        if (ta_ir_continuation_container(entry->kind)) {
+            state->height = frame->base;
+            uint8_t result = ta_ir_continuation_result(entry->type);
+            if (result != TA_VOID) {
+                if (state->height == ir->count) return false;
+                state->operands[state->height++] = result;
+                if (state->flow->points[state->flow->continuation[node]].reachable && state->height > state->plan.maximum)
+                    state->plan.maximum = state->height;
+            }
+            if (entry->kind == TA_IR_THEN && entry->next != 0 && state->flow->points[3 * node + 1].reachable &&
+                !ta_ir_continuation_operation(state, entry->next, true)) return false;
+        } else if (entry->kind != TA_IR_CASE && state->flow->points[3 * node + 1].reachable &&
+            !ta_ir_continuation_operation(state, node, false)) return false;
+        frame->end = state->plan.count;
+        if (node == root) return true;
+        node = entry->parent;
+        entering = false;
+    }
+}
+
+static uint32_t ta_ir_continuation_target(const ta_ir_continuation_state *state, uint32_t node)
+{
+    return state->flow->ir->nodes[node].kind == TA_IR_LOOP ? state->frames[node].first : state->frames[node].end;
+}
+
+static void ta_ir_continuation_leader(ta_continuation_plan *plan, uint32_t target)
+{
+    if (target < plan->count) plan->steps[target].leader = true;
+}
+
+static void ta_ir_continuation_patch(ta_ir_continuation_state *state)
+{
+    const ta_ir *ir = state->flow->ir;
+    ta_continuation_plan *plan = &state->plan;
+    ta_ir_continuation_leader(plan, 0);
+    for (uint32_t at = 0; at < plan->count; ++at) {
+        ta_continuation_step *step = &plan->steps[at];
+        if (step->handler != UINT32_MAX) {
+            step->handler = ta_ir_continuation_target(state, step->handler);
+            ta_ir_continuation_leader(plan, step->handler);
+        }
+        if (step->branch.target != UINT32_MAX) {
+            uint32_t target = step->branch.target;
+            if (step->kind == TA_IR_IF) {
+                uint32_t then = ir->nodes[ir->nodes[target].first].next;
+                uint32_t otherwise = ir->nodes[then].next;
+                step->branch.target = otherwise ? state->frames[otherwise].first : state->frames[target].end;
+            } else step->branch.target = ta_ir_continuation_target(state, target);
+            ta_ir_continuation_leader(plan, step->branch.target);
+        }
+        /* Branch arrays are mutable scratch until the plan is published. */
+        ta_continuation_edge *branches = step->branch_count ? state->branches + (step->branches - state->branches) : NULL;
+        for (uint32_t branch = 0; branch < step->branch_count; ++branch) {
+            branches[branch].target = ta_ir_continuation_target(state, branches[branch].target);
+            ta_ir_continuation_leader(plan, branches[branch].target);
+        }
+        uint8_t kind = step->kind;
+        if (step->suspend || kind == TA_IR_IF || kind == TA_IR_BR || kind == TA_IR_BR_IF ||
+            kind == TA_IR_BR_TABLE || kind == TA_IR_RETURN || kind == TA_IR_THROW || kind == TA_IR_UNREACHABLE)
+            ta_ir_continuation_leader(plan, at + 1);
+    }
+}
+
+bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_continuation_plan *plan)
+{
+    if (plan == NULL) return false;
+    ta_ir_flow flow;
+    if (!ta_ir_flow_begin(&flow, ir, root)) return false;
+    ta_arena scratch = *ir->arena;
+    scratch.spill = NULL;
+    ta_ir_continuation_state state = {.flow = &flow};
+    state.frames = ta_ir_flow_array(&scratch, ir->count, sizeof *state.frames);
+    state.operands = ta_ir_flow_array(&scratch, ir->count, sizeof *state.operands);
+    state.plan.steps = ta_ir_flow_array(&scratch, 2 * ir->count, sizeof *state.plan.steps);
+    state.arguments = ta_ir_flow_array(&scratch, 2 * ir->count, sizeof *state.arguments);
+    state.branches = ta_ir_flow_array(&scratch, ir->count, sizeof *state.branches);
+    if (state.frames == NULL || state.operands == NULL || state.plan.steps == NULL || state.arguments == NULL || state.branches == NULL ||
+        !ta_ir_continuation_walk(&state, root)) {
+        ta_ir_flow_end(&flow);
+        return false;
+    }
+    ta_ir_continuation_patch(&state);
+    /* Compact into the borrowed gap's beginning only after the last graph query. Copies move
+     * downward in source order, so overlapping ranges never destroy an array still to copy. */
+    scratch.used = flow.saved;
+    ta_continuation_step *steps = ta_allocate(&scratch, (size_t)state.plan.count * sizeof *steps, _Alignof(uint64_t));
+    uint8_t *arguments = ta_allocate(&scratch, state.argument_count, _Alignof(uint64_t));
+    ta_continuation_edge *branches = ta_allocate(&scratch, (size_t)state.branch_count * sizeof *branches, _Alignof(uint64_t));
+    if (steps == NULL || arguments == NULL || branches == NULL) {
+        ta_ir_flow_end(&flow);
+        return false;
+    }
+    ta_copy(steps, state.plan.steps, (size_t)state.plan.count * sizeof *steps);
+    ta_copy(arguments, state.arguments, state.argument_count);
+    ta_copy(branches, state.branches, (size_t)state.branch_count * sizeof *branches);
+    for (uint32_t at = 0; at < state.plan.count; ++at) {
+        steps[at].arguments = steps[at].pops ? arguments + (steps[at].arguments - state.arguments) : NULL;
+        steps[at].branches = steps[at].branch_count ? branches + (steps[at].branches - state.branches) : NULL;
+    }
+    state.plan.steps = steps;
+    *plan = state.plan;
+    ir->arena->used = scratch.used;
+    return true;
+}
+
 enum {
     TA_IR_OPT_MAX_PASSES = 8,
     TA_IR_OPT_TDZ_SLOTS = 64,

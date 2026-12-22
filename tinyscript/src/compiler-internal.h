@@ -359,6 +359,7 @@ typedef struct {
     const ta_place *place; /* While ta_compile_body runs: the source its throw sites are in (ta_mark_token). */
     ta_bc_series *bc_series; /* While its trees are written one after another (a module's start): their bytecode so far. */
     ta_frame_live *frame_live; /* Pending whole-body WebAssembly facts; NULL after another piece. */
+    const ta_continuation_piece *pieces; /* Suspending WebAssembly pieces, in reverse emission order. */
     ta_program *program;
     ta_writer writer;
 } ta_body;
@@ -381,6 +382,7 @@ typedef struct {
     ta_bc_position_site *bc_positions;
     ta_bytes code, bc_code;
     ta_frame_live *frame_live;
+    const ta_continuation_piece *pieces;
     const ta_frame_live *frame_liveness;
     uint32_t intrinsic_count;
     uint32_t local_count;
@@ -388,6 +390,7 @@ typedef struct {
     uint32_t argument_slot_count;
     bool input_memory;
     bool export_memory;
+    bool effectful;
 } ta_emission_mark;
 
 enum { TA_FRAME_TARGET = 1, TA_FRAME_SUPER_CALL = 2, TA_FRAME_SUPER_PROPERTY = 4 };

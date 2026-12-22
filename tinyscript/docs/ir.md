@@ -188,6 +188,49 @@ restores its arena scratch on every path and returns false when analysis is
 unavailable, allowing a caller to retain a conservative frame layout. It
 does not itself alter frame layout or integrate either backend.
 
+### Machine continuation plans
+
+`ta_ir_continuations(ir, root, plan)` flattens a final prepared machine tree
+into a backend-neutral `ta_continuation_plan`. Steps retain symbolic
+operation kinds, node and operand indices, machine argument and result types,
+and the operand height before each operation. They contain no physical
+registers, WebAssembly instruction bytes, import indices or backend types.
+Consumers convert machine types to their own lanes and select instructions
+while the tree still exists.
+
+The plan contains operational steps only: structured blocks, loops,
+sequences, arms, cases and try regions become destinations rather than
+instructions. An `if` branches to its false destination, and a synthetic
+void `br` skips the alternative after a completing consequent. Label edges
+give the destination, retained operand prefix and optional result; loop
+backedges retain the loop's entry prefix with no result. Table branches
+include their default. Catch destinations give the depth where the caught
+payload lands. Explicit tagged throws select a matching enclosing handler;
+ordinary operations retain the innermost handler context.
+
+Reachability comes from the shared execution graph. Unreachable operations
+are omitted before stack effects are applied, including unreachable operands
+after transfers; empty and nested joins still resolve to the correct next
+step. Leaders include entry, branch and catch destinations, and the step
+after a suspension or control transfer. A target equal to the step count
+continues into the next fragment or the body's implicit return. The planner
+does not insert an implicit return. Each fragment begins with empty operands;
+only the final fragment may leave a result.
+
+The suspension operations are `generator_start`, `async_start`,
+`generator_yield`, `generator_delegate` and `generator_return`. They retain
+their ordinary call arguments and result. The resumed result replaces the
+arguments at `height - pops`; operands already evaluated below that depth
+remain live, so a suspension inside another operation's arguments never
+requires reevaluating them.
+
+Traversal and graph scratch are linear in the node array and use no recursive
+C calls or fixed nesting limit. On success, the compact plan and its argument
+and branch arrays remain at the arena's bottom and survive releasing the
+tree at its top; temporary storage is released. On failure, arena bounds,
+the output plan and the tree are unchanged. A short main-arena gap returns
+false without allocating overflow blocks or marking compilation failed.
+
 ### 2. Spec-generated declarative rewrite rules (`spec/tinyscript.xml` → `build/ir-rewrite.inc`)
 
 Local algebraic, boxing, constant-folding, and type-specialization patterns
@@ -340,11 +383,13 @@ memory and exception tag; Tinyscript can merge it with the runtime into a
 standalone module. It carries declarations and runtime metadata, but no
 bytecode payload or interpreter entry for its guest bodies.
 
-`src/shadow.c` exposes live references to collection and rewrites suspending
-bodies with `ta_suspend_rewrite`. The current continuation lowering operates
-on emitted WebAssembly, not on a separate high-level suspension IR. It saves
-locals and operand lanes with a resume position and handler information,
-and emits compiled resume states entered through `tinyscript.resume`.
+`src/shadow.c` exposes live references to collection and lowers suspending
+bodies with `ta_suspend_rewrite`. Continuation control flow, operand effects
+and handler destinations come from prepared machine continuation plans,
+before physical WebAssembly instruction selection. The WebAssembly consumer
+maps machine types to lanes, selects leaf instructions and saves locals and
+operand lanes with a resume position and handler information. It emits
+compiled resume states entered through `tinyscript.resume`.
 The runtime helper handles suspension operations and retains traced generator
 frames between entries; no WebAssembly engine stack remains alive across a
 language yield. See [`wasm-host.md`](wasm-host.md) for the continuation table,

@@ -646,9 +646,11 @@ locals and operands into the generator's heap record, and resumes by
 copying them back, with no stack switching and no C recursion
 (`src/interpreter.c`). An async function is a generator that the promise
 driver steps. For WebAssembly, `ta_suspend_rewrite` in `src/shadow.c`
-turns emitted suspending bodies into compiled resume states, preserving
-locals, operand values and handler state. This is a backend transformation,
-not bytecode emission or an interpreter fallback. It implements language
+uses continuation plans from the prepared machine trees to produce compiled
+resume states, preserving locals, operand values and handler state. The
+machine plan describes symbolic operations and types; the WebAssembly
+consumer selects physical instructions and converts types to operand lanes.
+This is not bytecode emission or an interpreter fallback. It implements language
 suspension, not the register interpreter's per-instruction fuel pause; see
 [`ir.md`](ir.md#backend-b-standard-webassembly).
 

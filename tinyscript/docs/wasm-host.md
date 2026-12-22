@@ -244,10 +244,23 @@ callbacks.js is 2,951,975 bytes (893,065 gzipped), its program alone
 
 A generator, async function or module initializer with top-level await
 runs on the WebAssembly engine. The emitter turns its body into a
-dispatcher over explicit states. A shadow-memory frame holds the state,
-locals and operand stack, including operands evaluated before an
+dispatcher over machine-plan basic blocks. Only block leaders have
+dense state IDs: entry, branch targets, catch landings and resume
+successors. Straight-line operations fall through without redispatch,
+including across prepared body pieces. A shadow-memory frame holds the
+state, locals and operand stack, including operands evaluated before an
 `await` or `yield`. Every suspension calls the runtime's `continuation`
 helper through the module's table and returns from the engine stack.
+
+The typed machine plan supplies operand heights, argument and result
+types, value-join slots, suspension points and exception edges before
+instruction selection. The emitter uses its selected leaf byte spans
+directly, with the ordinary import and definition fixups. It neither
+decodes the finished body nor reconstructs its control flow or stack
+effects. A body without its matching plan is refused. Pieces execute in
+source order; a target just past a piece continues into the next piece,
+or the final implicit return. Handler changes take effect at each
+operation, even within a basic block.
 
 For a complete prepared function, machine liveness selects the locals
 that need frame slots: the union live across any call, not just a
@@ -257,11 +270,11 @@ successors. Other locals stay in engine locals, with no shadow store or
 resume restore. The selected locals have dense slots; operand-stack
 slots keep their original depths after that compact local region.
 Entry, resume, branches and exception landings use the same layout.
-Incomplete or mixed bodies, missing facts and insufficient analysis
-scratch retain a slot for every local. These facts exist only during
-WebAssembly compilation, in separate records rather than ordinary
-function records; the saved frame's header and host protocol are
-unchanged.
+Bodies without complete local-liveness facts retain a slot for every
+local, as does an optional compact-local mapping that cannot fit in
+scratch. Their machine plan is still required. These facts exist only
+during WebAssembly compilation, in separate records rather than ordinary
+function records; the saved frame's header and host protocol are unchanged.
 
 The runtime uses the generator protocol's saved heap record and tracing
 for this frame (`ta_generator_save`), not register bytecode. A `next()`,

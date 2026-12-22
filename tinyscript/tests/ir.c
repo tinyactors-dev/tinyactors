@@ -895,6 +895,287 @@ static bool ta_test_frame_live(ta_test_pair *pair)
     return passed;
 }
 
+/* These are operational plans, not a second listing of structured tree nodes. In particular,
+ * ordinary arithmetic shares a leader, while jump, catch and resume destinations start one. */
+static bool ta_test_continuation_steps(const char *name, const ta_continuation_plan *plan,
+    const ta_continuation_plan *expected)
+{
+    if (plan->count != expected->count || plan->maximum != expected->maximum) {
+        fprintf(stderr, "ir-test: %s continuation size %u/%u, expected %u/%u\n", name,
+            plan->count, plan->maximum, expected->count, expected->maximum);
+        return false;
+    }
+    for (uint32_t index = 0; index < plan->count; ++index) {
+        const ta_continuation_step *step = &plan->steps[index], *want = &expected->steps[index];
+        if (step->kind != want->kind || step->height != want->height || step->pops != want->pops ||
+            step->result != want->result || step->leader != want->leader || step->suspend != want->suspend ||
+            step->pops > step->height || (step->pops != 0 && (step->arguments == NULL ||
+                memcmp(step->arguments, want->arguments, step->pops) != 0))) {
+            fprintf(stderr, "ir-test: %s continuation step %u has wrong operation, operands or leader\n", name, index);
+            fprintf(stderr, "  actual/expected: kind %u/%u height %u/%u pops %u/%u result %u/%u leader %u/%u suspend %u/%u\n",
+                (unsigned)step->kind, (unsigned)want->kind, step->height, want->height, step->pops, want->pops,
+                (unsigned)step->result, (unsigned)want->result, (unsigned)step->leader, (unsigned)want->leader,
+                (unsigned)step->suspend, (unsigned)want->suspend);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool ta_test_continuation_operands(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    ir->result = TA_NUMBER;
+    uint32_t arguments[] = {
+        ta_test_local(ir, 0, TA_BOOLEAN), ta_test_local(ir, 1, TA_DYNAMIC)
+    };
+    uint32_t yielded = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_GENERATOR_YIELD, .type = TA_DYNAMIC, .arguments = {arguments, 2}});
+    uint32_t called = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = 37, .type = TA_NUMBER, .arguments = {&yielded, 1}});
+    uint32_t root = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_binary(ir,
+        (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD,
+            .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 7}), .right = called})});
+    static const uint8_t yield_arguments[] = {TA_BOOLEAN, TA_DYNAMIC};
+    static const uint8_t dynamic_argument[] = {TA_DYNAMIC};
+    static const uint8_t number_arguments[] = {TA_NUMBER, TA_NUMBER};
+    ta_continuation_step steps[] = {
+        {.kind = TA_IR_F64_CONST, .height = 0, .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_LOCAL_GET, .height = 1, .result = TA_BOOLEAN},
+        {.kind = TA_IR_LOCAL_GET, .height = 2, .result = TA_DYNAMIC},
+        {.kind = TA_IR_CALL_INTRINSIC, .height = 3, .pops = 2, .arguments = yield_arguments,
+            .result = TA_DYNAMIC, .suspend = true},
+        {.kind = TA_IR_CALL_DEFINITION, .height = 2, .pops = 1, .arguments = dynamic_argument,
+            .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_BINARY, .height = 2, .pops = 2, .arguments = number_arguments,
+            .result = TA_NUMBER},
+        {.kind = TA_IR_RETURN, .height = 1, .pops = 1, .arguments = number_arguments, .result = TA_VOID}
+    };
+    ta_continuation_plan plan = {0}, expected = {.count = 7, .maximum = 3, .steps = steps};
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+        ta_test_continuation_steps("pending operand", &plan, &expected);
+    if (passed) {
+        passed = plan.steps[3].node == yielded && plan.steps[3].index == TA_INTRINSIC_GENERATOR_YIELD &&
+            plan.steps[4].node == called && plan.steps[4].index == 37 &&
+            plan.steps[3].height - plan.steps[3].pops == 1;
+        for (uint32_t index = 0; index < plan.count; ++index)
+            passed &= plan.steps[index].handler == UINT32_MAX;
+    }
+    if (!passed) fprintf(stderr, "ir-test: continuation pending operand or symbolic call failed\n");
+    ta_ir_end(ir);
+    return passed;
+}
+
+static bool ta_test_continuation_conditional(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    ir->result = TA_NUMBER;
+    uint32_t choice = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_NUMBER,
+        .condition = ta_test_local(ir, 0, TA_BOOLEAN)});
+    uint32_t then = ta_ir_then(ir, (ta_ir_then_fields){0});
+    uint32_t otherwise = ta_ir_else(ir, (ta_ir_else_fields){0});
+    ta_ir_attach(ir, choice, then);
+    ta_ir_attach(ir, choice, otherwise);
+    ta_ir_attach(ir, then, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 11}));
+    ta_ir_attach(ir, otherwise, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 12}));
+    uint32_t root = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_binary(ir,
+        (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD,
+            .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 5}), .right = choice})});
+    static const uint8_t condition[] = {TA_BOOLEAN};
+    static const uint8_t numbers[] = {TA_NUMBER, TA_NUMBER};
+    ta_continuation_step steps[] = {
+        {.kind = TA_IR_F64_CONST, .height = 0, .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_LOCAL_GET, .height = 1, .result = TA_BOOLEAN},
+        {.kind = TA_IR_IF, .height = 2, .pops = 1, .arguments = condition, .result = TA_VOID},
+        {.kind = TA_IR_F64_CONST, .height = 1, .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_BR, .height = 2, .result = TA_VOID},
+        {.kind = TA_IR_F64_CONST, .height = 1, .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_BINARY, .height = 2, .pops = 2, .arguments = numbers,
+            .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_RETURN, .height = 1, .pops = 1, .arguments = numbers, .result = TA_VOID}
+    };
+    ta_continuation_plan plan = {0}, expected = {.count = 8, .maximum = 2, .steps = steps};
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+        ta_test_continuation_steps("conditional join", &plan, &expected);
+    if (passed) passed = plan.steps[2].node == choice && plan.steps[2].branch.target == 5 &&
+        plan.steps[2].branch.base == 1 && plan.steps[2].branch.result == TA_VOID &&
+        plan.steps[4].branch.target == 6 && plan.steps[4].branch.result == TA_VOID;
+    ta_ir_end(ir);
+
+    /* A value-carrying block exit keeps the outer operand below its joined result. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    ir->result = TA_NUMBER;
+    uint32_t joined = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_NUMBER});
+    uint32_t transfer = ta_ir_br(ir, (ta_ir_br_fields){.label = joined,
+        .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 9})});
+    ta_ir_attach(ir, joined, transfer);
+    root = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_binary(ir,
+        (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD,
+            .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 5}), .right = joined})});
+    plan = (ta_continuation_plan){0};
+    bool joined_passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+        plan.count == 5 && plan.maximum == 2;
+    if (joined_passed) joined_passed = plan.steps[2].node == transfer &&
+        plan.steps[2].kind == TA_IR_BR && plan.steps[2].height == 2 &&
+        plan.steps[2].branch.target == 3 && plan.steps[2].branch.base == 1 &&
+        plan.steps[2].branch.result == TA_NUMBER && plan.steps[3].leader &&
+        plan.steps[3].kind == TA_IR_BINARY && plan.steps[3].height == 2;
+    passed &= joined_passed;
+    if (!passed) fprintf(stderr, "ir-test: continuation conditional or value-join targets failed\n");
+    ta_ir_end(ir);
+    return passed;
+}
+
+static bool ta_test_continuation_loops(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    uint32_t done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+    ta_ir_attach(ir, done, loop);
+    uint32_t exit = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = done,
+        .condition = ta_test_local(ir, 0, TA_BOOLEAN)});
+    uint32_t repeat = ta_ir_br(ir, (ta_ir_br_fields){.label = loop});
+    ta_ir_attach(ir, loop, exit);
+    ta_ir_attach(ir, loop, repeat);
+    uint32_t body[] = {done, ta_ir_drop(ir, (ta_ir_drop_fields){.value =
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 9})})};
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {body, 2}});
+    static const uint8_t condition[] = {TA_BOOLEAN}, number[] = {TA_NUMBER};
+    ta_continuation_step steps[] = {
+        {.kind = TA_IR_LOCAL_GET, .height = 0, .result = TA_BOOLEAN, .leader = true},
+        {.kind = TA_IR_BR_IF, .height = 1, .pops = 1, .arguments = condition, .result = TA_VOID},
+        {.kind = TA_IR_BR, .height = 0, .result = TA_VOID, .leader = true},
+        {.kind = TA_IR_F64_CONST, .height = 0, .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_DROP, .height = 1, .pops = 1, .arguments = number, .result = TA_VOID}
+    };
+    ta_continuation_plan plan = {0}, expected = {.count = 5, .maximum = 1, .steps = steps};
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+        ta_test_continuation_steps("loop", &plan, &expected);
+    if (passed) passed = plan.steps[1].node == exit && plan.steps[1].branch.target == 3 &&
+        plan.steps[1].branch.base == 0 && plan.steps[1].branch.result == TA_VOID &&
+        plan.steps[2].node == repeat && plan.steps[2].branch.target == 0 &&
+        plan.steps[2].branch.base == 0 && plan.steps[2].branch.result == TA_VOID;
+    ta_ir_end(ir);
+
+    /* A table's last edge is its default. A target at count exits the fragment; case and end
+     * metadata must not consume continuation indices or turn the loop header into node IDs. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+    ta_ir_attach(ir, done, loop);
+    uint32_t table = ta_ir_br_table(ir, (ta_ir_br_table_fields){.count = 1,
+        .index = ta_test_local(ir, 0, TA_BOOLEAN)});
+    ta_ir_attach(ir, table, ta_ir_case(ir, (ta_ir_case_fields){.label = loop}));
+    ta_ir_attach(ir, table, ta_ir_case(ir, (ta_ir_case_fields){.label = done}));
+    ta_ir_attach(ir, loop, table);
+    plan = (ta_continuation_plan){0};
+    bool table_passed = ta_ir_verify(ir, done) && ta_ir_continuations(ir, done, &plan) &&
+        plan.count == 2 && plan.maximum == 1;
+    if (table_passed) {
+        const ta_continuation_step *step = &plan.steps[1];
+        table_passed = plan.steps[0].leader && step->kind == TA_IR_BR_TABLE && step->node == table &&
+            step->height == 1 && step->pops == 1 && step->arguments != NULL && step->arguments[0] == TA_BOOLEAN &&
+            step->result == TA_VOID && step->branch_count == 2 && step->branches != NULL;
+        if (table_passed) table_passed = step->branches[0].target == 0 &&
+            step->branches[1].target == plan.count && step->branches[0].base == 0 &&
+            step->branches[1].base == 0 && step->branches[0].result == TA_VOID &&
+            step->branches[1].result == TA_VOID;
+    }
+    passed &= table_passed;
+    if (!passed) fprintf(stderr, "ir-test: continuation loop or table targets failed\n");
+    ta_ir_end(ir);
+    return passed;
+}
+
+static bool ta_test_continuation_exception(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    ir->result = TA_NUMBER;
+    uint32_t caught = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_DYNAMIC});
+    uint32_t region = ta_ir_try_table(ir, (ta_ir_try_table_fields){.tag = 0, .label = caught, .type = TA_VOID});
+    uint32_t argument = ta_test_local(ir, 1, TA_DYNAMIC);
+    uint32_t called = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = 17, .type = TA_DYNAMIC, .arguments = {&argument, 1}});
+    ta_ir_attach(ir, region, ta_ir_drop(ir, (ta_ir_drop_fields){.value = called}));
+    uint32_t condition = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+        .condition = ta_test_local(ir, 0, TA_BOOLEAN)});
+    uint32_t then = ta_ir_then(ir, (ta_ir_then_fields){0});
+    ta_ir_attach(ir, condition, then);
+    uint32_t thrown = ta_test_local(ir, 2, TA_DYNAMIC);
+    uint32_t transfer = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .values = {&thrown, 1}});
+    ta_ir_attach(ir, then, transfer);
+    ta_ir_attach(ir, region, condition);
+    ta_ir_attach(ir, caught, region);
+    ta_ir_attach(ir, caught, ta_test_local(ir, 3, TA_DYNAMIC));
+    uint32_t landing = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = 19, .type = TA_NUMBER, .arguments = {&caught, 1}});
+    uint32_t root = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_binary(ir,
+        (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD,
+            .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 7}), .right = landing})});
+    static const uint8_t dynamic[] = {TA_DYNAMIC}, boolean[] = {TA_BOOLEAN}, numbers[] = {TA_NUMBER, TA_NUMBER};
+    ta_continuation_step steps[] = {
+        {.kind = TA_IR_F64_CONST, .height = 0, .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_LOCAL_GET, .height = 1, .result = TA_DYNAMIC},
+        {.kind = TA_IR_CALL_DEFINITION, .height = 2, .pops = 1, .arguments = dynamic,
+            .result = TA_DYNAMIC},
+        {.kind = TA_IR_DROP, .height = 2, .pops = 1, .arguments = dynamic, .result = TA_VOID},
+        {.kind = TA_IR_LOCAL_GET, .height = 1, .result = TA_BOOLEAN},
+        {.kind = TA_IR_IF, .height = 2, .pops = 1, .arguments = boolean, .result = TA_VOID},
+        {.kind = TA_IR_LOCAL_GET, .height = 1, .result = TA_DYNAMIC, .leader = true},
+        {.kind = TA_IR_THROW, .height = 2, .pops = 1, .arguments = dynamic, .result = TA_VOID},
+        {.kind = TA_IR_LOCAL_GET, .height = 1, .result = TA_DYNAMIC, .leader = true},
+        {.kind = TA_IR_CALL_DEFINITION, .height = 2, .pops = 1, .arguments = dynamic,
+            .result = TA_NUMBER, .leader = true},
+        {.kind = TA_IR_BINARY, .height = 2, .pops = 2, .arguments = numbers,
+            .result = TA_NUMBER},
+        {.kind = TA_IR_RETURN, .height = 1, .pops = 1, .arguments = numbers, .result = TA_VOID}
+    };
+    ta_continuation_plan plan = {0}, expected = {.count = 12, .maximum = 2, .steps = steps};
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+        ta_test_continuation_steps("exception landing", &plan, &expected);
+    if (passed) passed = plan.steps[2].node == called && plan.steps[2].handler == 9 &&
+        plan.steps[2].handler_base == 1 && plan.steps[7].node == transfer &&
+        plan.steps[7].handler == 9 && plan.steps[7].handler_base == 1 &&
+        plan.steps[9].node == landing && plan.steps[9].handler == UINT32_MAX;
+    if (!passed) fprintf(stderr, "ir-test: continuation exception landing failed\n");
+    ta_ir_end(ir);
+    return passed;
+}
+
+static bool ta_test_continuation_arena(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    uint32_t root = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1});
+    size_t capacity = ir->arena->capacity;
+    size_t used = ir->arena->used;
+    ir->arena->capacity = ir->arena->used;
+    ta_continuation_plan plan = {0};
+    bool passed = !ta_ir_continuations(ir, root, &plan) && ir->arena->used == used &&
+        plan.count == 0 && plan.maximum == 0 && plan.steps == NULL;
+    ir->arena->capacity = capacity;
+    ta_ir_end(ir);
+
+    /* With space, the same fragment is exactly one operational step, not an implicit return. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1});
+    plan = (ta_continuation_plan){0};
+    passed &= ta_ir_continuations(ir, root, &plan) && plan.count == 1 && plan.maximum == 1 &&
+        plan.steps[0].kind == TA_IR_F64_CONST && plan.steps[0].node == root &&
+        plan.steps[0].height == 0 && plan.steps[0].pops == 0 && plan.steps[0].result == TA_NUMBER &&
+        plan.steps[0].leader && !plan.steps[0].suspend;
+    if (!passed) fprintf(stderr, "ir-test: continuation arena refusal or fragment boundary failed\n");
+    ta_ir_end(ir);
+    return passed;
+}
+
 /* Verification is independent of optimization and emission, and never mutates the machine. */
 static bool ta_test_verification(ta_test_pair *pair)
 {
@@ -1167,6 +1448,11 @@ int main(void)
     passed &= ta_test_cfg_stores(pair);
     passed &= ta_test_cfg_transfers(pair);
     passed &= ta_test_frame_live(pair);
+    passed &= ta_test_continuation_operands(pair);
+    passed &= ta_test_continuation_conditional(pair);
+    passed &= ta_test_continuation_loops(pair);
+    passed &= ta_test_continuation_exception(pair);
+    passed &= ta_test_continuation_arena(pair);
     passed &= ta_test_verification(pair);
     passed &= ta_test_signatures(pair);
     passed &= ta_test_pipeline(pair);
