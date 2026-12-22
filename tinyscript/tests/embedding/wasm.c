@@ -107,8 +107,43 @@ static int image_sections(regions memory)
                strcmp(module.diagnostic.message, "unknown image section tinyscript.future") == 0,
                "an unknown tinyscript section is refused with its name")) return 0;
     memcpy(bytes + 30, "othertools", 10); /* Another tool's section: othertools.future. */
-    return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK,
-                 "a custom section of another tool is skipped");
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK,
+               "a custom section of another tool is skipped")) return 0;
+
+    /* Valid register metadata still cannot turn WebAssembly into a hybrid image, whether it
+     * precedes or follows the declarations and code. Both records describe zero entries. */
+    static const char *const native_sections[] = {"tinyscript.bc", "tinyscript.bc-positions"};
+    for (size_t i = 0; i < sizeof native_sections / sizeof native_sections[0]; ++i) {
+        ta_bytes name = ta_text(native_sections[i]);
+        ta_buffer body = {memory.compilation, COMPILE_BYTES, 0};
+        wasm_unsigned(&body, (uint32_t)name.length);
+        memcpy(body.data + body.length, name.data, name.length);
+        body.length += name.length;
+        body.data[body.length++] = 1; /* Version. */
+        body.data[body.length++] = 0; /* Bytecode entries, or position-file names. */
+        if (i) body.data[body.length++] = 0; /* Position entries. */
+        for (unsigned trailing = 0; trailing < 2; ++trailing) {
+            ta_buffer out = {memory.image, IMAGE_BYTES, 0};
+            size_t prefix = trailing ? sizeof bytes : 8;
+            memcpy(out.data, bytes, prefix);
+            out.length = prefix;
+            wasm_section(&out, 0, &body);
+            memcpy(out.data + out.length, bytes + prefix, sizeof bytes - prefix);
+            out.length += sizeof bytes - prefix;
+            prepare.image = (ta_bytes){out.data, out.length};
+            if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID,
+                       "WebAssembly refuses native register metadata in either section order")) return 0;
+        }
+    }
+    /* This is real listing-only WASM, not a hybrid function's missing-bytecode stub. */
+    static const uint8_t trapping[] = {
+        0,97,115,109,1,0,0,0, 1,4,1,96,0,0, 3,2,1,0, 10,5,1,3,0,0,11
+    };
+    prepare.image = (ta_bytes){trapping, sizeof trapping};
+    return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
+                 module.module->functions[0].count == 2 && module.module->functions[0].instructions &&
+                 !module.module->functions[0].bc,
+                 "listing-only WebAssembly decodes unreachable and end without a bytecode fallback");
 }
 
 /* (param i64) (result i64): an i64 argument is an I64 value of all eight bytes. */

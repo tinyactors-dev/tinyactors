@@ -595,7 +595,7 @@ static uint32_t ta_tree_rest_array(ta_tree_lowering *lowering, uint32_t index, u
                                 ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lane + 1, .type = TA_DYNAMIC})};
         uint32_t append = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
             .intrinsic = TA_INTRINSIC_ARRAY_APPEND, .type = TA_BOOLEAN, .arguments = {appended, 2}})});
-        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GT_S, .type = TA_BOOLEAN,
             .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 3, .type = TA_BOOLEAN}),
             .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)lane, .type = TA_BOOLEAN})});
         ta_tree_prologue_add(lowering, prologue, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = supplied,
@@ -603,7 +603,7 @@ static uint32_t ta_tree_rest_array(ta_tree_lowering *lowering, uint32_t index, u
     }
     if (lowering->overflow) {
         /* The arguments past the width, which every lane above was supplied before (ta_tree_overflow_take). */
-        uint32_t past = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+        uint32_t past = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GT_S, .type = TA_BOOLEAN,
             .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 3, .type = TA_BOOLEAN}),
             .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)arity, .type = TA_BOOLEAN})});
         uint32_t appended[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY}),
@@ -874,7 +874,7 @@ static bool ta_tree_overflow_take(ta_tree_lowering *lowering, uint32_t *prologue
     if (slot == UINT32_MAX) return false;
     ta_ir *ir = &lowering->ir;
     uint32_t arity = lowering->body->program->arity;
-    uint32_t past = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+    uint32_t past = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GT_S, .type = TA_BOOLEAN,
         .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 3, .type = TA_BOOLEAN}),
         .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)arity, .type = TA_BOOLEAN})});
     uint32_t take = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_ARRAY,
@@ -920,7 +920,7 @@ uint32_t ta_tree_arguments_value(ta_tree_lowering *lowering)
     ta_tree_prologue_add(lowering, &made, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC,
         .value = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARGUMENTS_FROM_ARRAY,
             .type = TA_DYNAMIC, .arguments = {&list, 1}})}));
-    uint32_t absent = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+    uint32_t absent = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC}),
         .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})});
     uint32_t make = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = absent,
@@ -1171,7 +1171,7 @@ static uint32_t ta_tree_resumed(ta_tree_lowering *lowering, const ta_ir_local_ge
         return ta_tree_widen_result(lowering), 0;
     uint32_t thrown = ta_ir_box(ir, ta_ir_local_get(ir, *value), site);
     lowering->program->exception_tag = true;
-    uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+    uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_EQ, .type = TA_BOOLEAN,
         .left = ta_tree_resume_kind(lowering), .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_TINYSCRIPT_THROW, .type = TA_BOOLEAN})});
     uint32_t throw = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .site = site, .values = {&thrown, 1}});
     uint32_t returned = ta_tree_returning(lowering, ta_ir_local_get(ir, *value), site);
@@ -1197,7 +1197,7 @@ uint32_t ta_tree_await(ta_tree_lowering *lowering, uint32_t operand, uint32_t si
     lowering->program->exception_tag = true;
     uint32_t thrown = ta_ir_local_get(ir, value);
     uint32_t throw = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .site = site, .values = {&thrown, 1}});
-    uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+    uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_EQ, .type = TA_BOOLEAN,
         .left = ta_tree_resume_kind(lowering), .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_TINYSCRIPT_THROW, .type = TA_BOOLEAN})});
     uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = value.local, .variable = TA_DYNAMIC, .value = yielded}),
                          ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = is_throw,
@@ -1279,7 +1279,7 @@ static uint32_t ta_tree_delegate_if(ta_ir *ir, uint32_t condition, ta_ir_childre
 
 static uint32_t ta_tree_delegate_kind(ta_ir *ir, const ta_tree_delegation *delegation, int32_t kind)
 {
-    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_EQ, .type = TA_BOOLEAN,
         .left = ta_tree_slot_get(ir, delegation->kind, TA_BOOLEAN),
         .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = kind, .type = TA_BOOLEAN})});
 }
@@ -1295,7 +1295,7 @@ static uint32_t ta_tree_delegate_abrupt(ta_tree_lowering *lowering, const ta_tre
     uint32_t absent;
     if (thrown) {
         uint32_t close = ta_tree_delegate_method(lowering, delegation, "return");
-        uint32_t has = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
+        uint32_t has = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN,
             .operand = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = delegation->method, .site = delegation->site})});
         uint32_t closed = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_require_object(lowering,
             ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = delegation->iterator, .method = delegation->method,

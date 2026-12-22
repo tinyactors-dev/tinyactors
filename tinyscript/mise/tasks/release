@@ -38,7 +38,10 @@
 #   SHA256SUMS
 #
 # Every tarball holds LICENSE and the notices of what it bundles (NOTICES:
-# LICENSE.fdlibm and UNICODE-LICENSE.txt).
+# LICENSE.fdlibm, UNICODE-LICENSE.txt and LICENSE.wasmtime). Wasmtime's
+# official C SDK is linked statically into both CLI variants, never the
+# packaged library. The source tarball documents the pinned SDKs; it does
+# not bundle their prebuilt archives.
 #
 # The release builds the source tarball here with the pinned clang and runs
 # the CLI's smoke commands with what it built, so what it ships compiles.
@@ -53,11 +56,14 @@ require_relative '../lib/tinyscript/build'
 require_relative '../lib/tinyscript/checks'
 
 ROOT = Tinyscript::ROOT
+WASMTIME_CACHE = ROOT.join('build/dependencies/wasmtime')
 # The licenses of what the tool and the library bundle, beside the repository's LICENSE in every
 # tarball: fdlibm's, which exponentiation and Math's transcendental functions are adapted from,
-# and the Unicode License v3 of the Unicode and CLDR tables (generated/unicode.inc, src/intl-*.inc).
+# the Unicode License v3 of the Unicode and CLDR tables, and Wasmtime's.
 NOTICES = { 'LICENSE.fdlibm' => ROOT.join('LICENSE.fdlibm'),
-            'UNICODE-LICENSE.txt' => ROOT.join('grammar/UNICODE-LICENSE.txt') }.freeze
+            'UNICODE-LICENSE.txt' => ROOT.join('grammar/UNICODE-LICENSE.txt'),
+            'LICENSE.wasmtime' => Toolchain::Wasmtime.new(target: Toolchain::Target.host,
+                                                        cache: WASMTIME_CACHE).license }.freeze
 PREFIX = 'tinyscript/'
 TITLE = ->(version) { "tinyscript #{version}" }
 
@@ -81,6 +87,10 @@ tag = dev ? nil : "#{PREFIX}v#{version}"
 out = ROOT.join('build/release', version)
 assets = out.join('assets')
 build = 'build/release-host'
+sdks = {}
+sdk_for = lambda do |target|
+  sdks[target.name] ||= Toolchain::Wasmtime.new(target: target, cache: WASMTIME_CACHE).fetch
+end
 
 # The C files of the CLI, as [file, flags], in the source tree `tree`
 # (the source tarball's layout): every platform's files, which
@@ -94,12 +104,13 @@ SOURCES = lambda do |tree|
   [*Dir[tree.join('src/*.c').to_s].sort.map { |file| [file, own + freestanding] },
    *Dir[tree.join('tinyparse/src/*.c').to_s].sort.map { |file| [file, parse + freestanding] },
    *%w[javascript-parser.c typescript-parser.c].map { |name| [tree.join('generated', name).to_s, parse + freestanding] },
-   *%w[main.c agents.c shell.c platform_linux.c platform_macos.c].map { |name| [tree.join('apps/cli', name).to_s, own] },
+   *%w[main.c agents.c shell.c wasmtime.c platform_linux.c platform_macos.c].map { |name| [tree.join('apps/cli', name).to_s, own] },
    [tree.join('apps/cli/runtimes-embedded.c').to_s, [*own, '-std=c23', "--embed-dir=#{tree.join('generated')}"]]]
 end
 
 # The CLI without the runtimes (asset tinyscript-no-wasm): build --target wasm links only with
-# --runtime PATH, and the tool is about 5 MB smaller.
+# --runtime PATH. It still embeds Wasmtime, so it can execute standalone
+# WebAssembly modules without an external engine installation.
 SOURCES_NO_WASM = lambda do |tree|
   own = %w[include src generated tinyparse/include].map { |dir| "-I#{tree.join(dir)}" }
   [*SOURCES.call(tree).reject { |source, _| source.end_with?('runtimes-embedded.c') },
@@ -140,34 +151,53 @@ stage_sources = lambda do |dir|
   Dir[ROOT.join('../tinyparse/src/*.{c,h}').to_s].reject { |file| File.basename(file) == 'cli.c' }
                                                     .each { |file| FileUtils.cp(file, dir.join('tinyparse/src')) }
   FileUtils.cp(Release::REPO.join('LICENSE'), dir)
+  sdk_for.call(Toolchain::Target.host)
   NOTICES.each { |name, file| FileUtils.cp(file, dir.join(name)) }
   FileUtils.cp(ROOT.join('README.md'), dir)
+  dir.join('WASMTIME-SDKS.txt').write(Toolchain::Wasmtime::SHA256.map do |platform, digest|
+    "#{digest}  #{Toolchain::Wasmtime::URL}/wasmtime-v#{Toolchain::Wasmtime::VERSION}-#{platform}-c-api.tar.xz\n"
+  end.join)
   dir.join('BUILD.md').write(<<~TEXT)
     # Building tinyscript #{version} from source
 
     The grammars' parsers and the tables the specification defines are in
-    `generated/`, so a C11 compiler is all it takes. From this directory:
+    `generated/`; no sxml or tinyparse installation is needed. The libraries
+    need only a C11 compiler. The CLI also needs a compiler supporting C23
+    `#embed` (the release uses Clang 22), and the official Wasmtime C API
+    #{Toolchain::Wasmtime::VERSION} SDK for the build's architecture and C library.
+    Download it from the URL in `WASMTIME-SDKS.txt`, verify the listed SHA-256,
+    and extract it. Use the `linux` SDK for glibc and `musl` for musl; the two
+    are not interchangeable. From this directory:
 
     ```sh
+    WASMTIME=/absolute/path/to/extracted/wasmtime-sdk
+    WASMTIME_LINK='-ldl -lm'
     for f in src/*.c tinyparse/src/*.c generated/*-parser.c; do
       case $f in src/*) first= ;; *) first=-Itinyparse/src ;; esac
       cc -std=c11 -O2 -ffreestanding -fno-builtin $first -Iinclude -Isrc -Igenerated -Itinyparse/include \\
          -c "$f" -o "$(echo "$f" | tr / -).o"
     done
     cc -std=c23 -O2 -Iinclude --embed-dir=generated -c apps/cli/runtimes-embedded.c -o runtimes.o
-    cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \\
-       apps/cli/main.c apps/cli/agents.c apps/cli/shell.c apps/cli/platform_linux.c runtimes.o *.o -o tinyscript
+    cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include -I"$WASMTIME/include" \\
+       apps/cli/main.c apps/cli/agents.c apps/cli/shell.c apps/cli/wasmtime.c apps/cli/platform_linux.c \\
+       *.o "$WASMTIME/lib/libwasmtime.a" $WASMTIME_LINK -o tinyscript
     ```
 
     `generated/cli-app.inc` is the tool's TypeScript layer, `apps/cli/cli.ts`,
     compiled to a bytecode image, which `apps/cli/shell.c` runs.
 
     On macOS, `apps/cli/platform_macos.c` takes the place of
-    `apps/cli/platform_linux.c`.
+    `apps/cli/platform_linux.c`, and set `WASMTIME_LINK=''` (libSystem
+    supplies the pinned SDK's imports).
+    For a static Linux binary, use a musl-targeting compiler, the `musl` SDK
+    and add `-lunwind -static` to the final link (the release uses zig's
+    bundled LLVM unwinder). Link the SDK's archive by path, not
+    `-lwasmtime`, which could select its shared library.
     `apps/cli/runtimes-embedded.c` builds the two runtimes in `generated/` into
     the tool, for `build --target wasm`; `apps/cli/runtimes-none.c` in its
     place (no `-std=c23`) leaves them out, and that target then needs
-    `--runtime PATH`.
+    `--runtime PATH`. Both variants retain the embedded Wasmtime execution
+    engine; neither requires a separately installed WebAssembly engine.
 
     `libtinyscript-runtime.a`, for hosts that only run images built ahead of
     time, is the objects of `src/` without the compiler's (compiler, binding,
@@ -180,7 +210,8 @@ stage_sources = lambda do |dir|
     above.
     `LICENSE` is the project's license; `LICENSE.fdlibm` and
     `UNICODE-LICENSE.txt` are those of the code and tables it adapts, and
-    go with any build of it.
+    go with any build of it. `LICENSE.wasmtime` accompanies the CLI, which
+    embeds Wasmtime; no Wasmtime objects are part of either library archive.
     `include/tinyscript.h` is the library's API; the objects other than
     `apps/`'s and `tools/`'s are the library. The release's own build compiles
     each file with the flags of tinyscript/mise/tasks/release.
@@ -200,8 +231,11 @@ SMOKE = [%w[help], %w[inspect native-ids.wasm],
          %w[index.ts hello world], %w[build -g -o cli.tsb index.ts], %w[cli.tsb hello world], %w[inspect cli.tsb],
          %w[build --target wasm -o host.wasm index.ts], %w[host.wasm hello world],
          %w[build --target wasm --runtime core -o core.wasm index.ts], %w[core.wasm hello world]].freeze
-# The no-wasm CLI's: the same, but build --target wasm, which needs --runtime PATH there.
-SMOKE_NO_WASM = SMOKE.take_while { |arguments| !arguments.include?('wasm') }.freeze
+# The no-wasm CLI still executes WebAssembly; compilation takes an explicit
+# runtime file, supplied in the smoke directory but not in the package.
+SMOKE_NO_WASM = [*SMOKE.take_while { |arguments| !arguments.include?('wasm') },
+                 %w[build --target wasm --runtime tinyscript-runtime.wasm -o explicit.wasm index.ts],
+                 %w[explicit.wasm hello world]].freeze
 # The runtimes the release builds and the CLI embeds.
 RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
 
@@ -290,13 +324,15 @@ begin
   tree = stage_sources.call(staging.join(base))
   packed = [CRelease.tarball(staging, base, assets.join("#{base}.tar.gz"), epoch)]
   host = Toolchain::Target.host
+  host_sdk = sdk_for.call(host)
   sources = SOURCES.call(tree).select { |source, _| PlatformFiles.select([source], target: host).any? }
   objects = sources.each_with_index.map do |(source, flags), index|
     host.compile(source, into: out.join('host', "#{index}-#{File.basename(source, '.c')}.o"),
+                         includes: [host_sdk.include_directory],
                          flags: [*%w[-std=c11 -O2], *flags]).to_s
   end
   binary = out.join('host/tinyscript')
-  host.program(objects, into: binary)
+  host.program([*objects, *host_sdk.link_flags], into: binary, flags: ['-pthread'])
   smoke = out.join('host/smoke')
   FileUtils.mkdir_p(smoke)
   SMOKE_FILES.each { |name, text| smoke.join(name).binwrite(text) }
@@ -304,12 +340,16 @@ begin
   puts "release: the source tarball builds with #{host.name}'s clang; #{SMOKE.size} commands ran"
 
   # 4. The CLI per native target.
+  sdk_includes = ->(target) { [sdk_for.call(target).include_directory] }
+  sdk_link = ->(target) { ['-pthread', *sdk_for.call(target).link_flags] }
+  no_wasm_files = SMOKE_FILES.merge('tinyscript-runtime.wasm' => ROOT.join(build, 'tinyscript-runtime.wasm').binread)
   programs = [
-    CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript', sources: SOURCES.call(tree), includes: [],
-                          smoke: SMOKE, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree), notices: NOTICES),
+    CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript', sources: SOURCES.call(tree), includes: sdk_includes,
+                          smoke: SMOKE, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree), notices: NOTICES,
+                          link_flags: sdk_link),
     CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript-no-wasm', sources: SOURCES_NO_WASM.call(tree),
-                          includes: [], smoke: SMOKE_NO_WASM, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree),
-                          notices: NOTICES)
+                          includes: sdk_includes, smoke: SMOKE_NO_WASM, files: no_wasm_files,
+                          library: RUNTIME_LIBRARY.call(tree), notices: NOTICES, link_flags: sdk_link)
   ]
   programs.each do |program|
     packed += CRelease.release_program(program, version: version, out: out, containers: containers,

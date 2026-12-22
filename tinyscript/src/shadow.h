@@ -40,6 +40,17 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, const ta_function *functi
 
 enum { TA_SHADOW_EXTRA_LOCALS = 4 };
 
+/* A suspending definition compiled into explicit states. The body retains its original signature;
+ * resume_global supplies a saved frame for re-entry (zero for an ordinary call). The helper is a
+ * table slot of type (i32 operation, i32 frame, i64 value) -> i64. Extra locals: four i32s and i64.
+ * The output includes the closing end but no local declarations. */
+typedef struct {
+    ta_shadow_output output;
+    uint32_t function, resume_global, helper_slot, helper_type;
+} ta_suspend_output;
+bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *function, ta_suspend_output *output);
+enum { TA_SUSPEND_EXTRA_LOCALS = 5 };
+
 /* A module global's lane (a binding's, or a TDZ flag's i32), and whether it is writable (emit.c). */
 uint8_t ta_global_lane(const ta_image *image, uint32_t index, bool *writable);
 

@@ -5,6 +5,15 @@ strict JavaScript and erasable TypeScript ahead of time to register bytecode, wh
 interpreter runs in many small isolated sessions, and to standard WebAssembly for hosts
 that bring their own WebAssembly engine.
 
+Both targets use the same [typed machine](docs/machine.md), representation pass and
+verification. Bytecode builds write a native [`.tsb` image](docs/native-image.md), not a
+WebAssembly wrapper; WebAssembly builds contain compiled code and continuations, not
+an interpreter payload. The CLI runs `.tsb` on the register interpreter and `.wasm` on
+Wasmtime. The exact resumable fuel and offload contracts below describe the embedded
+interpreter; Wasmtime's fuel limit is a trap, not an interpreter `YIELD`.
+When `eval` or `new Function` compiles code at run time, the [WebAssembly host](docs/wasm-host.md)
+instantiates the new module against the same runtime.
+
 - **Conformant.** It passes all 49,697 non-staging in-scope strict-mode test262 tests at
   the pinned commit; 77 more are skipped by policy (sloppy-mode `eval`/`Function` and
   `document.all`).
@@ -53,7 +62,7 @@ tinyscript build --target wasm orders.ts      # orders.wasm, for any WebAssembly
 (*) Release builds have the WebAssembly runtimes built in; from source, `mise run
 wasm-host:build` makes a `tinyscript` that has them.
 
-An embedder opens the image with `ta_tinyscript_program_open`, a session on an engine,
+An embedder opens the bytecode image with `ta_tinyscript_program_open`, a session on an engine,
 and calls its exports through [`include/tinyscript.h`](include/tinyscript.h); the
 [`examples/aot-server`](examples/aot-server/server.c) program does it in one file.
 [`datamodel/datamodel.h`](datamodel/datamodel.h) mounts Tinyscript as the ECMAScript
@@ -64,7 +73,9 @@ datamodel of a [TinyActors](../README.md) statechart.
 Needs [mise](https://mise.jdx.dev/), which installs the pinned clang 22, LLVM tools and
 sxml from the repository's `mise.toml`, and node for the protocol and suite runners. The
 build compiles tinyparse from `../tinyparse` and generates its parsers and tables from
-`spec/` and `grammar/` with sxml. Other compilers are not tested.
+`spec/` and `grammar/` with sxml. The CLI build downloads the pinned Wasmtime C SDK,
+checks its SHA-256 digest and links it statically. Neither C library needs Wasmtime.
+Other compilers are not tested.
 
 ```sh
 mise run build             # build/tinyscript, build/libtinyscript.a, build/libtinyscript-runtime.a
@@ -73,8 +84,9 @@ mise run wasm-host:build   # the CLI with tinyscript-runtime.wasm built in, for 
 mise run t262 built-ins/Array/prototype/at   # a slice of test262 against test262/expected-failures.txt
 ```
 
-[`docs/cli.md`](docs/cli.md) is the command-line reference, [`docs/compiler.md`](docs/compiler.md)
-and [`docs/ir.md`](docs/ir.md) describe the compiler, [`docs/memory.md`](docs/memory.md)
+[`docs/cli.md`](docs/cli.md) is the command-line reference, [`docs/machine.md`](docs/machine.md)
+defines the machine contract, and [`docs/compiler.md`](docs/compiler.md) and
+[`docs/ir.md`](docs/ir.md) describe its compiler and backends. [`docs/memory.md`](docs/memory.md)
 measures a session's bytes, and [`protocol/`](protocol/README.md) is the host protocol's
 conformance kit. [`AGENTS.md`](AGENTS.md) says how work lands and [`PLAN.md`](PLAN.md)
 tracks the specification's plan.

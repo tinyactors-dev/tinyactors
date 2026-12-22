@@ -21,6 +21,9 @@ clang = "22"
 # (macOS ships bsdtar and another gzip).
 "conda:tar" = "1.35"
 "conda:gzip" = "1.14"
+# Wasmtime's official C SDKs are tar.xz archives; tar must not find a
+# different host xz when unpacking the pinned, checksummed dependency.
+"conda:xz" = "5.8.2"
 # GNU patch, which applies tinyactors-core/third_party/quickjs.patch to the
 # vendored QuickJS-ng (mise run //tinyactors-core:vendor-quickjs).
 "conda:patch" = "2.7.6"

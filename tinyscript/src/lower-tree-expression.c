@@ -186,7 +186,7 @@ static bool ta_tree_scalar(uint8_t type)
 
 static uint32_t ta_tree_negated(ta_ir *ir, uint32_t test, bool negate)
 {
-    return negate ? ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = test}) : test;
+    return negate ? ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = test}) : test;
 }
 
 /* The value undefined: the tagged void. */
@@ -221,12 +221,12 @@ static uint32_t ta_tree_kept_value(ta_ir *ir, const ta_tree_kept *kept)
 static uint32_t ta_tree_nullish(ta_ir *ir, uint32_t first, const ta_tree_kept *kept)
 {
     if (first == 0) return 0;
-    uint32_t is_void = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = first,
+    uint32_t is_void = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = first,
         .right = ta_tree_undefined(ir)});
-    uint32_t is_null = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+    uint32_t is_null = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_tree_kept_value(ir, kept),
         .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NULL), .type = TA_DYNAMIC})});
-    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_OR, .type = TA_BOOLEAN, .left = is_void, .right = is_null});
+    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_OR, .type = TA_BOOLEAN, .left = is_void, .right = is_null});
 }
 
 /* Whether a node is the literal null or the value undefined, as constants. */
@@ -268,7 +268,7 @@ static uint32_t ta_tree_typeof_test(ta_tree_lowering *lowering, const uint32_t o
         if (name == TA_NAME_COUNT)
             return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_BOOLEAN, .body = {(uint32_t[]){
                 ta_ir_drop(ir, (ta_ir_drop_fields){.value = operands[side]}), ta_tree_word(ir, negate)}, 2}});
-        return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = negate ? TA_OP_I32_NE : TA_OP_I32_EQ, .type = TA_BOOLEAN,
+        return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = negate ? TA_IR_OP_I32_NE : TA_IR_OP_I32_EQ, .type = TA_BOOLEAN,
             .left = operands[side], .right = ta_tree_word(ir, TA_NAME_REFERENCE + (int32_t)name)});
     }
     return 0;
@@ -297,7 +297,7 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
      * left converts only after the right is evaluated, so only before a right without effects: a
      * constant or a local. */
     uint8_t right_kind = ir->nodes[right].kind;
-    if ((ta_bitwise_operator(opcode) || opcode == TA_OP_F64_SUB || opcode == TA_OP_F64_MUL || opcode == TA_OP_F64_DIV ||
+    if ((ta_bitwise_operator(opcode) || opcode == TA_IR_OP_F64_SUB || opcode == TA_IR_OP_F64_MUL || opcode == TA_IR_OP_F64_DIV ||
          opcode == TA_NUMERIC_REMAINDER || opcode == TA_NUMERIC_POWER) &&
         ((lt == TA_NUMBER && rt == TA_DYNAMIC) ||
          (lt == TA_DYNAMIC && rt == TA_NUMBER && (right_kind == TA_IR_F64_CONST || right_kind == TA_IR_LOCAL_GET)))) {
@@ -315,14 +315,14 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
                     .site = site, .arguments = {(uint32_t[]){left}, 1}}),
                 .right = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NUMBER_INT32, .type = TA_BOOLEAN,
                     .site = site, .arguments = {(uint32_t[]){right}, 1}})});
-            return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = opcode == TA_OP_I32_SHR_U ? TA_OP_F64_CONVERT_I32_U : TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = word});
+            return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = opcode == TA_IR_OP_I32_SHR_U ? TA_IR_OP_F64_CONVERT_I32_U : TA_IR_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = word});
         }
         uint32_t value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_ARITHMETIC,
-            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){left, right, ta_tree_word(ir, opcode)}, 3}});
-        return dynamic ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){left, right, ta_tree_word(ir, ta_ir_runtime_operation(opcode))}, 3}});
+        return dynamic ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
     }
     switch (opcode) {
-    case TA_OP_F64_ADD:
+    case TA_IR_OP_F64_ADD:
         if (numbers) break;
         if (lt == TA_STRING && rt == TA_STRING)
             return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_CONCAT, .type = TA_STRING,
@@ -330,10 +330,10 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
         {
             uint32_t value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_ADD,
                 .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){left, right}, 2}});
-            if (lt == TA_STRING || rt == TA_STRING) return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_STRING, .operand = value});
-            return dynamic ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
+            if (lt == TA_STRING || rt == TA_STRING) return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_WRAP_I64, .type = TA_STRING, .operand = value});
+            return dynamic ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
         }
-    case TA_OP_F64_SUB: case TA_OP_F64_MUL: case TA_OP_F64_DIV: case TA_NUMERIC_REMAINDER: case TA_NUMERIC_POWER:
+    case TA_IR_OP_F64_SUB: case TA_IR_OP_F64_MUL: case TA_IR_OP_F64_DIV: case TA_NUMERIC_REMAINDER: case TA_NUMERIC_POWER:
         if (numbers) {
             if (opcode == TA_NUMERIC_REMAINDER || opcode == TA_NUMERIC_POWER)
                 return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = opcode == TA_NUMERIC_POWER ?
@@ -342,13 +342,13 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
             break;
         } else {
             uint32_t value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_ARITHMETIC,
-                .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){left, right, ta_tree_word(ir, opcode)}, 3}});
-            return dynamic ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
+                .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){left, right, ta_tree_word(ir, ta_ir_runtime_operation(opcode))}, 3}});
+            return dynamic ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
         }
-    case TA_OP_F64_LT: case TA_OP_F64_GT: case TA_OP_F64_LE: case TA_OP_F64_GE:
+    case TA_IR_OP_F64_LT: case TA_IR_OP_F64_GT: case TA_IR_OP_F64_LE: case TA_IR_OP_F64_GE:
         if (numbers) break;
         return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_RELATIONAL, .type = TA_BOOLEAN,
-            .site = site, .arguments = {(uint32_t[]){left, right, ta_tree_word(ir, opcode)}, 3}});
+            .site = site, .arguments = {(uint32_t[]){left, right, ta_tree_word(ir, ta_ir_runtime_operation(opcode))}, 3}});
     case TA_ABSTRACT_EQ: case TA_ABSTRACT_NE: {
         /* A tagged value == null or undefined: whether it is null or undefined (7.2.15 steps 2 and 3;
          * no object here is [[IsHTMLDDA]]), two compares instead of a call. */
@@ -367,7 +367,7 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
             ta_tree_kept kept;
             uint32_t value = ta_tree_keep(lowering, constant_left ? right : left, &kept);
             if (value == 0) return 0;
-            uint32_t string = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+            uint32_t string = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_EQ, .type = TA_BOOLEAN,
                 .left = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING,
                     .site = site, .arguments = {(uint32_t[]){value}, 1}}),
                 .right = ta_tree_word(ir, TA_NAME_REFERENCE + (int32_t)TA_NAME_STRING)});
@@ -384,16 +384,16 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
         if (lt != rt || lt == TA_DYNAMIC)
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_LOOSE_EQUAL,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){left, right}, 2}}), opcode == TA_ABSTRACT_NE);
-        opcode = opcode == TA_ABSTRACT_EQ ? TA_OP_F64_EQ : TA_OP_F64_NE;
+        opcode = opcode == TA_ABSTRACT_EQ ? TA_IR_OP_F64_EQ : TA_IR_OP_F64_NE;
     }
         /* fall through: equal known types compare as strict equality does. */
-    case TA_OP_F64_EQ: case TA_OP_F64_NE: {
-        bool negate = opcode == TA_OP_F64_NE;
+    case TA_IR_OP_F64_EQ: case TA_IR_OP_F64_NE: {
+        bool negate = opcode == TA_IR_OP_F64_NE;
         if (numbers) break;
         if ((lt == TA_DYNAMIC && rt == TA_NUMBER) || (lt == TA_NUMBER && rt == TA_DYNAMIC)) {
             /* Non-number tags are NaN encodings: numeric equality is strict equality here. */
-            if (lt == TA_DYNAMIC) left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = left});
-            else right = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = right});
+            if (lt == TA_DYNAMIC) left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = left});
+            else right = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = right});
             return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = opcode, .type = TA_BOOLEAN, .left = left, .right = right});
         }
         if (dynamic) {
@@ -404,7 +404,7 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
                 (ir->nodes[right].kind == TA_IR_I64_CONST && (ta_tag_kind(ir->nodes[right].bits) == TA_VOID ||
                     ta_tag_kind(ir->nodes[right].bits) == TA_NULL || ta_tag_kind(ir->nodes[right].bits) == TA_BOOLEAN));
             if (singleton)
-                return ta_tree_negated(ir, ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+                return ta_tree_negated(ir, ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
                     .left = ta_ir_box(ir, left, 0), .right = ta_ir_box(ir, right, 0)}), negate);
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_EQUAL,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){left, right}, 2}}), negate);
@@ -415,7 +415,7 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_EQUAL,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){left, right}, 2}}), negate);
         if (lt == rt && lt == TA_BOOLEAN)
-            return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = negate ? TA_OP_I32_NE : TA_OP_I32_EQ, .type = TA_BOOLEAN,
+            return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = negate ? TA_IR_OP_I32_NE : TA_IR_OP_I32_EQ, .type = TA_BOOLEAN,
                 .left = left, .right = right});
         /* Two different known types, or two singletons: the answer is known; both still run. */
         uint32_t answer = ta_tree_word(ir, (lt == rt) != negate);
@@ -425,7 +425,7 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
     default:
         return 0;
     }
-    bool comparison = opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE;
+    bool comparison = opcode >= TA_IR_OP_F64_EQ && opcode <= TA_IR_OP_F64_GE;
     return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = opcode, .type = comparison ? TA_BOOLEAN : TA_NUMBER, .left = left, .right = right});
 }
 
@@ -442,7 +442,7 @@ static uint32_t ta_tree_module_read(ta_ir *ir, const ta_module_binding *binding,
     }
     /* A const that holds an array literal's array: read as the array (boxed again, the word read). */
     if (binding->holds != TA_ARRAY) return read;
-    return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read});
+    return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read});
 }
 
 /* A planned global (d-planned-globals): the global object's property when the program defined one,
@@ -464,7 +464,7 @@ static uint32_t ta_tree_planned_read(ta_tree_lowering *lowering, ta_tree_planned
         .intrinsic = TA_INTRINSIC_PLANNED_GLOBAL, .type = TA_DYNAMIC, .site = planned.site,
         .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)planned.index)}, 1}})});
     uint32_t missing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = planned.site,
-        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = has}),
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = has}),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){refuse}, 1}})});
     uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_READ_FIELD,
         .type = TA_DYNAMIC, .site = planned.site, .arguments = {(uint32_t[]){ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
@@ -517,7 +517,7 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
         .site = site, .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_STRING}),
         object}, 2}});
     uint32_t missing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site,
-        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = has}),
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = has}),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_throw_error(ir,
             (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR, .message = (int32_t)message, .site = site})}, 1}})});
     uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_READ_FIELD,
@@ -880,7 +880,7 @@ static bool ta_tree_binary(ta_tree_lowering *lowering, ta_tree_frame *frame)
         size_t row = 0, rows = sizeof ta_binary_operators / sizeof ta_binary_operators[0];
         while (row < rows && ta_binary_operators[row].symbol != symbol) ++row;
         if (row == rows || next == values.count) return false;
-        ta_tree_operation_input input = {ta_binary_operators[row].opcode, result, values.nodes[next++], ta_tree_site(lowering, &child)};
+        ta_tree_operation_input input = {ta_ir_source_operation(ta_binary_operators[row].opcode), result, values.nodes[next++], ta_tree_site(lowering, &child)};
         if (input.opcode == TA_IN_ARRAY) result = ta_tree_in(&lowering->ir, &input);
         else result = ta_tree_operation(lowering, &input);
         if (result == 0) return false;
@@ -1295,7 +1295,7 @@ static uint32_t ta_tree_delete_optional(ta_tree_lowering *lowering, const tinypa
     uint32_t value = lowering->values[--lowering->value_count];
     if (value == 0 || ir->nodes[value].type != TA_DYNAMIC) return 0;
     uint32_t refused = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}), 0);
-    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_NE, .type = TA_BOOLEAN, .left = value, .right = refused});
+    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_NE, .type = TA_BOOLEAN, .left = value, .right = refused});
 }
 
 /* delete (13.5.1.2): of a member, its object and key evaluated and the property deleted
@@ -1454,27 +1454,27 @@ static uint32_t ta_tree_unary(ta_tree_lowering *lowering, const ta_tree_frame *f
     }
     switch (frame->state[0]) {
     case TA_GRAMMAR_unary_minus:
-        if (type == TA_NUMBER) return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_NEG, .type = TA_NUMBER, .operand = value});
+        if (type == TA_NUMBER) return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_NEG, .type = TA_NUMBER, .operand = value});
         value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_NEGATE, .type = TA_DYNAMIC,
             .site = site, .arguments = {(uint32_t[]){value}, 1}});
-        return type == TA_DYNAMIC ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
+        return type == TA_DYNAMIC ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
     case TA_GRAMMAR_unary_plus:
         if (type == TA_NUMBER) return value;
         if (type == TA_BOOLEAN || type == TA_NULL)
-            return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = value});
+            return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = value});
         return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = type == TA_STRING ?
             TA_INTRINSIC_STRING_TO_NUMBER : TA_INTRINSIC_VALUE_NUMERIC_PLUS, .type = TA_NUMBER, .site = site,
             .arguments = {(uint32_t[]){value}, 1}});
     case TA_GRAMMAR_TOKEN_TILDE:
         if (type == TA_NUMBER) {
-            uint32_t word = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_XOR, .type = TA_BOOLEAN,
+            uint32_t word = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_XOR, .type = TA_BOOLEAN,
                 .left = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NUMBER_INT32, .type = TA_BOOLEAN,
                     .site = site, .arguments = {(uint32_t[]){value}, 1}}), .right = ta_tree_word(ir, -1)});
-            return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = word});
+            return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = word});
         }
         value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_BIT_NOT, .type = TA_DYNAMIC,
             .site = site, .arguments = {(uint32_t[]){value}, 1}});
-        return type == TA_DYNAMIC ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
+        return type == TA_DYNAMIC ? value : ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64, .type = TA_NUMBER, .operand = value});
     default: return 0;
     }
 }
@@ -1627,25 +1627,25 @@ static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *
         if (!ta_tree_simple_target(lowering, &left)) return false;
         kind = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&left) == TA_GRAMMAR_member_or_call ?
             TA_TREE_TARGET_MEMBER : TA_TREE_TARGET_LOCAL;
-    } else if (ta_assignment_operators[row].opcode != 0) return ta_tree_early_error(lowering, &left, "invalid assignment target");
+    } else if (ta_ir_source_operation(ta_assignment_operators[row].opcode) != 0) return ta_tree_early_error(lowering, &left, "invalid assignment target");
     tinyparse_tree_cursor_storage named = left;
     /* x = v, x op= v of a name in its dead zone: a ReferenceError (ta_tree_assignment_leave). */
     if (kind == TA_TREE_TARGET_LOCAL && ta_tree_unwrap_target(lowering, &named) && ta_tree_dead_name(lowering, &named))
         kind = TA_TREE_TARGET_DEAD;
     /* x = v of an import x: the binder evaluates v, then throws. */
-    else if (kind == TA_TREE_TARGET_LOCAL && ta_assignment_operators[row].opcode == 0 && ta_tree_import_target(lowering, &left))
+    else if (kind == TA_TREE_TARGET_LOCAL && ta_ir_source_operation(ta_assignment_operators[row].opcode) == 0 && ta_tree_import_target(lowering, &left))
         kind = TA_TREE_TARGET_PATTERN;
     /* x op= v of an import x (op not a logical one, which may not write): x is read and the operation
      * done, then the write throws, as SetMutableBinding of an immutable binding does. */
-    else if (kind == TA_TREE_TARGET_LOCAL && !ta_logical_opcode(ta_assignment_operators[row].opcode) &&
+    else if (kind == TA_TREE_TARGET_LOCAL && !ta_logical_opcode(ta_ir_source_operation(ta_assignment_operators[row].opcode)) &&
              (ta_tree_import_target(lowering, &left) || ta_tree_const_target(lowering, &left)))
-        kind = ta_assignment_operators[row].opcode == 0 ? TA_TREE_TARGET_CONST : TA_TREE_TARGET_IMPORT;
+        kind = ta_ir_source_operation(ta_assignment_operators[row].opcode) == 0 ? TA_TREE_TARGET_CONST : TA_TREE_TARGET_IMPORT;
     /* c ||= v, c &&= v, c ??= v of a const: c read and tested; the arm that assigns throws (ta_tree_const_logical). */
-    else if (kind == TA_TREE_TARGET_LOCAL && ta_logical_opcode(ta_assignment_operators[row].opcode) &&
+    else if (kind == TA_TREE_TARGET_LOCAL && ta_logical_opcode(ta_ir_source_operation(ta_assignment_operators[row].opcode)) &&
              ta_tree_const_target(lowering, &left))
         kind = TA_TREE_TARGET_CONST_LOGICAL;
     if (kind == TA_TREE_TARGET_LOCAL && !ta_tree_writable(lowering, &left, &name)) {
-        if (ta_assignment_operators[row].opcode != 0 || !ta_tree_self_name(lowering, &left)) return false;
+        if (ta_ir_source_operation(ta_assignment_operators[row].opcode) != 0 || !ta_tree_self_name(lowering, &left)) return false;
         kind = TA_TREE_TARGET_SELF;
     }
     frame->state[0] = (uint32_t)row;
@@ -1710,7 +1710,7 @@ static bool ta_tree_logical_name(ta_tree_lowering *lowering, const ta_tree_logic
     else {
         condition = ta_tree_truth(lowering, ta_tree_kept_value(ir, &kept), input->site);
         if (condition != 0 && input->symbol == TA_GRAMMAR_TOKEN_BAR_BAR_EQUALS)
-            condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = condition});
+            condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = condition});
     }
     if (condition == 0) return false;
     uint32_t steps[3] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = keep}), ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = input->site, .condition = condition,
@@ -1892,7 +1892,7 @@ static bool ta_tree_member_assignment(ta_tree_lowering *lowering, const ta_tree_
 {
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
-    uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
+    uint8_t opcode = ta_ir_source_operation(ta_assignment_operators[frame->state[0]].opcode);
     if (values.count != 1 || !ta_tree_operand(ir->nodes[values.nodes[0]].type)) return false;
     uint32_t site = ta_tree_site(lowering, &frame->node), value = values.nodes[0];
     if (ta_tree_super_target(lowering, left))
@@ -2009,7 +2009,7 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
             ta_tree_unwrap_target(lowering, &left) ? ta_tree_dead_zone_throw(lowering, &left) : 0;
         if (thrown == 0) return false;
         uint32_t value = assigned.nodes[0];
-        if (ta_assignment_operators[frame->state[0]].opcode != 0) return ta_tree_push(lowering, thrown);
+        if (ta_ir_source_operation(ta_assignment_operators[frame->state[0]].opcode) != 0) return ta_tree_push(lowering, thrown);
         if (!ta_tree_operand(ir->nodes[value].type)) return false;
         return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){
             ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}), thrown}, 2}}));
@@ -2029,7 +2029,7 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
                 ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}), read}, 2}});
         }
         if (value != 0 && frame->state[1] == TA_TREE_TARGET_IMPORT) {
-            uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
+            uint8_t opcode = ta_ir_source_operation(ta_assignment_operators[frame->state[0]].opcode);
             uint32_t read = ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_tree_unwrap_target(lowering, &left) ?
                 ta_tree_read(lowering, &left) : 0;
             if (read == 0) return false;
@@ -2051,7 +2051,7 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
         return false;
     if (frame->state[1] == TA_TREE_TARGET_PATTERN) return ta_tree_destructure(lowering, &left, values.nodes[0]);
     if (!ta_tree_writable(lowering, &left, &name)) return false;
-    uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
+    uint8_t opcode = ta_ir_source_operation(ta_assignment_operators[frame->state[0]].opcode);
     uint32_t value = values.nodes[0];
     if (ta_logical_opcode(opcode) && name.kind != TA_TREE_NAME_LOCAL) return ta_tree_logical_name(lowering, &(ta_tree_logical_input){
         ta_assignment_operators[frame->state[0]].symbol, 0, values.nodes[0], ta_tree_site(lowering, &frame->node)}, &name);
@@ -2202,7 +2202,7 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
         old = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = saved, .variable = name.type, .value = old});
     }
     uint32_t value = name.type == TA_NUMBER ?
-        ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = increment ? TA_OP_F64_ADD : TA_OP_F64_SUB, .type = TA_NUMBER,
+        ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = increment ? TA_IR_OP_F64_ADD : TA_IR_OP_F64_SUB, .type = TA_NUMBER,
             .left = old, .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})}) :
         ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_UPDATE, .type = TA_DYNAMIC,
             .site = site, .arguments = {(uint32_t[]){old, ta_tree_word(ir, increment ? 1 : -1)}, 2}});
@@ -2364,7 +2364,7 @@ uint32_t ta_tree_spread_dispatch(ta_tree_lowering *lowering, const ta_tree_sprea
         uint32_t read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
             .site = site, .arguments = {(uint32_t[]){ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list,
                 .type = TA_ARRAY}), site), ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)lane}), site)}, 2}});
-        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GT_S, .type = TA_BOOLEAN,
             .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = length, .type = TA_BOOLEAN}), .right = ta_tree_word(ir, (int32_t)lane)});
         uint32_t absent = ta_tree_undefined(ir);
         lanes[2 + lane] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = supplied,
@@ -2414,7 +2414,7 @@ static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *
      * function's call of itself is direct while the lowering assumes its result (self_result). */
     bool self = callee == lowering->body->function && lowering->widening->self_result != 0;
     if (values.count != callee->parameter_count || !ta_plain_parameters(callee) || callee->generator || callee->async ||
-        (callee->infer_result && callee->code.data == NULL && !self)) return false;
+        (callee->infer_result && !ta_function_written(callee) && !self)) return false;
     for (uint32_t index = 0; index < values.count; ++index) {
         uint8_t type = lowering->ir.nodes[values.nodes[index]].type, want = callee->parameter_types[index];
         if (type != want && !(want == TA_DYNAMIC && ta_tree_operand(type))) return false;
@@ -2455,13 +2455,13 @@ static uint32_t ta_tree_tag_guard(ta_ir *ir, uint32_t value, uint8_t want)
     uint64_t mask = want == TA_NUMBER ? UINT64_C(0xffffff0000000000) : UINT64_C(0xffffffff00000000);
     uint64_t prefix = want == TA_NUMBER ? UINT64_C(0xfff9000000000000) : ta_tag_prefix(want);
     uint32_t masked = ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = TA_OP_I64_AND,
+        .opcode = TA_IR_OP_I64_AND,
         .type = TA_DYNAMIC,
         .left = value,
         .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = mask, .type = TA_DYNAMIC}),
     });
     return ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = want == TA_NUMBER ? TA_OP_I64_NE : TA_OP_I64_EQ,
+        .opcode = want == TA_NUMBER ? TA_IR_OP_I64_NE : TA_IR_OP_I64_EQ,
         .type = TA_BOOLEAN,
         .left = masked,
         .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = prefix, .type = TA_DYNAMIC}),
@@ -2471,7 +2471,7 @@ static uint32_t ta_tree_tag_guard(ta_ir *ir, uint32_t value, uint8_t want)
 static uint32_t ta_tree_unbox_guarded(ta_ir *ir, uint32_t value, uint8_t want)
 {
     return ta_ir_unary(ir, (ta_ir_unary_fields){
-        .opcode = want == TA_NUMBER ? TA_OP_F64_REINTERPRET_I64 : TA_OP_I32_WRAP_I64,
+        .opcode = want == TA_NUMBER ? TA_IR_OP_F64_REINTERPRET_I64 : TA_IR_OP_I32_WRAP_I64,
         .type = want,
         .operand = value,
     });
@@ -2491,7 +2491,7 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
     ta_ir *ir = &lowering->ir;
     if (values.count == 0 || values.count != callee->parameter_count || values.count > program->arity ||
         program->arity + 3 > TA_MAX_OPERANDS || !ta_plain_parameters(callee) || callee->generator || callee->async ||
-        (callee->infer_result && callee->code.data == NULL))
+        (callee->infer_result && !ta_function_written(callee)))
         return 0;
     if (!ta_tree_operand(callee->result_type) && callee->result_type != TA_VOID) return 0;
     bool guarded = false;
@@ -2532,7 +2532,7 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
             uint32_t check = ta_tree_tag_guard(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){
                 .local = temporaries[index], .type = TA_DYNAMIC}), want);
             condition = condition == 0 ? check : ta_ir_binary(ir, (ta_ir_binary_fields){
-                .opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = condition, .right = check});
+                .opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = condition, .right = check});
             fast_arguments[index] = ta_tree_unbox_guarded(ir, read_fast, want);
         } else {
             fast_arguments[index] = got == want ? read_fast : ta_ir_box(ir, read_fast, call->site);
@@ -2714,10 +2714,10 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
         ta_equal(ta_tree_text(lowering, &name), ta_text("length"))) {
         ta_ir *ir = &lowering->ir;
         uint32_t site = ta_tree_site(lowering, &name), made = lowering->arguments - 1;
-        uint32_t absent = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+        uint32_t absent = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
             .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = made, .type = TA_DYNAMIC}),
             .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})});
-        uint32_t count = ta_ir_box(ir, ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER,
+        uint32_t count = ta_ir_box(ir, ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_CONVERT_I32_S, .type = TA_NUMBER,
             .operand = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->body->program->arity + 3, .type = TA_BOOLEAN})}), site);
         lowering->values[chain->values] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = made, .type = TA_DYNAMIC});
         chain->state[0] = key;
@@ -2903,7 +2903,7 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         !ta_tree_called(lowering, &tail)) return false;
     if (!ta_tree_math_fast(lowering)) return false;
     for (size_t row = 0; row < sizeof ta_math_methods / sizeof ta_math_methods[0]; ++row) {
-        if (ta_math_methods[row].opcode == TA_OP_F32_DEMOTE_F64 ||
+        if (ta_ir_source_operation(ta_math_methods[row].opcode) == TA_IR_OP_F32_DEMOTE_F64 ||
             !ta_tree_name_is(lowering, &property, ta_text(ta_math_methods[row].name))) continue;
         uint32_t offset;
         if (!ta_intern_string((ta_emitter){lowering->place, lowering->body},
@@ -3040,7 +3040,7 @@ static uint32_t ta_tree_math_number(ta_ir *ir, uint32_t value, uint32_t site)
     switch (ir->nodes[value].type) {
     case TA_NUMBER: return value;
     case TA_BOOLEAN: case TA_NULL:
-        return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = value});
+        return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = value});
     case TA_STRING:
         return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_TO_NUMBER,
             .type = TA_NUMBER, .site = site, .arguments = {(uint32_t[]){value}, 1}});
@@ -3126,7 +3126,7 @@ static bool ta_tree_number_call(ta_tree_lowering *lowering, const ta_tree_number
     uint32_t read = ta_tree_name_read(lowering, &name);
     if (read == 0) return false;
     statements[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site,
-        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = is_original}),
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = is_original}),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_local_set(ir, (ta_ir_local_set_fields){
             .local = callee, .variable = TA_DYNAMIC, .value = ta_ir_box(ir, read, site)})}, 1}})});
     /* The arguments, each evaluated into a temporary after the callee; the first converted. */
@@ -3169,12 +3169,12 @@ static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_ir_children values = ta_tree_values(lowering, frame);
     bool conversion = chain->state[0] == TA_TREE_MATH_NUMBER;
     uint8_t kind = conversion ? TA_MATH_UNARY : ta_math_methods[chain->state[0]].kind;
-    uint8_t opcode = conversion ? 0 : ta_math_methods[chain->state[0]].opcode;
+    uint8_t opcode = conversion ? 0 : ta_ir_source_operation(ta_math_methods[chain->state[0]].opcode);
     uint32_t site = ta_tree_site(lowering, &frame->node), count = values.count;
     if (conversion && !lowering->math_number)
         return ta_tree_number_call(lowering, &(ta_tree_number_call_input){chain, values.nodes, count, site});
     uint32_t read = kind == TA_MATH_HOST ? 0 : kind == TA_MATH_FOLD ? count :
-        kind == TA_MATH_UNARY || opcode != TA_OP_I32_MUL ? 1 : 2;
+        kind == TA_MATH_UNARY || opcode != TA_IR_OP_I32_MUL ? 1 : 2;
     if (read > count) read = count;
     bool spill = count > read;
     for (uint32_t index = 0; index < count; ++index)
@@ -3195,7 +3195,7 @@ static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         result = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_RANDOM_NEXT, .type = TA_NUMBER, .site = site});
     } else if (kind == TA_MATH_WORD) {
         uint32_t words[2];
-        uint32_t arity = opcode == TA_OP_I32_MUL ? 2 : 1;
+        uint32_t arity = opcode == TA_IR_OP_I32_MUL ? 2 : 1;
         for (uint32_t index = 0; index < arity; ++index) {
             uint32_t number = index < read ? ta_tree_math_number(ir, operands[index], site) : 0;
             if (index < read && number == 0) return false;
@@ -3206,10 +3206,10 @@ static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         uint32_t word = arity == 2 ?
             ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = opcode, .type = TA_BOOLEAN, .left = words[0], .right = words[1]}) :
             ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = opcode, .type = TA_BOOLEAN, .operand = words[0]});
-        result = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = word});
+        result = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = word});
     } else if (read == 0) {
-        result = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = conversion ? 0.0 : opcode == TA_OP_F64_MIN ? 1.0 / 0.0 :
-            opcode == TA_OP_F64_MAX ? -1.0 / 0.0 : ta_binary64_nan()});
+        result = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = conversion ? 0.0 : opcode == TA_IR_OP_F64_MIN ? 1.0 / 0.0 :
+            opcode == TA_IR_OP_F64_MAX ? -1.0 / 0.0 : ta_binary64_nan()});
     } else if (conversion) {
         if ((result = ta_tree_number_value(ir, operands[0], site)) == 0) return false;
     } else {
@@ -3514,7 +3514,7 @@ static uint32_t ta_tree_reflect_construction(ta_tree_lowering *lowering, const t
         uint32_t read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
             .site = site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[1], .type = TA_DYNAMIC}),
                 ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)lane}), site)}, 2}});
-        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+        uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GT_S, .type = TA_BOOLEAN,
             .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = length, .type = TA_BOOLEAN}), .right = ta_tree_word(ir, (int32_t)lane)});
         uint32_t absent = ta_tree_undefined(ir);
         lanes[2 + lane] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = supplied,
@@ -3862,7 +3862,7 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
             uint32_t read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
                 .site = site, .arguments = {(uint32_t[]){ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list_local,
                     .type = TA_ARRAY}), site), ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)lane}), site)}, 2}});
-            uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_GT_S, .type = TA_BOOLEAN,
+            uint32_t supplied = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GT_S, .type = TA_BOOLEAN,
                 .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = length_local, .type = TA_BOOLEAN}), .right = ta_tree_word(ir, (int32_t)lane)});
             uint32_t absent = ta_tree_undefined(ir);
             other[2 + lane] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = supplied,
@@ -3883,7 +3883,7 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
         other_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
             .type = TA_DYNAMIC, .site = site, .arguments = {other, arity + 3}});
     }
-    uint32_t realm = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+    uint32_t realm = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee_local, .type = TA_DYNAMIC}),
         .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_GLOBAL_EVAL,
             .type = TA_DYNAMIC})});
@@ -4031,7 +4031,7 @@ static uint32_t ta_tree_visit_element(ta_tree_lowering *lowering, const ta_tree_
         /* The answer defined at the element's index: appended while the result has no hole. */
         uint32_t kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = locals->accumulator, .variable = TA_DYNAMIC, .value = answer});
         uint32_t made = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->made, .type = TA_ARRAY});
-        uint32_t next = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_EQ, .type = TA_BOOLEAN,
+        uint32_t next = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_EQ, .type = TA_BOOLEAN,
             .left = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_LENGTH, .type = TA_NUMBER,
                 .arguments = {&made, 1}}),
             .right = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->index, .type = TA_NUMBER})});
@@ -4095,13 +4095,13 @@ static uint32_t ta_tree_visit_loop(ta_tree_lowering *lowering, const ta_tree_vis
     uint32_t element = ta_tree_visit_element(lowering, locals, step);
     uint32_t body[] = {
         ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = done, .condition = ta_ir_binary(ir, (ta_ir_binary_fields){
-            .opcode = TA_OP_F64_GE, .type = TA_BOOLEAN,
+            .opcode = TA_IR_OP_F64_GE, .type = TA_BOOLEAN,
             .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->index, .type = TA_NUMBER}),
             .right = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->length, .type = TA_NUMBER})})}),
         ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = has,
             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&element, 1}})}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = locals->index, .variable = TA_NUMBER,
-            .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD, .type = TA_NUMBER,
+            .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD, .type = TA_NUMBER,
                 .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->index, .type = TA_NUMBER}),
                 .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})})}),
         ta_ir_br(ir, (ta_ir_br_fields){.label = again}),
@@ -4133,7 +4133,7 @@ static uint32_t ta_tree_visit_loop(ta_tree_lowering *lowering, const ta_tree_vis
                 ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->made, .type = TA_ARRAY}),
                 ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->length, .type = TA_NUMBER})}, 2}})});
         steps[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_ir_binary(ir, (ta_ir_binary_fields){
-            .opcode = TA_OP_F64_LT, .type = TA_BOOLEAN,
+            .opcode = TA_IR_OP_F64_LT, .type = TA_BOOLEAN,
             .left = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_LENGTH, .type = TA_NUMBER,
                 .arguments = {&result, 1}}),
             .right = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->length, .type = TA_NUMBER})}),
@@ -4189,7 +4189,7 @@ static uint32_t ta_tree_array_visit(ta_tree_lowering *lowering, ta_tree_frame *c
     /* The locals the generic call does not pass are no argument of it. */
     ta_tree_visit_locals generic = locals;
     if (!reduce) generic.accumulator = UINT32_MAX;
-    uint32_t native = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+    uint32_t native = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals.method, .type = TA_DYNAMIC}),
         .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | ta_tree_visit_methods[call.method].native,
             .type = TA_DYNAMIC})});
@@ -4200,7 +4200,7 @@ static uint32_t ta_tree_array_visit(ta_tree_lowering *lowering, ta_tree_frame *c
     uint32_t loop = ta_tree_visit_loop(lowering, &locals, (ta_tree_visit_step){call.method, 0, site});
     uint32_t other = ta_tree_visit_generic(lowering, &generic, callee ? callee : site);
     steps[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = site,
-        .condition = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = native, .right = plain}),
+        .condition = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = native, .right = plain}),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&loop, 1}}),
         .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&other, 1}})});
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {steps, count}});
@@ -4402,19 +4402,19 @@ static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame
     if (position == UINT32_MAX || state == UINT32_MAX || length == UINT32_MAX) return false;
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    uint32_t accepted = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
-        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+    uint32_t accepted = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_IR_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_ADD, .type = TA_BOOLEAN,
             .left = ta_tree_word(ir, (int32_t)table.accepting), .right = ta_tree_word_local(ir, state)})});
-    uint32_t unit = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
-        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+    uint32_t unit = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_IR_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_ADD, .type = TA_BOOLEAN,
             .left = ta_tree_word(ir, (int32_t)(TA_INPUT_ADDRESS + 4)), .right = ta_tree_word_local(ir, position)})});
-    uint32_t column = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
-        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+    uint32_t column = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_IR_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+        .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_ADD, .type = TA_BOOLEAN,
             .left = ta_tree_word(ir, (int32_t)table.classes), .right = unit})});
-    uint32_t row = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_MUL, .type = TA_BOOLEAN,
+    uint32_t row = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_MUL, .type = TA_BOOLEAN,
         .left = ta_tree_word_local(ir, state), .right = ta_tree_word(ir, (int32_t)table.width)});
-    uint32_t cell = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
-        .left = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN, .left = row, .right = column}),
+    uint32_t cell = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_ADD, .type = TA_BOOLEAN,
+        .left = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_ADD, .type = TA_BOOLEAN, .left = row, .right = column}),
         .right = ta_tree_word(ir, (int32_t)table.transitions)});
     uint32_t done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID, .site = site});
     uint32_t again = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID, .site = site});
@@ -4422,24 +4422,24 @@ static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame
     /* A pattern that can end anywhere accepts as soon as it reaches an accepting state. */
     if (!table.end_only) body[count++] = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = done, .condition = accepted});
     body[count++] = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = done, .condition = ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = TA_OP_I32_GE_U, .type = TA_BOOLEAN, .left = ta_tree_word_local(ir, position), .right = ta_tree_word_local(ir, length)})});
+        .opcode = TA_IR_OP_I32_GE_U, .type = TA_BOOLEAN, .left = ta_tree_word_local(ir, position), .right = ta_tree_word_local(ir, length)})});
     body[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = state, .variable = TA_BOOLEAN,
-        .value = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN, .address = cell})});
+        .value = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_IR_OP_I32_LOAD8_U, .type = TA_BOOLEAN, .address = cell})});
     body[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = position, .variable = TA_BOOLEAN,
-        .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+        .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_ADD, .type = TA_BOOLEAN,
             .left = ta_tree_word_local(ir, position), .right = ta_tree_word(ir, 1)})});
     body[count++] = ta_ir_br(ir, (ta_ir_br_fields){.label = again});
     ta_ir_attach_all(ir, again, (ta_ir_children){body, count});
     ta_ir_attach(ir, done, again);
     uint32_t steps[] = {
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = length, .variable = TA_BOOLEAN,
-            .value = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD, .type = TA_BOOLEAN,
+            .value = ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_IR_OP_I32_LOAD, .type = TA_BOOLEAN,
                 .address = ta_tree_word(ir, (int32_t)TA_INPUT_ADDRESS)})}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = position, .variable = TA_BOOLEAN, .value = ta_tree_word(ir, 0)}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = state, .variable = TA_BOOLEAN, .value = ta_tree_word(ir, 0)}),
         done,
-        ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
-            .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_ADD, .type = TA_BOOLEAN,
+        ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_IR_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+            .address = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_ADD, .type = TA_BOOLEAN,
                 .left = ta_tree_word(ir, (int32_t)table.accepting), .right = ta_tree_word_local(ir, state)})}),
     };
     frame->visit = TA_TREE_NONE;
@@ -4867,7 +4867,7 @@ static uint32_t ta_tree_template_object(ta_tree_lowering *lowering, const ta_tre
             .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
                 ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = table, .type = TA_DYNAMIC}),
                 ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)slot}), site)}, 2}});
-        uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+        uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
             .left = current, .right = ta_tree_undefined(ir)});
         uint32_t made = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = unmade,
             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {steps, sizeof steps / sizeof steps[0]}})});
@@ -4893,7 +4893,7 @@ static uint32_t ta_tree_template_object(ta_tree_lowering *lowering, const ta_tre
     };
     for (size_t index = 0; index < sizeof steps / sizeof steps[0]; ++index)
         if (steps[index] == 0) return 0;
-    uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+    uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC}),
         .right = ta_tree_undefined(ir)});
     uint32_t made = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = unmade,

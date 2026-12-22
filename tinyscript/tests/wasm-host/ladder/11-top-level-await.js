@@ -1,5 +1,5 @@
-// A module whose top level awaits: its steps run in an async body on the runtime's run loop, and the
-// order book is loaded and its connection disposed of before main reads it.
+// A module whose top level awaits: its compiled async body resumes on the engine, and the order
+// book is loaded and its connection disposed of before main reads it.
 const book = [];
 let log = '';
 const loader = { async load(id) { await null; return { id, total: id * 25 }; } };

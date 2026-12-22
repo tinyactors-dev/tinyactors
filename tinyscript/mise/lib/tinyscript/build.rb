@@ -6,6 +6,7 @@ require 'open3'
 require 'pathname'
 require 'shellwords'
 require 'toolchain'
+require 'toolchain/wasmtime'
 require 'platform_files'
 
 module Tinyscript
@@ -38,7 +39,7 @@ module Tinyscript
     # compiler"): these objects, lower-tree*'s and the parsers stay out, and
     # tools/wasm-runtime/no-compiler.c refuses eval, new Function and evaluateScript.
     COMPILE_NAMES = %w[binding code commonjs compiler discovery emit emit-bc estree hints imports ir ir-opt
-                       literal place protocol resolve shadow source].freeze
+                       ir-check ir-wasm literal place protocol resolve shadow source].freeze
     # The host protocol's and the API's tables, written from their specifications and checked in:
     # protocol-generate and api-generate write them, spec fails when one is stale.
     PROTOCOL_GENERATED = { 'engine' => 'src/host-protocol.inc', 'states' => 'protocol/host-protocol-states.inc',
@@ -66,17 +67,17 @@ module Tinyscript
       'count-w3c' => :count_w3c, 'replay' => :replay, 'replay-quickjs' => :replay_quickjs,
       'transcripts' => :transcripts, 'count-transcripts' => :count_transcripts, 'engines' => :engines,
       'profiles' => :profiles, 'bench' => :bench, 'callgrind' => :callgrind, 'upstream-engines' => :upstream_engines,
-      'callgrind-upstream' => :callgrind_upstream, 'runtimes' => :runtimes
+      'callgrind-upstream' => :callgrind_upstream, 'runtimes' => :runtimes, 'suites-runtime' => :suites_runtime
     }.freeze
 
     attr_reader :root, :out
 
     # root: a tree's tinyscript/; build: the build directory, relative to it; cflags: the
-    # optimization and instrumentation flags (default -O2 -g, or $CFLAGS); runtimes: 'none', or
-    # 'embedded' to build the two WebAssembly runtimes into the tool; version: what --version
+    # optimization and instrumentation flags (default -O2 -g, or $CFLAGS); runtimes: 'embedded'
+    # to build the two WebAssembly runtimes into the tool, or 'none'; version: what --version
     # prints (default: the specification's, with -dev); core_lib and w3c: tinyactors-core's
     # release libraries and the W3C suite's fixtures (default: beside the tree).
-    def initialize(root: ROOT, build: 'build', cflags: nil, sxml: 'sxml', runtimes: 'none', version: '',
+    def initialize(root: ROOT, build: 'build', cflags: nil, sxml: 'sxml', runtimes: 'embedded', version: '',
                    core_lib: nil, w3c: nil, w3c_cases: [], library: nil, log: $stdout, jobs: Tinyscript.jobs)
       @root = Pathname.new(root).expand_path
       @build = build.to_s.chomp('/')
@@ -392,9 +393,12 @@ module Tinyscript
     # none, or embedded, which builds the two runtimes and needs C23's #embed.
     def tool
       once(:tool) do
+        sdk = Toolchain::Wasmtime.new(target: @host, cache: @root.join('build/dependencies/wasmtime')).fetch
         cli = PlatformFiles.select(sources('apps/cli/*.c').grep_v(%r{/runtimes-}), target: @host)
-        link(path('tinyscript'), [*cli, runtimes_object, library], ['-pthread'], before: [*cpp, *@cflags, *WARN],
-                                                                                deps: [*sources('apps/cli/*.h'), cli_inc, cli_app])
+        link(path('tinyscript'), [*cli, runtimes_object, library], ['-pthread', *sdk.link_flags],
+             before: [*cpp, '-isystem', sdk.include_directory.to_s, *@cflags, *WARN],
+             deps: [*sources('apps/cli/*.h'), cli_inc, cli_app, sdk.archive,
+                    *Dir[sdk.include_directory.join('**/*.h').to_s]])
       end
     end
 
@@ -666,27 +670,59 @@ module Tinyscript
 
     # --- the WebAssembly runtimes -------------------------------------------
 
+    # The C library and parsers shared by the two kinds of WebAssembly runtime. Each links its
+    # own built-ins image and glue: compiled code for guests, register code for the suites.
+    def wasm_library_objects
+      once(:wasm_library_objects) do
+        library_objects
+        flags = [*cpp, *WASM_FLAGS]
+        grammar_output(path('typescript-grammar.c'), TYPESCRIPT_GRAMMARS, '--schemes')
+        units = [*sources('src/*.c').reject { |source| source == 'src/builtins-bc.c' }
+                   .map { |source| [source, path("wasm32/#{File.basename(source, '.c')}.o"), flags] },
+                 *sources('../tinyparse/src/*.c').reject { |source| File.basename(source) == 'cli.c' }
+                   .map { |source| [source, path("wasm32/parse/#{File.basename(source, '.c')}.o"), flags] },
+                 [path('javascript-parser.c'), path('wasm32/javascript-parser.o'),
+                  ['-I../tinyparse/src', '-isystem', 'tools/wasm-runtime/include', *flags]],
+                 [path('typescript-grammar.c'), path('wasm32/typescript-grammar.o'), flags],
+                 ['tools/wasm-runtime/typescript-vm.c', path('wasm32/typescript-vm.o'), [*flags, *WARN]]]
+        compile_all(units, compile: Toolchain::Target.release('wasm32-freestanding').compile_command)
+      end
+    end
+
+    # Only the suites use this interpreter; neither distributed guest runtime embeds it.
+    def suites_runtime
+      once(:suites_runtime) do
+        objects = wasm_library_objects
+        wasm = Toolchain::Target.release('wasm32-freestanding').compile_command
+        flags = [*cpp, '-Itools/wasm-runtime', *WASM_FLAGS, *WARN]
+        objects += compile_all([['src/builtins-bc.c', path('wasm32/builtins-bc.o'), flags],
+                                ['tools/suites/interpreter.c', path('wasm32/suites-interpreter.o'), flags]], compile: wasm)
+        output = path('tinyscript-interpreter.wasm')
+        command = [*wasm, '-Wl,--no-entry', '-Wl,--gc-sections', '-Wl,--strip-debug',
+                   '-Wl,-z,stack-size=1048576', *objects, '-o', output]
+        make(output, objects, command) { sh!(*command) }
+        output
+      end
+    end
+
     # tinyscript-runtime.wasm (docs/wasm-host.md): the library for wasm32-freestanding with the glue
     # that exports its intrinsics to a --target wasm module, and tinyscript-runtime-core.wasm, the
     # same without the compile at run time. TypeScript parses on tinyparse's VM from the packed
     # grammar (tools/wasm-runtime/typescript-vm.c says why).
     def runtimes
       once(:runtimes) do
-        library_objects # builtins-bc.inc, which src/builtins-bc.c includes
+        objects = wasm_library_objects
+        builtins_command = ["./#{path('compile-builtins')}", 'builtins', path('builtins-names.txt'),
+                            path('builtins-wasm.inc'), path('builtins.wasm')]
+        make(path('builtins-wasm.inc'), [path('compile-builtins'), path('builtins-names.txt'), *sources('builtins/*.ts')],
+             builtins_command) { sh!(*builtins_command) }
         wasm = Toolchain::Target.release('wasm32-freestanding').compile_command
         flags = [*cpp, *WASM_FLAGS]
-        grammar_output(path('typescript-grammar.c'), TYPESCRIPT_GRAMMARS, '--schemes')
         generate = link(path('wasm32/generate'), ['tools/wasm-runtime/generate.c'], before: [*cpp, *@cflags, *WARN])
         capture_into(path('wasm32/wasm-runtime-exports.inc'), [generate], "./#{generate}")
-        units = [*sources('src/*.c').map { |source| [source, path("wasm32/#{File.basename(source, '.c')}.o"), flags] },
-                 *sources('../tinyparse/src/*.c').reject { |source| File.basename(source) == 'cli.c' }
-                   .map { |source| [source, path("wasm32/parse/#{File.basename(source, '.c')}.o"), flags] },
-                 [path('javascript-parser.c'), path('wasm32/javascript-parser.o'),
-                  ['-I../tinyparse/src', '-isystem', 'tools/wasm-runtime/include', *flags]],
-                 [path('typescript-grammar.c'), path('wasm32/typescript-grammar.o'), flags],
-                 ['tools/wasm-runtime/typescript-vm.c', path('wasm32/typescript-vm.o'), [*flags, *WARN]],
+        units = [['tools/wasm-runtime/builtins.c', path('wasm32/builtins-image.o'), flags],
                  ['tools/wasm-runtime/runtime.c', path('wasm32/runtime.o'), ["-I#{path('wasm32')}", *flags, *WARN]]]
-        objects = compile_all(units, compile: wasm)
+        objects += compile_all(units, compile: wasm)
         assemble = Toolchain::Tool[:clang].command('-target', 'wasm32', '-mexception-handling')
         throw = path('wasm32/throw.o')
         make(throw, ['tools/wasm-runtime/throw.s'], assemble) { sh!(*assemble, '-c', 'tools/wasm-runtime/throw.s', '-o', throw) }

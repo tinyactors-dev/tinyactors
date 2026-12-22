@@ -581,9 +581,13 @@ module CRelease
   # platform's runtime; the tarball holds it as lib/<name> and its headers
   # in include/. `notices` are the licenses of the code it bundles, by file
   # name (`LICENSE.fdlibm`), in every tarball beside the repository's
-  # LICENSE, as a Library's are.
-  Program = Data.define(:name, :asset, :sources, :includes, :smoke, :files, :library, :notices) do
-    def initialize(library: nil, notices: {}, **fields) = super(library: library, notices: notices, **fields)
+  # LICENSE, as a Library's are. `includes` may also be a target => paths
+  # callable; `link_flags` is a target => flags callable, for a pinned
+  # prebuilt SDK linked into the program only.
+  Program = Data.define(:name, :asset, :sources, :includes, :smoke, :files, :library, :notices, :link_flags) do
+    def initialize(library: nil, notices: {}, link_flags: ->(_target) { [] }, **fields)
+      super(library: library, notices: notices, link_flags: link_flags, **fields)
+    end
   end
 
   def build_program(program, target_name, out)
@@ -591,19 +595,23 @@ module CRelease
     dir = out.join(target_name)
     FileUtils.rm_rf(dir)
     flags = %w[-std=c11 -O2 -g0]
+    includes = program.includes.respond_to?(:call) ? program.includes.call(target) : program.includes
+    link_flags = program.link_flags.call(target)
     compiled = {}
     compile = lambda do |entries|
       entries.select { |entry| PlatformFiles.select([Array(entry).first], target: target).any? }.map do |entry|
         compiled[entry] ||= begin
           source, own = entry.is_a?(Array) ? entry : [entry, []]
           object = dir.join('work', "#{compiled.size}-#{File.basename(source, '.c')}.o")
-          target.compile(source, into: object, includes: program.includes, flags: flags + own)
+          target.compile(source, into: object, includes: includes, flags: flags + own)
           object.to_s
         end
       end
     end
     binary = dir.join('bin', program.name)
-    target.program(compile.call(program.sources), into: binary, flags: %w[-O2 -g0 -s]) # -s: no symbols or debug information
+    # Archives follow the objects that reference them, before the final
+    # platform libraries. -s leaves out symbols and debug information.
+    target.program([*compile.call(program.sources), *link_flags], into: binary, flags: %w[-O2 -g0 -s])
     library = program.library && target.archive(compile.call(program.library[:sources]),
                                                 into: dir.join('lib', program.library[:name]).to_s)
     FileUtils.rm_rf(dir.join('work'))

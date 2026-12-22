@@ -1453,8 +1453,8 @@ console.log(param() + block() + early);
     <command args="run --script --raw catch-scope.js"><stdout>outsideinsideReferenceErrorR</stdout></command>
   </case>
   <case id="images-native-ids-wasm">
-  <description>Compiled before native IDs were pinned, without register code. Deliberately retain this exact image: it is listed, and a run of it says it has no register code.</description>
-  <command args="run tests/images/native-ids.wasm"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a function without register code: the image has no tinyscript.bc for it</contains></command>
+  <description>Compiled before native IDs and the engine ABI were pinned. Retain this exact obsolete image: inspection lists it, and execution refuses its format with instructions to rebuild from source.</description>
+  <command args="run tests/images/native-ids.wasm"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: obsolete tinyscript WebAssembly image: missing engine metadata; rebuild it from source</contains></command>
   </case>
   <case id="function-properties">
   <description>tests/function-properties.js runs and prints what it should.</description>

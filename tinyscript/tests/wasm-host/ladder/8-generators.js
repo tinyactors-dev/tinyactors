@@ -1,5 +1,5 @@
-// A generator and an async function: they suspend, so they run on the runtime's run loop from their
-// register code (docs/wasm-host.md, suspension), and the async function's jobs run after main.
+// A generator and an async function run compiled resume states on the engine; the runtime drives
+// their completions, and the async function's jobs run after main.
 class Basket {
     constructor(...items) { this.items = items; }
     *[Symbol.iterator]() { for (const item of this.items) yield item; }

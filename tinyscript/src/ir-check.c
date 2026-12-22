@@ -1,0 +1,240 @@
+/* Representation conversion and independent machine verification. No instruction encoding. */
+
+#include "ir.h"
+
+static const ta_ir_rule *ta_ir_rule_of(const ta_ir_kind *kind, uint32_t ordinal)
+{
+    if (kind->rule_count == 0) return NULL;
+    uint32_t index = ordinal < kind->rule_count ? ordinal : kind->rule_count - 1u;
+    const ta_ir_rule *rule = &ta_ir_rules[kind->first_rule + index];
+    return ordinal < kind->rule_count || rule->list ? rule : NULL;
+}
+
+typedef struct {
+    uint32_t node, child, ordinal;
+} ta_ir_edge;
+
+static uint8_t ta_ir_expected(const ta_ir *ir, ta_ir_edge edge)
+{
+    const ta_ir_node *node = &ir->nodes[edge.node];
+    const ta_ir_rule *rule = ta_ir_rule_of(&ta_ir_kinds[node->kind], edge.ordinal);
+    if (rule == NULL) return 0;
+    switch (rule->expects) {
+        case TA_IR_EXPECT_ANY: {
+            if (node->kind != TA_IR_CALL_DEFINITION || ir->program == NULL) return TA_IR_EXPECT_ANY;
+            if (node->index == TA_CALL_DISPATCH || node->index == UINT32_MAX)
+                return edge.ordinal < ir->program->arity + 2u ? TA_DYNAMIC :
+                    edge.ordinal == ir->program->arity + 2u ? TA_BOOLEAN : 0;
+            if (node->index >= ir->program->function_count) return 0;
+            const ta_function *function = &ir->program->functions[node->index];
+            return edge.ordinal < function->parameter_count ? function->parameter_types[edge.ordinal] : 0;
+        }
+        case TA_IR_EXPECT_VARIABLE: return node->variable;
+        case TA_IR_EXPECT_OPERAND: return ta_ir_opcodes[node->opcode].input;
+        case TA_IR_EXPECT_BODY: return ir->nodes[edge.child].next == 0 ? node->type : TA_VOID;
+        case TA_IR_EXPECT_RESULT: return ir->result;
+        case TA_IR_EXPECT_TARGET: {
+            if (node->target == 0 || node->target >= ir->count) return 0;
+            const ta_ir_node *target = &ir->nodes[node->target];
+            return target->kind == TA_IR_LOOP ? TA_VOID : target->type;
+        }
+        case TA_IR_EXPECT_SIGNATURE: {
+            /* A shape literal's import (TA_ALL_INTRINSICS + fields - 1, literal-fields): the layout's
+             * ordinal, then one tagged value per field. */
+            if (node->index >= TA_ALL_INTRINSICS) {
+                if (node->index >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return 0;
+                if (edge.ordinal == 0) return TA_BOOLEAN;
+                return edge.ordinal <= node->index - TA_ALL_INTRINSICS + 1u ? TA_DYNAMIC : 0;
+            }
+            const uint8_t signature = ta_intrinsics[node->index].type;
+            uint32_t count = ta_signatures[signature].count;
+            /* A frame signature borrows an operand window between its fixed lanes and its count:
+             * from its last fixed argument on, a child is taken as it is. */
+            if (ta_signatures[signature].frame && count > 0 && edge.ordinal >= count - 1u) return TA_IR_EXPECT_ANY;
+            if (count == 0 || (edge.ordinal >= count && !ta_signatures[signature].repeat_last)) return 0;
+            uint8_t argument = ta_signatures[signature].arguments[edge.ordinal < count ? edge.ordinal : count - 1u];
+            return argument == TA_I64 ? TA_DYNAMIC : argument;
+        }
+        default: return rule->expects;
+    }
+}
+
+typedef struct {
+    uint32_t parent, previous, child;
+} ta_ir_place;
+
+static uint32_t ta_ir_conversion(ta_ir *ir, uint32_t child, uint8_t want)
+{
+    uint8_t have = ir->nodes[child].type;
+    if (want == TA_VOID) return ta_ir_drop(ir, (ta_ir_drop_fields){.value = child});
+    if (want == TA_DYNAMIC) return ta_ir_box(ir, child, 0);
+    if (have != TA_DYNAMIC) return 0;
+    if (ta_ir_representation(want) == TA_NUMBER) return ta_ir_unbox_number(ir, (ta_ir_unbox_number_parameters){.value = child});
+    if (ta_ir_representation(want) == TA_BOOLEAN)
+        return ta_ir_unbox_word(ir, (ta_ir_unbox_word_parameters){.value = child, .type = want});
+    return 0;
+}
+
+static uint32_t ta_ir_convert(ta_ir *ir, ta_ir_place place, uint8_t want)
+{
+    ta_ir_node *nodes = ir->nodes;
+    uint32_t next = nodes[place.child].next;
+    if (place.previous) nodes[place.previous].next = next;
+    else nodes[place.parent].first = next;
+    if (nodes[place.parent].last == place.child) nodes[place.parent].last = place.previous;
+    nodes[place.child].parent = nodes[place.child].next = 0;
+    uint32_t converted = ta_ir_conversion(ir, place.child, want);
+    if (converted == 0) {
+        ir->failed = true;
+        return 0;
+    }
+    nodes = ir->nodes;
+    nodes[converted].parent = place.parent;
+    nodes[converted].next = next;
+    if (place.previous) nodes[place.previous].next = converted;
+    else nodes[place.parent].first = converted;
+    if (next == 0) nodes[place.parent].last = converted;
+    return converted;
+}
+
+bool ta_ir_represent(ta_ir *ir)
+{
+    for (uint32_t node = 1; node < ir->count && !ir->failed; ++node) {
+        if (ir->nodes[node].first == 0) continue;
+        uint32_t previous = 0, ordinal = 0;
+        for (uint32_t child = ir->nodes[node].first; child != 0 && !ir->failed; ++ordinal) {
+            uint32_t next = ir->nodes[child].next;
+            uint8_t want = ta_ir_expected(ir, (ta_ir_edge){node, child, ordinal});
+            uint8_t have = ir->nodes[child].type;
+            if (want == 0) ir->failed = true;
+            else if (want != TA_IR_EXPECT_ANY && have != TA_IR_NEVER && ta_ir_representation(want) != ta_ir_representation(have))
+                child = ta_ir_convert(ir, (ta_ir_place){node, previous, child}, want);
+            previous = child;
+            child = next;
+        }
+    }
+    return !ir->failed;
+}
+
+static bool ta_ir_topology(const ta_ir *ir, uint32_t root)
+{
+    if (ir->failed || root == 0 || root >= ir->count || ir->nodes[root].parent != 0) return false;
+    uint32_t visited = 0;
+    for (uint32_t at = root; at != 0;) {
+        if (++visited >= ir->count) return false;
+        const ta_ir_node *node = &ir->nodes[at];
+        if (node->kind == TA_IR_NONE || node->kind >= TA_IR_KIND_COUNT ||
+            node->first >= ir->count || node->last >= ir->count || node->next >= ir->count) return false;
+        uint32_t last = 0, count = 0;
+        for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
+            if (child >= ir->count || ++count >= ir->count || ir->nodes[child].parent != at) return false;
+            last = child;
+        }
+        if (last != node->last) return false;
+        if (node->first != 0) {
+            at = node->first;
+            continue;
+        }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    return true;
+}
+
+static bool ta_ir_label(const ta_ir *ir, uint32_t at)
+{
+    uint32_t target = ir->nodes[at].target;
+    if (target == 0 || target >= ir->count) return false;
+    for (uint32_t from = at, parent = ir->nodes[at].parent; parent != 0; from = parent, parent = ir->nodes[parent].parent) {
+        if (parent != target) continue;
+        const ta_ir_kind *kind = &ta_ir_kinds[ir->nodes[parent].kind];
+        uint32_t ordinal = 0;
+        for (uint32_t child = ir->nodes[parent].first; child != from; child = ir->nodes[child].next) ++ordinal;
+        return kind->opens && ordinal >= kind->opens_after;
+    }
+    return false;
+}
+
+static bool ta_ir_same_representation(uint8_t have, uint8_t want)
+{
+    return have == TA_IR_NEVER || want == TA_IR_EXPECT_ANY ||
+        (want != 0 && ta_ir_representation(have) == ta_ir_representation(want));
+}
+
+static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
+{
+    const ta_ir_node *node = &ir->nodes[at];
+    const ta_ir_kind *kind = &ta_ir_kinds[node->kind];
+    if (node->type == 0) return false;
+    if (kind->result == TA_IR_RESULT_FIXED && node->type != kind->type) return false;
+    for (uint32_t operand = 0; operand < kind->operand_count; ++operand)
+        if (kind->operands[operand] == TA_IR_OPERAND_LABEL && !ta_ir_label(ir, at)) return false;
+    if (node->kind == TA_IR_UNARY || node->kind == TA_IR_BINARY) {
+        if (ta_ir_opcodes[node->opcode].input == 0 ||
+            !ta_ir_same_representation(node->type, ta_ir_opcodes[node->opcode].result)) return false;
+    }
+    uint32_t ordinal = 0;
+    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next, ++ordinal) {
+        const ta_ir_rule *rule = ta_ir_rule_of(kind, ordinal);
+        if (rule == NULL || (rule->kind != 0 && rule->kind != ir->nodes[child].kind)) return false;
+        uint8_t want = ta_ir_expected(ir, (ta_ir_edge){at, child, ordinal});
+        if (!ta_ir_same_representation(ir->nodes[child].type, want)) return false;
+    }
+    for (uint32_t missing = ordinal; missing < kind->rule_count; ++missing) {
+        const ta_ir_rule *rule = &ta_ir_rules[kind->first_rule + missing];
+        if (!rule->optional && !rule->list) return false;
+    }
+    if (node->kind == TA_IR_RETURN && node->first == 0 && ir->result != TA_VOID) return false;
+    if (node->kind == TA_IR_BR && node->first == 0) {
+        const ta_ir_node *target = &ir->nodes[node->target];
+        if (target->kind != TA_IR_LOOP && target->type != TA_VOID) return false;
+    }
+    if (node->kind == TA_IR_BR_IF || node->kind == TA_IR_CASE) {
+        const ta_ir_node *target = &ir->nodes[node->target];
+        if (target->kind != TA_IR_LOOP && target->type != TA_VOID) return false;
+    }
+    if (node->kind == TA_IR_BR_TABLE && (ordinal < 2 || ordinal - 2 != node->index)) return false;
+    if (node->kind == TA_IR_CASE && (node->parent == 0 || ir->nodes[node->parent].kind != TA_IR_BR_TABLE)) return false;
+    if (node->kind == TA_IR_IF && node->type != TA_VOID && node->type != TA_IR_NEVER && ordinal != 3) return false;
+    if (node->kind == TA_IR_CALL_DEFINITION && ir->program != NULL) {
+        if (node->index == TA_CALL_DISPATCH || node->index == UINT32_MAX) {
+            if (ordinal != ir->program->arity + 3u || !ta_ir_same_representation(node->type, TA_DYNAMIC)) return false;
+        } else {
+            if (node->index >= ir->program->function_count) return false;
+            const ta_function *function = &ir->program->functions[node->index];
+            if (ordinal != function->parameter_count || !ta_ir_same_representation(node->type, function->result_type)) return false;
+        }
+    }
+    if (node->kind == TA_IR_CALL_INTRINSIC) {
+        if (node->index >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return false;
+        if (node->index >= TA_ALL_INTRINSICS) return ordinal == node->index - TA_ALL_INTRINSICS + 2u;
+        uint8_t signature = ta_intrinsics[node->index].type;
+        if ((!ta_signatures[signature].frame && !ta_signatures[signature].repeat_last && ordinal != ta_signatures[signature].count) ||
+            ((ta_signatures[signature].frame || ta_signatures[signature].repeat_last) && ordinal < ta_signatures[signature].count)) return false;
+        if (!ta_ir_same_representation(node->type, ta_signatures[signature].result)) return false;
+    }
+    if (ir->function != NULL && (node->kind == TA_IR_LOCAL_GET || node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE)) {
+        const ta_function *function = ir->function;
+        if (node->index >= function->parameter_count + function->local_count) return false;
+        uint8_t declared = node->index < function->parameter_count ? function->parameter_types[node->index] :
+            ta_local_type(function, node->index - function->parameter_count);
+        uint8_t used = node->kind == TA_IR_LOCAL_GET ? node->type : node->variable;
+        if (!ta_ir_same_representation(used, declared)) return false;
+    }
+    return true;
+}
+
+bool ta_ir_verify(const ta_ir *ir, uint32_t root)
+{
+    if (!ta_ir_topology(ir, root)) return false;
+    for (uint32_t at = root; at != 0;) {
+        if (!ta_ir_verify_node(ir, at)) return false;
+        if (ir->nodes[at].first != 0) {
+            at = ir->nodes[at].first;
+            continue;
+        }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    return true;
+}

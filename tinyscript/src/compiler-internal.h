@@ -343,7 +343,6 @@ typedef struct {
     const ta_function *generic_source; /* A generic entry's function (ta_build_dispatch): whose body it compiles. */
     uint32_t owner;
     ta_lexical *lexical;
-    uint32_t labels;
     uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
     uint32_t argument_slot_count;
     /* A linked program's start function lowers its modules' top levels one after another: the frame
@@ -353,9 +352,6 @@ typedef struct {
     struct { uint32_t first, end; } module_spare[TA_MODULE_SPARE_RANGES];
     uint32_t module_spare_count;
     bool original_intrinsics, effectful;
-    /* Calls are recorded, their intrinsics imported and their sites listed, with nothing written:
-     * register code stands in for the body's WebAssembly (ta_ir_record_calls). */
-    bool calls_only;
     bool library;
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
     ta_bytes initializing;
@@ -381,7 +377,7 @@ typedef struct {
     ta_position_site *positions;
     ta_bc_call_site *bc_calls; /* The register code's lists and payload live in the arena too. */
     ta_bc_position_site *bc_positions;
-    ta_bytes bc_code;
+    ta_bytes code, bc_code;
     uint32_t intrinsic_count;
     uint32_t local_count;
     uint32_t temporary_slots[4];
@@ -569,15 +565,12 @@ typedef struct ta_class_plan {
 } ta_class_plan;
 const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uint32_t offset);
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
-/* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
- * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
-
-/* lower-operator.c */
+/* WebAssembly encoding, linking and instruction ordinals (ir-wasm.c). */
+bool ta_wasm_body_finish(ta_body *body);
+bool ta_wasm_link(ta_program *program);
+size_t ta_wasm_instruction_end(ta_bytes code, size_t at);
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
-void ta_call_intrinsic(ta_body *body, uint32_t intrinsic);
-void ta_call_definition(ta_body *body, uint32_t function);
-/* The same calls without the throw-site mark, which the IR writes from its node (src/ir.c). */
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
 /* False when the workspace has no room for the call site: the body's writer is left as it was. */
 bool ta_definition_call(ta_body *body, uint32_t function);
@@ -587,7 +580,8 @@ bool ta_mark_token(ta_body *body, uint32_t offset);
 /* Whether the body's code is all written. Only a write that found the code full fails its writer;
  * the program remembers it (output_full). */
 bool ta_body_written(ta_body *body);
-void ta_box_value(ta_body *body, uint8_t type);
+/* Whether the selected backend has produced a function body. */
+bool ta_function_written(const ta_function *function);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 
@@ -603,9 +597,6 @@ bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
 uint32_t ta_module_steps(const ta_program *program);
-void ta_empty_block(ta_writer *writer, uint8_t opcode);
-void ta_open_label(ta_body *body, uint8_t opcode);
-void ta_close_label(ta_body *body);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);

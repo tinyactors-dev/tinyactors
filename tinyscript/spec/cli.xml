@@ -53,7 +53,7 @@
       <summary>name the image's functions and keep their source text</summary>
     </option>
     <option name="runtime" type="path" value="RUNTIME">
-      <summary>the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), built into release builds and into mise run wasm-host:build's but not into mise run build's, or a file</summary>
+      <summary>the WebAssembly runtime to execute beside a module or link into one: full (the default), core (no compile at run time), both built into the tool, or a file</summary>
       <requires option="target" value="wasm"/>
     </option>
     <option name="link" type="path" value="RUNTIME" hidden="true">
@@ -85,11 +85,11 @@
     <command name="run" action="run" hidden="true" replaced-by="tinyscript FILE">
       <summary>Run a program</summary>
       <operands usage="FILE [ARGS...]" min="0" max="1" rest="true"/>
-      <description>Runs FILE, or the code -e or -p give, or the source on standard input when FILE is - or standard input is not a terminal. Flags come before FILE; the arguments after it are the program's (a -- right after FILE is skipped).</description>
+      <description>Runs FILE, or the code -e or -p give, or the source on standard input when FILE is - or standard input is not a terminal. Flags come before FILE; the arguments after it are the program's (a -- right after FILE is skipped). WebAssembly files and --target wasm run in Wasmtime; a standalone image uses its linked runtime, and a split module uses the embedded full runtime unless --runtime selects core or a file (with --target wasm). Native bytecode images run independently of Wasmtime.</description>
       <uses option="eval"/><uses option="print"/>
       <uses option="raw"/><uses option="flat"/>
       <uses option="script"/><uses option="global"/>
-      <uses option="target"/><uses option="max-memory"/>
+      <uses option="target"/><uses option="runtime"/><uses option="max-memory"/>
       <uses option="locale-data"/><uses option="time-zone-data"/>
       <uses option="version"/>
       <uses option="import-candidates"/><uses option="host-replies"/>

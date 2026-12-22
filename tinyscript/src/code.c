@@ -1,35 +1,53 @@
-/* Code the compiler writes outside the IR: instructions and constants, intrinsic and definition calls,
- * throw sites, emission marks, labels, generic entries and frames, and parameter facts. */
-#include "compiler-internal.h"
-void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index)
-{
-    ta_write_byte(writer, opcode);
-    ta_write_unsigned(writer, index);
-}
+/* Selected-target pipeline, emission transactions, generic entries and frame facts. */
+#include "ir.h"
 
-void ta_integer(ta_writer *writer, uint32_t number)
+bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize)
 {
-    ta_write_byte(writer, TA_OP_I32_CONST);
-    ta_write_signed(writer, (int32_t)number);
-}
-
-/* The instruction emitted next is a throw site, at byte offset of the body's source. A site at the
- * same byte as the one before says nothing new and is not kept. */
-bool ta_mark_token(ta_body *body, uint32_t offset)
-{
-    const ta_place *place = body->place;
-    if (place == NULL || body->library || body->writer.failed) return true;
-    ta_program *program = body->program;
-    ta_buffer *output = body->writer.output;
-    const ta_position_site *last = program->positions;
-    /* The first site at an instruction stands: a call's callee, marked before its operands. */
-    if (last != NULL && ((last->source == place->source_index && last->offset == offset) ||
-                         last->at == output->data + output->length)) return true;
-    ta_position_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_position_site));
-    if (site == NULL) return false;
-    *site = (ta_position_site){program->positions, output->data + output->length, place->source_index, offset};
-    program->positions = site;
+    if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return false;
+    if (optimize && !ta_ir_optimize(ir, root)) return false;
+    if (!ta_ir_represent(ir)) return false;
+    if (optimize) {
+        if (!ta_ir_rewrite(ir, root)) return false;
+        ta_ir_share_boxes(ir, *root);
+    }
+    if (ir->failed || !ta_ir_verify(ir, *root)) return ir->failed = true, false;
     return true;
+}
+
+static bool ta_body_registers(const ta_body *body)
+{
+    return body->program->target == TA_TINYSCRIPT_TARGET_DEFAULT ||
+        body->program->target == TA_TINYSCRIPT_TARGET_BYTECODE;
+}
+
+bool ta_body_series_begin(ta_body *body, ta_arena *arena)
+{
+    return !ta_body_registers(body) || ta_bc_series_open(body, arena);
+}
+
+bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
+{
+    if (!ta_body_registers(body)) return ta_ir_emit(ir, body, root);
+    if (!ta_ir_emit_bc(ir, body, root)) {
+        if (body->place && body->place->compilation->status == TA_TINYSCRIPT_OK)
+            ta_fail(body->place->compilation, TA_TINYSCRIPT_LIMIT,
+                (ta_tinyscript_diagnostic){"function exceeds the register bytecode frame limit",
+                    body->place->source_index, body->place->offset, {0}});
+        return false;
+    }
+    return true;
+}
+
+bool ta_body_finish(ta_body *body)
+{
+    if (body->bc_series != NULL && !ta_bc_series_close(body)) return false;
+    if (!ta_body_registers(body)) return ta_wasm_body_finish(body);
+    return ta_body_written(body);
+}
+
+bool ta_function_written(const ta_function *function)
+{
+    return function->code.data != NULL || function->bc_code.data != NULL;
 }
 
 bool ta_body_written(ta_body *body)
@@ -38,73 +56,14 @@ bool ta_body_written(ta_body *body)
     return !body->writer.failed;
 }
 
-/* The call of an intrinsic, its import slot given at its first use; no throw-site mark. */
-void ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
-{
-    ta_program *program = body->program;
-    if (intrinsic < TA_ALL_INTRINSICS && body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
-    if (program->intrinsic_slots[intrinsic] == 0) {
-        program->intrinsics[program->intrinsic_count++] = (uint16_t)intrinsic;
-        program->intrinsic_slots[intrinsic] = (uint16_t)program->intrinsic_count;
-    }
-    if (!body->calls_only) ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
-}
-
-void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
-{
-    ta_intrinsic_call(body, intrinsic);
-}
-
-/* WASM numbers imports before definitions. Reserve two LEB bytes for a
- * direct call so discovering a later import never moves instruction spans.
- * No throw-site mark. */
-bool ta_definition_call(ta_body *body, uint32_t function)
-{
-    /* The kernel proof checks the surviving call list after inlining. */
-    ta_call_site *call = ta_allocate(body->program->scratch, sizeof *call, _Alignof(ta_call_site));
-    if (call == NULL) return false;
-    if (body->calls_only) { /* The operand the linker patches, written nowhere. */
-        uint8_t *operand = ta_allocate(body->program->scratch, 2, 1);
-        if (operand == NULL) return false;
-        *call = (ta_call_site){body->program->calls, operand, function};
-        body->program->calls = call;
-        return true;
-    }
-    ta_write_byte(&body->writer, TA_OP_CALL);
-    ta_buffer *output = body->writer.output;
-    *call = (ta_call_site){body->program->calls, output->data + output->length, function};
-    body->program->calls = call;
-    ta_write_byte(&body->writer, 128);
-    ta_write_byte(&body->writer, 0);
-    return true;
-}
-
-void ta_call_definition(ta_body *body, uint32_t function)
-{
-    (void)ta_definition_call(body, function);
-}
-
-void ta_box_value(ta_body *body, uint8_t type)
-{
-    if (type == TA_DYNAMIC) return;
-    if (type == TA_NUMBER) {
-        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMBER);
-        return;
-    }
-    ta_writer *writer = &body->writer;
-    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
-    ta_write_byte(writer, TA_OP_I64_CONST);
-    ta_write_signed64(writer, ta_tag_prefix(type));
-    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_OR);
-}
-
 ta_emission_mark ta_mark_emission(const ta_body *body)
 {
     const ta_program *program = body->program;
     ta_emission_mark mark = {
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
         .calls = program->calls, .positions = program->positions,
-        .bc_calls = program->bc_calls, .bc_positions = program->bc_positions, .bc_code = body->function->bc_code,
+        .bc_calls = program->bc_calls, .bc_positions = program->bc_positions,
+        .code = body->function->code, .bc_code = body->function->bc_code,
         .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
@@ -130,6 +89,7 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->positions = mark->positions;
     program->bc_calls = mark->bc_calls;
     program->bc_positions = mark->bc_positions;
+    body->function->code = mark->code;
     body->function->bc_code = mark->bc_code;
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
@@ -150,7 +110,7 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
 
 bool ta_bitwise_operator(uint8_t opcode)
 {
-    return opcode >= TA_OP_I32_AND && opcode <= TA_OP_I32_SHR_U;
+    return opcode >= TA_IR_OP_I32_AND && opcode <= TA_IR_OP_I32_SHR_U;
 }
 
 
@@ -166,7 +126,7 @@ uint32_t ta_module_steps(const ta_program *program)
     return program->module_body ? program->module_body : program->start_function;
 }
 
-/* Generic entries share a WASM signature. Arguments live in the WASM frame,
+/* Generic entries share a call signature. Arguments live in the call frame,
  * so selecting a callback at runtime requires no heap argument array. */
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
 {
@@ -174,13 +134,13 @@ ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
     ta_function *fn = &program->functions[program->function_count++];
     fn->parameter_count = parameters;
     for (uint32_t i = 0; i + 1 < parameters; ++i) fn->parameter_types[i] = TA_DYNAMIC;
-    fn->parameter_types[parameters - 1] = TA_BOOLEAN; /* WASM i32 argc */
+    fn->parameter_types[parameters - 1] = TA_BOOLEAN; /* Unboxed argument count. */
     fn->result_type = TA_DYNAMIC;
     return fn;
 }
 
 /* Preserve observable source facts after compiling the generic frame, whose
- * WASM signature includes the receiver, callee and actual argument count. */
+ * signature includes the receiver, callee and actual argument count. */
 bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry)
 {
     entry->callable_kind = source->async_generator ? TA_JS_ASYNC_GENERATOR : source->async ? TA_JS_ASYNC : source->generator ? TA_JS_GENERATOR : source->callable_kind ? source->callable_kind : TA_JS_CONSTRUCTOR;
@@ -220,25 +180,6 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type)
     uint32_t slot = fn->parameter_count + fn->local_count;
     if (!ta_append_local_type(arena, fn, type)) return UINT32_MAX;
     return slot;
-}
-
-
-void ta_empty_block(ta_writer *writer, uint8_t opcode)
-{
-    ta_write_byte(writer, opcode);
-    ta_write_byte(writer, TA_VOID);
-}
-
-void ta_open_label(ta_body *body, uint8_t opcode)
-{
-    ta_empty_block(&body->writer, opcode);
-    ++body->labels;
-}
-
-void ta_close_label(ta_body *body)
-{
-    ta_write_byte(&body->writer, TA_OP_END);
-    --body->labels;
 }
 
 

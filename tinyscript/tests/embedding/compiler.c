@@ -592,7 +592,7 @@ static int merge_limits(regions memory)
                  "a short merge scratch is LIMIT with length 0");
 }
 
-static int dual_backend_targets(regions memory)
+static ta_bytes backend_fixture(void)
 {
     static const char code_text[] =
         "function total(n: number): number {\n"
@@ -627,51 +627,70 @@ static int dual_backend_targets(regions memory)
         "  try { s += total(n) * total(n + 18) - total(s); } catch { s = -18; }\n"
         "  return s;\n"
         "}\n";
-    ta_tinyscript_source input = {ta_text("orders-target.ts"), ta_text(code_text)};
+    return ta_text(code_text);
+}
+
+static int dual_backend_targets(regions memory)
+{
+    ta_tinyscript_source input = {ta_text("orders-target.ts"), backend_fixture()};
     ta_tinyscript_compile_request bad = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
         .target = 99u};
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&bad, &compiled) == TA_TINYSCRIPT_INVALID, "refuse unknown compile target")) return 0;
 
-    /* Backend B (--target wasm): a module for a WebAssembly host, which imports the runtime's memory
-     * and carries register code, so it runs here as the runtime prepares it. */
+    /* Backend B imports the runtime's memory and runs only in a WebAssembly engine. The same
+     * program's result (55) is exercised there by wasm-host/ladder/22-backend-target.ts. */
     ta_tinyscript_compile_request wasm_req = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
         .target = TA_TINYSCRIPT_TARGET_WASM};
     compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK, "compile wasm target")) return 0;
-    if (!check(image_pattern(compiled.image, ta_text("tinyscript.bc")) < compiled.image.length,
-               "wasm target carries tinyscript.bc")) return 0;
+    if (!check(image_pattern(compiled.image, ta_text("tinyscript.bc")) == compiled.image.length &&
+               image_pattern(compiled.image, ta_text("tinyscript.bc-positions")) == compiled.image.length &&
+               image_pattern(compiled.image, ta_text("tinyscript.interpreted")) == compiled.image.length,
+               "wasm target has no bytecode or interpreted fallback")) return 0;
     ta_tinyscript_program_request prepare = {.image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) != TA_TINYSCRIPT_OK, "a wasm module is not an image")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
+               prepared.module->engine_image && !prepared.module->native_image && !prepared.module->bc_records.data,
+               "open raw wasm engine metadata without interpreter code")) return 0;
+    uint32_t function_count = prepared.module->function_count;
+    if (!check(function_count > prepared.module->import_count, "engine metadata declares guest functions")) return 0;
+    for (uint32_t i = prepared.module->import_count; i < function_count; ++i)
+        if (!check(!prepared.module->functions[i].instructions && !prepared.module->functions[i].count &&
+                   !prepared.module->functions[i].bc, "raw engine metadata does not prepare guest instructions")) return 0;
     uint8_t *halves = memory.compilation;
     ta_tinyscript_buffer converted = {halves, COMPILE_BYTES / 2, 0};
     ta_tinyscript_runtime_image_request conversion = {{compiled.image.data, compiled.image.length},
         {halves + COMPILE_BYTES / 2, COMPILE_BYTES / 2, 0}, 0};
     prepare.image = (ta_tinyscript_bytes){converted.data, 0};
-    ta_tinyscript_buffer short_image = {halves, 1, 0};
-    if (!check(ta_tinyscript_runtime_image(&conversion, &short_image) == TA_TINYSCRIPT_LIMIT && short_image.length > 1,
-               "a short image buffer reports the length it needs")) return 0;
-    ta_tinyscript_runtime_image_request cramped = conversion;
-    cramped.scratch.capacity = 16;
-    short_image = (ta_tinyscript_buffer){halves, COMPILE_BYTES / 2, 7};
-    if (!check(ta_tinyscript_runtime_image(&cramped, &short_image) == TA_TINYSCRIPT_LIMIT && short_image.length == 0,
-               "a short conversion scratch is LIMIT with length 0")) return 0;
-    short_image = (ta_tinyscript_buffer){halves, 1, 0};
-    (void)ta_tinyscript_runtime_image(&conversion, &short_image);
-    converted.capacity = short_image.length;
-    if (!check(ta_tinyscript_runtime_image(&conversion, &converted) == TA_TINYSCRIPT_OK && converted.length == short_image.length,
-               "convert the wasm module in the length LIMIT reported")) return 0;
-    prepare.image.length = converted.length;
-    call_start invoke = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
-    ta_tinyscript_session *state = NULL;
-    ta_tinyscript_step outcome;
-    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
-               open_call(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
-               "a converted wasm module runs its register code here")) return 0;
+    for (uint32_t mode = 0; mode < 2; ++mode) {
+        conversion.listing = mode;
+        ta_tinyscript_buffer short_image = {halves, 1, 0};
+        if (!check(ta_tinyscript_runtime_image(&conversion, &short_image) == TA_TINYSCRIPT_LIMIT && short_image.length > 1,
+                   "a short image buffer reports the length it needs")) return 0;
+        ta_tinyscript_runtime_image_request cramped = conversion;
+        cramped.scratch.capacity = 16;
+        converted = (ta_tinyscript_buffer){halves, COMPILE_BYTES / 2, 7};
+        if (!check(ta_tinyscript_runtime_image(&cramped, &converted) == TA_TINYSCRIPT_LIMIT && converted.length == 0,
+                   "a short conversion scratch is LIMIT with length 0")) return 0;
+        converted.capacity = short_image.length;
+        if (!check(ta_tinyscript_runtime_image(&conversion, &converted) == TA_TINYSCRIPT_OK && converted.length == short_image.length,
+                   "convert the wasm module in the length LIMIT reported")) return 0;
+        if (!check((image_pattern(converted, ta_text("tinyscript.engine")) < converted.length) == (mode == 0),
+                   "only listing conversion removes the engine metadata marker")) return 0;
+        prepare.image.length = converted.length;
+        if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
+                   prepared.module->function_count == function_count && prepared.module->engine_image == (mode == 0) &&
+                   !prepared.module->bc_records.data, "open converted metadata or listing with unchanged function indices")) return 0;
+        for (uint32_t i = prepared.module->import_count; i < function_count; ++i) {
+            const ta_prepared_function *function = &prepared.module->functions[i];
+            if (!check(!function->bc && (mode ? function->instructions != NULL && function->count > 0 :
+                       function->instructions == NULL && function->count == 0),
+                       "only listing conversion decodes actual guest instructions")) return 0;
+        }
+    }
     ta_tinyscript_buffer listing = {memory.other_frames, 1, 0};
     size_t needed;
     if (!check(ta_tinyscript_disassemble(prepared.module, &listing) == TA_TINYSCRIPT_LIMIT && listing.length > 1 &&
@@ -680,19 +699,72 @@ static int dual_backend_targets(regions memory)
     listing = (ta_tinyscript_buffer){memory.other_frames, needed, 0};
     if (!check(ta_tinyscript_disassemble(prepared.module, &listing) == TA_TINYSCRIPT_OK && listing.length == needed,
                "the listing fits in the length LIMIT reported")) return 0;
+    return check(image_pattern(listing, ta_text("  f64.add")) < listing.length &&
+                 image_pattern(listing, ta_text("  local.get ")) < listing.length &&
+                 image_pattern(listing, ta_text("  call ")) < listing.length &&
+                 image_pattern(listing, ta_text("  registers=")) == listing.length,
+                 "the wasm listing contains arithmetic, local reads and calls, not just function names");
+}
 
-    /* Backend A + B (default): emits tinyscript.bc, preserves fuel stepping and exception positions. */
+static int native_backend_target(regions memory)
+{
+    /* Backend A is a native image, not a WebAssembly envelope with another executable body. */
+    ta_tinyscript_source input = {ta_text("orders-target.ts"), backend_fixture()};
     ta_tinyscript_compile_request bc_req = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
         .target = TA_TINYSCRIPT_TARGET_BYTECODE};
-    compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&bc_req, &compiled) == TA_TINYSCRIPT_OK, "compile bytecode target")) return 0;
+    static const uint8_t native_header[] = {'T', 'S', 'B', 0, 1, 0, 0, 0};
+    if (!check(compiled.image.length >= sizeof native_header &&
+               ta_equal((ta_bytes){compiled.image.data, sizeof native_header}, (ta_bytes){native_header, sizeof native_header}),
+               "bytecode has its own native image header")) return 0;
     size_t bc_at = image_pattern(compiled.image, ta_text("tinyscript.bc"));
     if (!check(bc_at < compiled.image.length, "bytecode target emits tinyscript.bc")) return 0;
-    prepare = (ta_tinyscript_program_request){.image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare bytecode target")) return 0;
-    /* A workspace too small for any step is LIMIT, never a malformed image; the smallest that prepares
-     * runs main on its register code, whose stub bodies never run. */
+    if (!check(prepared.module->native_image && !prepared.module->bodies, "native preparation needs no WebAssembly bodies")) return 0;
+    for (uint32_t i = prepared.module->import_count; i < prepared.module->function_count; ++i)
+        if (!check(prepared.module->functions[i].bc && !prepared.module->functions[i].instructions,
+                   "every native definition has bytecode and no decoded WebAssembly")) return 0;
+    size_t policy = (size_t)(prepared.module->data.data + prepared.module->data.length - compiled.image.data);
+    ta_input declarations = {.bytes = prepare.image, .position = sizeof native_header};
+    (void)ta_unsigned(&declarations);
+    (void)ta_unsigned(&declarations);
+    size_t frame_width = declarations.position;
+    struct { size_t position; uint8_t byte; } invalid_native[] = {
+        {frame_width, 0}, {policy, 2}, {policy + 1, 2}, {policy + 2, 5}
+    };
+    for (size_t i = 0; i < sizeof invalid_native / sizeof *invalid_native; ++i) {
+        uint8_t *at = compiled.image.data + invalid_native[i].position;
+        uint8_t saved_byte = *at;
+        *at = invalid_native[i].byte;
+        if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
+                   "reject malformed native frame and dispatch policy")) return 0;
+        *at = saved_byte;
+    }
+    for (size_t i = 0; i < sizeof native_header; ++i) {
+        uint8_t saved_header = compiled.image.data[i];
+        compiled.image.data[i] ^= 0x40;
+        if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
+                   "reject unknown native magic and version")) return 0;
+        compiled.image.data[i] = saved_header;
+    }
+    for (size_t i = 0; i < 20; ++i) {
+        prepare.image.length = i;
+        if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
+                   "reject truncated native declarations")) return 0;
+    }
+    prepare.image.length = compiled.image.length;
+    /* A workspace too small for any step is LIMIT, never a malformed image. */
+    ta_tinyscript_engine *engine = NULL;
+    if (!check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
+            .workspace = {memory.compiler, COMPILE_BYTES, 0}}, &engine) == TA_TINYSCRIPT_OK,
+            "open isolated native target engine")) return 0;
+    call_start invoke = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}, .engine = engine};
+    ta_tinyscript_session *state = NULL;
+    ta_tinyscript_step outcome;
     size_t smallest = 0;
     for (size_t size = 1024; size <= MODULE_BYTES && !smallest; size += size / 16 + 64) {
         prepare.workspace = (ta_tinyscript_buffer){memory.module, size, 0};
@@ -704,6 +776,7 @@ static int dual_backend_targets(regions memory)
     if (!check(smallest && open_call(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
                "the smallest workspace that prepares runs register code")) return 0;
+    if (!check(ta_tinyscript_session_close(state) == TA_TINYSCRIPT_OK, "close native workspace check")) return 0;
     prepare.workspace = (ta_tinyscript_buffer){memory.module, MODULE_BYTES, 0};
     if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare bytecode target again")) return 0;
     for (uint64_t budget = 1; budget <= 32; ++budget) {
@@ -711,8 +784,9 @@ static int dual_backend_targets(regions memory)
         ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
         while (status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(state, budget, &outcome);
         if (!check(status == TA_TINYSCRIPT_DONE && outcome.number == 55, "register code matches across fuel budgets")) return 0;
+        if (!check(ta_tinyscript_session_close(state) == TA_TINYSCRIPT_OK, "close native fuel check")) return 0;
     }
-    call_start boom_call = {.name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    call_start boom_call = {.name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}, .engine = engine};
     if (!check(open_call(prepared.module, &boom_call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_THROWN, "register code throws on null read")) return 0;
     uint8_t error_bytes[256];
@@ -721,6 +795,8 @@ static int dual_backend_targets(regions memory)
     if (!check(ta_tinyscript_read_exception(state, &error_storage, &exception) == TA_TINYSCRIPT_OK &&
                ta_equal(exception.file, ta_text("orders-target.ts")) && exception.line == 9,
                "register code reports accurate exception source position")) return 0;
+    if (!check(ta_tinyscript_session_close(state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_engine_close(engine) == TA_TINYSCRIPT_OK, "close native target engine")) return 0;
 
     /* Corrupt tinyscript.bc version byte: prepare must refuse cleanly. */
     size_t version_pos = bc_at + ta_text("tinyscript.bc").length;
@@ -729,7 +805,14 @@ static int dual_backend_targets(regions memory)
     int rejected = check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
                          "reject malformed tinyscript.bc section");
     compiled.image.data[version_pos] = saved;
-    return rejected;
+    if (!rejected) return 0;
+    input.text = ta_text("");
+    compiled.image.length = 0;
+    if (!check(ta_tinyscript_compile(&bc_req, &compiled) == TA_TINYSCRIPT_OK, "compile empty native module")) return 0;
+    prepare.image = (ta_tinyscript_bytes){compiled.image.data, compiled.image.length};
+    return check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
+                 prepared.module->native_image && prepared.module->function_count == prepared.module->import_count &&
+                 !prepared.module->bc_records.data, "empty native module needs no bytecode records");
 }
 
 static int dynamic_roundtrip(const ta_tinyscript_program *module, regions memory)

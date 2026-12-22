@@ -359,9 +359,9 @@ void ta_tinyscript_compile_close(ta_tinyscript_compilation *compilation);
 typedef struct {
     ta_tinyscript_bytes module; /* Borrowed for the call. */
     ta_tinyscript_buffer scratch;
-    /* 1 for a listing: keep every function's body as the engine runs it and leave out the register
-     * code (tinyscript.bc), so ta_tinyscript_disassemble lists the module's WebAssembly. Such an
-     * image is listed, not run. */
+    /* 1 for a listing: keep every function's body as the engine runs it and remove the metadata-only
+     * engine marker, so preparation decodes instructions for ta_tinyscript_disassemble. Such an
+     * image is listed, not run. Otherwise preparation opens engine metadata without decoding bodies. */
     uint32_t listing;
 } ta_tinyscript_runtime_image_request;
 ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_image_request *request,

@@ -1,6 +1,6 @@
 // The suites harness (mise run suites): test programs of zod, xstate, @xstate/store and Pi on three
 // engines in one Node.js process, each against the same Node.js host (host.mjs): quickjs-wasi,
-// Tinyscript interpreted (Backend A on tinyscript-runtime.wasm) and Tinyscript compiled ahead of
+// Tinyscript interpreted (Backend A on tinyscript-interpreter.wasm) and Tinyscript compiled ahead of
 // time (Backend B, --target wasm, linked with the runtime). A program is replay data compiled
 // by tests/transcripts/compile.xq: each module's Tinyscript text by path and its JavaScript by flat
 // name, and the output the transcript expects.
@@ -151,9 +151,10 @@ async function main() {
     mkdirSync(work, { recursive: true });
     const programs = opts.files.map((file) => ({ file, data: decode(readFileSync(file)) }))
         .filter(({ data }) => !opts.filter || opts.filter.test(data.name));
-    const runtime = await WebAssembly.compile(readFileSync(join(build, 'tinyscript-runtime.wasm')));
-    const quickjs = await WebAssembly.compile(readFileSync(join(ROOT, 'corpus/vendor/quickjs-wasi@3.6.2/quickjs.wasm')));
     const wants = (engine) => opts.engines.includes(engine);
+    const interpreter = wants('interpreted') ? await WebAssembly.compile(readFileSync(join(build, 'tinyscript-interpreter.wasm'))) : null;
+    const runtime = wants('wasm-host') && opts.split ? await WebAssembly.compile(readFileSync(join(build, 'tinyscript-runtime.wasm'))) : null;
+    const quickjs = wants('quickjs') ? await WebAssembly.compile(readFileSync(join(ROOT, 'corpus/vendor/quickjs-wasi@3.6.2/quickjs.wasm'))) : null;
 
     // The images, built in parallel.
     const images = await pool(programs, Math.max(1, cpus().length), async ({ data }) => {
@@ -191,7 +192,7 @@ async function main() {
         const { bytecode, wasmHost } = images[index];
         if (bytecode) {
             if (bytecode.error) row.engines.interpreted = { status: 'refused', error: bytecode.error, cases: { passed: 0, total: 0 } };
-            else await attempt('interpreted', (host) => runInterpreted(runtime, bytecode.bytes, host));
+            else await attempt('interpreted', (host) => runInterpreted(interpreter, bytecode.bytes, host));
             row.engines.interpreted.build = bytecode.milliseconds;
         }
         if (wasmHost) {

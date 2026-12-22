@@ -39,18 +39,18 @@ static bool ta_ir_is_01_boolean(const ta_ir *ir, uint32_t node)
         uint32_t value = (uint32_t)entry->bits;
         return value == 0u || value == 1u;
     }
-    if (entry->kind == TA_IR_UNARY) return entry->opcode == TA_OP_I32_EQZ;
+    if (entry->kind == TA_IR_UNARY) return entry->opcode == TA_IR_OP_I32_EQZ;
     if (entry->kind == TA_IR_BINARY) {
         switch (entry->opcode) {
-        case TA_OP_I32_EQ: case TA_OP_I32_NE:
-        case TA_OP_I32_LT_S: case TA_OP_I32_LT_U:
-        case TA_OP_I32_GT_S: case TA_OP_I32_GT_U:
-        case TA_OP_I32_LE_S: case TA_OP_I32_LE_U:
-        case TA_OP_I32_GE_S: case TA_OP_I32_GE_U:
-        case TA_OP_I64_EQ: case TA_OP_I64_NE:
-        case TA_OP_F64_EQ: case TA_OP_F64_NE:
-        case TA_OP_F64_LT: case TA_OP_F64_GT:
-        case TA_OP_F64_LE: case TA_OP_F64_GE:
+        case TA_IR_OP_I32_EQ: case TA_IR_OP_I32_NE:
+        case TA_IR_OP_I32_LT_S: case TA_IR_OP_I32_LT_U:
+        case TA_IR_OP_I32_GT_S: case TA_IR_OP_I32_GT_U:
+        case TA_IR_OP_I32_LE_S: case TA_IR_OP_I32_LE_U:
+        case TA_IR_OP_I32_GE_S: case TA_IR_OP_I32_GE_U:
+        case TA_IR_OP_I64_EQ: case TA_IR_OP_I64_NE:
+        case TA_IR_OP_F64_EQ: case TA_IR_OP_F64_NE:
+        case TA_IR_OP_F64_LT: case TA_IR_OP_F64_GT:
+        case TA_IR_OP_F64_LE: case TA_IR_OP_F64_GE:
             return true;
         default:
             return false;
@@ -167,25 +167,25 @@ static uint32_t ta_ir_fold_i32_binary(ta_ir *ir, uint32_t node, const ta_ir_matc
     int32_t right_s = (int32_t)right_u;
     uint32_t out = 0;
     switch (opcode) {
-    case TA_OP_I32_ADD: out = left_u + right_u; break;
-    case TA_OP_I32_SUB: out = left_u - right_u; break;
-    case TA_OP_I32_MUL: out = left_u * right_u; break;
-    case TA_OP_I32_AND: out = left_u & right_u; break;
-    case TA_OP_I32_OR: out = left_u | right_u; break;
-    case TA_OP_I32_XOR: out = left_u ^ right_u; break;
-    case TA_OP_I32_SHL: out = left_u << (right_u & 31u); break;
-    case TA_OP_I32_SHR_U: out = left_u >> (right_u & 31u); break;
-    case TA_OP_I32_SHR_S: out = (uint32_t)(left_s >> (right_u & 31u)); break;
-    case TA_OP_I32_EQ: out = left_u == right_u ? 1u : 0u; break;
-    case TA_OP_I32_NE: out = left_u != right_u ? 1u : 0u; break;
-    case TA_OP_I32_LT_S: out = left_s < right_s ? 1u : 0u; break;
-    case TA_OP_I32_LT_U: out = left_u < right_u ? 1u : 0u; break;
-    case TA_OP_I32_GT_S: out = left_s > right_s ? 1u : 0u; break;
-    case TA_OP_I32_GT_U: out = left_u > right_u ? 1u : 0u; break;
-    case TA_OP_I32_LE_S: out = left_s <= right_s ? 1u : 0u; break;
-    case TA_OP_I32_LE_U: out = left_u <= right_u ? 1u : 0u; break;
-    case TA_OP_I32_GE_S: out = left_s >= right_s ? 1u : 0u; break;
-    case TA_OP_I32_GE_U: out = left_u >= right_u ? 1u : 0u; break;
+    case TA_IR_OP_I32_ADD: out = left_u + right_u; break;
+    case TA_IR_OP_I32_SUB: out = left_u - right_u; break;
+    case TA_IR_OP_I32_MUL: out = left_u * right_u; break;
+    case TA_IR_OP_I32_AND: out = left_u & right_u; break;
+    case TA_IR_OP_I32_OR: out = left_u | right_u; break;
+    case TA_IR_OP_I32_XOR: out = left_u ^ right_u; break;
+    case TA_IR_OP_I32_SHL: out = left_u << (right_u & 31u); break;
+    case TA_IR_OP_I32_SHR_U: out = left_u >> (right_u & 31u); break;
+    case TA_IR_OP_I32_SHR_S: out = (uint32_t)(left_s >> (right_u & 31u)); break;
+    case TA_IR_OP_I32_EQ: out = left_u == right_u ? 1u : 0u; break;
+    case TA_IR_OP_I32_NE: out = left_u != right_u ? 1u : 0u; break;
+    case TA_IR_OP_I32_LT_S: out = left_s < right_s ? 1u : 0u; break;
+    case TA_IR_OP_I32_LT_U: out = left_u < right_u ? 1u : 0u; break;
+    case TA_IR_OP_I32_GT_S: out = left_s > right_s ? 1u : 0u; break;
+    case TA_IR_OP_I32_GT_U: out = left_u > right_u ? 1u : 0u; break;
+    case TA_IR_OP_I32_LE_S: out = left_s <= right_s ? 1u : 0u; break;
+    case TA_IR_OP_I32_LE_U: out = left_u <= right_u ? 1u : 0u; break;
+    case TA_IR_OP_I32_GE_S: out = left_s >= right_s ? 1u : 0u; break;
+    case TA_IR_OP_I32_GE_U: out = left_u >= right_u ? 1u : 0u; break;
     default: return 0;
     }
     uint8_t type = ir->nodes[node].type;
@@ -198,15 +198,15 @@ static uint32_t ta_ir_fold_i64_binary(ta_ir *ir, uint32_t node, const ta_ir_matc
     uint64_t left = ir->nodes[match->nodes[1]].bits;
     uint64_t right = ir->nodes[match->nodes[2]].bits;
     switch (opcode) {
-    case TA_OP_I64_EQ:
+    case TA_IR_OP_I64_EQ:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left == right ? 1 : 0, .type = TA_BOOLEAN});
-    case TA_OP_I64_NE:
+    case TA_IR_OP_I64_NE:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left != right ? 1 : 0, .type = TA_BOOLEAN});
-    case TA_OP_I64_OR:
+    case TA_IR_OP_I64_OR:
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = left | right, .type = ir->nodes[node].type});
-    case TA_OP_I64_AND:
+    case TA_IR_OP_I64_AND:
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = left & right, .type = ir->nodes[node].type});
-    case TA_OP_I64_XOR:
+    case TA_IR_OP_I64_XOR:
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = left ^ right, .type = ir->nodes[node].type});
     default:
         return 0;
@@ -220,33 +220,33 @@ static uint32_t ta_ir_fold_f64_binary(ta_ir *ir, uint32_t node, const ta_ir_matc
     double left = ((ta_binary64){.bits = ir->nodes[match->nodes[1]].bits}).number;
     double right = ((ta_binary64){.bits = ir->nodes[match->nodes[2]].bits}).number;
     switch (opcode) {
-    case TA_OP_F64_ADD: {
+    case TA_IR_OP_F64_ADD: {
         double value = left + right;
         return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
     }
-    case TA_OP_F64_SUB: {
+    case TA_IR_OP_F64_SUB: {
         double value = left - right;
         return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
     }
-    case TA_OP_F64_MUL: {
+    case TA_IR_OP_F64_MUL: {
         double value = left * right;
         return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
     }
-    case TA_OP_F64_DIV: {
+    case TA_IR_OP_F64_DIV: {
         double value = left / right;
         return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
     }
-    case TA_OP_F64_EQ:
+    case TA_IR_OP_F64_EQ:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left == right ? 1 : 0, .type = TA_BOOLEAN});
-    case TA_OP_F64_NE:
+    case TA_IR_OP_F64_NE:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left != right ? 1 : 0, .type = TA_BOOLEAN});
-    case TA_OP_F64_LT:
+    case TA_IR_OP_F64_LT:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left < right ? 1 : 0, .type = TA_BOOLEAN});
-    case TA_OP_F64_GT:
+    case TA_IR_OP_F64_GT:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left > right ? 1 : 0, .type = TA_BOOLEAN});
-    case TA_OP_F64_LE:
+    case TA_IR_OP_F64_LE:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left <= right ? 1 : 0, .type = TA_BOOLEAN});
-    case TA_OP_F64_GE:
+    case TA_IR_OP_F64_GE:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left >= right ? 1 : 0, .type = TA_BOOLEAN});
     default:
         return 0;
@@ -284,16 +284,16 @@ static uint32_t ta_ir_fold_unary_const(ta_ir *ir, uint32_t node, const ta_ir_mat
     uint8_t opcode = ir->nodes[match->nodes[0]].opcode, type = ir->nodes[node].type;
     uint8_t kind = ir->nodes[match->nodes[1]].kind;
     uint64_t bits = ir->nodes[match->nodes[1]].bits;
-    bool wide = opcode == TA_OP_F64_REINTERPRET_I64 || opcode == TA_OP_I32_WRAP_I64;
+    bool wide = opcode == TA_IR_OP_F64_REINTERPRET_I64 || opcode == TA_IR_OP_I32_WRAP_I64;
     if (kind != (wide ? TA_IR_I64_CONST : TA_IR_I32_CONST)) return 0;
     switch (opcode) {
-    case TA_OP_F64_REINTERPRET_I64:
+    case TA_IR_OP_F64_REINTERPRET_I64:
         return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = ((ta_binary64){.bits = bits}).number});
-    case TA_OP_I32_WRAP_I64:
+    case TA_IR_OP_I32_WRAP_I64:
         return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(uint32_t)bits, .type = type});
-    case TA_OP_I64_EXTEND_I32_U:
+    case TA_IR_OP_I64_EXTEND_I32_U:
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = (uint64_t)(uint32_t)bits, .type = type});
-    case TA_OP_I64_EXTEND_I32_S:
+    case TA_IR_OP_I64_EXTEND_I32_S:
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = (uint64_t)(int64_t)(int32_t)(uint32_t)bits, .type = type});
     default:
         return 0;
@@ -305,28 +305,28 @@ static uint32_t ta_ir_fold_unary_const(ta_ir *ir, uint32_t node, const ta_ir_mat
 static uint8_t ta_ir_inverse_compare(uint8_t opcode)
 {
     switch (opcode) {
-    case TA_OP_I32_EQ: return TA_OP_I32_NE;
-    case TA_OP_I32_NE: return TA_OP_I32_EQ;
-    case TA_OP_I32_LT_S: return TA_OP_I32_GE_S;
-    case TA_OP_I32_GE_S: return TA_OP_I32_LT_S;
-    case TA_OP_I32_LT_U: return TA_OP_I32_GE_U;
-    case TA_OP_I32_GE_U: return TA_OP_I32_LT_U;
-    case TA_OP_I32_GT_S: return TA_OP_I32_LE_S;
-    case TA_OP_I32_LE_S: return TA_OP_I32_GT_S;
-    case TA_OP_I32_GT_U: return TA_OP_I32_LE_U;
-    case TA_OP_I32_LE_U: return TA_OP_I32_GT_U;
-    case TA_OP_I64_EQ: return TA_OP_I64_NE;
-    case TA_OP_I64_NE: return TA_OP_I64_EQ;
-    case TA_OP_I64_LT_S: return TA_OP_I64_GE_S;
-    case TA_OP_I64_GE_S: return TA_OP_I64_LT_S;
-    case TA_OP_I64_LT_U: return TA_OP_I64_GE_U;
-    case TA_OP_I64_GE_U: return TA_OP_I64_LT_U;
-    case TA_OP_I64_GT_S: return TA_OP_I64_LE_S;
-    case TA_OP_I64_LE_S: return TA_OP_I64_GT_S;
-    case TA_OP_I64_GT_U: return TA_OP_I64_LE_U;
-    case TA_OP_I64_LE_U: return TA_OP_I64_GT_U;
-    case TA_OP_F64_EQ: return TA_OP_F64_NE;
-    case TA_OP_F64_NE: return TA_OP_F64_EQ;
+    case TA_IR_OP_I32_EQ: return TA_IR_OP_I32_NE;
+    case TA_IR_OP_I32_NE: return TA_IR_OP_I32_EQ;
+    case TA_IR_OP_I32_LT_S: return TA_IR_OP_I32_GE_S;
+    case TA_IR_OP_I32_GE_S: return TA_IR_OP_I32_LT_S;
+    case TA_IR_OP_I32_LT_U: return TA_IR_OP_I32_GE_U;
+    case TA_IR_OP_I32_GE_U: return TA_IR_OP_I32_LT_U;
+    case TA_IR_OP_I32_GT_S: return TA_IR_OP_I32_LE_S;
+    case TA_IR_OP_I32_LE_S: return TA_IR_OP_I32_GT_S;
+    case TA_IR_OP_I32_GT_U: return TA_IR_OP_I32_LE_U;
+    case TA_IR_OP_I32_LE_U: return TA_IR_OP_I32_GT_U;
+    case TA_IR_OP_I64_EQ: return TA_IR_OP_I64_NE;
+    case TA_IR_OP_I64_NE: return TA_IR_OP_I64_EQ;
+    case TA_IR_OP_I64_LT_S: return TA_IR_OP_I64_GE_S;
+    case TA_IR_OP_I64_GE_S: return TA_IR_OP_I64_LT_S;
+    case TA_IR_OP_I64_LT_U: return TA_IR_OP_I64_GE_U;
+    case TA_IR_OP_I64_GE_U: return TA_IR_OP_I64_LT_U;
+    case TA_IR_OP_I64_GT_S: return TA_IR_OP_I64_LE_S;
+    case TA_IR_OP_I64_LE_S: return TA_IR_OP_I64_GT_S;
+    case TA_IR_OP_I64_GT_U: return TA_IR_OP_I64_LE_U;
+    case TA_IR_OP_I64_LE_U: return TA_IR_OP_I64_GT_U;
+    case TA_IR_OP_F64_EQ: return TA_IR_OP_F64_NE;
+    case TA_IR_OP_F64_NE: return TA_IR_OP_F64_EQ;
     default: return 0;
     }
 }
@@ -348,19 +348,19 @@ static bool ta_ir_is_identity(uint8_t opcode, uint64_t c, bool on_left)
 {
     uint64_t one = ta_ir_double_bits(1.0), negative_zero = UINT64_C(1) << 63;
     switch (opcode) {
-    case TA_OP_F64_MUL: return c == one;
-    case TA_OP_F64_ADD: return c == negative_zero;
-    case TA_OP_F64_SUB: return !on_left && c == 0;
-    case TA_OP_I32_ADD: case TA_OP_I32_OR: case TA_OP_I32_XOR:
+    case TA_IR_OP_F64_MUL: return c == one;
+    case TA_IR_OP_F64_ADD: return c == negative_zero;
+    case TA_IR_OP_F64_SUB: return !on_left && c == 0;
+    case TA_IR_OP_I32_ADD: case TA_IR_OP_I32_OR: case TA_IR_OP_I32_XOR:
         return (uint32_t)c == 0;
-    case TA_OP_I32_SUB: case TA_OP_I32_SHL: case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U:
+    case TA_IR_OP_I32_SUB: case TA_IR_OP_I32_SHL: case TA_IR_OP_I32_SHR_S: case TA_IR_OP_I32_SHR_U:
         return !on_left && (uint32_t)c == 0;
-    case TA_OP_I32_MUL: return (uint32_t)c == 1;
-    case TA_OP_I32_AND: return (uint32_t)c == UINT32_MAX;
-    case TA_OP_I64_ADD: case TA_OP_I64_OR: case TA_OP_I64_XOR:
+    case TA_IR_OP_I32_MUL: return (uint32_t)c == 1;
+    case TA_IR_OP_I32_AND: return (uint32_t)c == UINT32_MAX;
+    case TA_IR_OP_I64_ADD: case TA_IR_OP_I64_OR: case TA_IR_OP_I64_XOR:
         return c == 0;
-    case TA_OP_I64_SUB: return !on_left && c == 0;
-    case TA_OP_I64_AND: return c == UINT64_MAX;
+    case TA_IR_OP_I64_SUB: return !on_left && c == 0;
+    case TA_IR_OP_I64_AND: return c == UINT64_MAX;
     default: return false;
     }
 }
@@ -429,16 +429,14 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root)
 {
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
     uint32_t current = *root;
-    ir->nodes[current].cursor = ir->nodes[current].first;
+    bool entering = true;
     while (!ir->failed) {
-        uint32_t child = ir->nodes[current].cursor;
-        if (child != 0) {
-            ir->nodes[current].cursor = ir->nodes[child].next;
-            ir->nodes[child].cursor = ir->nodes[child].first;
-            current = child;
+        if (entering && ir->nodes[current].first != 0) {
+            current = ir->nodes[current].first;
             continue;
         }
         uint32_t parent = ir->nodes[current].parent;
+        uint32_t next = ir->nodes[current].next;
         uint32_t passes = 0;
         while (!ir->failed && passes < TA_IR_OPT_MAX_PASSES) {
             uint32_t replacement = ta_ir_rewrite_node(ir, current);
@@ -449,7 +447,8 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root)
             ++passes;
         }
         if (parent == 0) break;
-        current = parent;
+        entering = next != 0;
+        current = entering ? next : parent;
     }
     return !ir->failed;
 }
@@ -614,8 +613,8 @@ static bool ta_ir_const_prop(ta_ir *ir, uint32_t root)
             writes[entry->index] == 1u && !seen_read[entry->index] &&
             entry->first != 0 && ta_ir_is_const_kind(ir->nodes[entry->first].kind)) {
             uint32_t rhs = entry->first;
-            uint8_t slot_wasm = ta_wasm_type(entry->variable);
-            if (ta_wasm_type(ir->nodes[rhs].type) == slot_wasm) {
+            uint8_t representation = ta_ir_representation(entry->variable);
+            if (ta_ir_representation(ir->nodes[rhs].type) == representation) {
                 const_node[entry->index] = rhs;
                 uint32_t empty = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
                 if (empty != 0) {
@@ -658,10 +657,10 @@ static bool ta_ir_const_prop(ta_ir *ir, uint32_t root)
  * (the extensions of an i32 numbered among the truncations cannot). */
 static bool ta_ir_traps(uint8_t opcode)
 {
-    return (opcode >= TA_OP_I32_DIV_S && opcode <= TA_OP_I32_REM_U) ||
-        (opcode >= TA_OP_I64_DIV_S && opcode <= TA_OP_I64_REM_U) ||
-        (opcode >= TA_OP_I32_TRUNC_F32_S && opcode <= TA_OP_I64_TRUNC_F64_U &&
-            opcode != TA_OP_I64_EXTEND_I32_S && opcode != TA_OP_I64_EXTEND_I32_U);
+    return (opcode >= TA_IR_OP_I32_DIV_S && opcode <= TA_IR_OP_I32_REM_U) ||
+        (opcode >= TA_IR_OP_I64_DIV_S && opcode <= TA_IR_OP_I64_REM_U) ||
+        (opcode >= TA_IR_OP_I32_TRUNC_F32_S && opcode <= TA_IR_OP_I64_TRUNC_F64_U &&
+            opcode != TA_IR_OP_I64_EXTEND_I32_S && opcode != TA_IR_OP_I64_EXTEND_I32_U);
 }
 
 /* Whether a subtree computes a value with no effect: constants, local reads and non-trapping scalar
@@ -881,9 +880,9 @@ static bool ta_ir_rotate_loop(ta_ir *ir, uint32_t loop)
     if (copy == 0) return false;
     /* A branch tests nonzero, so eqz(eqz(x)) as a condition is x: the negated exit test of a loop
      * whose test is eqz(x) is x itself, whatever x's values. */
-    bool negated = ir->nodes[exit].kind == TA_IR_UNARY && ir->nodes[exit].opcode == TA_OP_I32_EQZ;
+    bool negated = ir->nodes[exit].kind == TA_IR_UNARY && ir->nodes[exit].opcode == TA_IR_OP_I32_EQZ;
     uint32_t entry = negated ? ta_ir_take_value(ir, copy) :
-        ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = copy});
+        ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = copy});
     uint32_t then = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_THEN, .type = TA_VOID});
     uint32_t branch = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_IF, .type = TA_VOID});
     if (entry == 0 || then == 0 || branch == 0) return false;
@@ -899,7 +898,7 @@ static bool ta_ir_rotate_loop(ta_ir *ir, uint32_t loop)
     ta_ir_clear_dead(ir, test, 0);
     ta_ir_clear_dead(ir, back, 0);
     uint32_t again = negated ? ta_ir_take_value(ir, exit) :
-        ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = exit});
+        ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = exit});
     uint32_t edge = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = loop, .condition = again});
     if (again == 0 || edge == 0) return false;
     ta_ir_attach(ir, body, edge);
@@ -1200,7 +1199,7 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
     /* The extend of a handle's box is matched with the box, never alone: the emitter fuses the two
      * into one instruction (pack_word). */
     bool fused = entry->kind == TA_IR_UNARY &&
-        (entry->opcode == TA_OP_I64_EXTEND_I32_U || entry->opcode == TA_OP_I64_EXTEND_I32_S) &&
+        (entry->opcode == TA_IR_OP_I64_EXTEND_I32_U || entry->opcode == TA_IR_OP_I64_EXTEND_I32_S) &&
         entry->parent != 0 && ta_ir_shareable(boxes, entry->parent) != 0;
     uint32_t cost = fused ? 0 : ta_ir_shareable(boxes, node);
     if (cost == 0) return;

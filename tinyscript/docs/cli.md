@@ -26,7 +26,7 @@ tinyscript COMMAND [flags] ...
 tinyscript [flags] FILE [ARGS...]
 ```
 
-Run a program. Runs FILE, or the code -e or -p give, or the source on standard input when FILE is - or standard input is not a terminal. Flags come before FILE; the arguments after it are the program's (a -- right after FILE is skipped).
+Run a program. Runs FILE, or the code -e or -p give, or the source on standard input when FILE is - or standard input is not a terminal. Flags come before FILE; the arguments after it are the program's (a -- right after FILE is skipped). WebAssembly files and --target wasm run in Wasmtime; a standalone image uses its linked runtime, and a split module uses the embedded full runtime unless --runtime selects core or a file (with --target wasm). Native bytecode images run independently of Wasmtime.
 
 | Flag | What it does |
 | --- | --- |
@@ -37,6 +37,7 @@ Run a program. Runs FILE, or the code -e or -p give, or the source on standard i
 | `--script` | compile the entry as a Script, not a module |
 | `--global NAME=FILE#EXPORT` | run the entry as a Script (--script) with the global NAME bound to what the module FILE's EXPORT returns, called before the Script runs |
 | `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime) or wasm (WebAssembly for any WebAssembly host, with tinyscript-runtime.wasm) |
+| `--runtime RUNTIME` | the WebAssembly runtime to execute beside a module or link into one: full (the default), core (no compile at run time), both built into the tool, or a file (with `--target wasm`) |
 | `--max-memory N` | cap a compile's buffers and the program's heap at N bytes, or with a unit: 512k, 64M, 64MiB, 1gb; default: the machine's memory |
 | `--locale-data DIR` | answer Intl's requests for a locale other than en with DIR/TAG.json, and for the chinese, dangi and islamic-umalqura calendars' years with DIR/calendars/NAME.cbor |
 | `--time-zone-data DIR` | answer Intl's requests for a named time zone with DIR/NAME.json |
@@ -64,7 +65,7 @@ Compile a program to an image. Writes NAME.tsb in the current directory, bytecod
 | `-o, --out PATH` | write the image to PATH, to standard output when PATH is -, or into PATH when it is a directory or ends in / |
 | `-g, --debug` | name the image's functions and keep their source text |
 | `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime) or wasm (WebAssembly for any WebAssembly host, with tinyscript-runtime.wasm) |
-| `--runtime RUNTIME` | the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), built into release builds and into mise run wasm-host:build's but not into mise run build's, or a file (with `--target wasm`) |
+| `--runtime RUNTIME` | the WebAssembly runtime to execute beside a module or link into one: full (the default), core (no compile at run time), both built into the tool, or a file (with `--target wasm`) |
 | `--no-link` | write the module alone, unlinked, for a host that instantiates the runtime beside it (with `--target wasm`) |
 | `--script` | compile the entry as a Script, not a module |
 | `--global NAME=FILE#EXPORT` | run the entry as a Script (--script) with the global NAME bound to what the module FILE's EXPORT returns, called before the Script runs |

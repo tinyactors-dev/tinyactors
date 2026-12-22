@@ -413,6 +413,11 @@ static bool ta_async_start(ta_tinyscript_executor *state)
     const ta_tinyscript_module *module = state->session.module;
     bool body = __builtin_expect(state->track_rejections, 0) && ta_tag_kind(callee.bits) == TA_VOID && module->start_function &&
         state->session.frame_count && ta_frame_top(state)->function == &module->functions[module->start_function - 1];
+#if defined(__wasm__)
+    /* The compiled module initializer has no interpreter caller frame. It is still the one async
+     * body with no callee, and an unhandled rejection must reject module evaluation. */
+    if (state->external_resume && state->track_rejections && ta_tag_kind(callee.bits) == TA_VOID) body = true;
+#endif
     return ta_promise_async(state, &(ta_async_call){ta_pack_value(TA_RECORD, handle), frame->truth_result, body});
 }
 
@@ -6339,6 +6344,14 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
     while (spent < fuel) {
         ta_frame *frame = ta_frame_top(invocation);
         const ta_prepared_function *fn = frame->function;
+#if defined(__wasm__)
+        if (invocation->external_resume && invocation->external_resume(invocation)) {
+            ++spent;
+            if (invocation->hot.pending_error && !ta_dispatch_error(invocation, &spent, fuel)) break;
+            if (invocation->hot.status != TA_TINYSCRIPT_YIELD) break;
+            continue;
+        }
+#endif
         if (fn->bc != NULL && frame->position < fn->bc_count) {
             ta_bc_run run = {.spent = spent, .fuel = fuel};
             ta_run_bc(invocation, &run);

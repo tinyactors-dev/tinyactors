@@ -7,7 +7,7 @@ one Node.js process on three engines:
 | Engine | What runs | How it reaches the host |
 |---|---|---|
 | `quickjs` | quickjs-wasi 3.6.2 (`corpus/vendor/quickjs-wasi@3.6.2`), the program's JavaScript with its types erased | host functions installed in the VM |
-| `interpreted` | `tinyscript build --target bytecode`, on the interpreter of `tinyscript-runtime.wasm` (`ta_wasm_run_*`) | host protocol frames |
+| `interpreted` | `tinyscript build --target bytecode`, on `tinyscript-interpreter.wasm` (`ta_wasm_run_*`), including bytecode built-ins | host protocol frames |
 | `wasm-host` | `tinyscript build --target wasm`, linked with the runtime (`--split`: beside it), on Node.js's WebAssembly engine | host protocol frames |
 
 All three talk to one host, `host.mjs`'s `NodeHost`, which answers from
@@ -20,6 +20,13 @@ Node.js:
   `fs`, `fs/promises`, `os`, `path`, `crypto`, `url`, `util` or `process`,
   from the table in `host.mjs`, as a request or, for a promise, an async
   request.
+
+The interpreted comparison uses a separate, harness-only runtime, built by
+`mise run build suites-runtime --build BUILD` (and by `mise run suites`).
+It links `src/builtins-bc.c`, so TypeScript built-ins run as register code,
+without any compiled guest callbacks. The two compiled guest runtimes keep
+only compiled built-ins and do not export `ta_wasm_run_*`. Selecting only
+one engine does not load the other engine's runtime in `run.mjs`.
 
 ## The node:* shims
 
@@ -37,6 +44,11 @@ what tests commonly call, not each module's whole API.
 `smoke/node-shims.xml` is their smoke test, run as the test
 `suites-node-shims`: one call or more of each module, whose output is what
 Node.js's own modules print.
+
+`smoke/interpreter-builtins.xml` exercises the TypeScript array built-in
+path through a Proxy receiver, including a callback, a host notification
+and an async timer. Ordinary dense arrays alone can stay on C fast paths
+and would not detect an interpreter linked to compiled-only built-ins.
 
 ## Tests
 

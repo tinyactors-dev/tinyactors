@@ -28,7 +28,7 @@ module TinyscriptNAPI
   # Objects belonging solely to the compiler; omitted from tinyscript-runtime.wasm
   # (mirrors tinyscript/mise/lib/tinyscript/build.rb's COMPILE_NAMES).
   COMPILE_NAMES = %w[binding code commonjs compiler discovery emit emit-bc estree hints imports ir ir-opt
-                     literal place protocol resolve shadow source].freeze
+                     ir-check ir-wasm literal place protocol resolve shadow source].freeze
 
   ADDON_FLAGS = %w[-std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -DNAPI_VERSION=8].freeze
   OPTIMIZE = %w[-O2 -fPIC].freeze

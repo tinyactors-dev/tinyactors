@@ -310,19 +310,6 @@ static uint32_t ta_merge_export(const ta_merge_module *runtime, ta_bytes name, u
     return TA_MERGE_REMOVED;
 }
 
-static bool ta_merge_prefix(ta_bytes name, const char *prefix)
-{
-    ta_bytes start = ta_text(prefix);
-    return name.length >= start.length && ta_equal((ta_bytes){name.data, start.length}, start);
-}
-
-/* Whether the merged module keeps the runtime's export: what a host calls (memory, its table, the
- * tag, ta_wasm_host_*, run_interpreted/N), not the intrinsics, which the module's code now calls. */
-static bool ta_merge_kept_export(ta_bytes name, uint8_t kind)
-{
-    return kind != TA_MERGE_EXTERNAL_FUNCTION || ta_merge_prefix(name, "ta_wasm_host_") || ta_merge_prefix(name, "run_interpreted/");
-}
-
 /* -- Sections ------------------------------------------------------------------------------------- */
 
 static void ta_merge_section(ta_writer *out, uint8_t kind, ta_writer *body)
@@ -389,9 +376,9 @@ static bool ta_merge_globals(ta_bytes section, ta_writer *out, const ta_merge_ma
     return !input.failed;
 }
 
-/* An export section's entries, each index moved; with a filter, only the runtime's that a host
- * calls. Counts what it wrote. */
-typedef struct { const ta_merge_map *map; bool runtime; uint32_t *count; } ta_merge_exports;
+/* Retain the runtime's exports too: dynamically compiled modules import intrinsics that the
+ * original program need not use. Counts what it wrote, with every index moved. */
+typedef struct { const ta_merge_map *map; uint32_t *count; } ta_merge_exports;
 
 static bool ta_merge_write_exports(ta_bytes section, ta_writer *out, const ta_merge_exports *exports)
 {
@@ -402,7 +389,6 @@ static bool ta_merge_write_exports(ta_bytes section, ta_writer *out, const ta_me
         ta_bytes name = ta_read_name(&input);
         uint8_t kind = ta_byte(&input);
         uint32_t index = ta_unsigned(&input);
-        if (exports->runtime && !ta_merge_kept_export(name, kind)) continue;
         uint32_t moved = kind == TA_MERGE_EXTERNAL_FUNCTION ? map->functions[index] :
             kind == TA_MERGE_EXTERNAL_TABLE ? map->tables[index] : kind == TA_MERGE_EXTERNAL_GLOBAL ? index + map->globals :
             kind == TA_MERGE_EXTERNAL_TAG ? map->tags[index] : index;
@@ -432,10 +418,10 @@ static bool ta_merge_mark(const ta_merge_reach *reach, ta_buffer *sink)
     ta_input exports = {runtime->sections[TA_MERGE_EXPORT], 0, false};
     uint32_t count = exports.bytes.length ? ta_unsigned(&exports) : 0;
     for (uint32_t i = 0; i < count && !exports.failed; ++i) {
-        ta_bytes name = ta_read_name(&exports);
+        (void)ta_read_name(&exports);
         uint8_t kind = ta_byte(&exports);
         uint32_t index = ta_unsigned(&exports);
-        if (kind == TA_MERGE_EXTERNAL_FUNCTION && ta_merge_kept_export(name, kind)) (void)ta_merge_function(map, index);
+        if (kind == TA_MERGE_EXTERNAL_FUNCTION) (void)ta_merge_function(map, index);
     }
     if (runtime->sections[TA_MERGE_START].length) {
         ta_input start = {runtime->sections[TA_MERGE_START], 0, false};
@@ -551,8 +537,8 @@ static bool ta_merge_sections(const ta_merge_output *merge)
     ta_buffer *function = merge->function;
     ta_writer listed = {function, false};
     function->length = 0;
-    if (!ta_merge_write_exports(module->sections[TA_MERGE_EXPORT], &listed, &(ta_merge_exports){merge->module_map, false, &exports}) ||
-        !ta_merge_write_exports(runtime->sections[TA_MERGE_EXPORT], &listed, &(ta_merge_exports){merge->runtime_map, true, &exports}) ||
+    if (!ta_merge_write_exports(module->sections[TA_MERGE_EXPORT], &listed, &(ta_merge_exports){merge->module_map, &exports}) ||
+        !ta_merge_write_exports(runtime->sections[TA_MERGE_EXPORT], &listed, &(ta_merge_exports){merge->runtime_map, &exports}) ||
         listed.failed) return false;
     ta_write_unsigned(body, exports);
     ta_write(body, (ta_bytes){function->data, function->length});

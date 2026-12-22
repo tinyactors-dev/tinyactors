@@ -53,6 +53,13 @@ typedef struct {
     uint8_t result;
 } ta_export;
 
+static bool ta_is_privileged(unsigned intrinsic)
+{
+    for (unsigned k = 0; k < TA_PRIVILEGED_INTRINSICS; ++k)
+        if (ta_privileged_intrinsics[k] == intrinsic) return true;
+    return false;
+}
+
 static int ta_write_export(const ta_export *e)
 {
     const char *result = e->result == TA_VOID ? "void" : ta_c_type(e->result);
@@ -60,7 +67,8 @@ static int ta_write_export(const ta_export *e)
     if (ta_is_direct(e->intrinsic) && !e->width) {
         printf("static __attribute__((unused)) %s ta_general_%s(", result, ta_intrinsics[e->intrinsic].name);
     } else {
-        printf("__attribute__((export_name(\"%s", ta_intrinsics[e->intrinsic].name);
+        printf("__attribute__((export_name(\"%s%s", ta_is_privileged(e->intrinsic) ? "tinyscript.private." : "",
+               ta_intrinsics[e->intrinsic].name);
         if (e->width) printf("/%u", e->width);
         printf("\"))) %s ta_export_%u_%u(", result, e->intrinsic, e->width);
     }
@@ -70,16 +78,18 @@ static int ta_write_export(const ta_export *e)
         printf("%s%s a%u", i ? ", " : "", type, i);
     }
     printf("%s)\n{\n", e->count ? "" : "void");
+    if (ta_is_privileged(e->intrinsic))
+        printf("    if (!ta_host.executor || ta_host.executor->session.module != &ta_builtins_module) ta_host_trap(TA_TINYSCRIPT_INVALID);\n");
     if (e->count) {
         printf("    const ta_binary64 operands[] = {");
         for (unsigned i = 0; i < e->count; ++i) printf("%sta_host_%s(a%u)", i ? ", " : "", ta_lane_name(e->lanes[i]), i);
         printf("};\n");
     }
     if (e->result == TA_VOID)
-        printf("    ta_host_run(&(ta_host_call){%u, %u, %s, %u, false, 0});\n}\n\n", e->intrinsic, e->width,
+        printf("    ta_host_run(&(ta_host_call){%u, %u, %s, %u, false});\n}\n\n", e->intrinsic, e->width,
                e->count ? "operands" : "NULL", e->count);
     else
-        printf("    return ta_host_to_%s(%s(&(ta_host_call){%u, %u, %s, %u, true, 0}));\n}\n\n", ta_lane_name(e->result),
+        printf("    return ta_host_to_%s(%s(&(ta_host_call){%u, %u, %s, %u, true}));\n}\n\n", ta_lane_name(e->result),
                e->intrinsic == TA_INTRINSIC_SHAPE_LITERAL ? "ta_host_literal" : "ta_host_run",
                e->intrinsic, e->width, e->count ? "operands" : "NULL", e->count);
     return 1;
@@ -91,10 +101,8 @@ int main(void)
     uint8_t lanes[TA_MAX_PARAMETERS + TA_LITERAL_FIELDS + 2];
     for (unsigned id = 0; id < TA_ALL_INTRINSICS; ++id) {
         if (!ta_intrinsics[id].name || !ta_intrinsics[id].name[0]) continue;
-        /* A privileged intrinsic is the built-ins' own (d-bc-builtins): a module never imports one. */
-        bool privileged = false;
-        for (unsigned k = 0; k < TA_PRIVILEGED_INTRINSICS; ++k) privileged |= ta_privileged_intrinsics[k] == id;
-        if (privileged) continue;
+        /* Privileged exports have private names and check the active module. Only the trusted
+         * built-ins' instance receives their ordinary import names from the host. */
         unsigned signature = ta_intrinsics[id].type;
         if (id == TA_INTRINSIC_SHAPE_LITERAL) {
             /* A literal of k fields: its layout ordinal, then the k values. */
@@ -119,20 +127,6 @@ int main(void)
             fprintf(stderr, "generate: intrinsic %s has a lane the runtime cannot export\n", ta_intrinsics[id].name);
             return 1;
         }
-    }
-    /* run_interpreted/N: a module's suspending function, its index then its N arguments' bits
-     * (docs/wasm-host.md, suspension). */
-    for (unsigned width = 0; width <= TA_MAX_PARAMETERS; ++width) {
-        printf("__attribute__((export_name(\"run_interpreted/%u\"))) int64_t ta_export_interpreted_%u(int32_t function", width, width);
-        for (unsigned i = 0; i < width; ++i) printf(", int64_t a%u", i);
-        printf(")\n{\n");
-        if (width) {
-            printf("    const ta_binary64 operands[] = {");
-            for (unsigned i = 0; i < width; ++i) printf("%sta_host_i64(a%u)", i ? ", " : "", i);
-            printf("};\n");
-        }
-        printf("    return ta_host_to_i64(ta_host_run(&(ta_host_call){.operands = %s, .count = %u, .function = (uint32_t)function + 1}));\n}\n\n",
-               width ? "operands" : "NULL", width);
     }
     return 0;
 }

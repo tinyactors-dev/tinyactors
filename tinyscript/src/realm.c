@@ -835,6 +835,9 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->allocator = (ta_tinyscript_allocator){0};
         executor->linked = NULL;
         executor->external_call = NULL; /* A native run's: the wasm-host runtime sets its own. */
+        executor->external_link = NULL;
+        executor->external_linked_call = NULL;
+        executor->external_unlink = NULL;
         executor->drain_heap_limit = 0;
         executor->host_roots = NULL;
         executor->host_root_count = 0;

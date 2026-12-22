@@ -9,7 +9,7 @@
 #USAGE
 #USAGE   - quickjs-wasi (corpus/vendor/quickjs-wasi@3.6.2), on the program's JavaScript;
 #USAGE   - Tinyscript interpreted: tinyscript build --target bytecode, run on the interpreter of
-#USAGE     tinyscript-runtime.wasm;
+#USAGE     tinyscript-interpreter.wasm, including its bytecode built-ins;
 #USAGE   - Tinyscript ahead of time: tinyscript build --target wasm, linked with the runtime
 #USAGE     (--split: the module and the runtime as two instances).
 #USAGE
@@ -43,6 +43,7 @@ root = Tinyscript::ROOT
 sxml = Tinyscript.sxml(Tinyscript::Workspace.find(Tinyscript::CHECKOUT))
 Tinyscript.run('tinyscript', build: build)
 system('mise', 'run', 'wasm-host:build', '--build', build, chdir: root.to_s) || exit(1)
+Tinyscript.run('suites-runtime', build: build) if !engines || engines.split(',').include?('interpreted')
 
 plan, status = Open3.capture2e(sxml, 'xquery', '--method=text', '--context-item=corpus/real-code.xml', 'corpus/tools/real-code.xq',
                                chdir: root.to_s)

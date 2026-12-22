@@ -1,7 +1,7 @@
 // The Node.js host every engine of the suites harness talks to: the host protocol's requests,
 // async requests and notifications (spec/host-protocol.xml), answered from Node.js's real
-// standard library. Tinyscript reaches it with frames (Backend A through tinyscript-runtime.wasm's
-// interpreter, Backend B through its intrinsics); quickjs-wasi with the same method names and
+// standard library. Tinyscript reaches it with frames (Backend A through tinyscript-interpreter.wasm,
+// Backend B through the guest runtime's intrinsics); quickjs-wasi with the same method names and
 // arguments through host functions (engines.mjs). One NodeHost serves one program run.
 //
 // Methods:

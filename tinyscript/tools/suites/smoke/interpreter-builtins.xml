@@ -1,0 +1,3 @@
+<transcript xmlns="urn:tinyscript:transcript" name="suites-interpreter-builtins"><description>A Proxy array exercises a TypeScript built-in on each engine, followed by an async timer.</description><program root="." entry="interpreter-builtins.js" export="main"/><stdout>8,12,20
+order total 40
+</stdout><result><number>0</number></result></transcript>

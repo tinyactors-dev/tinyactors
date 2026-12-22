@@ -27,7 +27,7 @@
         <xsl:sequence select="'ir->nodes[' || $nodeVar || '].kind == TA_IR_' || rw:upper($pattern/@kind)"/>
       </xsl:if>
       <xsl:if test="$pattern/@opcode">
-        <xsl:sequence select="'ir->nodes[' || $nodeVar || '].opcode == TA_OP_' || rw:upper($pattern/@opcode)"/>
+        <xsl:sequence select="'ir->nodes[' || $nodeVar || '].opcode == TA_IR_OP_' || rw:upper($pattern/@opcode)"/>
       </xsl:if>
       <xsl:if test="$pattern/@intrinsic">
         <xsl:sequence select="'ir->nodes[' || $nodeVar || '].index == TA_INTRINSIC_' || rw:upper($pattern/@intrinsic)"/>
@@ -139,7 +139,7 @@
         <xsl:sequence select="'ir->nodes[' || $nodeVar || '].kind == TA_IR_' || rw:upper($pattern/@kind)"/>
       </xsl:if>
       <xsl:if test="$pattern/@opcode">
-        <xsl:sequence select="'ir->nodes[' || $nodeVar || '].opcode == TA_OP_' || rw:upper($pattern/@opcode)"/>
+        <xsl:sequence select="'ir->nodes[' || $nodeVar || '].opcode == TA_IR_OP_' || rw:upper($pattern/@opcode)"/>
       </xsl:if>
       <xsl:if test="$pattern/@intrinsic">
         <xsl:sequence select="'ir->nodes[' || $nodeVar || '].index == TA_INTRINSIC_' || rw:upper($pattern/@intrinsic)"/>
@@ -223,7 +223,7 @@
         <xsl:sequence select="'ir->nodes[' || $cvar || '].kind == TA_IR_' || rw:upper($child/@kind)"/>
       </xsl:if>
       <xsl:if test="$child/@opcode">
-        <xsl:sequence select="'ir->nodes[' || $cvar || '].opcode == TA_OP_' || rw:upper($child/@opcode)"/>
+        <xsl:sequence select="'ir->nodes[' || $cvar || '].opcode == TA_IR_OP_' || rw:upper($child/@opcode)"/>
       </xsl:if>
       <xsl:if test="$child/@intrinsic">
         <xsl:sequence select="'ir->nodes[' || $cvar || '].index == TA_INTRINSIC_' || rw:upper($child/@intrinsic)"/>

@@ -494,7 +494,7 @@ static uint32_t ta_class_instance_fields(ta_tree_lowering *lowering, uint32_t re
     uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
         .arguments = {&handle, 1}});
     ta_ir_attach(ir, sequence, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = list, .variable = TA_ARRAY,
-        .value = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read})}));
+        .value = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read})}));
     if (!ta_class_define_fields(lowering, &(ta_class_placement){lexical->fields, true, receiver, list}, sequence)) return UINT32_MAX;
     return sequence;
 }
@@ -535,7 +535,7 @@ uint32_t ta_tree_class_prologue(ta_tree_lowering *lowering)
     }
     lowering->program->exception_tag = true;
     uint32_t new_target = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = body->program->arity + 2, .type = TA_DYNAMIC});
-    uint32_t missing = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = new_target,
+    uint32_t missing = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = new_target,
         .right = ta_class_undefined(ir)});
     uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR, .message = (int32_t)message});
     uint32_t check = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = missing,
@@ -642,7 +642,7 @@ uint32_t ta_tree_class_this(ta_tree_lowering *lowering)
     uint32_t read = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept, .variable = TA_DYNAMIC,
         .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
             .arguments = {&handle, 1}})});
-    uint32_t missing = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = read,
+    uint32_t missing = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = read,
         .right = ta_class_tdz(ir)});
     lowering->program->exception_tag = true;
     uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR, .message = (int32_t)message});
@@ -903,7 +903,7 @@ uint32_t ta_tree_super_set(ta_tree_lowering *lowering, const ta_tree_super_place
         (ta_literal){.kind = TA_WORD, .text = ta_text("Cannot assign to a super property")}}, &message)) return 0;
     /* A [[Set]] that returns false throws in strict code (PutValue). */
     lowering->program->exception_tag = true;
-    uint32_t refused = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = done,
+    uint32_t refused = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = done,
         .right = ta_ir_box(ir, ta_class_word(ir, 0), place->site)});
     uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR, .message = (int32_t)message,
         .site = place->site});
@@ -949,10 +949,10 @@ static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class
     if (member->optional) {
         uint32_t read[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC}),
             ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC})};
-        uint32_t nullish = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_OR, .type = TA_BOOLEAN,
-            .left = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = read[0],
+        uint32_t nullish = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_OR, .type = TA_BOOLEAN,
+            .left = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = read[0],
                 .right = ta_class_undefined(ir)}),
-            .right = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = read[1],
+            .right = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = read[1],
                 .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NULL), .type = TA_DYNAMIC})})});
         uint32_t absent = ta_class_undefined(ir);
         statements[1] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = member->site, .condition = nullish,
@@ -1078,7 +1078,7 @@ uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *
     uint32_t found = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = method, .variable = TA_DYNAMIC,
         .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_INSTANCE_METHOD,
             .type = TA_DYNAMIC, .site = site, .arguments = {&read_target, 1}})});
-    uint32_t none = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = found,
+    uint32_t none = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = found,
         .right = ta_class_undefined(ir)});
     uint32_t ordinary_arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = value, .type = TA_DYNAMIC}),
                                       ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = target, .type = TA_DYNAMIC})};

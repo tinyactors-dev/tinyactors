@@ -542,6 +542,11 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site)
     ta_frame *bridge = ta_push_bridge(state, base, callee);
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = site->truth_result;
+    if (instance && state->external_linked_call) {
+        state->session.module = &instance->module;
+        if (instance->guest_realm != state->session.guest_realm && !ta_guest_realm_switch(state, instance->guest_realm)) return false;
+        return state->external_linked_call(state, (uint32_t)(fn - code->functions));
+    }
     if (!ta_start_frame(state, fn)) {
         ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -692,6 +697,8 @@ static bool ta_linked_call_out(ta_tinyscript_executor *state)
 /* The image a compilation makes, refused when it needs what a linked image cannot have. */
 static bool ta_linked_supported(const ta_tinyscript_module *module)
 {
+    /* An engine owns its globals and bodies; the interpreter's image restrictions do not apply. */
+    if (module->engine_image) return true;
     /* A generator runs on its frame, which a resume brings back with its image's module; an async
      * function or generator runs on the image's own promise drivers. */
     if (module->global_count || module->regexp_count || module->namespace_count || module->layout_count ||
@@ -1137,6 +1144,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             .cached = cached_attempt ? &cache->compiler : NULL,
             .cached_space = {cache->compiler_space, cache->compiler_bytes, 0},
             .request = &(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .debug = source->debug,
+                .target = state->external_link ? TA_TINYSCRIPT_TARGET_WASM : TA_TINYSCRIPT_TARGET_BYTECODE,
                 .workspace = {(uint8_t *)workspace.data, workspace.length, 0},
                 .session_variables = variables, .session_variable_count = variable_count,
                 .scripts = script ? &(ta_tinyscript_script){.source = 0, .export_name = ta_text("main")} : NULL,
@@ -1315,6 +1323,19 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->start_function = 0;
         module->slot_functions = program->slot_functions;
         module->linked = true;
+        if (state->external_link) {
+            module->globals = code->globals;
+            module->global_count = code->global_count;
+            module->mutable_globals = code->mutable_globals;
+            module->tables = code->tables;
+            module->table_count = code->table_count;
+            module->export_index = code->export_index;
+            module->export_mask = code->export_mask;
+            if (!state->external_link(state, module, entry->image)) {
+                ta_linked_release(state, instance, sizeof *instance);
+                return NULL;
+            }
+        }
         instance->next = entry->instances;
         instance->entry = entry;
         instance->program = program;
@@ -1558,7 +1579,7 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     if (cache_vet && !ta_compile_vet_record(state, entry, realm)) return false;
     if (realm != caller && !ta_guest_realm_switch(state, realm)) return false;
     ta_linked_instance *instance = ta_linked_instance_for(state, entry);
-    if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!instance) return state->hot.status == TA_TINYSCRIPT_UNSUPPORTED ? false : ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     /* Eval code's and a Script's main return their completion value, which the program takes as it is
      * (evaluateScript's caller takes undefined). */
     bool completion = dynamic && ((uint32_t)word.number & TA_LINKED_WORD_COMPLETION) != 0;
@@ -1573,6 +1594,8 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     bridge->truth_result = truth_result;
     bridge->guest_realm = (uint16_t)caller; /* Its exit gives the caller's realm back. */
     state->session.module = &instance->module;
+    if (state->external_linked_call)
+        return state->external_linked_call(state, (uint32_t)(entry->main - entry->module->functions));
     if (!ta_start_frame(state, entry->main)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return true;
 }
@@ -1732,6 +1755,7 @@ static void ta_linked_drop(ta_tinyscript_executor *state, uint32_t index)
     ta_zero(state->hot.namespace_reads, sizeof state->hot.namespace_reads);
     /* The program's answers may name its module and its code's sites, which another instance's take. */
     ta_new_program_epoch(state);
+    if (state->external_unlink) state->external_unlink(state, &instance->module);
     ta_linked_release(state, instance, sizeof *instance);
 }
 

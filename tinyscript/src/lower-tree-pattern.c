@@ -167,12 +167,12 @@ static uint32_t ta_pattern_when(ta_pattern_walk *walk, uint32_t condition, ta_ir
 
 static uint32_t ta_pattern_not(ta_pattern_walk *walk, uint32_t condition)
 {
-    return ta_ir_unary(walk->ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = condition});
+    return ta_ir_unary(walk->ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = condition});
 }
 
 static uint32_t ta_pattern_is(ta_pattern_walk *walk, uint32_t slot, uint8_t tag)
 {
-    return ta_ir_binary(walk->ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+    return ta_ir_binary(walk->ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_pattern_get(walk, slot, TA_DYNAMIC),
         .right = ta_ir_i64_const(walk->ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(tag), .type = TA_DYNAMIC})});
 }
@@ -843,7 +843,7 @@ static uint32_t ta_pattern_return(ta_pattern_walk *walk, const ta_pattern_frame 
                         (ta_ir_children){&call, 1}),
     };
     /* A built-in iterator has no return method. */
-    uint32_t open = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN,
+    uint32_t open = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN,
         .left = ta_pattern_not(walk, ta_pattern_get(walk, frame->done, TA_BOOLEAN)), .right = ta_pattern_protocol(walk, frame)});
     return ta_pattern_when(walk, open, (ta_ir_children){closing, 2});
 }

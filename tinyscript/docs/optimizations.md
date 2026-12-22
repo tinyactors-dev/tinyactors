@@ -1,10 +1,33 @@
 # Tinyscript runtime and compiler optimizations
 
-This document records the measured gaps between Tinyscript's native register bytecode interpreter (`ta_run_bc`) and Expo's Ibex bytecode interpreter (`standalone-v0.1.1`, pure C `dispatch.c` without `--aot`) on the nine real npm libraries and the 1,000-session round-robin benchmark, together with the architectural ideas that fit Tinyscript's constraints and the ones that do not.
+Tinyscript optimizes one [typed machine representation](machine.md) before
+emitting the selected target. Source functions and generated code go through
+`ta_ir_prepare`: optional optimization, required representation conversion,
+optional cleanup and expression sharing, then required verification. See
+[`ir.md`](ir.md#preparation-and-verification) for that order, the generated
+operation tables and the implemented passes. Neither backend needs an
+optimization to make its input valid.
 
-It extends [the Phase p7 Callgrind profile](audits/compiler-p7.md) after the initial `p7-calling-convention`, `p7-runtime`, and `p7-typed-shapes` commits landed on `main`.
+IR rewrites can benefit both targets; register allocation, fused bytecode
+instructions, interpreter dispatch and executor caches are native-runtime
+work. The bytecode backend writes direct [TSB](native-image.md), not a
+WebAssembly wrapper. The WebAssembly backend owns instruction selection,
+shadow roots and compiled continuations; it does not attach bytecode for
+suspending functions. Its engine's fuel limit is not the native VM's
+resumable instruction budget. The CLI runs WebAssembly with Wasmtime; see
+[`compiler.md`](compiler.md#after-the-compiler-preparation-and-the-interpreter)
+for its host limitations and [`wasm-host.md`](wasm-host.md) for the runtime ABI.
 
-## Baseline and constraints
+The measurements below record a specific comparison of the native register
+interpreter (`ta_run_bc`) with Expo's Ibex bytecode interpreter
+(`standalone-v0.1.1`, pure C `dispatch.c` without `--aot`). They extend
+[the Phase p7 Callgrind profile](audits/compiler-p7.md). Baseline causes and
+candidate designs describe that comparison's starting point, not missing
+features in the current engine. The [implemented results](#implemented-results-tracks-14-integrated-on-main)
+record which parts were retained and which were skipped. These numbers are
+not measurements of the unified machine pipeline or the Wasmtime CLI.
+
+## Measured native baseline and constraints
 
 On Linux x64 (median of 11 warm calls after 2 warmups, identical esbuild bundles and Node.js-verified checksums), Ibex's pure bytecode interpreter runs 1.06× to 2.88× faster than native Tinyscript across all nine npm libraries:
 
@@ -20,16 +43,21 @@ On Linux x64 (median of 11 warm calls after 2 warmups, identical esbuild bundles
 
 On 1,000 live sessions in round-robin, Ibex switches at 1.39 µs per event (718,400 events/s) against Tinyscript's 3.38 µs per event (295,666 events/s, 2.4×), while Ibex uses 207 KiB/VM active RSS against Tinyscript's 2,368 B/session (497 B idle).
 
-Every optimization in Tinyscript must preserve these invariants:
+Native-runtime optimizations preserve these invariants; the WebAssembly
+host has a separate execution and suspension contract:
 
 1. **Freestanding C11 for native and `wasm32-freestanding`:** compiles cleanly under `-std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wpedantic` (`mise/lib/tinyscript/build.rb`) with no OS-only allocator assumptions.
-2. **Shared executor, zero idle session IC overhead (`g-memory`, `d-session-kept`):** one `ta_tinyscript_executor` per host thread; parked sessions keep only `ta_session_kept` (~120 B) plus packed live heap via `ta_tinyscript_allocator`, and offload/reload as values in TSOF/CBOR (`docs/memory.md`).
+2. **Shared executor, zero idle session IC overhead:** one `ta_tinyscript_executor` per host thread; parked sessions keep only `ta_session_kept` (~120 B) plus packed live heap via `ta_tinyscript_allocator`, and offload/reload as values in TSOF/CBOR ([memory.md](memory.md)).
 3. **Exact deterministic resumable fuel:** `ta_tinyscript_run(session, fuel, &step)` enforces exact instruction budgets down to `fuel = 1` (`include/tinyscript.h`, `tests/embedding/syntax.c` `fuel()`).
-4. **Zero-JIT, runtime compiler kept, no C→guest reentry (`d-native-reentry`, `d-bc-builtins`):** native C fast paths never invoke guest JavaScript; accessors, Proxies, patched prototypes, or user callbacks fall back cleanly to the `builtins/*.ts` bytecode path.
+4. **Zero-JIT, runtime compiler kept, no C→guest reentry:** native C fast paths never invoke guest JavaScript; accessors, Proxies, patched prototypes, or user callbacks fall back cleanly to the `builtins/*.ts` bytecode path.
 
 ---
 
-## Adopted optimization tracks
+## Baseline findings and candidate designs
+
+This section keeps the measured causes and the alternatives considered for
+the four integrated tracks. The implementation summary below is authoritative
+where a candidate differs from what was retained.
 
 ### Track 1: Shape-preserving C fast paths (`Object.assign`, spread/rest, `for..in`, `call`/`apply`) and guarded Array HOF inlining
 
@@ -40,7 +68,7 @@ Every optimization in Tinyscript must preserve these invariants:
 - **Object spread demotes plain objects to hash tables:** `ta_object_spread` (`src/own-property.c`) inserts every copied property via `ta_record_define` → `ta_record_store` (`src/object.c`), bypassing `ta_put_data_field` and `hot.shape_steps`. Every `{ ...context, total: ... }` or `{ ...props }` with three or more fields becomes a `TA_RECORD_TABLE`, so every subsequent field read misses `layout_fields` and `site_reads`.
 - **Object rest deletes keys one by one:** `ta_object_rest` (`src/own-property.c`) copies all properties via `ta_object_spread` and then calls `ta_delete_property` for each excluded key, tearing down the layout instead of cloning directly into the target shape.
 - **`Object.assign` has no C fast path:** `src/native.c` unconditionally boxes the target, allocates an arguments `ta_array`, and enters `ta_start_own_driver`, which enumerates keys into a second array and loops in bytecode.
-- **Array HOFs fall back to `builtins/array.ts` on allocating callbacks:** `ta_visit_fast` (`src/visit-fast.c`) requires `ta_bc_fast_shape` (`src/wasm.c`), which rejects any callback that allocates objects/arrays/closures, writes properties, or calls non-fast functions (such as `ORDERS.map((o) => React.createElement(...))`). Those calls allocate a 4-slot `resume` array and cross into `TA_BUILTIN_BC_ARR_VISIT` with a per-element cross-module dispatch.
+- **Array HOFs fall back to `builtins/array.ts` on allocating callbacks:** `ta_visit_fast` (`src/visit-fast.c`) requires `ta_bc_fast_shape` (`src/load-bc.c`), which rejects any callback that allocates objects/arrays/closures, writes properties, or calls non-fast functions (such as `ORDERS.map((o) => React.createElement(...))`). Those calls allocate a 4-slot `resume` array and cross into `TA_BUILTIN_BC_ARR_VISIT` with a per-element cross-module dispatch.
 - **`for..in` hits per-key slow intrinsics:** `src/lower-tree-statement.c` lowers `for..in` to IR loops calling `OBJECT_PROTOTYPE`, `OWN_ENUMERABLE`, and `OBJECT_KEYS` through slow intrinsics (#1, #3, and #4 hottest slow intrinsics in Preact).
 - **`Function.prototype.call` and `apply` have no inline forwarding:** `TA_BC_DISPATCH_CALL` (`src/interpreter.c`) lacks an inline path for `TA_NATIVE_PROTO_FUNCTION_CALL` and `TA_NATIVE_PROTO_FUNCTION_APPLY`, sending every call through `ta_bc_dispatch_slow` → `ta_call_window` → `ta_start_frame_padded`.
 
@@ -61,7 +89,7 @@ Every optimization in Tinyscript must preserve these invariants:
 
 - **Property site cache is 1-way and out-of-line:** `TA_BC_VALUE_READ_FIELD` and `TA_BC_PROPERTY_READ` (`src/interpreter.c`) probe 1-way `layout_fields[256]` (own shaped fields only), miss on every inherited prototype method read, probe per-instance `hot.fields[512]` (which misses on every new instance), and only check 1-way `hot.site_reads[512]` inside `noinline ta_bc_record_read` (7.3%–11.3% Ir on Zod, XState, and YAML).
 - **No call-site inline cache:** `TA_BC_DISPATCH_CALL` (`src/interpreter.c`) resolves every closure via `ta_session_object_at` and `table->slots[slot]` (97k calls in Semver, 300k in YAML) and scans `dispatch_hook_natives` plus ~20 native branches before falling into `ta_bc_dispatch_slow` (6.6%–17.0% inclusive).
-- **Encoding constraint:** `ta_bc_op.aux` currently stores the slow-path import/dispatch slot (`src/wasm.c`), and `ta_bc_op.c` is used on `TA_BC_PROPERTY_WRITE` and `TA_BC_DISPATCH_CALL`. Executor-side IC tables can index by `(uintptr_t)ip >> 3` (matching `ta_site_read_at` in `src/builtin.h`), or `aux` can be freed on the property opcodes by deriving the fallback intrinsic ID from `ip->opcode` in `ta_bc_intrinsic_slow`.
+- **Encoding constraint:** `ta_bc_op.aux` currently stores the slow-path import/dispatch slot (`src/load-bc.c`), and `ta_bc_op.c` is used on `TA_BC_PROPERTY_WRITE` and `TA_BC_DISPATCH_CALL`. Executor-side IC tables can index by `(uintptr_t)ip >> 3` (matching `ta_site_read_at` in `src/builtin.h`), or `aux` can be freed on the property opcodes by deriving the fallback intrinsic ID from `ip->opcode` in `ta_bc_intrinsic_slow`.
 - **Session switches wipe shared image-prototype caches:** `ta_clear_caches(executor, same_module=true)` (`src/realm.c`) calls `ta_invalidate_fields` (`src/builtin.h`), bumping `field_epoch` and invalidating `site_reads`, `inherited`, `array_fields`, `string_fields`, `collection_fields`, `plain_chain`, and `array_methods` on every round-robin event even when both sessions run the same unpatched program.
 
 **Design:**
@@ -104,7 +132,7 @@ Every optimization in Tinyscript must preserve these invariants:
 ## Checked and dropped (do not adopt from Ibex)
 
 - **Backedge-and-call-only fuel (`--budget`):** Rejected. Violates `include/tinyscript.h`'s exact per-instruction fuel contract and breaks `tests/embedding/syntax.c` (`fuel()` tests exact instruction conservation for every budget from 1 to 80) and `d-native-fuel`. Pre-summed basic-block fuel was also rejected: JS basic blocks average 3–4 bytecode ops and most ops can throw, GC, pause, or yield an effect, requiring prefix-cost rollback tables for ~1–2% Ir.
-- **Removing `ta_fill_frame` constant copying or adding high-bit constant register addressing:** Deferred/rejected for now. Without LICM (`p7-temp-locals-and-opt` is still open), moving constants out of `frame->locals` into `TA_BC_CONST` slows loops; high-bit register addressing (`reg & 0x80`) halves the 255-register window and adds a branch/cmov to every operand read across 93 opcodes. Re-measure after exact-arity frames and liveness register allocation land.
+- **Removing `ta_fill_frame` constant copying or adding high-bit constant register addressing:** Not adopted in this comparison. Moving constants out of `frame->locals` into `TA_BC_CONST` slowed loops in the measured design; high-bit register addressing (`reg & 0x80`) halved the 255-register window and added a branch/cmov to every operand read across the then-93 opcodes. This is a baseline result, not a statement of current packet status or a measurement of a future allocator.
 - **Contiguous 4 MiB+ `mmap` cage with direct `cage + off` pointers:** Rejected. Violates freestanding C11, `wasm32-freestanding`, `ta_tinyscript_allocator`, and `g-memory` (207–255 KiB/VM vs. 497 B idle / 2,368 B active).
 - **Per-VM private `Pic4` arrays:** Rejected. Violates `g-memory` and `d-session-kept`; all inline caches in Tinyscript must live on `ta_tinyscript_executor`.
 - **32-bit `SmallValue` heap compression:** Rejected. Coupled to a contiguous 32-bit cage and heap-boxes non-SMI doubles, adding allocation and pack/unpack churn across the interpreter and TSOF; Track 4 captures major heap density gains without touching `ta_binary64`.

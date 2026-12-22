@@ -10,6 +10,9 @@
 #     (quickjs.h:464), a native function JS_NewCFunction makes;
 #   - JSModuleNormalizeFunc: (JSContext *, const char *, const char *,
 #     void *) (quickjs.h:1198), the module loader's normalizer.
+#   - wasmtime_func_callback_t: (void *, wasmtime_caller_t *, const
+#     wasmtime_val_t *, size_t, wasmtime_val_t *, size_t), Wasmtime v51's
+#     include/wasmtime/func.h:57, a checked host function callback.
 #
 # Add a typedef here, with its header line, before a function that it
 # fixes fails the rule.
@@ -20,3 +23,4 @@ rule:
   any:
     - regex: '^\(\s*JSContext\s*\*\s*\w*\s*,\s*JSValueConst\s+\w*\s*,\s*int\s+\w*\s*,\s*JSValueConst\s*\*\s*\w*\s*\)$'
     - regex: '^\(\s*JSContext\s*\*\s*\w*\s*,\s*const\s+char\s*\*\s*\w*\s*,\s*const\s+char\s*\*\s*\w*\s*,\s*void\s*\*\s*\w*\s*\)$'
+    - regex: '^\(\s*void\s*\*\s*\w*\s*,\s*wasmtime_caller_t\s*\*\s*\w*\s*,\s*const\s+wasmtime_val_t\s*\*\s*\w*\s*,\s*size_t\s+\w*\s*,\s*wasmtime_val_t\s*\*\s*\w*\s*,\s*size_t\s+\w*\s*\)$'

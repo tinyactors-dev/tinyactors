@@ -1,5 +1,7 @@
-/* Image preparation: ABI and callable records, literal layouts. */
+/* Shared program preparation, metadata binding and disassembly. */
 #include "runtime.h"
+#include "regexp.h"
+#include "suspend.h"
 
 static bool ta_bind_coercion_records(ta_tinyscript_module *module)
 {
@@ -75,9 +77,15 @@ bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
     if (!module->source_records.length) return true;
     if (!module->table_count) return false;
     const ta_funcref_table *table = &module->tables[0];
-    if (table->length > (arena->capacity - arena->used) / sizeof(ta_bytes)) return false;
+    if (table->length > (arena->capacity - arena->used) / sizeof(ta_bytes)) {
+        module->decoding_need = SIZE_MAX;
+        return false;
+    }
     module->source_text = ta_allocate(arena, table->length * sizeof(ta_bytes), _Alignof(ta_bytes));
-    if (!module->source_text) return false;
+    if (!module->source_text) {
+        module->decoding_need = SIZE_MAX;
+        return false;
+    }
     ta_zero(ta_preparing_source_text(module), table->length * sizeof(ta_bytes));
     ta_input entries = {module->source_records, 0, false};
     while (entries.position < entries.bytes.length) {
@@ -209,15 +217,32 @@ bool ta_finish_abi(ta_tinyscript_module *module)
 {
     if (!ta_bind_callables(module)) return false;
     module->plain_dispatch = NULL;
-    module->plain_native_dispatch = false;
-    module->dispatch_hook_count = 0;
+    if (!module->native_image && !module->engine_image) {
+        module->plain_native_dispatch = false;
+        module->dispatch_hook_count = 0;
+    }
     if (module->dispatch) {
         if (module->dispatch <= module->import_count || module->dispatch > module->function_count) return false;
         const ta_type *type = module->functions[module->dispatch - 1].type;
         if (type->result != TA_I64 || type->count < 3 || type->count > TA_SOURCE_PARAMETERS + 3 ||
             type->arguments[type->count - 1] != TA_BOOLEAN) return false;
         for (unsigned i = 0; i + 1 < type->count; ++i) if (type->arguments[i] != TA_I64) return false;
-        module->plain_dispatch = ta_plain_dispatch(module);
+        if (module->engine_image && module->dispatch_policy.opcode == TA_OP_CALL_INDIRECT) {
+            if (!module->table_count || !module->type_count || module->tables[0].length < 2) return false;
+            const ta_type *generic = &module->types[0];
+            if (generic->result != TA_I64 || generic->count != type->count + 1u ||
+                generic->arguments[generic->count - 1u] != TA_BOOLEAN) return false;
+            for (uint32_t k = 0; k + 1u < generic->count; ++k)
+                if (generic->arguments[k] != TA_I64) return false;
+            if (module->plain_native_dispatch) {
+                uint32_t reference = module->tables[0].slots[1];
+                if (reference <= module->import_count || reference > module->function_count) return false;
+                const ta_type *native = module->functions[reference - 1u].type;
+                if (native->result != generic->result || !ta_equal((ta_bytes){native->arguments, native->count},
+                    (ta_bytes){generic->arguments, generic->count})) return false;
+            }
+            module->plain_dispatch = &module->dispatch_policy;
+        } else if (!module->native_image && !module->engine_image) module->plain_dispatch = ta_plain_dispatch(module);
     }
     if (module->definition_driver) {
         if (module->definition_driver <= module->import_count || module->definition_driver > module->function_count) return false;
@@ -391,10 +416,16 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
     if (!module->layout_records.data) return true;
     ta_input input = {.bytes = module->layout_records};
     uint32_t total = ta_unsigned(&input);
-    if (!total || total > (input.bytes.length - input.position) / 2 ||
-        total > INT32_MAX || total > (arena->capacity - arena->used) / sizeof *module->literal_layouts) return false;
+    if (input.failed || !total || total > (input.bytes.length - input.position) / 2 || total > INT32_MAX) return false;
+    if (total > (arena->capacity - arena->used) / sizeof *module->literal_layouts) {
+        module->decoding_need = SIZE_MAX;
+        return false;
+    }
     const ta_record_shape **layouts = ta_allocate(arena, total * sizeof *layouts, _Alignof(const ta_record_shape *));
-    if (!layouts) return false;
+    if (!layouts) {
+        module->decoding_need = SIZE_MAX;
+        return false;
+    }
     module->literal_layouts = layouts;
     module->layout_count = total;
     while (total) {
@@ -402,7 +433,10 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
         if (!count || count > TA_LITERAL_FIELDS) return false;
         size_t bytes = sizeof(ta_record_shape) + count * sizeof(ta_key);
         ta_record_shape *shape = ta_allocate(arena, bytes, _Alignof(ta_record_shape));
-        if (!shape) return false;
+        if (!shape) {
+            module->decoding_need = SIZE_MAX;
+            return false;
+        }
         *shape = (ta_record_shape){.identity = TA_LITERAL_LAYOUT_FLAG | --total};
         layouts[total] = shape;
         for (unsigned i = 0; i < count; ++i) {
@@ -482,4 +516,391 @@ ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binar
     const ta_prepared_function *fn = &module->slot_functions[module->tables[0].slots[slot] - 1];
     return (ta_guest_function){fn->callable_kind, fn->source_arity, fn->name_offset,
         module->source_text ? module->source_text[slot] : (ta_bytes){0}, fn->argument_reach};
+}
+
+/* Why the image was refused: a section this runtime does not know, named, in the workspace. */
+static const char *ta_refusal(const ta_tinyscript_module *module, ta_arena *arena)
+{
+    static const char generic[] = "invalid or unsupported program image";
+    static const char unknown[] = "unknown image section ";
+    ta_bytes name = module->refused_section;
+    if (!name.data) return generic;
+    char *message = ta_allocate(arena, sizeof unknown + name.length, 1);
+    if (!message) return generic;
+    ta_copy(message, unknown, sizeof unknown - 1);
+    for (size_t index = 0; index < name.length; ++index)
+        message[sizeof unknown - 1 + index] = name.data[index] >= 0x20 && name.data[index] < 0x7f ? (char)name.data[index] : '?';
+    message[sizeof unknown - 1 + name.length] = 0;
+    return message;
+}
+
+/* tinyscript.regexp version 1: a count, then each program with its length. Index the programs and
+ * check each once, so a match never reads past its program or the input. */
+static bool ta_index_regexps(ta_tinyscript_module *module, ta_arena *arena)
+{
+    if (!module->regexp_records.data) return true;
+    ta_input input = {module->regexp_records, 0, false};
+    uint32_t count = ta_unsigned(&input);
+    if (input.failed || count > input.bytes.length) return false;
+    uint32_t *offsets = ta_allocate(arena, 2 * (size_t)count * sizeof *offsets, _Alignof(uint32_t));
+    if (count && !offsets) return false;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t length = ta_unsigned(&input);
+        size_t start = input.position;
+        ta_bytes program = ta_slice(&input, length);
+        if (input.failed) return false;
+        ta_buffer scratch = {arena->data + arena->used, arena->capacity - arena->used, 0};
+        if (!ta_regexp_program_check(program, &scratch)) return false;
+        offsets[2 * index] = (uint32_t)start;
+        offsets[2 * index + 1] = length;
+    }
+    if (input.position != input.bytes.length) return false;
+    module->regexp_offsets = offsets;
+    module->regexp_count = count;
+    return true;
+}
+
+/* UTF-16 code-unit order of two keys' units. */
+static int ta_compare_units(ta_bytes left, ta_bytes right)
+{
+    size_t count = (left.length < right.length ? left.length : right.length) / 2;
+    for (size_t i = 0; i < count; ++i) {
+        unsigned a = left.data[2 * i] | (unsigned)left.data[2 * i + 1] << 8;
+        unsigned b = right.data[2 * i] | (unsigned)right.data[2 * i + 1] << 8;
+        if (a != b) return a < b ? -1 : 1;
+    }
+    return left.length == right.length ? 0 : left.length < right.length ? -1 : 1;
+}
+
+/* A namespace export's global holds what its type boxes: an i64 for a dynamic value, an f64 for a
+ * number, an i32 for the other tags. */
+static bool ta_namespace_type(uint8_t type, uint8_t lane)
+{
+    if (type == TA_DYNAMIC) return lane == TA_I64;
+    if (type == TA_NUMBER) return lane == TA_NUMBER;
+    return (type == TA_BOOLEAN || (type >= 1 && type <= TA_NAMESPACE)) && ta_wasm_type(type) == TA_BOOLEAN && lane == TA_BOOLEAN;
+}
+
+/* tinyscript.namespace version 1 (d-namespace-object): every descriptor checked before anything
+ * runs, so a namespace's [[Get]] reads only globals and slots that exist, of the type it boxes,
+ * and finds its keys by a binary search over strictly ascending code units. */
+static bool ta_index_namespaces(ta_tinyscript_module *module, ta_arena *arena)
+{
+    if (!module->namespace_records.data) return true;
+    ta_input input = {module->namespace_records, 0, false};
+    uint32_t count = ta_unsigned(&input);
+    if (input.failed || count > input.bytes.length) return false;
+    ta_namespace_descriptor *descriptors = ta_allocate(arena, (size_t)count * sizeof *descriptors + 1, _Alignof(ta_namespace_descriptor));
+    if (!descriptors) return false;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t exports = ta_unsigned(&input);
+        if (input.failed || exports > input.bytes.length - input.position) return false;
+        ta_namespace_entry *entries = ta_allocate(arena, (size_t)exports * sizeof *entries + 1, _Alignof(ta_namespace_entry));
+        if (!entries) return false;
+        for (uint32_t i = 0; i < exports; ++i) {
+            ta_namespace_entry *entry = &entries[i];
+            entry->key = ta_unsigned(&input);
+            entry->binding = ta_unsigned(&input);
+            entry->flag = ta_unsigned(&input);
+            entry->slot = ta_unsigned(&input);
+            entry->type = ta_byte(&input);
+            if (input.failed || entry->key > INT32_MAX || !ta_literal_utf16_at(module->data, entry->key, &entry->units) ||
+                (i && ta_compare_units(entries[i - 1].units, entry->units) >= 0)) return false;
+            if (entry->binding) {
+                if (entry->slot || entry->binding > module->global_count ||
+                    !ta_namespace_type(entry->type, module->globals[entry->binding - 1].type)) return false;
+            } else if (entry->flag || !entry->slot || !module->table_count || entry->slot >= module->tables[0].length ||
+                       !module->tables[0].slots[entry->slot]) return false;
+            if (entry->flag && (entry->flag > module->global_count || module->globals[entry->flag - 1].type != TA_BOOLEAN))
+                return false;
+        }
+        descriptors[index] = (ta_namespace_descriptor){entries, exports};
+    }
+    if (input.position != input.bytes.length) return false;
+    module->namespaces = descriptors;
+    module->namespace_count = count;
+    return true;
+}
+
+/* A program in a block of the request's allocator: sized from the image, and up to twice four times
+ * that when the image's tables need more. The block is kept whole, since the module points into it. */
+static ta_tinyscript_status ta_prepare_owned(const ta_tinyscript_program_request *request, ta_tinyscript_prepare_result *result)
+{
+    ta_tinyscript_allocator allocator = request->allocator;
+    if (request->image.length > (SIZE_MAX - 262144) / 1024) return TA_TINYSCRIPT_LIMIT;
+    size_t bytes = request->image.length * 32 + 262144;
+    ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
+    for (unsigned attempt = 0; attempt < 3 && status == TA_TINYSCRIPT_LIMIT; ++attempt, bytes *= 4) {
+        uint8_t *block = allocator.allocate(allocator.context, bytes, 8);
+        if (!block) return TA_TINYSCRIPT_LIMIT;
+        status = ta_prepare_module(&(ta_prepare_call){.request = &(ta_tinyscript_prepare_request){request->image, {block, bytes, 0}},
+            .result = result});
+        if (status == TA_TINYSCRIPT_OK) {
+            result->module->owner = allocator;
+            result->module->owned_bytes = bytes;
+            return status;
+        }
+        allocator.release(allocator.context, block, bytes);
+    }
+    return status;
+}
+
+ta_tinyscript_status ta_tinyscript_program_open(const ta_tinyscript_program_request *request,
+                                                ta_tinyscript_program **program,
+                                                ta_tinyscript_diagnostic *diagnostic)
+{
+    if (!program) return TA_TINYSCRIPT_INVALID;
+    *program = NULL;
+    if (!request || !request->image.data ||
+        (!request->workspace.data && (!request->allocator.allocate || !request->allocator.release)))
+        return TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_prepare_result result = {0};
+    ta_tinyscript_status status = request->workspace.data ?
+        ta_prepare_module(&(ta_prepare_call){.request = &(ta_tinyscript_prepare_request){request->image, request->workspace},
+            .result = &result}) :
+        ta_prepare_owned(request, &result);
+    if (diagnostic) *diagnostic = result.diagnostic;
+    if (status == TA_TINYSCRIPT_OK) ta_program_fingerprint(result.module, request->image);
+    if (status == TA_TINYSCRIPT_OK) *program = result.module;
+    return status;
+}
+
+void ta_tinyscript_program_close(ta_tinyscript_program *program)
+{
+    /* The module is the block's first allocation, at its start. */
+    if (program && program->owned_bytes) program->owner.release(program->owner.context, program, program->owned_bytes);
+}
+
+ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
+{
+    const ta_tinyscript_prepare_request *request = call->request;
+    ta_tinyscript_prepare_result *result = call->result;
+    if (request == NULL || result == NULL || request->image.data == NULL ||
+        request->workspace.data == NULL) return TA_TINYSCRIPT_INVALID;
+    *result = (ta_tinyscript_prepare_result){0};
+    ta_arena arena = {request->workspace.data, request->workspace.capacity, 0, NULL};
+    ta_tinyscript_module *module = ta_allocate(&arena, sizeof *module, _Alignof(ta_tinyscript_module));
+    if (module == NULL) return TA_TINYSCRIPT_LIMIT;
+    ta_zero(module, sizeof *module);
+    ta_input image = {request->image, 0, false};
+    bool native = request->image.length >= 4 && request->image.data[0] == 'T' && request->image.data[1] == 'S' &&
+        request->image.data[2] == 'B' && request->image.data[3] == 0;
+    if (!(native ? ta_decode_native(&image, module, &arena) : ta_decode_wasm(&image, module, &arena))) {
+        /* With less room left than the failing step may take, the workspace ran out, and a larger
+         * one prepares the image. */
+        if (!module->refused_section.data &&
+            arena.capacity - arena.used < module->decoding_need) {
+            result->diagnostic = (ta_tinyscript_diagnostic){
+                "the prepare workspace is too small for this image", 0, (uint32_t)image.position, {0}};
+            return TA_TINYSCRIPT_LIMIT;
+        }
+        result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena), 0, (uint32_t)image.position, {0}};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    /* A privileged intrinsic is the built-ins' own (d-bc-builtins): no other image imports one. */
+    for (uint32_t i = 0; !call->builtins && i < module->import_count; ++i)
+        for (uint32_t k = 0; k < TA_PRIVILEGED_INTRINSICS; ++k)
+            if (module->imports[i] == ta_privileged_intrinsics[k]) {
+                result->diagnostic = (ta_tinyscript_diagnostic){"the image imports an intrinsic only the built-ins may import", 0, 0, {0}};
+                return TA_TINYSCRIPT_INVALID;
+            }
+    if (!ta_index_regexps(module, &arena)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid regular expression program in the image", 0, 0, {0}};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    if (!ta_index_namespaces(module, &arena)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid module namespace descriptor in the image", 0, 0, {0}};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
+    ta_tinyscript_status loaded = module->bc_records.length ? ta_load_bc_section(module, &arena, dispatch_arity) : TA_TINYSCRIPT_OK;
+    if (loaded != TA_TINYSCRIPT_OK) {
+        result->diagnostic = (ta_tinyscript_diagnostic){loaded == TA_TINYSCRIPT_LIMIT ?
+            "the prepare workspace is too small for this image" : "invalid tinyscript.bc section", 0, 0, {0}};
+        return loaded;
+    }
+    /* Native functions run only their register code. WebAssembly bodies were either decoded for
+     * inspection by ta_decode_wasm or left to an external engine; neither has a fallback here. */
+    for (uint32_t i = module->import_count; module->native_image && i < module->function_count; ++i) {
+        if (module->functions[i].bc) continue;
+        result->diagnostic = (ta_tinyscript_diagnostic){"native image is missing a function's bytecode", 0, 0, {0}};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    ta_prepare_literal_index(module, &arena);
+    for (uint32_t i = module->import_count; i < module->function_count; ++i) {
+        ta_prepared_function *fn = &ta_preparing_functions(module)[i];
+        if (fn->bc != NULL) continue;
+        fn->root_count = fn->local_count;
+        fn->frame_width = fn->local_count;
+        if (module->engine_image && fn->frame_width < TA_SUSPEND_HEADER)
+            fn->root_count = fn->frame_width = TA_SUSPEND_HEADER;
+    }
+    /* The plain dispatch's calls get their opcode. */
+    for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
+        ta_prepared_function *fn = &ta_preparing_functions(module)[i];
+        const ta_type *actual = fn->type, *expected = &module->types[module->plain_dispatch->argument];
+        fn->dispatch_match = actual == expected || (actual->result == expected->result &&
+            ta_equal((ta_bytes){actual->arguments, actual->count}, (ta_bytes){expected->arguments, expected->count}));
+        for (uint32_t j = 0; j < fn->count; ++j) {
+            ta_instruction *op = &ta_preparing_instructions(fn)[j];
+            if (op->opcode != TA_OP_CALL || op->argument + 1 != module->dispatch) continue;
+            op->opcode = TA_OP_DISPATCH_CALL;
+        }
+    }
+    if (!call->linked && !ta_build_image(module, &arena)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
+        return TA_TINYSCRIPT_LIMIT;
+    }
+    module->slot_functions = module->functions;
+    call->used = arena.used;
+    result->module = module;
+    return TA_TINYSCRIPT_OK;
+}
+
+/* The exact bits of a number, as hexadecimal: no hosted formatter renders the float. */
+static void ta_write_bits(ta_writer *writer, ta_binary64 value)
+{
+    static const char digits[] = "0123456789abcdef";
+    ta_write_text(writer, "0x");
+    for (int shift = 60; shift >= 0; shift -= 4) ta_write_byte(writer, (uint8_t)digits[(value.bits >> shift) & 15]);
+}
+
+#include "bc-names.inc"
+
+/* A function's register code, as prepare loaded it: its constants by register, its catches, then
+ * each instruction's fields (what they name depends on the opcode) and a jump's target. */
+static void ta_disassemble_register_code(ta_writer *writer, const ta_prepared_function *function)
+{
+    ta_write_text(writer, "  registers=");
+    ta_write_decimal(writer, function->frame_width);
+    ta_write_text(writer, " constants=");
+    ta_write_decimal(writer, function->constant_count);
+    ta_write_text(writer, "\n");
+    for (uint32_t k = 0; k < function->constant_count; ++k) {
+        ta_write_text(writer, "  r");
+        ta_write_decimal(writer, function->const_base + k);
+        ta_write_text(writer, " = ");
+        ta_write_bits(writer, (ta_binary64){.number = function->constants[k]});
+        ta_write_text(writer, "\n");
+    }
+    for (uint32_t k = 0; k < function->pool_count; ++k) {
+        ta_write_text(writer, "  pool ");
+        ta_write_decimal(writer, k);
+        ta_write_text(writer, " = ");
+        ta_write_bits(writer, (ta_binary64){.number = function->pool[k]});
+        ta_write_text(writer, "\n");
+    }
+    for (uint32_t k = 0; k < function->bc_handler_count; ++k) {
+        const ta_bc_handler *handler = &function->bc_handlers[k];
+        ta_write_text(writer, "  catch ");
+        ta_write_decimal(writer, handler->start);
+        ta_write_text(writer, "..");
+        ta_write_decimal(writer, handler->end);
+        ta_write_text(writer, " tag=");
+        ta_write_decimal(writer, handler->tag);
+        ta_write_text(writer, " into r");
+        ta_write_decimal(writer, handler->destination);
+        ta_write_text(writer, " -> ");
+        ta_write_decimal(writer, handler->target);
+        ta_write_text(writer, "\n");
+    }
+    for (uint32_t pc = 0; pc < function->bc_count; ++pc) {
+        const ta_bc_op *op = &function->bc[pc];
+        const uint8_t fields[] = {op->dst, op->a, op->b, op->c};
+        static const char *const labels[] = {" d=", " a=", " b=", " c="};
+        ta_write_text(writer, "  ");
+        ta_write_decimal(writer, pc);
+        ta_write_text(writer, "  ");
+        ta_write_text(writer, ta_bc_names[op->opcode]);
+        for (unsigned f = 0; f < 4; ++f) {
+            ta_write_text(writer, labels[f]);
+            ta_write_decimal(writer, fields[f]);
+        }
+        bool jump = op->opcode >= TA_BC_JMP && op->opcode <= TA_BC_JMP_I32_CMP;
+        bool far = op->opcode >= TA_BC_JMP_FAR && op->opcode <= TA_BC_JMP_I32_CMP_FAR;
+        ta_write_text(writer, jump || far ? " -> " : " aux=");
+        ta_write_decimal(writer, far ? ta_bc_wide_operand(op + 1) : op->aux);
+        ta_write_text(writer, "\n");
+    }
+}
+
+/* A function that runs on register code shows it; any other its stack instructions. */
+static void ta_disassemble_function(ta_writer *writer, const ta_prepared_function *function, uint32_t index)
+{
+    ta_write_text(writer, "func ");
+    ta_write_decimal(writer, index);
+    if (function->name.length != 0) {
+        ta_write_text(writer, " ");
+        ta_write(writer, function->name);
+    }
+    ta_write_text(writer, "\n");
+    if (function->bc != NULL) {
+        ta_disassemble_register_code(writer, function);
+        return;
+    }
+    for (uint32_t offset = 0; offset < function->count; ++offset) {
+        const ta_instruction *instruction = &function->instructions[offset];
+        ta_write_text(writer, "  ");
+        ta_write_decimal(writer, offset);
+        ta_write_text(writer, "  ");
+        uint8_t opcode = instruction->opcode == TA_OP_DISPATCH_CALL ? (uint8_t)TA_OP_CALL : instruction->opcode;
+        ta_write_text(writer, ta_instructions[opcode].name);
+        uint8_t operand = ta_instructions[opcode].operand;
+        if (operand == TA_LABELS) {
+            for (uint32_t i = 0; i <= instruction->argument; ++i) {
+                ta_write_text(writer, i == instruction->argument ? " default->" : " ->");
+                ta_write_decimal(writer, instruction->jumps[i].target);
+            }
+        } else if (operand == TA_HANDLERS) {
+            for (uint32_t i = 0; i < function->handler_count; ++i) {
+                const ta_handler *entry = &function->handlers[i];
+                if (entry->opening != offset) continue;
+                if (entry->tag == TA_NO_TARGET) ta_write_text(writer, " catch_all");
+                else { ta_write_text(writer, " catch tag="); ta_write_decimal(writer, entry->tag); }
+                ta_write_text(writer, " -> "); ta_write_decimal(writer, entry->target);
+            }
+        } else if (operand == TA_INDIRECT) {
+            ta_write_text(writer, " type=");
+            ta_write_decimal(writer, instruction->argument);
+            ta_write_text(writer, " table=");
+            ta_write_decimal(writer, instruction->table_index);
+        } else if (operand == TA_INDEX || operand == TA_MEMORY) {
+            ta_write_text(writer, " ");
+            ta_write_decimal(writer, instruction->argument);
+        } else if (operand == TA_SIGNED) {
+            int32_t value = (int32_t)instruction->number;
+            ta_write_text(writer, value < 0 ? " -" : " ");
+            ta_write_decimal(writer, (uint32_t)(value < 0 ? -(int64_t)value : value));
+        } else if (operand == TA_DOUBLE || operand == TA_SINGLE || operand == TA_SIGNED64) {
+            /* Render the exact float representation without a hosted formatter. */
+            static const char digits[] = "0123456789abcdef";
+            uint64_t bits = instruction->bits;
+            ta_write_text(writer, " bits=0x");
+            for (int shift = operand == TA_SINGLE ? 28 : 60; shift >= 0; shift -= 4)
+                ta_write_byte(writer, (uint8_t)digits[(bits >> shift) & 15]);
+        }
+        if (instruction->target != TA_NO_TARGET) {
+            ta_write_text(writer, " -> ");
+            ta_write_decimal(writer, instruction->target);
+        }
+        ta_write_text(writer, "\n");
+    }
+}
+
+ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *module,
+                                              ta_tinyscript_buffer *output)
+{
+    if (module == NULL || output == NULL || output->data == NULL) return TA_TINYSCRIPT_INVALID;
+    output->length = 0;
+    ta_writer writer = {output, false};
+    for (uint32_t index = 0; index < module->function_count; ++index)
+        ta_disassemble_function(&writer, &module->functions[index], index);
+    if (!writer.failed) return TA_TINYSCRIPT_OK;
+    /* Short: the listing counted, its length the capacity it needs. */
+    ta_buffer counted = ta_counting_buffer();
+    writer = (ta_writer){&counted, false};
+    for (uint32_t index = 0; index < module->function_count; ++index)
+        ta_disassemble_function(&writer, &module->functions[index], index);
+    output->length = ta_counted(&counted);
+    return TA_TINYSCRIPT_LIMIT;
 }

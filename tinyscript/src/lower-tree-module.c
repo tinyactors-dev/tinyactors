@@ -155,7 +155,7 @@ uint32_t ta_tree_module_value(ta_tree_lowering *lowering, const ta_tree_name *na
         ta_tree_module_check(ir, module, 0), read}, 2}});
     /* A const that holds an array literal's array: read as the array (boxed again, the word read). */
     if (module->holds != TA_ARRAY) return read;
-    return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read});
+    return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read});
 }
 
 /* value written to the module binding: a statement; 0 when the global cannot hold it. */
@@ -355,9 +355,9 @@ uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_global_p
     statements[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = held, .variable = TA_DYNAMIC, .value = value});
     uint32_t had = ta_tree_truth(lowering, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = before, .type = TA_DYNAMIC}), 0);
     uint32_t has = ta_tree_truth(lowering, ta_tree_global_present(lowering, name), 0);
-    uint32_t both = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = had, .right = has});
+    uint32_t both = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = had, .right = has});
     statements[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
-        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = both}),
+        .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = both}),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_throw_error(ir,
             (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR, .message = (int32_t)message,
             .site = name->site})}, 1}})});
@@ -966,31 +966,13 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
         for (uint32_t slot = body->module_spare[i].first; slot < body->module_spare[i].end; ++slot)
             if (!ta_tree_keep_slot(lowering, &lowering->spare, slot)) return arena->capacity = top, false;
     ta_ir_begin(&lowering->ir, arena);
+    lowering->ir.program = body->program;
     const ta_place *saved = body->place;
     body->place = lowering->place;
     uint32_t root = ta_module_build(lowering, program, script);
-    bool written = root != 0 && ta_ir_optimize(&lowering->ir, &root) &&
-        ta_ir_represent(&lowering->ir) && ta_ir_rewrite(&lowering->ir, &root);
-    /* A script's top level is a function of its own (ta_ir_emit_code); a module's is a tree of the
-     * start's series, whose WebAssembly stays until its register code is linked (emit.c). */
-    if (script) {
-        body->function->bc_only = false;
-        written = written && ta_ir_emit_code(&lowering->ir, body, root);
-        if (written) ta_write_byte(&body->writer, TA_OP_END);
-    } else {
-        written = written && ta_ir_emit(&lowering->ir, body, root);
-    }
+    bool written = ta_ir_prepare(&lowering->ir, &root, true) && ta_ir_emit_code(&lowering->ir, body, root);
+    if (written && script) written = ta_body_finish(body);
     written = ta_body_written(body) && written && lowering->compilation->status == TA_TINYSCRIPT_OK;
-    bool registers = lowering->program->target == TA_TINYSCRIPT_TARGET_DEFAULT ||
-        lowering->program->target == TA_TINYSCRIPT_TARGET_BYTECODE;
-    if (written && !script && body->bc_series && !ta_ir_emit_bc(&lowering->ir, body, root) && registers) {
-        if (lowering->compilation->status == TA_TINYSCRIPT_OK)
-            ta_fail(lowering->compilation, TA_TINYSCRIPT_LIMIT,
-                (ta_tinyscript_diagnostic){"function exceeds the register bytecode frame limit",
-                    lowering->place->source_index, lowering->place->offset, {0}});
-        written = false;
-    }
-    written = written && lowering->compilation->status == TA_TINYSCRIPT_OK; /* A workspace too small for its register code. */
     body->place = saved;
     ta_ir_end(&lowering->ir);
     if (arena->capacity == bottom || arena->capacity == lowering->grown_low) arena->capacity = top;
@@ -1173,9 +1155,9 @@ static uint32_t ta_tree_ready(ta_ir *ir, const ta_program *program, ta_place mod
     seen[target] = true;
     while (pending) {
         const ta_module_plan *plan = &program->plans[work[--pending]];
-        uint32_t unfinished = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
+        uint32_t unfinished = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN,
             .operand = ta_tree_flag_get(ir, plan->finished)});
-        uint32_t busy = plan->awaits ? unfinished : ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND,
+        uint32_t busy = plan->awaits ? unfinished : ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND,
             .type = TA_BOOLEAN, .left = ta_tree_flag_get(ir, plan->entered), .right = unfinished});
         uint32_t no = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_box(ir,
             ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}), 0)});
@@ -1218,7 +1200,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     ta_program *program = body->program;
     ta_emitter at = {reader, body};
-    if (!ta_bc_series_open(body, &unit->compilation->arena)) return false;
+    if (!ta_body_series_begin(body, &unit->compilation->arena)) return false;
     ta_start_tree tree;
     ta_ir *ir = ta_start_begin(&tree, body, TA_DYNAMIC);
     uint32_t root;
@@ -1250,8 +1232,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
         bool async = source->async;
         if (async && !body->generic_source) {
             if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
-            ta_write_byte(&body->writer, TA_OP_END);
-            (void)ta_bc_series_close(body);
+            if (!ta_body_finish(body)) return false;
             return ta_body_written(body);
         }
         if (async) {
@@ -1361,8 +1342,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
             ta_ir_box(ir, ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = namespace->index, .type = namespace->type}), 0));
     }
     if (!ta_start_write(&tree, root)) return false;
-    ta_write_byte(&body->writer, TA_OP_END);
-    (void)ta_bc_series_close(body);
+    if (!ta_body_finish(body)) return false;
     return ta_body_written(body);
 }
 
@@ -1659,7 +1639,7 @@ uint32_t ta_tree_import_meta(ta_tree_lowering *lowering, uint32_t site)
     uint32_t written = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
         .intrinsic = TA_INTRINSIC_PROPERTY_WRITE, .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
         ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC}), key, url}, 3}})});
-    uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+    uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC}), .right = undefined});
     uint32_t first = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = unmade,
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){kept, written}, 2}})});

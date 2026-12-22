@@ -218,14 +218,94 @@ class Host:
         service = wasmtime.Func(self.store, wasmtime.FuncType([wasmtime.ValType.i32()], []), self.service)
         linker = wasmtime.Linker(self.engine)
         linker.define(self.store, 'tinyscript_host', 'service', service)
+        callback_type = wasmtime.FuncType([wasmtime.ValType.i32()], [wasmtime.ValType.i32()])
+        linker.define(self.store, 'tinyscript_host', 'link', wasmtime.Func(self.store, callback_type, self.link))
+        linker.define(self.store, 'tinyscript_host', 'execute', wasmtime.Func(self.store, callback_type, self.execute))
+        self.dynamic_instances = {}
+        self.dynamic_links = 0
+        self.dynamic_calls = 0
         self.runtime = linker.instantiate(self.store, runtime_module).exports(self.store)
         self.memory = self.runtime['memory']
+        builtins_bytes = self.read(self.call_runtime('ta_wasm_host_builtins_image'),
+                                   self.call_runtime('ta_wasm_host_builtins_length'))
+        builtins_module = wasmtime.Module(self.engine, builtins_bytes)
+        builtins_linker = wasmtime.Linker(self.engine)
+        for item in builtins_module.imports:
+            private_name = 'tinyscript.private.' + item.name
+            name = private_name if private_name in self.runtime else item.name
+            builtins_linker.define(self.store, item.module, item.name, self.runtime[name])
+        self.builtins = builtins_linker.instantiate(self.store, builtins_module).exports(self.store)
+        table = self.runtime['__indirect_function_table']
+        table.set(self.store, self.call_runtime('ta_wasm_host_builtins_globals_slot'), self.builtins['tinyscript.globals'])
+        table.set(self.store, self.call_runtime('ta_wasm_host_builtins_resume_slot'), self.builtins['tinyscript.resume'])
+        continuations = custom_section(builtins_bytes, b'tinyscript.continuations')
+        if continuations is not None:
+            self.builtins['tinyscript.table'].set(self.store, leb(continuations, [1]), self.runtime['continuation'])
 
     def call_runtime(self, name, *args):
         return self.runtime[name](self.store, *args)
 
     def read(self, at, length):
         return bytes(self.memory.read(self.store, at, at + length))
+
+    def link(self, at):
+        address, length, identity, globals_address = struct.unpack('<4I', self.read(at, 16))
+        if not length:
+            self.dynamic_instances.pop(identity, None)
+            return 1
+        try:
+            code = self.read(address, length)
+            if custom_section(code, b'tinyscript.bc') is not None:
+                raise RuntimeError('dynamic WASM contains bytecode')
+            module = wasmtime.Module(self.engine, code)
+            linker = wasmtime.Linker(self.engine)
+            for item in module.imports:
+                linker.define(self.store, item.module, item.name, self.runtime[item.name])
+            instance = linker.instantiate(self.store, module)
+            exports = instance.exports(self.store)
+            exports['tinyscript.globals'](self.store, globals_address)
+            continuations = custom_section(code, b'tinyscript.continuations')
+            if continuations is not None:
+                slot = leb(continuations, [1])
+                exports['tinyscript.table'].set(self.store, slot, self.runtime['continuation'])
+            # Catch in WASM, not Python: Wasmtime's Python API does not expose exception values.
+            result = next(e.type.results for e in module.exports if e.name == 'main')
+            lane = str(result[0]) if result else None
+            stored = 'i64.store' if lane == 'i64' else 'f64.store'
+            conversion = 'f64.convert_i32_s' if lane == 'i32' else '' if lane else 'f64.const 0'
+            adapter = wasmtime.Module(self.engine, f'''(module
+                (import "runtime" "memory" (memory 0))
+                (import "runtime" "exception" (tag $exception (param i64)))
+                (import "program" "main" (func $main {f'(result {lane})' if lane else ''}))
+                (func (export "run") (param $window i32) (result i32) (local $thrown i64)
+                    (block $caught (result i64)
+                        (try_table (catch $exception $caught)
+                            local.get $window call $main {conversion} {stored}
+                            i32.const 0 return)
+                        unreachable)
+                    local.set $thrown
+                    local.get $window local.get $thrown i64.store i32.const 1))''')
+            bridge = wasmtime.Linker(self.engine)
+            bridge.define(self.store, 'runtime', 'memory', self.memory)
+            bridge.define(self.store, 'runtime', 'exception', self.runtime['exception'])
+            bridge.define(self.store, 'program', 'main', exports['main'])
+            entry = bridge.instantiate(self.store, adapter).exports(self.store)['run']
+            self.dynamic_instances[identity] = (instance, entry)
+            self.dynamic_links += 1
+            return 1
+        except (RuntimeError, wasmtime.WasmtimeError) as error:
+            self.dynamic_link_error = error
+            return 0
+
+    def execute(self, at):
+        identity, slot, window, lane = struct.unpack('<4I', self.read(at, 16))
+        instance, entry = self.dynamic_instances[identity]
+        self.dynamic_calls += 1
+        if slot == 0xfffffffe:
+            return instance.exports(self.store)['tinyscript.resume'](self.store, lane, window)
+        if slot == 0xffffffff:
+            return entry(self.store, window)
+        return instance.exports(self.store)['tinyscript.call'](self.store, slot, window)
 
     def service(self, at):
         fields = struct.unpack('<5I', self.read(at, 20))
@@ -285,12 +365,12 @@ class Host:
         table.set(self.store, self.call_runtime('ta_wasm_host_globals_slot'), self.program['tinyscript.globals'])
         if 'tinyscript.call' in self.types:
             table.set(self.store, self.call_runtime('ta_wasm_host_call_slot'), self.program['tinyscript.call'])
-        interpreted = custom_section(module_bytes, b'tinyscript.interpreted')
-        if interpreted is not None:
+        table.set(self.store, self.call_runtime('ta_wasm_host_resume_slot'), self.program['tinyscript.resume'])
+        continuations = custom_section(module_bytes, b'tinyscript.continuations')
+        if continuations is not None:
             position = [1]
-            for _ in range(leb(interpreted, position)):
-                width, slot = leb(interpreted, position), leb(interpreted, position)
-                self.program['tinyscript.table'].set(self.store, slot, self.runtime[f'run_interpreted/{width}'])
+            slot = leb(continuations, position)
+            self.program['tinyscript.table'].set(self.store, slot, self.runtime['continuation'])
         status = self.call_runtime('ta_wasm_host_bind')
         if status:
             raise RuntimeError(f'ta_wasm_host_bind: {STATUS[status]}')
@@ -308,6 +388,9 @@ class Host:
         self.call_runtime('ta_wasm_host_enter')
         try:
             result = self.program[name](self.store)
+            # The drain may collect while Python holds the returned value's bits.
+            if result is not None and self.types[name].results[0] == wasmtime.ValType.i64():
+                self.call_runtime('ta_wasm_host_keep', result)
             self.call_runtime('ta_wasm_host_drain')
         except wasmtime.Trap as trap:
             status = self.call_runtime('ta_wasm_host_status')
@@ -328,6 +411,12 @@ class Host:
 def main():
     arguments = sys.argv[1:]
     replies = None
+    expect_dynamic = arguments[:1] == ['--expect-dynamic']
+    if expect_dynamic:
+        arguments = arguments[1:]
+    stress = 0
+    if arguments[:1] == ['--stress']:
+        stress, arguments = int(arguments[1]), arguments[2:]
     if arguments[:1] == ['--host-replies']:
         replies, arguments = arguments[1], arguments[2:]
     runtime_path, module_path = (arguments[:2] + [None])[:2]
@@ -338,10 +427,14 @@ def main():
         else:
             with open(module_path, 'rb') as module:
                 host.open(module.read())
+        if stress:
+            host.call_runtime('ta_wasm_host_stress', stress)
         if 'main' in host.program:
             text = result_text(host.call('main'))
             if text:
                 print(text)
+        if expect_dynamic and (not host.dynamic_links or not host.dynamic_calls):
+            raise RuntimeError('dynamic WASM callbacks were not invoked')
     except (RuntimeError, wasmtime.WasmtimeError) as error:
         sys.stdout.flush()
         print(f'tinyscript: {error}', file=sys.stderr)

@@ -387,6 +387,10 @@ typedef struct {
     uint32_t end; /* The byte its function ends at. */
     uint8_t result_type;
     bool exported;
+    /* Explicit dispatch policy, supplied by the protocol builder, never inferred from code. */
+    bool dispatch_bypass, dispatch_native;
+    uint8_t dispatch_hook_count;
+    uint32_t dispatch_hooks[4];
     /* A module's function declaration whose name is written (d-module-function-binding): a module
      * binding holds it, which the start sets before any module runs; ta_find_function skips it. */
     bool rebound;
@@ -410,8 +414,7 @@ typedef struct {
     ta_literal inferred_name; /* The name it gets where it is defined (named evaluation); empty for none. */
     uint32_t text_start, text_end;
     ta_bytes code;
-    ta_bytes bc_code; /* Backend A direct register bytecode payload (src/emit-bc.c), empty if declined/WASM-only. */
-    bool bc_only; /* Its WebAssembly body is a stub: only bc_code runs it. */
+    ta_bytes bc_code; /* Direct register bytecode payload (src/emit-bc.c), empty for a WebAssembly target. */
     /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
     const void *inline_nodes; /* ta_ir_node (ir.h), in preorder. */
     uint32_t inline_count;

@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Runtime, resultText } from './host.mjs';
+import { checkBuiltins } from './builtins-check.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { files: [], all: false };
@@ -66,15 +67,42 @@ async function hosted(file) {
     const link = options.merged ? ['--link', options.runtime] : [];
     const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm', ...link, '--out', image, file], { encoding: 'utf8' });
     if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
+    try {
+        const engineModule = await WebAssembly.compile(readFileSync(image));
+        const embedded = WebAssembly.Module.customSections(engineModule, 'tinyscript.module');
+        const programModule = embedded.length ? await WebAssembly.compile(embedded[0]) : engineModule;
+        for (const name of ['tinyscript.bc', 'tinyscript.bc-positions']) {
+            if (WebAssembly.Module.customSections(programModule, name).length)
+                return { error: `WebAssembly program contains interpreter sidecar ${name}` };
+        }
+    } catch (error) {
+        return { error: `WebAssembly validation: ${error.message}` };
+    }
     if (options.wasmtime) {
         const replies = repliesOf(file);
         const run = spawnSync('uv', ['run', '--quiet', '--with', 'wasmtime==51.0.0', join(here, 'wasmtime-run.py'),
+                                     ...(!options.core && dirname(resolve(file)) === join(here, 'dynamic') ? ['--expect-dynamic'] : []),
+                                     ...(options.stress ? ['--stress', String(options.stress)] : []),
                                      ...(replies ? ['--host-replies', replies] : []),
                                      ...(options.merged ? [image] : [options.runtime, image])],
                               { encoding: 'utf8' });
         return run.status === 0 ? { output: run.stdout } : { output: run.stdout, error: run.stderr.trim() || `exit ${run.status}` };
     }
     const runtime = await Runtime.load(options.merged ? readFileSync(image) : runtimeModule);
+    if (!options.core && dirname(resolve(file)) === join(here, 'dynamic')) {
+        const refused = await Runtime.load(options.merged ? readFileSync(image) : runtimeModule);
+        refused.hostReplies = repliesOf(file);
+        let attempts = 0, failure;
+        refused.link = () => { attempts++; return 0; };
+        try {
+            if (options.merged) await refused.openMerged();
+            else await refused.open(readFileSync(image));
+            refused.call('main');
+        } catch (error) { failure = error; }
+        if (attempts !== 1 || refused.dynamicInstances.size || refused.dynamicCalls ||
+            !/UNSUPPORTED: the host could not link/.test(failure?.message ?? ''))
+            return { error: 'failed dynamic linking published or executed a callable' };
+    }
     let output = '';
     runtime.onOutput = (text) => { output += text; };
     runtime.hostReplies = repliesOf(file);
@@ -86,6 +114,9 @@ async function hosted(file) {
             const text = resultText(runtime.call('main'));
             if (text) output += `${text}\n`;
         }
+        if (basename(file) === '22-engine-builtins.js') await checkBuiltins(runtime);
+        if (!options.core && dirname(resolve(file)) === join(here, 'dynamic') &&
+            (!runtime.dynamicLinks || !runtime.dynamicCalls)) throw new Error('dynamic WASM callbacks were not invoked');
         return { output };
     } catch (error) {
         return { output, error: error.message };

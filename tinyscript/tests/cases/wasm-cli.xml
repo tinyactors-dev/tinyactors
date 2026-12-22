@@ -1,0 +1,110 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm-cli">
+  <case id="wasm-cli-arguments">
+    <description>The Wasmtime CLI passes arguments to main for split and merged modules, with either runtime, including the release smoke example.</description>
+    <command args="run --target wasm examples/cli/index.ts hello world">
+      <stdout>hello world</stdout>
+    </command>
+    <command args="build --target wasm --no-link -o split.wasm examples/cli/index.ts"/>
+    <command args="split.wasm hello world">
+      <stdout>hello world</stdout>
+    </command>
+    <command args="run --target wasm --runtime core split.wasm hello world">
+      <stdout>hello world</stdout>
+    </command>
+    <command args="build --target wasm -o full.wasm examples/cli/index.ts"/>
+    <command args="full.wasm hello world">
+      <stdout>hello world</stdout>
+    </command>
+    <command args="build --target wasm --runtime core -o core.wasm examples/cli/index.ts"/>
+    <command args="core.wasm hello world">
+      <stdout>hello world</stdout>
+    </command>
+    <command args="split.wasm -- --raw -e">
+      <stdout>--raw -e</stdout>
+    </command>
+    <command args="split.wasm">
+      <stdout/>
+    </command>
+  </case>
+  <case id="wasm-cli-array-arguments">
+    <description>Real string arrays, not just the optimized argument logger, cross both main carriers.</description>
+    <file name="typed.ts">export function main(args: string[]) { console.log(args.length, args[0], args[1], args.slice().reverse().join(':')); }</file>
+    <file name="dynamic.js">export function main(args) { console.log(args.length, args[0], args[1], args.slice().reverse().join(':')); }</file>
+    <command args="run --target wasm typed.ts order-42 café">
+      <stdout>2 order-42 café café:order-42</stdout>
+    </command>
+    <command args="run --target wasm dynamic.js order-42 café">
+      <stdout>2 order-42 café café:order-42</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-global">
+    <description>A factory export supplies a Script global before main, on native and engine execution.</description>
+    <file name="host.js">export function make() { return { account: 'acme', total: 42 }; }</file>
+    <file name="order.js">console.log(customer.account, customer.total);</file>
+    <command args="run --global customer=host.js#make order.js">
+      <stdout>acme 42</stdout>
+    </command>
+    <command args="run --target wasm --global customer=host.js#make order.js">
+      <stdout>acme 42</stdout>
+    </command>
+    <command args="run --target wasm --runtime core --global customer=host.js#make order.js">
+      <stdout>acme 42</stdout>
+    </command>
+    <command args="build --target wasm --global customer=host.js#make --no-link -o global-split.wasm order.js"/>
+    <command args="--global customer=host.js#make global-split.wasm">
+      <stdout>acme 42</stdout>
+    </command>
+    <command args="build --target wasm --runtime core --global customer=host.js#make -o global-core.wasm order.js"/>
+    <command args="--global customer=host.js#make global-core.wasm">
+      <stdout>acme 42</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-dynamic">
+    <description>Dynamic compilation calls engine instances for functions, evaluation and realm code.</description>
+    <file name="orders.js">export function main() { const price = new Function('quantity', 'return quantity * 7'); console.log(price(6), eval('20 + 22'), new ShadowRealm().evaluate('21 * 2')); }</file>
+    <command args="run orders.js">
+      <stdout>42 42 42</stdout>
+    </command>
+    <command args="run --target wasm orders.js">
+      <stdout>42 42 42</stdout>
+    </command>
+    <command args="build --target wasm -o orders.wasm orders.js"/>
+    <command args="orders.wasm">
+      <stdout>42 42 42</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-engine-builtins">
+    <description>The CLI bootstraps trusted engine built-ins for full and core runtimes, with split and merged modules, including guest callbacks and async continuations.</description>
+    <command args="run tests/wasm-host/ladder/22-engine-builtins.js">
+      <stdout>{"mapped":[12,23,34],"asynchronous":[10,21,32],"caught":"payment-declined","assigned":{"total":44},"events":["first","second","third","first","first","second","third"]}</stdout>
+    </command>
+    <command args="run --target wasm tests/wasm-host/ladder/22-engine-builtins.js">
+      <stdout>{"mapped":[12,23,34],"asynchronous":[10,21,32],"caught":"payment-declined","assigned":{"total":44},"events":["first","second","third","first","first","second","third"]}</stdout>
+    </command>
+    <command args="build --target wasm --no-link -o builtins-split.wasm tests/wasm-host/ladder/22-engine-builtins.js"/>
+    <command args="run --target wasm --runtime core builtins-split.wasm">
+      <stdout>{"mapped":[12,23,34],"asynchronous":[10,21,32],"caught":"payment-declined","assigned":{"total":44},"events":["first","second","third","first","first","second","third"]}</stdout>
+    </command>
+    <command args="build --target wasm -o builtins-full.wasm tests/wasm-host/ladder/22-engine-builtins.js"/>
+    <command args="builtins-full.wasm">
+      <stdout>{"mapped":[12,23,34],"asynchronous":[10,21,32],"caught":"payment-declined","assigned":{"total":44},"events":["first","second","third","first","first","second","third"]}</stdout>
+    </command>
+    <command args="build --target wasm --runtime core -o builtins-core.wasm tests/wasm-host/ladder/22-engine-builtins.js"/>
+    <command args="builtins-core.wasm">
+      <stdout>{"mapped":[12,23,34],"asynchronous":[10,21,32],"caught":"payment-declined","assigned":{"total":44},"events":["first","second","third","first","first","second","third"]}</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-cross-module-pricing">
+    <description>The CLI executes dynamically compiled pricing code while reentering generators, constructors and promise jobs in other engine modules.</description>
+    <command args="run tests/wasm-host/dynamic/cross-module-pricing.js">
+      <stdout>[{"value":47,"done":false},{"value":"invoice","done":false},{"value":6,"done":false},{"value":42,"done":true},18,"pricing",{"value":33,"done":false},{"value":13,"done":false},{"done":true},58]</stdout>
+    </command>
+    <command args="run --target wasm tests/wasm-host/dynamic/cross-module-pricing.js">
+      <stdout>[{"value":47,"done":false},{"value":"invoice","done":false},{"value":6,"done":false},{"value":42,"done":true},18,"pricing",{"value":33,"done":false},{"value":13,"done":false},{"done":true},58]</stdout>
+    </command>
+    <command args="build --target wasm -o pricing.wasm tests/wasm-host/dynamic/cross-module-pricing.js"/>
+    <command args="pricing.wasm">
+      <stdout>[{"value":47,"done":false},{"value":"invoice","done":false},{"value":6,"done":false},{"value":42,"done":true},18,"pricing",{"value":33,"done":false},{"value":13,"done":false},{"done":true},58]</stdout>
+    </command>
+  </case>
+</cases>

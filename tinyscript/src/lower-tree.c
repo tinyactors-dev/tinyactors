@@ -1277,14 +1277,14 @@ static uint32_t ta_tree_math_guard(ta_tree_lowering *lowering, ta_tree_math_bodi
         uint32_t original = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_MATH_ORIGINAL,
             .type = TA_BOOLEAN, .arguments = {&name, 1}});
         guard = guard == 0 ? original :
-            ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
+            ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
     }
     if (number) { /* The global Number is still the realm's own (d-patched-builtins). */
         uint32_t which = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_NATIVE_GLOBAL_NUMBER, .type = TA_BOOLEAN});
         uint32_t original = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CONSTRUCTOR_ORIGINAL,
             .type = TA_BOOLEAN, .arguments = {&which, 1}});
         guard = guard == 0 ? original :
-            ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
+            ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
     }
     uint32_t then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&bodies.fast, 1}});
     uint32_t body[2] = {ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = guard, .consequent = then}), generic};
@@ -1307,6 +1307,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     ta_tree_tables(lowering, stacks + TA_TREE_FRAME_BYTES);
     lowering->values = (uint32_t *)(stacks + TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES);
     ta_ir_begin(&lowering->ir, arena);
+    lowering->ir.program = body->program;
     const ta_place *saved = body->place;
     body->place = lowering->place;
     lowering->math_generic = lowering->generic == NULL || lowering->widening->generic_math;
@@ -1316,12 +1317,9 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
         root = ta_tree_math_guard(lowering, (ta_tree_math_bodies){&start, declaration, root});
     if (root != 0) ta_tree_inline_keep(lowering, root);
     lowering->ir.function = body->function;
-    bool written = root != 0 && ta_ir_optimize(&lowering->ir, &root) &&
-        ta_ir_represent(&lowering->ir) && ta_ir_rewrite(&lowering->ir, &root);
-    if (written) ta_ir_share_boxes(&lowering->ir, root);
-    body->function->bc_only = false;
+    bool written = ta_ir_prepare(&lowering->ir, &root, true);
     written = written && lowering->compilation->status == TA_TINYSCRIPT_OK && ta_ir_emit_code(&lowering->ir, body, root);
-    if (written) ta_write_byte(&body->writer, TA_OP_END);
+    if (written) written = ta_body_finish(body);
     written = ta_body_written(body) && written && lowering->compilation->status == TA_TINYSCRIPT_OK;
     if (!written) body->function->inline_nodes = NULL;
     body->place = saved;
@@ -1340,12 +1338,12 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     const ta_lexical *lexical = body->lexical;
     if (source->evaluator) return ta_tree_evaluator(unit, reader, body);
     /* A module that does not link is never evaluated, and nothing outside its import()s reaches it: its
-     * functions trap, with register code as every function has. */
+     * functions trap in the selected backend. */
     if (source->source < body->program->source_capacity && body->program->plans[source->source].link_error) {
         ta_start_tree tree;
         ta_ir *ir = ta_start_begin(&tree, body, function->result_type);
         if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
-        ta_write_byte(&body->writer, TA_OP_END);
+        if (!ta_body_finish(body)) return false;
         return ta_body_written(body);
     }
     /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). Its generic
@@ -1355,7 +1353,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         ta_start_tree tree;
         ta_ir *ir = ta_start_begin(&tree, body, function->result_type);
         if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
-        ta_write_byte(&body->writer, TA_OP_END);
+        if (!ta_body_finish(body)) return false;
         return ta_body_written(body);
     }
     const ta_source_facts *facts = reader->source;

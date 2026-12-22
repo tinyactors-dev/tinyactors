@@ -217,6 +217,9 @@ struct ta_tinyscript_program {
     /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
      * dispatch then starts a guest callee's frame itself, without the dispatch's. */
     const ta_instruction *plain_dispatch;
+    ta_instruction dispatch_policy; /* Native image's validated indirect-call descriptor. */
+    bool native_image;
+    bool engine_image; /* External WebAssembly: declarations and metadata only; no interpreter body. */
     uint32_t dispatch_hook_natives[4];
     uint8_t dispatch_hook_count;
     bool plain_native_dispatch;
@@ -530,6 +533,16 @@ struct ta_tinyscript_engine {
      * on the value stack's top, or it failed as an intrinsic does (pending_error, or a status other
      * than YIELD). A construct or a Proxy trap's call never asks. */
     bool (*external_call)(ta_tinyscript_executor *state, uint32_t function);
+    /* External code is linked before any closure is published. The host keeps the instance
+     * until external_unlink, and executes every linked entry without interpreter fallback. */
+    bool (*external_link)(ta_tinyscript_executor *state, const ta_tinyscript_module *module, ta_bytes image);
+    bool (*external_linked_call)(ta_tinyscript_executor *state, uint32_t function);
+    void (*external_unlink)(ta_tinyscript_executor *state, const ta_tinyscript_module *module);
+#if defined(__wasm__)
+    /* Compiled language continuations re-enter their engine, never the register executor. False
+     * leaves a native driver or a built-in frame to the executor. Native builds pay no branch. */
+    bool (*external_resume)(ta_tinyscript_executor *state);
+#endif
     /* A host's drain takes no further promise job once the heap's used bytes reach this, and ends
      * with the jobs queued, so that the host collects before the next (0: no limit). Set after a
      * realm opens; the wasm-host runtime's, which collects between its calls and at an intrinsic's
@@ -850,8 +863,8 @@ static inline ta_tinyscript_executor *ta_enter(ta_tinyscript_invocation *session
     return executor->current == session ? executor : ta_swap_in(session);
 }
 
-/* wasm.c */
-/* A throw site (tinyscript.positions): given its function's WASM index and its instruction, the file,
+/* image-read.c */
+/* A throw site (tinyscript.positions): given its function index and its instruction, the file,
  * line and column of the entry covering it, a line of 0 when none does. False when the records are
  * malformed. */
 typedef struct { uint32_t function, instruction; ta_bytes file; uint32_t line, column; } ta_throw_position;
@@ -860,8 +873,16 @@ uint8_t ta_byte(ta_input *input);
 uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
+bool ta_custom_section(ta_input *section, ta_tinyscript_module *module);
 
-/* wasm.c: a prepare; a linked one builds no image heap, and reports the workspace it used. */
+/* load-bc.c: native declarations and register validation, without WebAssembly body decoding. */
+bool ta_decode_native(ta_input *input, ta_tinyscript_module *module, ta_arena *arena);
+ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, uint32_t dispatch_arity);
+
+/* wasm.c: WebAssembly metadata, or decoded bodies for a listing-only image. */
+bool ta_decode_wasm(ta_input *input, ta_tinyscript_module *module, ta_arena *arena);
+
+/* prepare.c: a linked prepare builds no image heap, and reports the workspace it used. */
 typedef struct {
     const ta_tinyscript_prepare_request *request;
     ta_tinyscript_prepare_result *result;

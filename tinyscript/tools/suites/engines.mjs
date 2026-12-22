@@ -5,7 +5,7 @@
 //                  quickjs-ng compiled to WebAssembly; tinyscript:host's calls reach the
 //                  NodeHost through host functions
 //   interpreted    Backend A: the program's register code (tinyscript build --target bytecode)
-//                  on tinyscript-runtime.wasm's interpreter (ta_wasm_run_*), host frames
+//                  on tinyscript-interpreter.wasm (ta_wasm_run_*), with bytecode built-ins, host frames
 //                  answered by the NodeHost
 //   wasm-host      Backend B: the --target wasm module on Node.js's WebAssembly engine,
 //                  linked with tinyscript-runtime.wasm (tests/wasm-host/host.mjs), host frames
@@ -22,6 +22,7 @@ const STATUS = ['OK', 'INVALID', 'UNSUPPORTED', 'LIMIT', 'TRAP', 'YIELD', 'EFFEC
 
 function copyIn(exports, bytes) {
     const at = exports.ta_wasm_host_allocate(bytes.length);
+    if (at === 0) throw new Error('runtime allocation failed');
     new Uint8Array(exports.memory.buffer, at, bytes.length).set(bytes);
     return at;
 }
@@ -34,9 +35,7 @@ function outputBytes(exports) {
 // -- Backend A ---------------------------------------------------------------------------------
 
 export async function runInterpreted(runtime, image, host) {
-    const instance = await WebAssembly.instantiate(runtime, {
-        tinyscript_host: { service() { throw new Error('the interpreter asked tinyscript_host.service'); } },
-    });
+    const instance = await WebAssembly.instantiate(runtime, {});
     const rt = instance.exports;
     const opened = rt.ta_wasm_run_open(copyIn(rt, image), image.length);
     if (opened !== 0) return { error: `ta_wasm_run_open: ${STATUS[opened] ?? opened}` };

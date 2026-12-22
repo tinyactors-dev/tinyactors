@@ -4,10 +4,10 @@
  * ta_bc_op instructions, deduplicated 64-bit constants, operand-list bytes, and register-PC
  * source positions, and a table of try_table catches, without emitting or re-decoding
  * WebAssembly. Constants past the frame's register window go to a pool TA_BC_CONST loads from.
- * Functions outside the direct register subset (a br_table to a label with a result, or locals
- * and temporaries past 255 registers) decline cleanly by returning false so the prepare-time
- * decoder handles them from the WebAssembly body. */
+ * A frame or instruction stream outside the backend's limits is refused at compilation;
+ * native execution never falls back to a WebAssembly body. */
 
+#define TA_IR_BACKEND_CODES
 #include "ir.h"
 
 enum {
@@ -35,8 +35,7 @@ enum {
     TA_BC_WIDE_LOCALS = 224u,
     TA_BC_MAX_WIDE_FRAME = 0xffffu,
     /* The locals a function written as several trees (ta_bc_series) is taken to add after the
-     * current tree when its constants are placed: past them its frame no longer fits, and the
-     * function keeps its stack code only. */
+     * current tree when its constants are placed, before wider slots are needed. */
     TA_BC_SERIES_GROWTH = 64u,
     /* The operand lists ta_bc_push_args remembers to share, by hash. */
     TA_BC_ARG_LISTS = 64u,
@@ -226,8 +225,8 @@ static void ta_bc_pool_index(ta_bc_emitter *emitter, uint32_t *slots, uint32_t s
 }
 
 /* The index's size for capacity pool entries: a power of two above it, so a slot is always empty.
- * No larger: the walk's block holds it, and a block too large for the scratch leaves a function
- * without register code. Pools fill far less than their capacity, so probes stay short. */
+ * No larger: the walk's block holds it, and a block too large for the scratch makes emission fail.
+ * Pools fill far less than their capacity, so probes stay short. */
 static uint32_t ta_bc_pool_slots(uint32_t capacity)
 {
     uint32_t count = 16;
@@ -602,6 +601,8 @@ static uint32_t ta_bc_ensure_intrinsic(ta_bc_emitter *emitter, uint32_t intrinsi
         emitter->declined = true;
         return 0;
     }
+    if (intrinsic < TA_ALL_INTRINSICS && emitter->body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics)
+        emitter->body->effectful = true;
     if (program->intrinsic_slots[intrinsic] == 0) {
         program->intrinsics[program->intrinsic_count++] = (uint16_t)intrinsic;
         program->intrinsic_slots[intrinsic] = (uint16_t)program->intrinsic_count;
@@ -636,16 +637,16 @@ static bool ta_bc_match_module_init_get(const ta_ir *ir, uint32_t node_id, ta_bc
 static bool ta_bc_match_pack_word(const ta_ir *ir, uint32_t node_id, ta_bc_pair *out)
 {
     const ta_ir_node *node = &ir->nodes[node_id];
-    if (node->kind != TA_IR_BINARY || node->opcode != TA_OP_I64_OR) return false;
+    if (node->kind != TA_IR_BINARY || ta_ir_runtime_operation(node->opcode) != TA_OP_I64_OR) return false;
     uint32_t left = node->first;
     uint32_t right = left ? ir->nodes[left].next : 0;
     if (left == 0 || right == 0) return false;
-    if (ir->nodes[left].kind == TA_IR_UNARY && ir->nodes[left].opcode == TA_OP_I64_EXTEND_I32_U &&
+    if (ir->nodes[left].kind == TA_IR_UNARY && ta_ir_runtime_operation(ir->nodes[left].opcode) == TA_OP_I64_EXTEND_I32_U &&
         ir->nodes[left].first != 0) {
         *out = (ta_bc_pair){ir->nodes[left].first, right};
         return true;
     }
-    if (ir->nodes[right].kind == TA_IR_UNARY && ir->nodes[right].opcode == TA_OP_I64_EXTEND_I32_U &&
+    if (ir->nodes[right].kind == TA_IR_UNARY && ta_ir_runtime_operation(ir->nodes[right].opcode) == TA_OP_I64_EXTEND_I32_U &&
         ir->nodes[right].first != 0 && !ta_bc_subtree_writes_local(ir, left) &&
         !ta_bc_subtree_writes_local(ir, right) &&
         (ir->nodes[left].kind == TA_IR_I64_CONST || ir->nodes[left].kind == TA_IR_LOCAL_GET)) {
@@ -692,12 +693,12 @@ static uint32_t ta_bc_branch_compare(const ta_ir *ir, uint32_t cond_node, bool *
 {
     const ta_ir_node *cond = &ir->nodes[cond_node];
     *negated = false;
-    if (cond->kind == TA_IR_UNARY && cond->opcode == TA_OP_I32_EQZ && cond->first != 0) {
+    if (cond->kind == TA_IR_UNARY && ta_ir_runtime_operation(cond->opcode) == TA_OP_I32_EQZ && cond->first != 0) {
         *negated = true;
         cond_node = cond->first;
         cond = &ir->nodes[cond_node];
     }
-    if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(cond->opcode) && cond->first != 0 && ir->nodes[cond->first].next != 0)
+    if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(ta_ir_runtime_operation(cond->opcode)) && cond->first != 0 && ir->nodes[cond->first].next != 0)
         return cond_node;
     *negated = false;
     return 0;
@@ -713,19 +714,19 @@ static uint32_t ta_bc_emit_condition_jump(ta_bc_emitter *emitter, uint32_t cond_
         jump_if_true = jump_if_true != negated;
         uint16_t right = emitter->eval_registers[--emitter->eval_count];
         uint16_t left = emitter->eval_registers[--emitter->eval_count];
-        uint8_t jmp_op = (cond->opcode == TA_OP_I64_EQ || cond->opcode == TA_OP_I64_NE) ? TA_BC_JMP_I64_CMP :
-            ta_bc_is_f64_cmp(cond->opcode) ? TA_BC_JMP_F64_CMP : TA_BC_JMP_I32_CMP;
+        uint8_t jmp_op = (ta_ir_runtime_operation(cond->opcode) == TA_OP_I64_EQ || ta_ir_runtime_operation(cond->opcode) == TA_OP_I64_NE) ? TA_BC_JMP_I64_CMP :
+            ta_bc_is_f64_cmp(ta_ir_runtime_operation(cond->opcode)) ? TA_BC_JMP_F64_CMP : TA_BC_JMP_I32_CMP;
         return ta_bc_emit_op(emitter, (ta_bc_raw_op){
             .opcode = jmp_op,
             .cost = 1u,
             .destination = jump_if_true ? 0u : 1u,
             .first = left,
             .second = right,
-            .third = cond->opcode,
+            .third = ta_ir_runtime_operation(cond->opcode),
         });
     }
     uint16_t value = emitter->eval_registers[--emitter->eval_count];
-    bool invert = cond->kind == TA_IR_UNARY && cond->opcode == TA_OP_I32_EQZ;
+    bool invert = cond->kind == TA_IR_UNARY && ta_ir_runtime_operation(cond->opcode) == TA_OP_I32_EQZ;
     uint8_t jmp_op = (jump_if_true != invert) ? TA_BC_JMP_TRUE : TA_BC_JMP_FALSE;
     return ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = jmp_op, .cost = 1u, .first = value,
@@ -900,21 +901,21 @@ static uint16_t ta_bc_emit_binary_node(ta_bc_emitter *emitter, const ta_ir_node 
     uint16_t right = emitter->eval_registers[--emitter->eval_count];
     uint16_t left = emitter->eval_registers[--emitter->eval_count];
     uint8_t opcode = 0;
-    if (node->opcode == TA_OP_F64_ADD) opcode = TA_BC_F64_ADD;
-    else if (node->opcode == TA_OP_F64_SUB) opcode = TA_BC_F64_SUB;
-    else if (node->opcode == TA_OP_F64_MUL) opcode = TA_BC_F64_MUL;
-    else if (node->opcode == TA_OP_F64_DIV) opcode = TA_BC_F64_DIV;
-    else if (node->opcode == TA_OP_I64_EQ) opcode = TA_BC_I64_EQ;
-    else if (node->opcode == TA_OP_I64_NE) opcode = TA_BC_I64_NE;
-    else if (node->opcode == TA_OP_I64_OR) opcode = TA_BC_I64_OR;
-    else if (ta_bc_is_f64_cmp(node->opcode)) opcode = TA_BC_F64_CMP;
-    else if (ta_bc_is_i32_arith(node->opcode)) opcode = TA_BC_I32_ARITH;
-    else if (ta_bc_is_i32_cmp(node->opcode)) opcode = TA_BC_I32_CMP;
+    if (ta_ir_runtime_operation(node->opcode) == TA_OP_F64_ADD) opcode = TA_BC_F64_ADD;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_F64_SUB) opcode = TA_BC_F64_SUB;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_F64_MUL) opcode = TA_BC_F64_MUL;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_F64_DIV) opcode = TA_BC_F64_DIV;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_I64_EQ) opcode = TA_BC_I64_EQ;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_I64_NE) opcode = TA_BC_I64_NE;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_I64_OR) opcode = TA_BC_I64_OR;
+    else if (ta_bc_is_f64_cmp(ta_ir_runtime_operation(node->opcode))) opcode = TA_BC_F64_CMP;
+    else if (ta_bc_is_i32_arith(ta_ir_runtime_operation(node->opcode))) opcode = TA_BC_I32_ARITH;
+    else if (ta_bc_is_i32_cmp(ta_ir_runtime_operation(node->opcode))) opcode = TA_BC_I32_CMP;
     else opcode = TA_BC_SCALAR;
     uint16_t destination = ta_bc_choose_destination(emitter, hint);
     ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = opcode, .cost = 1u, .destination = destination,
-        .first = left, .second = right, .third = node->opcode, .auxiliary = opcode == TA_BC_SCALAR ? 2u : 0u,
+        .first = left, .second = right, .third = ta_ir_runtime_operation(node->opcode), .auxiliary = opcode == TA_BC_SCALAR ? 2u : 0u,
     });
     return destination;
 }
@@ -926,19 +927,19 @@ static uint16_t ta_bc_emit_unary_node(ta_bc_emitter *emitter, const ta_ir_node *
         return 0;
     }
     uint16_t source = emitter->eval_registers[--emitter->eval_count];
-    if (node->opcode == TA_OP_F64_REINTERPRET_I64 || node->opcode == TA_OP_I64_REINTERPRET_F64)
+    if (ta_ir_runtime_operation(node->opcode) == TA_OP_F64_REINTERPRET_I64 || ta_ir_runtime_operation(node->opcode) == TA_OP_I64_REINTERPRET_F64)
         return source;
     uint8_t opcode = 0;
-    if (node->opcode == TA_OP_I32_EQZ) opcode = TA_BC_I32_EQZ;
-    else if (node->opcode == TA_OP_I64_EXTEND_I32_U) opcode = TA_BC_I64_EXTEND_I32_U;
-    else if (node->opcode == TA_OP_I32_WRAP_I64) opcode = TA_BC_I32_WRAP_I64;
-    else if (node->opcode == TA_OP_F64_CONVERT_I32_S) opcode = TA_BC_F64_CONVERT_I32_S;
-    else if (node->opcode == TA_OP_F64_NEG) opcode = TA_BC_F64_NEG;
+    if (ta_ir_runtime_operation(node->opcode) == TA_OP_I32_EQZ) opcode = TA_BC_I32_EQZ;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_I64_EXTEND_I32_U) opcode = TA_BC_I64_EXTEND_I32_U;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_I32_WRAP_I64) opcode = TA_BC_I32_WRAP_I64;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_F64_CONVERT_I32_S) opcode = TA_BC_F64_CONVERT_I32_S;
+    else if (ta_ir_runtime_operation(node->opcode) == TA_OP_F64_NEG) opcode = TA_BC_F64_NEG;
     else opcode = TA_BC_SCALAR;
     uint16_t destination = ta_bc_choose_destination(emitter, hint);
     ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = opcode, .cost = 1u, .destination = destination, .first = source,
-        .third = opcode == TA_BC_SCALAR ? node->opcode : 0u, .auxiliary = opcode == TA_BC_SCALAR ? 1u : 0u,
+        .third = opcode == TA_BC_SCALAR ? ta_ir_runtime_operation(node->opcode) : 0u, .auxiliary = opcode == TA_BC_SCALAR ? 1u : 0u,
     });
     return destination;
 }
@@ -1101,7 +1102,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     uint16_t destination = ta_bc_choose_destination(emitter, frame->hint);
                     uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
                         .opcode = TA_BC_SCALAR, .cost = 1u, .destination = destination,
-                        .first = address, .third = node->opcode, .auxiliary = 1u,
+                        .first = address, .third = ta_ir_runtime_operation(node->opcode), .auxiliary = 1u,
                     });
                     ta_bc_record_site(emitter, op_index, node->site);
                     last_result = destination;
@@ -1120,7 +1121,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     emitter->eval_registers[emitter->eval_count++] = last_result;
                     /* A reinterpret answers its operand's register, so the temporary holding it stays taken. */
-                    if (node->opcode != TA_OP_F64_REINTERPRET_I64 && node->opcode != TA_OP_I64_REINTERPRET_F64)
+                    if (ta_ir_runtime_operation(node->opcode) != TA_OP_F64_REINTERPRET_I64 && ta_ir_runtime_operation(node->opcode) != TA_OP_I64_REINTERPRET_F64)
                         emitter->temp_top = frame->saved_temp;
                     last_result = ta_bc_emit_unary_node(emitter, node, frame->hint);
                     --depth;
@@ -1325,7 +1326,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                             .node = cond->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                         });
-                    } else if (cond->kind == TA_IR_UNARY && cond->opcode == TA_OP_I32_EQZ && cond->first != 0) {
+                    } else if (cond->kind == TA_IR_UNARY && ta_ir_runtime_operation(cond->opcode) == TA_OP_I32_EQZ && cond->first != 0) {
                         frame->flags = 2u; /* fused eqz */
                         frame->phase = 1u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
@@ -1472,7 +1473,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                             .node = cond->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                         });
-                    } else if (cond->kind == TA_IR_UNARY && cond->opcode == TA_OP_I32_EQZ && cond->first != 0) {
+                    } else if (cond->kind == TA_IR_UNARY && ta_ir_runtime_operation(cond->opcode) == TA_OP_I32_EQZ && cond->first != 0) {
                         frame->phase = 1u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                             .node = cond->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
@@ -2145,7 +2146,7 @@ bool ta_bc_series_close(ta_body *body)
 
 /* Emits Backend A register bytecode directly from an optimized, representation-checked ta_ir tree.
  * Returns true if fn->bc_code was populated, or the tree was appended to the body's series; false
- * if the function declined cleanly (a series then writes nothing). The walk's working memory comes
+ * if emission failed (a series then writes nothing). The walk's working memory comes
  * from the top of the scratch arena and goes back there. */
 bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
 {
@@ -2298,7 +2299,8 @@ static uint32_t ta_bc_payload_dropped(ta_bytes payload)
     return value;
 }
 
-/* Patches Backend A call aux fields once program->intrinsic_count and program->dispatch settle. */
+/* Patches register call aux fields once program->intrinsic_count and program->dispatch settle.
+ * An unresolved target or one outside the operand's range fails linking. */
 bool ta_bc_link(ta_program *program)
 {
     for (const ta_bc_call_site *call = program->bc_calls; call != NULL; call = call->previous) {
@@ -2308,15 +2310,13 @@ bool ta_bc_link(ta_program *program)
         uint32_t target = call->function;
         if (target == TA_CALL_DISPATCH) {
             if (!program->table_count && !program->regex_objects) {
-                /* No guest call targets: the call goes to the native frame import, as the WASM body's;
+                /* No guest call targets: the call goes to the native frame import;
                  * a plain call of it is an intrinsic call. */
                 target = program->intrinsic_slots[TA_INTRINSIC_CALL_NATIVE_FRAME] - 1u;
                 uint8_t *opcode = (uint8_t *)owner->bc_code.data + call->op_offset - 6u;
                 if (*opcode == TA_BC_CALL_GUEST) *opcode = TA_BC_CALL_INTRINSIC;
             } else if (!program->dispatch) {
-                if (owner->bc_only) return false; /* Nothing else runs it. */
-                owner->bc_code = (ta_bytes){0};
-                continue;
+                return false;
             } else {
                 target = program->dispatch + program->intrinsic_count;
             }
@@ -2326,15 +2326,9 @@ bool ta_bc_link(ta_program *program)
                                                          ta_bc_payload_dropped(program->functions[target].bc_code) == 0)) {
             target += program->intrinsic_count;
         } else {
-            if (owner->bc_only) return false; /* Nothing else runs it. */
-            owner->bc_code = (ta_bytes){0};
-            continue;
+            return false;
         }
-        if (target > UINT16_MAX) {
-            if (owner->bc_only) return false; /* Nothing else runs it. */
-            owner->bc_code = (ta_bytes){0};
-            continue;
-        }
+        if (target > UINT16_MAX) return false;
         uint8_t *slot = (uint8_t *)owner->bc_code.data + call->op_offset;
         slot[0] = (uint8_t)(target & 0xffu);
         slot[1] = (uint8_t)(target >> 8);

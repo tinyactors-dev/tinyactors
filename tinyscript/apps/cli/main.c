@@ -7,6 +7,7 @@
 #include "agents.h"
 #include "runtimes.h"
 #include "shell.h"
+#include "wasmtime.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -1525,12 +1526,26 @@ static int timer_frame(const ta_wire_frame *frame, ta_bytes arguments, uint64_t 
     return 1;
 }
 
+/* A native session consumes replies immediately; a WebAssembly service copies them into the
+ * runtime's bounded reply area. The services themselves are shared by both executors. */
+typedef struct { ta_tinyscript_session *invocation; ta_buffer *output; } service_target;
+
+static int service_reply(const service_target *target, ta_bytes reply)
+{
+    if (target->invocation) return ta_tinyscript_reply(target->invocation, reply) == TA_TINYSCRIPT_OK;
+    if (reply.length > target->output->capacity) return 0;
+    memcpy(target->output->data, reply.data, reply.length);
+    target->output->length = reply.length;
+    return 1;
+}
+
 /* The host protocol: a console.write notification is written out; a clock.now or random.next
  * request is answered with [2, id, value], an intl.localeData request with the locale's data, an
  * intl.timeZone request with the zone's rules, another request, with --host-replies, from its file, and
  * a console.write request (a tinyscript:host request() of it) with [2, id, null]. */
-static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
+static int service_packet(const service_target *target, ta_bytes message)
 {
+    ta_tinyscript_session *invocation = target->invocation;
     ta_wire_frame frame;
     uint64_t count;
     if (!ta_wire_read_frame(message, &frame)) return 0;
@@ -1541,6 +1556,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
     /* gc.collect: test262's $262.gc (host-262.js) collects while the request is parked, and is
      * answered null. The collection drops the message, which only the frame's id is still needed from. */
     if (frame.kind == TA_WIRE_REQUEST && count == 0 && ta_equal(frame.method, text("gc.collect"))) {
+        if (!invocation) return 0; /* Collection needs the runtime's own engine hook. */
         uint64_t id = frame.id;
         ta_tinyscript_collection collection;
         ta_tinyscript_status collected = ta_tinyscript_collect(invocation, &collection);
@@ -1550,12 +1566,12 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
         ta_wire_value_write(&writer, &(ta_wire_value){.kind = TA_WIRE_NULL}, NULL);
         return collected == TA_TINYSCRIPT_OK && !writer.failed &&
-            ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
+            service_reply(target, (ta_bytes){output.data, output.length});
     }
     /* Atomics' waits and notifies, and test262's agents (apps/cli/agents.c). */
     if ((frame.method.length > 8 && ta_equal((ta_bytes){frame.method.data, 8}, text("atomics."))) ||
         (frame.method.length > 6 && ta_equal((ta_bytes){frame.method.data, 6}, text("agent."))))
-        return agents_frame(invocation, &frame);
+        return invocation && agents_frame(invocation, &frame);
     /* console.write: the built-in's notification, or a tinyscript:host request of it, answered null. */
     if (ta_equal(frame.method, text("console.write"))) {
         ta_wire_value argument;
@@ -1575,7 +1591,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         ta_writer writer = {&reply, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
         int good = reply.data && !writer.failed && (zone ? time_zone_data(tag, &reply) : calendar ? calendar_data(tag, &reply) : locale_data(tag, &reply)) &&
-            ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
+            service_reply(target, (ta_bytes){reply.data, reply.length});
         free(reply.data);
         return good;
     }
@@ -1585,7 +1601,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         ta_writer writer = {&reply, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
         int good = reply.data && !writer.failed && host_reply_data(&(host_reply_request){frame.method, arguments, count}, &reply) &&
-            ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
+            service_reply(target, (ta_bytes){reply.data, reply.length});
         free(reply.data);
         return good;
     }
@@ -1598,7 +1614,44 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
     ta_writer writer = {&output, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
     ta_wire_value_write(&writer, &value, NULL);
-    return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
+    return !writer.failed && service_reply(target, (ta_bytes){output.data, output.length});
+}
+
+static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
+{
+    return service_packet(&(service_target){.invocation = invocation}, message);
+}
+
+static int wasm_service(void *context, ta_tinyscript_bytes frame, ta_tinyscript_buffer *reply)
+{
+    (void)context;
+    reply->length = 0;
+    return service_packet(&(service_target){.output = reply}, frame);
+}
+
+static int wasm_result(void *context, ta_tinyscript_bytes value)
+{
+    return print_cbor_result(context, value);
+}
+
+/* WASM's timer queue uses the same deadlines and frames as native execution, but replies are
+ * delivered between export calls rather than by entering WASM from a service callback. */
+static int wasm_next(void *context, ta_tinyscript_buffer *reply)
+{
+    (void)context;
+    size_t next = timer_next();
+    if (next == timers.count) return 0;
+    double wait = timers.items[next].deadline - agents_now();
+    if (wait > 0) {
+        struct timespec pause = {(time_t)(wait / 1000), (long)((wait - (double)(time_t)(wait / 1000) * 1000) * 1e6)};
+        while (nanosleep(&pause, &pause) != 0 && errno == EINTR) {}
+    }
+    uint64_t id = timers.items[next].id;
+    timer_remove(next);
+    ta_writer writer = {reply, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
+    ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_UNDEFINED}, 1});
+    return writer.failed ? -1 : 1;
 }
 
 /* Writes UTF-16LE units to stderr as UTF-8. */
@@ -1846,6 +1899,8 @@ static int execute(const command *options, const ta_tinyscript_program *module)
  * other image. */
 static uint8_t *runtime_image(ta_tinyscript_bytes *image, bool listing)
 {
+    static const uint8_t wasm_magic[] = {0, 'a', 's', 'm'};
+    if (image->length < 8 || memcmp(image->data, wasm_magic, sizeof wasm_magic) != 0) return NULL;
     size_t size = image->length + 4096;
     uint8_t *converted = malloc(size), *scratch = malloc(size);
     ta_tinyscript_buffer output = {converted, size, 0};
@@ -1898,8 +1953,87 @@ static ta_tinyscript_bytes custom_section(ta_tinyscript_bytes binary, section_qu
     return (ta_tinyscript_bytes){0};
 }
 
+/* Execute the original WASM bytes. A merged image is instantiated as a whole, not stripped back
+ * to a program for the native interpreter; its embedded module is only runtime metadata. */
+static int execute_wasm(const command *options, ta_tinyscript_bytes image)
+{
+    ta_tinyscript_bytes module = custom_section(image, (section_query){"tinyscript.module", false});
+    bool merged = module.data != NULL && custom_section(image, (section_query){"tinyscript.abi", false}).data == NULL;
+    if (!merged) module = image;
+    if (custom_section(module, (section_query){"tinyscript.abi", false}).data == NULL)
+        return message("this WebAssembly module is not a tinyscript image: run it with Node.js, Wasmtime or another WebAssembly host");
+    if (custom_section(module, (section_query){"tinyscript.engine", false}).data == NULL)
+        return message("obsolete tinyscript WebAssembly image: missing engine metadata; rebuild it from source");
+    ta_tinyscript_bytes runtime = image, read = {0};
+    if (!merged) {
+        const char *chosen = options->flags.runtime ? options->flags.runtime : "full";
+        if (strcmp(chosen, "full") == 0) runtime = runtime_full;
+        else if (strcmp(chosen, "core") == 0) runtime = runtime_core;
+        else {
+            runtime = read = read_file(chosen);
+            if (!read.data) {
+                fprintf(stderr, "tinyscript: cannot read the runtime %s: %s\n", chosen, strerror(errno));
+                return 1;
+            }
+        }
+        if (!runtime.length) return message("the WebAssembly runtime is not embedded in this build; --runtime PATH names one");
+    }
+    size_t capacity = 9;
+    for (uint32_t index = 0; index < options->program_argument_count; ++index) {
+        size_t length = strlen(options->program_arguments[index]);
+        if (capacity > SIZE_MAX - 9 || length > SIZE_MAX - capacity - 9) {
+            free((void *)read.data);
+            return message("program arguments are too large");
+        }
+        capacity += length + 9;
+    }
+    host_global global = {0};
+    if (options->flags.global && !host_global_parts(options->flags.global, &global)) { free((void *)read.data); return 1; }
+    ta_tinyscript_buffer arguments = {malloc(capacity), capacity, 0};
+    ta_tinyscript_buffer global_name = {malloc(global.name.length + 9), global.name.length + 9, 0};
+    char *global_export = options->flags.global ? malloc(global.export_name.length + 1) : NULL;
+    if (!arguments.data || !global_name.data || (options->flags.global && !global_export)) {
+        free(arguments.data); free(global_name.data); free(global_export); free((void *)read.data);
+        return message("could not allocate WebAssembly invocation arguments");
+    }
+    ta_tinyscript_cbor_writer writer;
+    ta_tinyscript_cbor_writer_init(&writer, &arguments);
+    ta_tinyscript_cbor_write_array(&writer, options->program_argument_count);
+    for (uint32_t index = 0; index < options->program_argument_count; ++index)
+        ta_tinyscript_cbor_write_text(&writer, text(options->program_arguments[index]));
+    ta_tinyscript_status setup = ta_tinyscript_cbor_writer_end(&writer);
+    if (options->flags.global) {
+        memcpy(global_export, global.export_name.data, global.export_name.length);
+        global_export[global.export_name.length] = '\0';
+        ta_tinyscript_cbor_writer_init(&writer, &global_name);
+        ta_tinyscript_cbor_write_text(&writer, global.name);
+        if (ta_tinyscript_cbor_writer_end(&writer) != TA_TINYSCRIPT_OK) setup = TA_TINYSCRIPT_LIMIT;
+    }
+    if (setup != TA_TINYSCRIPT_OK) {
+        free(arguments.data); free(global_name.data); free(global_export); free((void *)read.data);
+        return message("could not encode WebAssembly invocation arguments");
+    }
+    int code = ta_cli_wasmtime_run(&(ta_cli_wasmtime_request){.runtime = runtime, .module = module,
+        .arguments = {arguments.data, arguments.length}, .global_name = {global_name.data, global_name.length},
+        .global_export = global_export,
+        .merged = merged, .max_memory = options->flags.max_memory ? options->flags.max_memory : machine_memory(),
+        .fuel = UINT64_C(1000000000), .context = (void *)options,
+        .service = wasm_service, .next = wasm_next, .result = wasm_result});
+    free(arguments.data);
+    free(global_name.data);
+    free(global_export);
+    free((void *)read.data);
+    /* A trap may have left timers pending. They belong to this run, not the next invocation. */
+    free(timers.items);
+    timers.items = NULL;
+    timers.count = timers.capacity = 0;
+    return code;
+}
+
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
+    if (!disassemble && image.length >= 8 && memcmp(image.data, "\0asm", 4) == 0)
+        return execute_wasm(options, image);
     uint8_t *converted = runtime_image(&image, disassemble);
     ta_tinyscript_program *program = NULL;
     ta_tinyscript_diagnostic diagnostic = {0};
@@ -1907,8 +2041,13 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
         .image = image, .allocator = {NULL, cli_allocate, cli_release}}, &program, &diagnostic);
     if (status != TA_TINYSCRIPT_OK) {
         if (status == TA_TINYSCRIPT_LIMIT) fputs("tinyscript: out of memory preparing the image\n", stderr);
+        if (diagnostic.message && strcmp(diagnostic.message, "invalid or unsupported program image") == 0 &&
+            !(image.length >= 4 && memcmp(image.data, "TSB\0", 4) == 0))
+            diagnostic.message = "invalid or unsupported WebAssembly image";
         if (diagnostic.message != NULL)
             fprintf(stderr, "tinyscript: image byte %u: %s\n", diagnostic.offset, diagnostic.message);
+        else if (status != TA_TINYSCRIPT_LIMIT)
+            fputs("tinyscript: invalid or unsupported WebAssembly image\n", stderr);
         /* WebAssembly without any of tinyscript's sections is some other compiler's module. */
         if (image.length >= 8 && memcmp(image.data, "\0asm", 4) == 0 &&
             custom_section(image, (section_query){"tinyscript.", true}).data == NULL)
@@ -2280,16 +2419,16 @@ static int read_stream(FILE *stream, ta_tinyscript_bytes *bytes)
     return 1;
 }
 
-/* An image file as the engine prepares it. A standalone module (build --target wasm: the
- * program linked with the runtime) carries the program's own module in its tinyscript.module
- * section, which runs here as it would beside the runtime. */
-static ta_tinyscript_bytes read_image(const char *path)
+/* Inspection uses a merged image's embedded program for its listing. Running keeps the complete
+ * bytes so Wasmtime executes the merged module itself. */
+static ta_tinyscript_bytes read_image(const char *path, bool running)
 {
     ta_tinyscript_bytes image = read_file(path);
     if (image.data == NULL) {
         fprintf(stderr, "tinyscript: cannot read %s: %s\n", path, strerror(errno));
         return image;
     }
+    if (running) return image;
     ta_tinyscript_bytes embedded = custom_section(image, (section_query){"tinyscript.module", false});
     if (embedded.data == NULL || custom_section(image, (section_query){"tinyscript.abi", false}).data != NULL) return image;
     uint8_t *copy = malloc(embedded.length + 1);
@@ -2312,7 +2451,7 @@ static ta_tinyscript_bytes program_image(const command *options)
         const char *entry = NULL;
         return compile(options, &entry);
     }
-    return read_image(options->path);
+    return read_image(options->path, options->spec->action == CLI_ACTION_RUN);
 }
 
 /* The command the main program runs: an agent's run copies it (agents_run). */

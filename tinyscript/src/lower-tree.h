@@ -19,6 +19,8 @@
 #ifndef TA_TINYSCRIPT_LOWER_TREE_H
 #define TA_TINYSCRIPT_LOWER_TREE_H
 
+/* Source operator tables and dynamic intrinsics retain their runtime selectors at this boundary. */
+#define TA_IR_LEGACY_OPERATORS
 #include "ir.h"
 #include "resolve.h"
 
@@ -786,8 +788,8 @@ bool ta_tree_script(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 /* An import()'s generated body (ta_function.evaluator): a module's evaluator, or the refusal. */
 bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body);
 /* Code a generated body writes, built as a tree of its own: the start around its modules' top levels,
- * an import()'s evaluator (compiler.c). Begin takes the tree's nodes from the scratch arena; write writes
- * the tree as WebAssembly into the body, and appends it to the body's register code. */
+ * an import()'s evaluator (compiler.c). Begin takes the tree's nodes from the scratch arena; write
+ * prepares and verifies it through the common pipeline, then emits only the selected backend. */
 typedef struct {
     ta_body *body;
     ta_ir ir;

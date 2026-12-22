@@ -18,10 +18,10 @@ module that shares the runtime's instance:
 | exception tag | imported: `tinyscript.exception`, the runtime's |
 | literals | custom section `tinyscript.data`: version 1, flags (bit 0: the image exports its memory), the bytes |
 | variable-width imports | `tinyscript.<name>/<parameter count>` (frame calls, whose lanes follow the call arity, and shape literals, whose lanes follow the field count) |
-| `tinyscript.bc` | written: the runtime runs suspending functions from it, and `tinyscript run` every function |
-| suspending functions | a body that calls the runtime's `run_interpreted/N` (below), a table slot per width, the table exported as `tinyscript.table`, and custom section `tinyscript.interpreted` |
+| engine metadata | `tinyscript.engine`: version 1, dispatch bypass and native-entry flags, and the native hooks that must run; no register-bytecode section or sidecar |
+| suspending functions | compiled resume states, export `tinyscript.resume`, and custom section `tinyscript.continuations`: version 1, the runtime helper's table slot, the count and indices of suspending functions; the table is exported as `tinyscript.table` |
 | mutable globals | slots of the realm's globals in the runtime's memory (Globals, below); the WebAssembly globals stay, unused, so indices match the runtime's image |
-| shadow stack | two `i32` globals after the bindings' and flags': the shadow pointer (a slot of the realm's globals like the others) and the realm's globals' address, which `tinyscript.globals` sets; each function with a call that may collect keeps its frame of roots at the pointer (Collection, below); custom section `tinyscript.shadow`: version 2, the pointer's global index, the count and indices of the functions the pass rewrote |
+| shadow stack | three `i32` globals after the bindings' and flags': the shadow pointer (a slot of the realm's globals like the others), the realm's globals' address, which `tinyscript.globals` sets, and the current resume-frame address; each function with a call that may collect keeps its frame of roots at the pointer (Collection, below); custom section `tinyscript.shadow`: version 2, the pointer's global index, the count and indices of the functions the pass rewrote |
 
 Every function, type, table and global index is the same in the module
 and in the image the runtime prepares from it, so a function index names
@@ -29,13 +29,13 @@ the same function to the engine and to the runtime. A program whose
 regular expression compiles to a load table (it reads fixed addresses of
 its own memory) is refused with `TA_TINYSCRIPT_UNSUPPORTED`.
 
-`ta_tinyscript_runtime_image` turns such a module back into the image
-the runtime prepares: its own memory, data segment and tag in place of
-the imports, plain import names, no `tinyscript.table` export, and an
-`unreachable` body for each suspending function and each function the
-shadow pass rewrote, whose register code runs in its place. `tinyscript run` does this for any
-`--target wasm` module, so the native engine runs it as a check of
-the conversion.
+The runtime prepares this module directly. It reads the declarations,
+imports, table references, globals, literals and metadata, but does not
+decode its function bodies into interpreter instructions. The
+WebAssembly engine validates and runs those bodies. The loader checks
+the explicit dispatch policy rather than recognizing instruction
+patterns. A WebAssembly program containing register-bytecode sections
+is refused; preparing it never converts it into a native image.
 
 ## The runtime (`tinyscript-runtime.wasm`)
 
@@ -48,10 +48,10 @@ the glue in `tools/wasm-runtime/`. It exports:
 - one function per intrinsic, under the name the module imports and with
   its WebAssembly type (`wasm-runtime-exports.inc`, written by
   `tools/wasm-runtime/generate.c` from the intrinsic table; `name/N` for
-  each width of a variable-width one), and `run_interpreted/N` for N
-  from 0 to the widest frame;
+  each width of a variable-width one), and `continuation`, the compiled
+  suspension helper;
 - the host calls `ta_wasm_host_*`: `allocate` (room for the module's
-  bytes), `open` (converts, prepares and opens a realm on an executor
+  bytes), `open` (prepares the original module's metadata and opens a realm on an executor
   whose allocator grows the instance's memory), `globals_slot`,
   `call_slot` and `bind` (the module's `tinyscript.globals` and
   `tinyscript.call`, below),
@@ -60,6 +60,11 @@ the glue in `tools/wasm-runtime/`. It exports:
   (an export's typed result as a value), `result` (a value as CBOR, as
   `ta_tinyscript_read_result_cbor` gives it), `describe` (a thrown value
   as text), `status` and `reason` (why the last trap stopped a run).
+
+These guest runtimes contain only compiled TypeScript built-ins. They do
+not export the suites' `ta_wasm_run_*` interpreter interface. The suites'
+interpreted comparison uses a separate `tinyscript-interpreter.wasm` with
+bytecode built-ins (see `tools/suites/README.md`).
 
 Source compiled at run time may be TypeScript. The generated
 TypeScript parser is one function too large for the WebAssembly backend
@@ -76,9 +81,10 @@ or `build --target wasm --runtime full|core|PATH` takes either one,
 and the tests run on both. A released `tinyscript`, and one
 `mise run wasm-host:build` built, has both built in: `--runtime full`
 (the default) and `--runtime core` need no file beside it. Each release
-also ships `tinyscript-no-wasm` (`install.sh --no-wasm`), the same tool
-without them, a 3.8 MB download instead of 6.4 MB on x86-64 Linux; there
-`build --target wasm` needs `--runtime PATH` or `--no-link`.
+also ships `tinyscript-no-wasm` (`install.sh --no-wasm`). It omits the
+two runtime images and still embeds Wasmtime, so it can run a merged
+module. To build one, supply `--runtime PATH`. Use `--no-link` to emit
+the program alone.
 
 - `build/tinyscript-runtime.wasm`, the full runtime, compiles at run
   time: `eval`, `new Function`, `evaluateScript` and
@@ -88,9 +94,7 @@ without them, a 3.8 MB download instead of 6.4 MB on x86-64 Linux; there
   at run time. `tools/wasm-runtime/no-compiler.c` takes the place of
   `src/compiler.c`, so those four end with `UNSUPPORTED` ("compiling at
   run time"), and the compiler and parsers they would reach are not in
-  the file. It is about half the size: 1.87 MB against 3.60 MB on
-  2026-12-06. A merged `bench/callbacks.js` is 1.78 MB (576 KB gzipped)
-  against 3.46 MB (1.05 MB). It runs every program the full runtime
+  the file. It runs every program the full runtime
   runs that compiles nothing at run time. Use it for ahead-of-time
   programs where size matters.
 
@@ -112,22 +116,77 @@ exist each end as an error the program catches. The hosts answer
 On the full runtime it prints what `tinyscript run` prints. On the core
 runtime it must end with the refusal above.
 
-With `--all`, the full runtime fails only `call-depth.js`. The core runtime fails that test and the tests that
-compile at run time, each with the refusal above. Neither runtime is
+`--all` also reports the broader corpus separately from the required
+ladder and dynamic programs. The Node.js test host lacks shared memory
+and some timer and asynchronous services. Engine stack limits also affect
+`call-depth.js`. The core runtime additionally refuses programs that
+compile at run time. Neither runtime is
 chosen for a program automatically: a computed name can reach `eval`, so
 the program's code cannot prove that it never compiles at run time.
 
-It imports one function, `tinyscript_host.service`, which answers a host
+It imports `tinyscript_host.service`, which answers a host
 request or notification (`console.write`, `clock.now`, `random.next`, a
 `tinyscript:host` request) synchronously with the reply frame.
+Two further synchronous callbacks, `tinyscript_host.link` and
+`tinyscript_host.execute`, link and enter code compiled at run time.
+
+### Code compiled at run time
+
+The full runtime compiles dynamic source to WebAssembly, not bytecode.
+It prepares the original generated bytes through the same metadata loader
+as the primary program and retains one copy, with no converted runtime image.
+`link(address) -> i32` receives four little-endian `u32` fields in the
+runtime's memory: the module bytes' address, their length, an opaque
+instance identity, and the instance's mutable globals' address. The
+host instantiates those bytes against the current runtime's exports,
+calls `tinyscript.globals` with that address, and binds `continuation`
+as for the original module. It publishes the instance only after those
+steps succeed, returning 1; a failure returns 0 and publishes nothing.
+A zero byte length releases the instance identity. The host keeps that
+identity callable until release, including while closures or suspended
+calls still reach it. The byte view lasts only for the callback.
+
+The CLI's Wasmtime host uses one store for the run, so linked modules
+share the runtime's memory, table and exception tag. Wasmtime retains
+instances until the store is deleted; releasing an identity removes its
+host link but does not reclaim the instance or restore store capacity.
+The host explicitly preserves Wasmtime 51's default ceiling of 10,000
+instances created cumulatively in that store. The runtime, trusted
+built-ins and, for split modules, the primary program count toward it,
+as do dynamic instances, including any that instantiate successfully but
+fail the subsequent binding steps. Exhaustion refuses the link and
+prints Wasmtime's resource-limit diagnostic. Ending the run deletes the
+store; a new run starts with fresh capacity. The CLI's `--max-memory`
+limits linear-memory growth, not process RSS: retained instances, engine
+code and other host allocations are outside that limit.
+
+`execute(address) -> i32` receives four `u32` fields: the instance
+identity, a table slot, a window address in the runtime's memory, and
+the result's WebAssembly lane. An ordinary call enters that instance's
+`tinyscript.call(slot, window)`. Slot `0xffffffff` enters its `main`
+instead, writing the result over the window: an `i64` as its raw bits,
+an `i32` or `f64` as a binary64 number. Slot `0xfffffffe` resumes a
+suspension through `tinyscript.resume(function, window)`; the fourth
+field is then the function index, not a lane. The callback returns 0
+for a return and 1 for a throw. A throw's bits are written over the
+window, using the current runtime's exception tag; the resume entry
+uses its saved continuation record instead. All window views last only
+for the callback. There is no interpreter fallback for these entries.
+
+The Node.js and Wasmtime hosts implement both callbacks. Their dynamic
+tests require the callbacks to run and reject a dynamic module carrying
+`tinyscript.bc`. The core runtime still refuses dynamic compilation
+before either callback is reached.
 
 A host (`tests/wasm-host/host.mjs` for Node.js) instantiates the
-runtime, copies the module's bytes into it, calls `ta_wasm_host_open`,
-instantiates the module with `{tinyscript: runtime.exports}`, sets the
-the table entries `globals_slot` and `call_slot` to the module's
-`tinyscript.globals` and `tinyscript.call`, puts each
-`run_interpreted/N` in the slot of the module's `tinyscript.table` that
-`tinyscript.interpreted` names for width N, calls `ta_wasm_host_bind`,
+runtime and binds its compiled built-ins. It copies the program's bytes
+into the runtime, calls `ta_wasm_host_open`, instantiates the program
+against the runtime's exports and sets the table entries
+`globals_slot` and `call_slot` to the module's
+`tinyscript.globals` and `tinyscript.call`, binds `tinyscript.resume`
+to the runtime's resume table entry, and puts `continuation` in the
+slot of the module's `tinyscript.table` that `tinyscript.continuations`
+names. It calls `ta_wasm_host_bind`,
 then calls `tinyscript.start` (the module's top level) and its exports,
 each between `ta_wasm_host_enter` and `ta_wasm_host_drain`.
 
@@ -155,15 +214,14 @@ itself from the two modules' bytes, with no linker:
   program's code;
 - the program's own table becomes the module's second table, and its
   element segments name it;
-- the runtime functions that nothing reaches are left out: the roots are
-  the runtime's imports, the exports a host calls (`ta_wasm_host_*`,
-  `run_interpreted/N`), every function in its table (C function
-  pointers, which any indirect call may reach), and the intrinsics the
-  program calls; the intrinsics' exports go;
+- the runtime's exports stay available, including intrinsics the original
+  program does not call: a dynamically compiled module can import them;
+  those exports, the imports and every function in its table are roots
+  when removing unreachable runtime functions;
 - the program's bytes stay in custom section `tinyscript.module`, which
   the host hands to `ta_wasm_host_open`.
 
-The merged module imports only `tinyscript_host.service`. A host
+The merged module imports `tinyscript_host.service`, `link` and `execute`. A host
 instantiates it once and treats its exports as both the runtime's and
 the program's (`Runtime.openMerged` in `host.mjs`, `open_merged` in
 `wasmtime-run.py`); `mise run wasm-host:test --merged` runs the
@@ -184,25 +242,28 @@ callbacks.js is 2,951,975 bytes (893,065 gzipped), its program alone
 
 ## Suspension
 
-A generator or an async function, and the body a module whose top
-level awaits runs its steps in, suspends by saving its frame into a
-heap record and resumes by putting it back on the run loop's stack
-(`ta_generator_save`), which the engine's frames cannot do. On an
-external host such a function runs on the runtime's run loop instead.
-Its body in the module converts its arguments to value bits (an `f64`
-lane's bits, an `i32` lane as a number's bits) and calls
-`run_interpreted/N(function, arguments)` through its width's table slot.
-The runtime starts the function from its register code (`tinyscript.bc`,
-which `--target wasm` writes for this) above the host frame and runs
-until it returns there, as for a guest frame an intrinsic starts; the
-result comes back as bits and the body converts it to its lane. A
-`next()` or a promise job then resumes the saved frame on the same run
-loop. A function without register code traps with `UNSUPPORTED`.
+A generator, async function or module initializer with top-level await
+runs on the WebAssembly engine. The emitter turns its body into a
+dispatcher over explicit states. A shadow-memory frame holds the state,
+locals and operand stack, including operands evaluated before an
+`await` or `yield`. Every suspension calls the runtime's `continuation`
+helper through the module's table and returns from the engine stack.
 
-The call goes through the module's table rather than an import because
-an import would move every function index, which the runtime image must
-keep. An exported generator (the embedder's, whose `yield` parks the run
-for the host) keeps its body and does not run.
+The runtime uses the generator protocol's saved heap record and tracing
+for this frame (`ta_generator_save`), not register bytecode. A `next()`,
+`throw()`, `return()` or promise job restores it and calls the module's
+`tinyscript.resume(function, frame)` entry. That entry selects the
+compiled function, whose prologue restores its locals and dispatches
+to the saved successor with the supplied completion. Original catch and
+finally edges remain compiled states, so a pending return can pass
+through a finally that yields. The runtime handles the next suspension
+only after the engine call returns. Running values are roots in the
+shadow stack; suspended values are roots in the saved generator frame.
+
+The helper goes through the module's table rather than an import so it
+does not move existing function indices. An exported generator (the
+embedder's, whose `yield` parks the run for the host) is distinct from a
+JavaScript generator and still cannot suspend on this host.
 
 The jobs a call queued run when the host calls `ta_wasm_host_drain`
 after it, with the jobs driver as the run loop's only frame, as they run
@@ -226,13 +287,14 @@ engine.
   callback's call left it (below).
 - **A module namespace** reads its bindings from the realm's globals,
   which are the module's (Globals, below).
-- **A guest frame the intrinsic starts** (a getter, a coercion, a host
-  request's continuation; a callback a native calls runs on the engine,
-  below) runs on the runtime's own run loop until it returns to
-  the host frame: the runtime interprets the module's code from its
-  prepared image, which the engine's module and the runtime share
-  function for function. Both read and write one set of module bindings
-  (Globals, below).
+- **A guest frame the intrinsic starts** (a getter, a coercion, a
+  constructor or a Proxy trap) re-enters compiled code through
+  `tinyscript.resume`. The entry selector's high bit requests an ordinary
+  call rather than a saved continuation. It loads the declared arguments
+  from the runtime frame and returns the value, or the caught exception,
+  to that frame. The runtime's shared completion handling applies the
+  constructor or trap's return rules. There is no interpreter copy of
+  the guest function.
 - **A host request** stops the run with `EFFECT` or `NOTIFY`; the runtime
   calls `tinyscript_host.service`, gives the reply to the realm, and runs
   on.
@@ -245,13 +307,29 @@ engine.
 
 ## Callbacks: the engine runs them
 
-The runtime carries the reentrant built-ins as the native build does: the
-read-only register bytecode of `builtins/*.ts`, compiled at build time
-(`static const ta_builtins_module`), runs on the runtime's interpreter, and
-its privileged intrinsics are not among the runtime's exports, so a
-module can neither import nor call them.
+Both WebAssembly runtimes carry `builtins/*.ts` compiled to WebAssembly
+at build time, with immutable declaration, frame, table and literal
+metadata. They contain no register bytecode for those functions. The
+native library separately compiles the same sources to register bytecode.
 
-When a native or a built-in in bytecode calls one of the module's
+Before opening a program, the host reads the built-ins' module through
+`ta_wasm_host_builtins_image` and `ta_wasm_host_builtins_length`, instantiates
+it against the runtime's memory and exception tag, and binds its
+`tinyscript.globals` and `tinyscript.resume` to the runtime table slots
+returned by `ta_wasm_host_builtins_globals_slot` and
+`ta_wasm_host_builtins_resume_slot`. It also binds the continuation helper
+in the built-ins' table, just as for a program. The runtime supplies the
+built-ins' globals when it binds the program. Built-in calls and their
+async continuations enter this compiled instance on the engine; nested
+guest calls share the shadow stack, preserving the outer built-in's roots.
+
+Only this trusted instance receives aliases for the runtime exports
+prefixed `tinyscript.private.`. A program cannot import a privileged
+intrinsic: the loader rejects it, its ordinary import name is not
+exported, and the private entry also refuses execution outside the
+built-ins' module.
+
+When a native or a compiled built-in calls one of the module's
 functions (an array callback, `call` and `apply`, a JSON replacer, a
 getter), the executor asks its
 `external_call` hook first, with the generic entry's window laid out on
@@ -279,10 +357,11 @@ the runtime keeps one host frame per entry from the engine:
   and settle above that frame, and a value thrown out of them unwinds
   only to it. The frames beneath stay as they are, and their run goes on
   once the hook returns.
-- **Suspension.** A callback that suspends (a generator or an async
-  function) has no frame on the engine to save. Its body in the module
-  calls `run_interpreted/N`, which starts it on the run loop above the
-  callback's host frame, as for any other caller.
+- **Suspension.** A callback that starts a generator or an async function
+  runs its compiled states on the engine. The continuation helper saves
+  its explicit frame, and the engine returns to the callback's host
+  frame. Each nested resume preserves the outer continuation's depth
+  and shadow pointer.
 
 The loops that call a callback element after element (`forEach`, `map`,
 `filter`, `reduce` and the other dense-array and typed-array visits, a
@@ -361,7 +440,7 @@ any depth, a callback's included: the run loop's frames and values
 beneath are roots too, and a native that called the module reads its
 array again after each call. `ta_wasm_host_stress(n)` collects at every
 `n`th intrinsic call instead, which `tests/wasm-host/test.mjs --stress N`
-uses to test the frames.
+uses to test the frames on both Node.js and Python Wasmtime (`--wasmtime`).
 
 Between two calls of exports the engine holds handles only in the
 module's globals. `ta_wasm_host_enter` collects there once the heap has

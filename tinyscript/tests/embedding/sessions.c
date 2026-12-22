@@ -274,11 +274,10 @@ static int reloaded_patch(regions memory)
     return check(ok, "a reloaded session that patched a built-in reads its own, beside a clean one");
 }
 
-static bool image_imports(ta_buffer image, const char *name)
+static bool program_imports(const ta_tinyscript_program *program, uint32_t intrinsic)
 {
-    ta_bytes needle = ta_text(name);
-    for (size_t i = 0; i + needle.length <= image.length; ++i)
-        if (ta_equal((ta_bytes){image.data + i, needle.length}, needle)) return true;
+    for (uint32_t i = 0; i < program->import_count; ++i)
+        if (program->imports[i] == intrinsic) return true;
     return false;
 }
 
@@ -308,16 +307,17 @@ static int supplied_layouts(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     for (uint32_t hints = 0; hints <= 1; ++hints) {
         request.layout_count = hints * 3;
-        if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK &&
-            image_imports(compiled.image, "shape_read") == (hints != 0) &&
-            image_imports(compiled.image, "shape_write") == (hints != 0),
-            "host layout facts specialize plain JavaScript")) return 0;
+        if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK,
+            "compile plain JavaScript with and without layout facts")) return 0;
         ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
         ta_tinyscript_prepare_result module;
         ta_tinyscript_session *realm;
         ta_tinyscript_step out;
         if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
-            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
+            program_imports(module.module, TA_INTRINSIC_SHAPE_READ) == (hints != 0) &&
+            program_imports(module.module, TA_INTRINSIC_SHAPE_WRITE) == (hints != 0),
+            "host layout facts specialize plain JavaScript")) return 0;
+        if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
             run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
             "supplied layouts preserve prototype, receiver and descriptor behavior")) return 0;
     }

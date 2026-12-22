@@ -1,11 +1,6 @@
-/* The intermediate representation (src/ir.c, build/ir.inc) against the code helpers that remain
- * (code.c, protocol.c, literal.c): each case writes one construct with those helpers into one body
- * and builds the same construct as an IR tree into another, emits it, and compares the bytes, the
- * intrinsics' import order, the direct call sites and the throw-site marks (ta_mark_token, called
- * by hand where the IR marks). Then the representation pass, the printer, a branch to a label it
- * is not inside, and the arena given back. The token compiler that wrote the other constructs by
- * hand is gone, and its cases with it: the IR is now checked by the programs it compiles (the
- * suites, tests/ir-spec.sh and tests/operator-spec.sh). */
+/* The machine assembler, conversions, independent verifier, optimizer and selected-target pipeline.
+ * A local encoding oracle also checks WebAssembly bytes, import order, direct call references and
+ * throw-site marks, without keeping the retired byte-writing compiler helpers in production. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -121,7 +116,33 @@ static uint32_t ta_test_local(ta_ir *ir, uint32_t local, uint8_t type)
     return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local, .type = type});
 }
 
-/* ta_box_value for each representation a value boxes from. */
+/* An independent encoding oracle, not an alternate path through the compiler. */
+static void ta_test_box_value(ta_body *body, uint8_t type)
+{
+    if (type == TA_DYNAMIC) return;
+    if (type == TA_NUMBER) {
+        ta_intrinsic_call(body, TA_INTRINSIC_VALUE_NUMBER);
+        return;
+    }
+    ta_writer *writer = &body->writer;
+    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(type));
+    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_OR);
+}
+
+static void ta_test_open_label(ta_body *body, uint8_t opcode)
+{
+    ta_write_byte(&body->writer, opcode);
+    ta_write_byte(&body->writer, TA_VOID);
+}
+
+static void ta_test_close_label(ta_body *body)
+{
+    ta_write_byte(&body->writer, TA_OP_END);
+}
+
+/* Boxing for each representation a value boxes from. */
 static bool ta_test_box(ta_test_pair *pair)
 {
     static const uint8_t types[] = {TA_NUMBER, TA_BOOLEAN, TA_STRING, TA_NULL, TA_SYMBOL, TA_RECORD, TA_VOID, TA_DYNAMIC};
@@ -131,7 +152,7 @@ static bool ta_test_box(ta_test_pair *pair)
         ta_body *body = &pair->hand.body;
         if (types[i] != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 3);
         if (types[i] == TA_NUMBER) ta_mark_token(body, TA_TEST_SITE - 1); /* a number boxes by a call */
-        ta_box_value(body, types[i]);
+        ta_test_box_value(body, types[i]);
         ta_ir *ir = &pair->ir;
         uint32_t value = types[i] == TA_VOID ? ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID})
                                              : ta_test_local(ir, 3, types[i]);
@@ -149,8 +170,8 @@ static bool ta_test_calls_and_throws(ta_test_pair *pair)
     ta_test_begin(pair);
     ta_index_instruction(&pair->hand.body.writer, TA_OP_LOCAL_GET, 0);
     ta_mark_token(&pair->hand.body, TA_TEST_SITE - 1); /* the truth's mark, at the same byte, is not kept */
-    ta_call_definition(&pair->hand.body, 5);
-    ta_call_intrinsic(&pair->hand.body, TA_INTRINSIC_VALUE_TRUTH);
+    (void)ta_definition_call(&pair->hand.body, 5);
+    ta_intrinsic_call(&pair->hand.body, TA_INTRINSIC_VALUE_TRUTH);
     ta_ir *ir = &pair->ir;
     uint32_t argument = ta_test_local(ir, 0, TA_DYNAMIC);
     uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
@@ -170,9 +191,8 @@ static bool ta_test_calls_and_throws(ta_test_pair *pair)
     return passed;
 }
 
-/* Labels by reference: nested blocks, a loop, an if and a try_table, each branch's depth counted
- * by the emitter where ta_open_label counts body->labels. A label's node is made first and its
- * children attached after, so the branches inside can name it. */
+/* Labels by reference: nested blocks, a loop, an if and a try_table. Only the WebAssembly backend
+ * counts branch depths. A label's node is made first, so the branches inside can name it. */
 static uint32_t ta_test_control_tree(ta_ir *ir)
 {
     uint32_t outer = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
@@ -204,32 +224,32 @@ static bool ta_test_control(ta_test_pair *pair)
     ta_test_begin(pair);
     ta_body *body = &pair->hand.body;
     ta_writer *writer = &body->writer;
-    ta_open_label(body, TA_OP_BLOCK);
-    ta_open_label(body, TA_OP_LOOP);
+    ta_test_open_label(body, TA_OP_BLOCK);
+    ta_test_open_label(body, TA_OP_LOOP);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, 0);
-    ta_index_instruction(writer, TA_OP_BR_IF, body->labels - 1u);
+    ta_index_instruction(writer, TA_OP_BR_IF, 1);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, 1);
-    ta_open_label(body, TA_OP_IF);
+    ta_test_open_label(body, TA_OP_IF);
     ta_index_instruction(writer, TA_OP_BR, 1);
     ta_write_byte(writer, TA_OP_ELSE);
     ta_index_instruction(writer, TA_OP_BR, 0);
-    ta_close_label(body);
-    ta_close_label(body);
-    ta_open_label(body, TA_OP_BLOCK);
+    ta_test_close_label(body);
+    ta_test_close_label(body);
+    ta_test_open_label(body, TA_OP_BLOCK);
     ta_write_byte(writer, TA_OP_BLOCK);
     ta_write_byte(writer, TA_I64);
-    ta_open_label(body, TA_OP_TRY_TABLE);
+    ta_test_open_label(body, TA_OP_TRY_TABLE);
     ta_write_byte(writer, 1);
     ta_write_byte(writer, 0); /* catch */
     ta_write_byte(writer, 0); /* the tag */
     ta_write_byte(writer, 0); /* to the i64 block, counted outside the try_table */
     ta_index_instruction(writer, TA_OP_BR, 2);
-    ta_close_label(body);
+    ta_test_close_label(body);
     ta_index_instruction(writer, TA_OP_BR, 1);
     ta_write_byte(writer, TA_OP_END);
     ta_write_byte(writer, TA_OP_DROP);
-    ta_close_label(body);
-    ta_close_label(body);
+    ta_test_close_label(body);
+    ta_test_close_label(body);
     uint32_t root = ta_test_control_tree(&pair->ir);
     /* The i64 block is a statement of the outer block's body: the pass drops its value. */
     return ta_ir_represent(&pair->ir) && ta_test_same("labels", pair, root);
@@ -264,15 +284,15 @@ static bool ta_test_printer(ta_test_pair *pair)
         "    if : void\n"
         "      local.get 1 : boolean\n"
         "      then : void\n"
-        "        br 1 : never\n"
+        "        br 2 : never\n"
         "      else : void\n"
-        "        br 0 : never\n"
+        "        br 6 : never\n"
         "  block : void\n"
         "    drop : void\n"
         "      block : dynamic\n"
-        "        try_table 0 0 : void\n"
-        "          br 2 : never\n"
-        "        br 1 : never\n"
+        "        try_table 0 12 : void\n"
+        "          br 11 : never\n"
+        "        br 11 : never\n"
         "call property_read : dynamic\n"
         "  local.get 2 : dynamic\n"
         "  binary i64.or : dynamic\n"
@@ -303,7 +323,7 @@ static bool ta_test_representation(ta_test_pair *pair)
     ta_ir *ir = &pair->ir;
     ir->result = TA_DYNAMIC;
     uint32_t sum = ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_DYNAMIC),
+        .opcode = TA_IR_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_DYNAMIC),
         .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})});
     uint32_t statements[] = {
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER, .value = sum}),
@@ -346,7 +366,7 @@ static bool ta_test_depth(ta_test_pair *pair)
     ta_ir *ir = &pair->ir;
     uint32_t value = ta_test_local(ir, 0, TA_BOOLEAN);
     for (uint32_t i = 0; i < TA_TEST_DEPTH; ++i)
-        value = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = value});
+        value = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = value});
     bool emitted = ta_ir_represent(ir) && ta_ir_emit(ir, &pair->tree.body, value);
     ta_ir_end(ir);
     if (!emitted || pair->tree.code.length != 2 + TA_TEST_DEPTH) {
@@ -367,11 +387,11 @@ static bool ta_test_optimize(ta_test_pair *pair)
     ta_test_begin(pair);
     ta_ir *ir = &pair->ir;
     uint32_t sum = ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = TA_OP_F64_ADD,
+        .opcode = TA_IR_OP_F64_ADD,
         .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2.0}),
         .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 3.0}),
     });
-    uint32_t neg = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_NEG, .operand = sum});
+    uint32_t neg = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_NEG, .operand = sum});
     uint32_t root = ta_ir_box_number(ir, (ta_ir_box_number_parameters){.value = neg});
     if (!ta_ir_optimize(ir, &root) || ir->nodes[root].kind != TA_IR_I64_CONST ||
         ir->nodes[root].bits != ((ta_binary64){.number = -5.0}).bits) {
@@ -396,12 +416,12 @@ static bool ta_test_optimize(ta_test_pair *pair)
     ta_test_begin(pair);
     ir = &pair->ir;
     uint32_t cmp = ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = TA_OP_I32_EQ,
+        .opcode = TA_IR_OP_I32_EQ,
         .left = ta_test_local(ir, 0, TA_BOOLEAN),
         .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN}),
     });
-    uint32_t e1 = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = cmp});
-    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = e1});
+    uint32_t e1 = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = cmp});
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = e1});
     if (!ta_ir_optimize(ir, &root) || root != cmp) {
         fprintf(stderr, "ir-test: double eqz cancellation on comparison failed\n");
         passed = false;
@@ -411,8 +431,8 @@ static bool ta_test_optimize(ta_test_pair *pair)
     ta_test_begin(pair);
     ir = &pair->ir;
     uint32_t raw = ta_test_local(ir, 0, TA_BOOLEAN);
-    uint32_t r1 = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = raw});
-    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = r1});
+    uint32_t r1 = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = raw});
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = r1});
     if (!ta_ir_optimize(ir, &root) || root == raw) {
         fprintf(stderr, "ir-test: double eqz wrongly cancelled non-0/1 local\n");
         passed = false;
@@ -452,10 +472,10 @@ static bool ta_test_optimize(ta_test_pair *pair)
     /* i32.eqz(i32.lt_s(a, b)) -> i32.ge_s(a, b); i32.eqz(f64.lt(a, b)) stays (NaN). */
     ta_test_begin(pair);
     ir = &pair->ir;
-    uint32_t less = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_LT_S,
+    uint32_t less = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_LT_S,
         .left = ta_test_local(ir, 0, TA_BOOLEAN), .right = ta_test_local(ir, 1, TA_BOOLEAN)});
-    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = less});
-    if (!ta_ir_optimize(ir, &root) || root != less || ir->nodes[root].opcode != TA_OP_I32_GE_S) {
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = less});
+    if (!ta_ir_optimize(ir, &root) || root != less || ir->nodes[root].opcode != TA_IR_OP_I32_GE_S) {
         fprintf(stderr, "ir-test: eqz of an i32 ordering was not inverted\n");
         passed = false;
     }
@@ -463,10 +483,10 @@ static bool ta_test_optimize(ta_test_pair *pair)
 
     ta_test_begin(pair);
     ir = &pair->ir;
-    uint32_t below = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_LT,
+    uint32_t below = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_LT,
         .left = ta_test_local(ir, 0, TA_NUMBER), .right = ta_test_local(ir, 1, TA_NUMBER)});
-    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = below});
-    if (!ta_ir_optimize(ir, &root) || root == below || ir->nodes[below].opcode != TA_OP_F64_LT) {
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .operand = below});
+    if (!ta_ir_optimize(ir, &root) || root == below || ir->nodes[below].opcode != TA_IR_OP_F64_LT) {
         fprintf(stderr, "ir-test: eqz of an f64 ordering was wrongly inverted\n");
         passed = false;
     }
@@ -476,7 +496,7 @@ static bool ta_test_optimize(ta_test_pair *pair)
     ta_test_begin(pair);
     ir = &pair->ir;
     uint64_t pi = ((ta_binary64){.number = 3.25}).bits;
-    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64,
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_REINTERPRET_I64,
         .operand = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = pi, .type = TA_DYNAMIC})});
     if (!ta_ir_optimize(ir, &root) || ir->nodes[root].kind != TA_IR_F64_CONST || ir->nodes[root].bits != pi) {
         fprintf(stderr, "ir-test: reinterpret of a constant did not fold\n");
@@ -488,9 +508,9 @@ static bool ta_test_optimize(ta_test_pair *pair)
     ta_test_begin(pair);
     ir = &pair->ir;
     uint32_t x = ta_test_local(ir, 0, TA_NUMBER);
-    uint32_t times = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_MUL,
+    uint32_t times = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_MUL,
         .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1.0}), .right = x});
-    root = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_SUB, .left = times,
+    root = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_SUB, .left = times,
         .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0})});
     if (!ta_ir_optimize(ir, &root) || root != x) {
         fprintf(stderr, "ir-test: 1 * x - 0 did not fold to x\n");
@@ -500,9 +520,9 @@ static bool ta_test_optimize(ta_test_pair *pair)
 
     ta_test_begin(pair);
     ir = &pair->ir;
-    uint32_t plus = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD,
+    uint32_t plus = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD,
         .left = ta_test_local(ir, 0, TA_NUMBER), .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0})});
-    uint32_t minus = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_SUB,
+    uint32_t minus = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_SUB,
         .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0}), .right = plus});
     root = minus;
     if (!ta_ir_optimize(ir, &root) || root != minus || ir->nodes[minus].last != plus) {
@@ -519,14 +539,14 @@ static bool ta_test_optimize(ta_test_pair *pair)
     uint32_t zero = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER,
         .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0})});
     uint32_t again = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER,
-        .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_NUMBER),
+        .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_NUMBER),
             .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1.0})})});
     uint32_t effect = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_NUMBER,
         .type = TA_DYNAMIC, .arguments = {(uint32_t[]){ta_test_local(ir, 0, TA_NUMBER)}, 1}});
     uint32_t unread = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 5, .variable = TA_DYNAMIC, .value = effect});
     uint32_t kept_set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 6, .variable = TA_NUMBER,
         .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2.0})});
-    uint32_t sum4 = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 4, TA_NUMBER),
+    uint32_t sum4 = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD, .left = ta_test_local(ir, 4, TA_NUMBER),
         .right = ta_test_local(ir, 6, TA_NUMBER)});
     uint32_t stores[] = {zero, again, unread, kept_set, sum4};
     root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {stores, 5}});
@@ -558,11 +578,11 @@ static bool ta_test_optimize(ta_test_pair *pair)
         uint32_t cycle = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
         ta_ir_attach(ir, exit_block, cycle);
         uint32_t test = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = exit_block,
-            .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ,
-                .operand = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_LT, .left = ta_test_local(ir, 0, TA_NUMBER),
+            .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ,
+                .operand = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_LT, .left = ta_test_local(ir, 0, TA_NUMBER),
                     .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 10.0})})})});
         uint32_t step = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_NUMBER,
-            .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_NUMBER),
+            .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_NUMBER),
                 .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1.0})})});
         uint32_t retest = continued ? ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = cycle, .condition = ta_test_local(ir, 1, TA_BOOLEAN)}) : 0;
         ta_ir_attach(ir, cycle, test);
@@ -574,9 +594,9 @@ static bool ta_test_optimize(ta_test_pair *pair)
         uint32_t branch = ir->nodes[exit_block].first, entry = ir->nodes[branch].first;
         uint32_t then = ir->nodes[entry].next, edge = ir->nodes[cycle].last;
         bool rotated = optimized && ir->nodes[branch].kind == TA_IR_IF && ir->nodes[entry].kind == TA_IR_BINARY &&
-            ir->nodes[entry].opcode == TA_OP_F64_LT && ir->nodes[then].kind == TA_IR_THEN && ir->nodes[then].first == cycle &&
+            ir->nodes[entry].opcode == TA_IR_OP_F64_LT && ir->nodes[then].kind == TA_IR_THEN && ir->nodes[then].first == cycle &&
             ir->nodes[cycle].first == step && ir->nodes[edge].kind == TA_IR_BR_IF && ir->nodes[edge].target == cycle &&
-            ir->nodes[ir->nodes[edge].first].kind == TA_IR_BINARY && ir->nodes[ir->nodes[edge].first].opcode == TA_OP_F64_LT;
+            ir->nodes[ir->nodes[edge].first].kind == TA_IR_BINARY && ir->nodes[ir->nodes[edge].first].opcode == TA_IR_OP_F64_LT;
         if (!optimized || rotated == (continued != 0) || (continued && ir->nodes[cycle].first != test)) {
             fprintf(stderr, "ir-test: loop rotation %s\n", continued ? "rotated a loop with a continue" : "failed");
             passed = false;
@@ -620,8 +640,8 @@ static bool ta_test_optimize(ta_test_pair *pair)
         ir->function = &pair->function;
         uint32_t packs[4];
         for (uint32_t at = 0; at < 4; ++at)
-            packs[at] = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_OR, .type = TA_DYNAMIC,
-                .left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I64_EXTEND_I32_U, .operand = ta_test_local(ir, 0, TA_ARRAY)}),
+            packs[at] = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_OR, .type = TA_DYNAMIC,
+                .left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I64_EXTEND_I32_U, .operand = ta_test_local(ir, 0, TA_ARRAY)}),
                 .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = at == 2 ? 0xfff9000c00000000u : 0xfff9000b00000000u})});
         uint32_t packed = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
             .type = TA_DYNAMIC, .arguments = {packs, 3}});
@@ -675,6 +695,264 @@ static bool ta_test_optimize(ta_test_pair *pair)
     return passed;
 }
 
+/* Verification is independent of optimization and emission, and never mutates the machine. */
+static bool ta_test_verification(ta_test_pair *pair)
+{
+    bool passed = true;
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    uint32_t root = ta_test_control_tree(ir);
+    passed &= ta_ir_represent(ir) && ta_ir_verify(ir, root);
+    size_t bytes = (size_t)ir->count * sizeof *ir->nodes;
+    if (bytes > sizeof pair->hand.scratch) return false;
+    memcpy(pair->hand.scratch, ir->nodes, bytes);
+    passed &= ta_ir_emit(ir, &pair->tree.body, root);
+    passed &= memcmp(pair->hand.scratch, ir->nodes, bytes) == 0 && ta_ir_verify(ir, root);
+
+    uint32_t child = ir->nodes[root].first;
+    ta_ir_node saved = ir->nodes[child];
+    ir->nodes[child].next = child;
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[child] = saved;
+    ir->nodes[child].parent = child;
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[child] = saved;
+    ir->nodes[child].first = ir->count;
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[child] = saved;
+    ir->nodes[child].last = 0;
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[child] = saved;
+    passed &= ta_ir_verify(ir, root);
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_NEG});
+    passed &= !ta_ir_verify(ir, root); /* A required operand is missing. */
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_NUMBER, .type = TA_DYNAMIC});
+    passed &= !ta_ir_verify(ir, root); /* A required intrinsic argument is missing. */
+    ta_ir_attach(ir, root, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 3}));
+    passed &= ta_ir_verify(ir, root);
+    ir->nodes[root].type = TA_NUMBER;
+    passed &= !ta_ir_verify(ir, root); /* A boxed result is not an unboxed number. */
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t elsewhere = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    root = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_ir_attach(ir, root, ta_ir_br(ir, (ta_ir_br_fields){.label = elsewhere}));
+    passed &= !ta_ir_verify(ir, root);
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID});
+    ta_ir_attach(ir, root, ta_ir_br(ir, (ta_ir_br_fields){.label = root}));
+    ta_ir_attach(ir, root, ta_ir_then(ir, (ta_ir_then_fields){0}));
+    passed &= !ta_ir_verify(ir, root); /* The condition is outside the if's label. */
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    ir->result = TA_DYNAMIC;
+    root = ta_ir_return(ir, (ta_ir_return_fields){0});
+    passed &= !ta_ir_verify(ir, root);
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_ir_attach(ir, root, root);
+    passed &= ir->failed;
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    child = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_ir_attach(ir, root, child);
+    ta_ir_attach(ir, child, root);
+    passed &= ir->failed;
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t branch = ta_ir_br_table(ir, (ta_ir_br_table_fields){.count = 0,
+        .index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN})});
+    ta_ir_attach(ir, root, branch);
+    ta_ir_attach(ir, branch, ta_ir_case(ir, (ta_ir_case_fields){.label = root}));
+    passed &= ta_ir_verify(ir, root);
+    ir->nodes[branch].index = 1; /* The table declares a case it does not supply. */
+    passed &= !ta_ir_verify(ir, root);
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    root = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1});
+    size_t saved_top = ir->arena->capacity;
+    ir->arena->capacity = ir->arena->used;
+    passed &= !ta_ir_emit(ir, &pair->tree.body, root) && ir->exhausted && pair->tree.code.length == 0;
+    ir->arena->capacity = saved_top;
+    ta_ir_end(ir);
+    if (!passed) fprintf(stderr, "ir-test: independent machine verification failed\n");
+    return passed;
+}
+
+static bool ta_test_signatures(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    pair->function = (ta_function){.parameter_count = 1, .parameter_types = {TA_NUMBER}, .result_type = TA_NUMBER};
+    pair->tree.program.functions = &pair->function;
+    pair->tree.program.function_count = 1;
+    ir->program = &pair->tree.program;
+    uint32_t argument = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_ir_double_bits(7), .type = TA_DYNAMIC});
+    uint32_t root = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = 0, .type = TA_NUMBER,
+        .arguments = {&argument, 1}});
+    bool passed = !ta_ir_verify(ir, root) && ta_ir_prepare(ir, &root, false) && ta_ir_verify(ir, root);
+    passed &= ir->nodes[ir->nodes[root].first].kind == TA_IR_UNARY; /* The argument is explicitly unboxed. */
+    pair->tree.program.intrinsic_count = 3;
+    passed &= ta_ir_verify(ir, root) && ir->nodes[root].index == 0; /* Imports do not renumber definitions. */
+    ir->nodes[root].index = 1;
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[root].index = 0;
+    ir->nodes[root].type = TA_DYNAMIC;
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[root].type = TA_NUMBER;
+    ta_ir_attach(ir, root, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2}));
+    passed &= !ta_ir_verify(ir, root);
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    pair->function = (ta_function){.parameter_count = 1, .parameter_types = {TA_NUMBER}, .result_type = TA_NUMBER};
+    ir->function = &pair->function;
+    root = ta_test_local(ir, 1, TA_NUMBER);
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[root].index = 0;
+    passed &= ta_ir_verify(ir, root);
+    ir->nodes[root].type = TA_DYNAMIC;
+    passed &= !ta_ir_verify(ir, root);
+    ta_ir_end(ir);
+    if (!passed) fprintf(stderr, "ir-test: symbolic signatures failed\n");
+    return passed;
+}
+
+/* Both targets accept the same unoptimized, representation-complete program. Selecting WebAssembly
+ * never builds bytecode; selecting bytecode never walks the WebAssembly encoding recipes. */
+static bool ta_test_pipeline(ta_test_pair *pair)
+{
+    bool passed = (unsigned)TA_IR_OP_F64_ADD != (unsigned)TA_OP_F64_ADD;
+    static const uint32_t targets[] = {TA_TINYSCRIPT_TARGET_BYTECODE, TA_TINYSCRIPT_TARGET_WASM};
+    for (size_t target = 0; target < sizeof targets / sizeof targets[0]; ++target)
+        for (uint32_t optimize = 0; optimize < 2; ++optimize) {
+            ta_test_begin(pair);
+            ta_ir *ir = &pair->ir;
+            pair->function = (ta_function){.result_type = TA_DYNAMIC};
+            pair->tree.body.function = &pair->function;
+            pair->tree.program.target = targets[target];
+            pair->tree.program.functions = &pair->function;
+            pair->tree.program.function_count = 1;
+            if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE) pair->tree.body.writer.output = NULL;
+            ir->result = TA_DYNAMIC;
+            ir->function = &pair->function;
+            ir->program = &pair->tree.program;
+            uint32_t sum = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD,
+                .left = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+                    .definition = 0, .type = TA_DYNAMIC, .site = TA_TEST_SITE}),
+                .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 4})});
+            uint32_t root = ta_ir_return(ir, (ta_ir_return_fields){.value = sum, .site = TA_TEST_SITE});
+            passed &= ta_ir_prepare(ir, &root, optimize != 0) && ta_ir_verify(ir, root);
+            if (!optimize) passed &= ir->nodes[ir->nodes[root].first].kind == TA_IR_CALL_INTRINSIC && ir->nodes[sum].kind == TA_IR_BINARY;
+            passed &= ta_ir_emit_code(ir, &pair->tree.body, root) && ta_body_finish(&pair->tree.body);
+            passed &= (pair->function.bc_code.length != 0) == (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE);
+            passed &= (pair->function.code.length != 0) == (targets[target] == TA_TINYSCRIPT_TARGET_WASM);
+            if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE)
+                passed &= pair->function.code.data == NULL && pair->tree.code.length == 0 &&
+                    pair->tree.program.calls == NULL && pair->tree.program.positions == NULL &&
+                    pair->tree.program.bc_calls != NULL;
+            ta_ir_end(ir);
+        }
+    for (size_t target = 0; target < sizeof targets / sizeof targets[0]; ++target) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        pair->function = (ta_function){.local_count = 1, .local_types = {TA_NUMBER}, .result_type = TA_DYNAMIC};
+        pair->tree.body.function = &pair->function;
+        pair->tree.program.target = targets[target];
+        if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE) pair->tree.body.writer.output = NULL;
+        passed &= ta_body_series_begin(&pair->tree.body, &pair->tree.arena);
+        uint32_t root = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_NUMBER,
+            .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 7})});
+        passed &= ta_ir_prepare(ir, &root, true) && ta_ir_emit_code(ir, &pair->tree.body, root);
+        ta_ir_end(ir);
+        ta_ir_begin(ir, &pair->tree.arena);
+        ir->result = TA_DYNAMIC;
+        root = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_test_local(ir, 0, TA_NUMBER)});
+        passed &= ta_ir_prepare(ir, &root, true) && ta_ir_emit_code(ir, &pair->tree.body, root);
+        passed &= ta_body_finish(&pair->tree.body) && pair->tree.body.bc_series == NULL;
+        passed &= (pair->function.bc_code.length != 0) == (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE);
+        passed &= (pair->function.code.length != 0) == (targets[target] == TA_TINYSCRIPT_TARGET_WASM);
+        if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE)
+            passed &= pair->function.code.data == NULL && pair->tree.code.length == 0 &&
+                pair->tree.program.calls == NULL && pair->tree.program.positions == NULL;
+        ta_ir_end(ir);
+    }
+    if (!passed) fprintf(stderr, "ir-test: selected-target pipeline failed\n");
+    return passed;
+}
+
+/* A speculative body must not make an inferred recursive signature look settled after rollback.
+ * Retrying also discards the first attempt's call patches and source positions on either target. */
+static bool ta_test_emission_transaction(ta_test_pair *pair)
+{
+    bool passed = true;
+    static const uint32_t targets[] = {TA_TINYSCRIPT_TARGET_BYTECODE, TA_TINYSCRIPT_TARGET_WASM};
+    for (size_t target = 0; target < sizeof targets / sizeof targets[0]; ++target) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        pair->function = (ta_function){.result_type = TA_DYNAMIC};
+        pair->tree.body.function = &pair->function;
+        pair->tree.program.target = targets[target];
+        pair->tree.program.code = pair->tree.code;
+        pair->tree.program.functions = &pair->function;
+        pair->tree.program.function_count = 1;
+        pair->tree.body.writer.output = targets[target] == TA_TINYSCRIPT_TARGET_WASM ? &pair->tree.program.code : NULL;
+        ir->result = TA_DYNAMIC;
+        ir->function = &pair->function;
+        ir->program = &pair->tree.program;
+        uint32_t value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+            .definition = 0, .type = TA_DYNAMIC, .site = TA_TEST_SITE});
+        uint32_t root = ta_ir_return(ir, (ta_ir_return_fields){.value = value});
+        passed &= ta_ir_prepare(ir, &root, false);
+        ta_emission_mark mark = ta_mark_emission(&pair->tree.body);
+        passed &= ta_ir_emit_code(ir, &pair->tree.body, root) && ta_body_finish(&pair->tree.body);
+        passed &= ta_function_written(&pair->function);
+        ta_restore_emission(&pair->tree.body, &mark);
+        passed &= !ta_function_written(&pair->function) && pair->function.code.length == 0 &&
+            pair->function.bc_code.length == 0 && pair->tree.program.code.length == 0 &&
+            pair->tree.program.calls == NULL && pair->tree.program.positions == NULL &&
+            pair->tree.program.bc_calls == NULL && pair->tree.program.bc_positions == NULL;
+        passed &= ta_ir_emit_code(ir, &pair->tree.body, root) && ta_body_finish(&pair->tree.body);
+        passed &= ta_function_written(&pair->function);
+        ta_emission_mark completed = ta_mark_emission(&pair->tree.body);
+        passed &= ta_ir_emit_code(ir, &pair->tree.body, root) && ta_body_finish(&pair->tree.body);
+        ta_restore_emission(&pair->tree.body, &completed);
+        passed &= ta_function_written(&pair->function) &&
+            pair->function.code.data == completed.code.data && pair->function.code.length == completed.code.length &&
+            pair->function.bc_code.data == completed.bc_code.data && pair->function.bc_code.length == completed.bc_code.length;
+        ta_ir_end(ir);
+    }
+    if (!passed) fprintf(stderr, "ir-test: emission transaction failed\n");
+    return passed;
+}
+
 int main(void)
 {
     ta_test_pair *pair = calloc(1, sizeof *pair);
@@ -686,6 +964,10 @@ int main(void)
     passed &= ta_test_representation(pair);
     passed &= ta_test_depth(pair);
     passed &= ta_test_optimize(pair);
+    passed &= ta_test_verification(pair);
+    passed &= ta_test_signatures(pair);
+    passed &= ta_test_pipeline(pair);
+    passed &= ta_test_emission_transaction(pair);
     free(pair);
     if (!passed) return 1;
     printf("ir-test: the IR writes what the code helpers write\n");

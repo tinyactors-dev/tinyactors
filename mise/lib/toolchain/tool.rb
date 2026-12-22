@@ -34,6 +34,7 @@ module Toolchain
       llvm_readobj: %w[llvm-readobj conda:llvm-tools],
       tar: %w[tar conda:tar],
       gzip: %w[gzip conda:gzip],
+      xz: %w[xz conda:xz],
       patch: %w[patch conda:patch],
       node: %w[node node],
       ast_grep: %w[ast-grep ast-grep],

@@ -8,8 +8,7 @@ independent backends**:
 - **Backend A — Register Bytecode (`src/emit-bc.c`):** compact 8-byte
   register bytecode (`ta_bc_op`) for Tinyscript's built-in freestanding C11
   interpreter (`ta_run_bc`). This is the primary embedded engine: zero JIT,
-  runs everywhere including iOS, preserves fuel `YIELD`, host `EFFECT`s,
-  generators, and ~1 KB session parking.
+  with resumable fuel `YIELD`, host `EFFECT`s and generators.
 - **Backend B — Standard WebAssembly (`src/emit.c`):** clean standard
   WebAssembly modules for external JIT-compiling WebAssembly hosts (browsers,
   Node.js, Workers, Wasmtime), standard inspection tools, and optional
@@ -22,10 +21,10 @@ reaches it again at run time when it builds code with `eval` or
 `new Function`.
 
 This document explains the compiler end to end, from source text through
-lowering, shapes, and image linking. The mid-level IR optimizer, declarative
-rewrite rules, and dual-backend emission are specified in full in
-[`docs/ir.md`](ir.md). It assumes you know JavaScript and have a rough idea
-of what a compiler does. It does not assume you know WebAssembly or
+lowering, shapes, and image linking. [`machine.md`](machine.md) defines the
+shared machine contract; [`ir.md`](ir.md) describes its assembler,
+verification, optimizer and backends. It assumes you know JavaScript and
+have a rough idea of what a compiler does. It does not assume you know WebAssembly or
 Tinyscript's code. Code names such as `ta_compile_module` refer to functions
 in `tinyscript/src/`.
 
@@ -60,9 +59,8 @@ The compiler exists to serve five concrete goals:
 
 ## The whole path in one picture
 
-The compiler lowers every function to a typed `ta_ir`, optimizes it once
-(C dataflow/type analysis in `src/ir-opt.c` plus spec-generated rewrite rules
-in `build/ir-rewrite.inc`), and emits either or both backends:
+The compiler builds a typed `ta_ir` for each function, prepares and verifies
+it through `ta_ir_prepare`, and emits only the selected target:
 
 ```
  source text (.js, .ts)
@@ -74,33 +72,32 @@ in `build/ir-rewrite.inc`), and emits either or both backends:
       ▼
  side tables, keyed by the start byte of a tree node
       │  for each function, callees first:
-      │    walk its tree → build ta_ir → optimize (ir-opt.c + ir-rewrite.inc)
-      │                                → place conversions (ta_ir_represent)
+      │    walk its tree → build ta_ir → ta_ir_prepare
+      │      optional optimization → representation → optional cleanup → verification
       ▼
- optimized ta_ir, with a summary for each function
+ verified ta_ir, with a summary for each function
       ├─────────────────────────────────────────┐
       ▼                                         ▼
  Backend A: Register Bytecode (src/emit-bc.c)   Backend B: WebAssembly (src/emit.c)
-   ta_bc_op directly (tinyscript.bc)              clean standard .wasm module
+   ta_bc_op directly in native .tsb              standard .wasm module
       │                                         │
       ▼                                         ▼
  Native C11 Register VM (ta_run_bc)             External WASM host / inspection / AOT
-   zero JIT, runs everywhere (incl. iOS)          V8, Wasmtime, wasm-tools, disassemble
+   resumable instruction fuel                    compiled continuations, shadow roots
    + precompiled built-ins (builtins/*.ts)
    + scheduler drivers (src/driver.c)
 ```
 
-The register VM also runs the reentrant built-ins. `tools/compile-builtins.c`
-compiles the strict TypeScript of `builtins/*.ts` with this same pipeline at
-build time into one read-only module, `static const ta_builtins_module`, which
-a native enters with `ta_call_builtin_bc` once its fast path in C meets guest
-code; see [`docs/native-drivers.md`](native-drivers.md).
+Reentrant built-ins in `builtins/*.ts` use the selected backend too. For the
+native interpreter, `tools/compile-builtins.c` builds the read-only
+`ta_builtins_module`, which a native enters with `ta_call_builtin_bc` once
+its C fast path meets guest code; see [`native-drivers.md`](native-drivers.md).
+The WebAssembly runtime enters compiled guest code through its call bridge,
+not a second bytecode copy of the program; see [`wasm-host.md`](wasm-host.md).
 
 Each stage hands the next one a data structure: the tree, the side tables,
-the optimized IR. Only the chosen backend writes bytes. See
-[`docs/ir.md`](ir.md) for the IR optimizer, rewrite rules, and the transition
-packets completing 100% Backend A coverage (`p2-bytecode-backend`) and
-external WASM host linking (`p4-wasm-host`).
+the verified IR. Only the chosen backend writes bytes. Optimization can be
+disabled without bypassing representation conversion or verification.
 
 ## What goes in and what comes out
 
@@ -128,17 +125,19 @@ offset. The status is one of these:
   `.`, or a kind of function such as `generator function`;
 - `LIMIT`: a workspace or a table was too small.
 
-The command-line tool (`apps/cli/main.c`) wraps the same call: `tinyscript
-compile`, `run` and `disassemble`.
+The command-line tool (`apps/cli/main.c`) wraps the same call for source
+execution, `tinyscript build`, `check` and `inspect`; see [`cli.md`](cli.md).
 
-An image is an ordinary WebAssembly module, which keeps it inspectable with
-standard tools. These sections carry what Tinyscript needs beyond standard
-WebAssembly:
+The default bytecode target writes a [native `.tsb` image](native-image.md),
+with declarations and register code directly, and no WebAssembly envelope or
+function bodies. The WebAssembly target writes a standard module for an external
+engine. Both targets use the following named metadata records; WebAssembly
+stores them in custom sections:
 
 | Section | What it carries |
 |---|---|
 | `tinyscript.abi` | how each exported function takes and returns values |
-| `tinyscript.positions` | the source line and column of every call and throw, for error messages |
+| `tinyscript.bc-positions` (native), `tinyscript.positions` (WebAssembly) | the source line and column of every call and throw, for error messages |
 | `tinyscript.dispatch`, `tinyscript.coercion`, `tinyscript.functions` | where the generated drivers are, and the kind, arity and name of each callable |
 | `tinyscript.session-variables` | the session variables the program reads, so code compiled at run time sees them too |
 | `tinyscript.layouts`, `tinyscript.regexp`, `tinyscript.namespace` | layout predictions, compiled regular expressions, module namespaces |
@@ -247,7 +246,7 @@ JavaScript has one kind of value, and any variable can hold any of them.
 An interpreter that treats every value as "anything" pays for that on
 every operation. Tinyscript instead works out, where it can, that a value
 is always a number or always a boolean, and keeps such a value in a
-WebAssembly local of that type. Each value has one of these
+typed machine local. The backends choose its storage. Each value has one of these
 *representations*:
 
 | Representation | WebAssembly type | Used for |
@@ -313,7 +312,7 @@ way.
 A local that a nested function also uses is *captured*. A captured local
 lives in a *cell*, a small heap object that the outer function and every
 closure share, so that a write in one is seen in the other. A local that
-nothing captures stays a plain WebAssembly local, which costs nothing.
+nothing captures stays a plain local, with no heap cell.
 
 The resolve pass also records:
 
@@ -545,9 +544,9 @@ Statements (`src/lower-tree-statement.c`):
 
 ## The intermediate representation
 
-The compiler does not write WebAssembly while it reads the tree. It first
-builds an *intermediate representation* (IR) of each function: a small
-tree whose shape follows WebAssembly. For example:
+The compiler does not write instructions while it reads the tree. Its
+assembler first builds an *intermediate representation* (`ta_ir`) of each
+function: a typed tree with symbolic calls and labels. For example:
 
 ```js
 function clamp(x: number, limit: number) {
@@ -580,8 +579,8 @@ In this IR:
   never completes, a branch, a `return` or a `throw`, is `never`.
 - **Control flow is structured**, as in WebAssembly: `block`, `loop`,
   `if`, `br_table` and `try_table`. A branch names the block it leaves by
-  reference. The emitter counts how deep the block is when it writes the
-  bytes, so moving code into another block cannot break a branch. A
+  reference. The backend resolves its bytecode target or WebAssembly
+  depth, so moving code into another block does not change its identity. A
   label's node is made before the branches inside it, which name it.
 - **A call names its target**: one of the library's intrinsics, such as
   `property_read` or `cell_new`, or another function of the program, by
@@ -598,20 +597,19 @@ lives only while its function is being compiled.
 
 The specification declares the node kinds (`/tinyscript/ir` in
 `spec/tinyscript.xml`): each kind's operands, its children and what each
-child must be, and the steps that write its bytes. Short fixed sequences
+child must be. Scalar operations have generated `TA_IR_OP_*` identities,
+not WebAssembly instruction bytes. Short fixed sequences
 the compiler repeats, such as boxing a number or calling the dispatch
 driver, are declared there too, as *fragments*: trees with parameters.
-`spec/ir.xsl` generates the kinds' enum, the tables the emitter and the
-printer run, and a builder function for each kind and each fragment
-(`build/ir.inc`); `src/ir.c` holds the representation pass, the emitter
-and the printer.
+`spec/ir.xsl` generates the builders and semantic tables in `build/ir.inc`.
+`src/ir.c` owns assembly and printing; `src/ir-check.c` owns representation
+conversion and verification. WebAssembly encoding recipes are private to
+`src/ir-wasm.c`; register selection is in `src/emit-bc.c`. See
+[`ir.md`](ir.md) for the operation tables and verification checks.
 
 ## Compiling a function
 
-Today, three steps turn a function into bytes (in the target pipeline of
-[`docs/ir.md`](ir.md), **Optimize**—C type/dataflow analysis plus
-spec-generated `<rewrite>` rules—runs between step 1 and step 2, and step 3
-splits into the Register Bytecode and WebAssembly backends):
+Three steps turn a function into bytes:
 
 1. **Build** the IR by walking the function's tree ("Lowering from the
    tree"). Each JavaScript construct becomes the nodes that do what it
@@ -622,18 +620,15 @@ splits into the Register Bytecode and WebAssembly backends):
      iterator, calls `next`, and closes the iterator when the loop is
      left early, by `break`, `return` or a throw.
    - A `switch` over dense integer cases becomes a `br_table`.
-2. **Optimize and place conversions.** In the target pipeline,
-   `ta_ir_optimize` (`src/ir-opt.c` + `build/ir-rewrite.inc`) folds
-   constants, cancels redundant box/unbox pairs, prunes dead branches, and
-   specializes operations from TypeScript types and shapes before
-   `ta_ir_represent` inserts any remaining boxing, unboxing, or `drop`
-   conversions (followed by a quick rewrite pass to fold constant boxes).
-   Today, only `ta_ir_represent` runs here.
-3. **Emit backend bytes** in one walk. Backend B (`ta_ir_emit`, today's
-   sole emitter) resolves labels to WebAssembly branch depths, assigns
-   intrinsic import slots, and leaves room for direct call targets. Backend
-   A (`src/emit-bc.c`, [`docs/ir.md`](ir.md)) emits 8-byte `ta_bc_op`
-   register bytecode directly from the same optimized `ta_ir`.
+2. **Prepare the machine tree.** `ta_ir_prepare` (`src/code.c`) runs
+   optional analysis and generated rewrites, places required conversions,
+   optionally cleans up and shares expressions, then verifies the tree.
+   Source functions, module pieces and generated adapters use this path.
+   The exact order is in [`ir.md`](ir.md#preparation-and-verification).
+3. **Emit the selected target.** `ta_ir_emit_code` chooses direct register
+   bytecode (`src/emit-bc.c`) or WebAssembly (`ta_ir_emit` in
+   `src/ir-wasm.c`, module assembly in `src/emit.c`). Only the backend
+   assigns registers, instruction encodings and branch offsets or depths.
 
 When a case finds that a binding needs a wider representation than the
 one it was given, for example a local first assigned a number and later a
@@ -643,14 +638,19 @@ If a lowering fails with nothing to widen, it is tried once more with
 every inferred parameter dynamic. Only then is the function an error
 (`ta_tree_function` in `src/lower-tree.c`).
 
-A generator or an async function lowers like any other function. Its
-`yield` and `await` become calls of the runtime's intrinsics
+A generator or an async function starts with the same machine tree. Its
+`yield` and `await` use the runtime's suspension intrinsics
 (`generator_start`, `generator_yield`, `generator_return`,
 `async_start`). The interpreter suspends by copying the running frame's
 locals and operands into the generator's heap record, and resumes by
 copying them back, with no stack switching and no C recursion
 (`src/interpreter.c`). An async function is a generator that the promise
-driver steps. The compiler builds no state machine of its own.
+driver steps. For WebAssembly, `ta_suspend_rewrite` in `src/shadow.c`
+turns emitted suspending bodies into compiled resume states, preserving
+locals, operand values and handler state. This is a backend transformation,
+not bytecode emission or an interpreter fallback. It implements language
+suspension, not the register interpreter's per-instruction fuel pause; see
+[`ir.md`](ir.md#backend-b-standard-webassembly).
 
 ## Functions in order: callees first
 
@@ -679,22 +679,23 @@ assembled.
 
 After the last function, the compiler:
 
-- **links direct calls.** A direct call was written with two placeholder
-  bytes, because a function's final index depends on how many intrinsics
-  the whole program imports. Now every call gets its target. An image
-  holds at most 16384 functions and intrinsics.
+- **links direct calls.** Calls name definitions independently of import
+  order in the machine tree. Backend fixups resolve the final references
+  after imports and definitions are known. An image holds at most 16384
+  functions and intrinsics.
 - **adds the drivers.** A driver is a function the compiler adds that no
   source contains. Each one implements part of the language that has to
   call back into the program: calling a value whose kind is known only at
   run time, reading a property through a getter, iterating with a
   program's own iterator, or converting an object to a primitive.
-  Because a driver is ordinary WebAssembly, the program can pause inside
-  it as inside its own code. The drivers do not depend on the source, so
-  they are declared once in the specification and generated.
+  Drivers use the same assembler, preparation and selected backend as
+  source functions. Their fixed parts are declared in the specification
+  and generated; `src/protocol.c` assembles the program-dependent parts.
 - **writes the module's initialization.** Each module's top-level code
   runs in dependency order, and an `await` at top level makes the whole
   initialization asynchronous.
-- **writes the sections**, the custom sections included.
+- **writes the target image**: native TSB declarations and metadata, or a
+  WebAssembly module with custom sections.
 
 ## What is generated, and from what
 
@@ -710,10 +711,10 @@ checks each declaration first.
 | Unicode identifier tables (`build/unicode.inc`) | `grammar/unicode.xml` | `spec/unicode.xsl` |
 | the JavaScript and TypeScript parsers, with their grammars as static tables | tinyparse's standard grammars and `grammar/typescript.scm` | `tools/generate-parser.c` |
 | the grammar's symbol and field enums (`build/grammar-symbols.h`) | the generated parsers' names | `tools/grammar-symbols.xq` |
-| the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
+| machine node kinds, operand and child rules, builders, scalar operation identities and type/name tables (`build/ir.inc`); private WebAssembly recipes selected by backend guards | the specification | `spec/ir.xsl` |
 | declarative IR rewrite rules (`ta_ir_rewrite_node` in `build/ir-rewrite.inc`, see [`docs/ir.md`](ir.md)) | the specification's `/tinyscript/ir/rewrites` | `spec/ir-rewrite.xsl` |
 | short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
-| the protocol drivers (`ta_driver_*` in `build/ir.inc`): the descriptor, own-value, iterable and coercion drivers, the native table entries, the dispatcher and the construct entry; `lower-protocol.c` puts the coercion adapters together from fragments and writes the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
+| the protocol drivers (`ta_driver_*` in `build/ir.inc`): the descriptor, own-value, iterable and coercion drivers, the native table entries, the dispatcher and the construct entry; `src/protocol.c` assembles coercion adapters and the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
 | the operator tables: each binary operator's opcode and precedence, the assignment operators' opcodes, the BigInt operation of an opcode (`build/instructions.inc`) | the specification's `<operators>` | `spec/instructions.xsl` |
 | the ESTree form of a tree, which `tinyscript:compiler` returns | the `<estree>` mapping in the specification | `spec/estree.xq` into `build/estree.inc`, written by `src/estree.c` (`ta_estree_write`) |
 
@@ -722,16 +723,14 @@ could express those choices would be C written in XML.
 
 ## After the compiler: preparation and the interpreter
 
-The compiler's job ends with the image. Two steps run it:
+The compiler's job ends with the image. The native target runs in two steps:
 
 1. **Preparation** (`ta_tinyscript_program_open`) runs once per image.
-   - It validates the WebAssembly module and decodes the stack
-     instructions of each function without register code into
-     `fn->instructions`.
-   - When the image carries register bytecode from Backend A
-     (`tinyscript.bc`, every image), it loads and validates each
-     function's register stream (`ta_bc_op`) directly; such a function's
-     WebAssembly body is never decoded (in a bytecode image it is a stub).
+   - For a native image, it validates declarations, metadata, dispatch policy
+     and every function's register stream (`ta_bc_op`) directly. It neither
+     decodes WebAssembly nor recognizes dispatcher instruction sequences.
+   - A WebAssembly listing is validated and decoded for inspection. It is
+     not a second executable representation in a native image.
    - It builds the shared heap of built-in objects.
    - A prepared image can be kept and shared by every session that runs
      the same program.
@@ -756,6 +755,17 @@ Code compiled at run time, through `new Function` or the
 is a *linked image*: it is prepared beside the program that made it, sees
 that program's session variables, and is cached in the executor by its
 text, so the same code is compiled once.
+
+WebAssembly runs on an actual WebAssembly engine. The runtime reads the
+module's declarations and metadata; the engine validates and executes its
+bodies. The CLI's `apps/cli/wasmtime.c` uses Wasmtime's C API for split and
+merged modules. It does not extract bytecode from a `.wasm` to run it on
+`ta_run_bc`. Its engine fuel is a trap limit, not resumable interpreter
+fuel. The CLI supplies program arguments and `--global` at startup. Its
+`link` callback instantiates each dynamically compiled module against the
+running instance. `execute` calls into that module, including when a job
+resumes a suspended function. See [`wasm-host.md`](wasm-host.md) for the
+runtime ABI and the lifetime of linked instances.
 
 ### Running ahead-of-time code without the compiler
 
@@ -910,7 +920,7 @@ work.
 
 ## Tools for working on the compiler
 
-- `tinyscript disassemble IMAGE` prints an image's functions and
+- `tinyscript inspect IMAGE` prints an image's functions and
   instructions.
 - `mise run images [REF]` compiles the same inputs with the compiler of
   REF (by default the commit the workspace started from) and with the
@@ -919,7 +929,7 @@ work.
   through the replay driver, and the SCXML fixtures and W3C charts through
   the SCXML datamodel. Each image, or each refusal with its diagnostic, is
   written under `build/images/out/` (`ref/` and `workspace/`), so a
-  difference can be read with `tinyscript disassemble`. It is a diagnostic
+  difference can be read with `tinyscript inspect`. It is a diagnostic
   for a change that should not alter output, such as moving code into
   generated tables; a change to lowering alters images and is judged by
   what programs do. Code compiled at run time is not compared.
@@ -975,32 +985,15 @@ parser's tree for free, and must run fewer instructions than QuickJS-ng.
 The IR is also where constant folding, removing dead branches and
 inlining go.
 
-## Where performance goes next
+## Performance work
 
-The [compiler audit](audits/compiler-d1169c6c.xml)'s five paths have
-partly landed. Register bytecode is the only execution engine
-(`p2-bytecode-backend`): the stack WebAssembly interpreter is retired, and an
-image without register code is refused. The front end reads one tree: the
-token array is gone, and the built-ins' visitors are precompiled bytecode
-(d-bc-builtins). Backend B runs on external WebAssembly hosts, merged with
-the runtime into one standalone module (`p4-wasm-host`, `p4-wasm-host-perf`,
-`p4-wasm-merge`).
-
-What is left is phase p7 of the plan, each step measured with Callgrind
-against QuickJS-ng (d-compiler-opt, which replaced `p4-compiler-refactor`'s
-single rewrite):
-
-1. **Temporary locals and IR passes (`p7-temp-locals-and-opt`).** Reuse
-   temporaries so large functions stay under `TA_MAX_LOCALS`, then SCCP,
-   GVN, LICM, box and unbox cancellation, small-function inlining, fixpoint
-   recursion summaries and liveness-driven register allocation over `ta_ir`.
-2. **Calling conventions (`p7-calling-convention`).** Exact-arity calls in
-   place of padding every call to `program->arity`, and monomorphic call,
-   method and property inline caches for the closures and class methods
-   that go through `ta_generic_entry` today.
-3. **Typed shapes (`p7-typed-shapes`).** Shapes that carry their fields'
-   value types, propagated through summaries, returns and typed arrays, with
-   guarded unboxed field and array loads and a dynamic fallback.
+[`ir.md`](ir.md) describes the implemented passes, and
+[`optimizations.md`](optimizations.md) records runtime fast paths and their
+measurements. Neither optional optimization nor a successful round trip
+through the other target is a correctness requirement: the verified tree
+must emit valid code with optimization disabled, and execution checks use
+the selected target's engine. Current work is tracked in [`../PLAN.md`](../PLAN.md),
+not inferred from the point-in-time audits below.
 
 ## Audits
 
@@ -1029,10 +1022,8 @@ Common audit commands (powered by `sxml`, run from `tinyscript/`):
 
 ## Words used here
 
-- **image**: a compiled program—carrying direct register bytecode
-  (`tinyscript.bc`) for Tinyscript's native C11 interpreter, standard
-  WebAssembly (Backend B) for external WASM hosts and inspection, and shared
-  `tinyscript.*` metadata sections.
+- **image**: a compiled program for one target: native TSB register bytecode
+  or standard WebAssembly, with that target's declarations and metadata.
 - **lowering**: turning a function's syntax tree into `ta_ir`.
 - **case**: a grammar symbol and the steps that lower its node; the cases
   of all families are also the coverage check.
