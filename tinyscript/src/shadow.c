@@ -712,7 +712,28 @@ typedef struct {
     ta_suspend_output *output;
     ta_suspend_instruction *instructions;
     uint32_t count, width, locals, frame, position, handler, handler_base, temporary;
+    uint32_t saved_locals;
+    uint32_t *local_slots; /* NULL: conservative identity mapping; UINT32_MAX: engine-only local. */
 } ta_suspend_state;
+
+static uint32_t ta_suspend_local_slot(const ta_suspend_state *state, uint32_t local)
+{
+    return state->local_slots == NULL ? TA_SUSPEND_HEADER + local : state->local_slots[local];
+}
+
+static void ta_suspend_local_slots(ta_suspend_state *state, ta_arena *arena)
+{
+    const ta_frame_live *live = state->module->image->frame_liveness;
+    while (live != NULL && live->code.data != state->function->code.data) live = live->previous;
+    state->saved_locals = state->locals;
+    if (live == NULL || live->count != state->locals || live->code.length != state->function->code.length) return;
+    uint32_t *slots = ta_allocate(arena, (state->locals + 1) * sizeof *slots, _Alignof(uint32_t));
+    if (slots == NULL) return;
+    state->saved_locals = 0;
+    state->local_slots = slots;
+    for (uint32_t local = 0; local < state->locals; ++local)
+        slots[local] = live->locals[local] ? TA_SUSPEND_HEADER + state->saved_locals++ : UINT32_MAX;
+}
 
 static void ta_suspend_constant(ta_writer *writer, uint32_t value)
 {
@@ -879,7 +900,7 @@ static bool ta_suspend_analyze(ta_suspend_state *state, ta_arena *arena)
         if (analysis.value_count > maximum) maximum = analysis.value_count;
     }
     if (analysis.failed || input.failed || depth) return false;
-    state->width = TA_SUSPEND_HEADER + state->locals + maximum;
+    state->width = TA_SUSPEND_HEADER + state->saved_locals + maximum;
     if (state->width > TA_MAX_LOCALS) return false;
     for (uint32_t index = 0; index < state->count; ++index) {
         ta_suspend_instruction *instruction = &state->instructions[index];
@@ -906,7 +927,7 @@ static bool ta_suspend_analyze(ta_suspend_state *state, ta_arena *arena)
             instruction->handler = label->target;
         }
         if (index + 1 < state->count && ta_suspend_operation(ta_suspend_intrinsic(state->module, &instruction->code)))
-            state->instructions[index + 1].resume_slot = TA_SUSPEND_HEADER + state->locals + instruction->height - instruction->pops;
+            state->instructions[index + 1].resume_slot = TA_SUSPEND_HEADER + state->saved_locals + instruction->height - instruction->pops;
     }
     return true;
 }
@@ -940,14 +961,14 @@ static void ta_suspend_jump(ta_suspend_state *state, const ta_suspend_instructio
     ta_writer *writer = state->output->output.output;
     if (instruction->target == UINT32_MAX || instruction->target >= state->count) {
         if (state->function->result_type != TA_VOID)
-            ta_suspend_load(state, TA_SUSPEND_HEADER + state->locals + instruction->height - 1, ta_wasm_type(state->function->result_type));
+            ta_suspend_load(state, TA_SUSPEND_HEADER + state->saved_locals + instruction->height - 1, ta_wasm_type(state->function->result_type));
         ta_suspend_pointer(state, true);
         ta_write_byte(writer, TA_OP_RETURN);
         return;
     }
     if (instruction->result != TA_VOID) {
-        ta_suspend_load(state, TA_SUSPEND_HEADER + state->locals + instruction->height - 1, instruction->result);
-        ta_suspend_store(state, TA_SUSPEND_HEADER + state->locals + instruction->base, instruction->result);
+        ta_suspend_load(state, TA_SUSPEND_HEADER + state->saved_locals + instruction->height - 1, instruction->result);
+        ta_suspend_store(state, TA_SUSPEND_HEADER + state->saved_locals + instruction->base, instruction->result);
     }
     ta_suspend_constant(writer, instruction->target);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state->position);
@@ -960,7 +981,7 @@ static void ta_suspend_case(ta_suspend_state *state, uint32_t index, uint32_t de
     const ta_code_instruction *op = &instruction->code;
     ta_writer *writer = state->output->output.output;
     uint8_t opcode = op->opcode;
-    uint32_t values = TA_SUSPEND_HEADER + state->locals;
+    uint32_t values = TA_SUSPEND_HEADER + state->saved_locals;
     ta_suspend_constant(writer, instruction->handler);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state->handler);
     ta_suspend_constant(writer, values + instruction->handler_base);
@@ -1050,8 +1071,11 @@ static void ta_suspend_case(ta_suspend_state *state, uint32_t index, uint32_t de
         if (instruction->result != TA_VOID)
             ta_suspend_store(state, values + instruction->height - instruction->pops, instruction->result);
         if (opcode == TA_OP_LOCAL_SET || opcode == TA_OP_LOCAL_TEE) {
-            ta_index_instruction(writer, TA_OP_LOCAL_GET, op->index);
-            ta_suspend_store(state, TA_SUSPEND_HEADER + op->index, ta_local_lane(state->function, op->index));
+            uint32_t slot = ta_suspend_local_slot(state, op->index);
+            if (slot != UINT32_MAX) {
+                ta_index_instruction(writer, TA_OP_LOCAL_GET, op->index);
+                ta_suspend_store(state, slot, ta_local_lane(state->function, op->index));
+            }
         }
     }
     ta_suspend_constant(writer, index + 1);
@@ -1070,7 +1094,17 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     state.handler = state.locals + 2;
     state.handler_base = state.locals + 3;
     state.temporary = state.locals + 4;
-    if (!ta_suspend_analyze(&state, arena)) { arena->used = mark; return false; }
+    ta_suspend_state conservative = state;
+    conservative.saved_locals = conservative.locals;
+    ta_suspend_local_slots(&state, arena);
+    if (!ta_suspend_analyze(&state, arena)) {
+        bool compact = state.local_slots != NULL;
+        arena->used = mark;
+        if (!compact) return false;
+        /* The optional mapping must not consume scratch needed by the original full layout. */
+        state = conservative;
+        if (!ta_suspend_analyze(&state, arena)) { arena->used = mark; return false; }
+    }
     ta_writer *writer = output->output.output;
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
     ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset);
@@ -1089,7 +1123,9 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_suspend_constant(writer, 0);
     ta_index_instruction(writer, TA_OP_GLOBAL_SET, output->resume_global);
     for (uint32_t local = 0; local < state.locals; ++local) {
-        ta_suspend_load(&state, TA_SUSPEND_HEADER + local, ta_local_lane(function, local));
+        uint32_t slot = ta_suspend_local_slot(&state, local);
+        if (slot == UINT32_MAX) continue;
+        ta_suspend_load(&state, slot, ta_local_lane(function, local));
         ta_index_instruction(writer, TA_OP_LOCAL_SET, local);
     }
     ta_suspend_load(&state, TA_SUSPEND_POSITION, TA_BOOLEAN);
@@ -1110,8 +1146,10 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_suspend_header(&state, TA_SUSPEND_FUNCTION, output->function);
     ta_suspend_header(&state, TA_SUSPEND_WIDTH, state.width);
     for (uint32_t local = 0; local < state.locals; ++local) {
+        uint32_t slot = ta_suspend_local_slot(&state, local);
+        if (slot == UINT32_MAX) continue;
         ta_index_instruction(writer, TA_OP_LOCAL_GET, local);
-        ta_suspend_store(&state, TA_SUSPEND_HEADER + local, ta_local_lane(function, local));
+        ta_suspend_store(&state, slot, ta_local_lane(function, local));
     }
     ta_write_byte(writer, TA_OP_END);
     /* Each instruction is a compiled state. br_table selects it; every edge empties the engine's

@@ -367,6 +367,16 @@ enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_ASYNC, TA_JS_ASYNC_GENERATOR, 
  * initializer, 0 for none. */
 typedef struct { uint32_t pattern, initializer; } ta_parameter_form;
 
+/* Compilation-only facts for one complete prepared WebAssembly body. The bytes live in the
+ * compilation arena through final emission; a missing or mismatched fact means all locals.
+ * Only WebAssembly compilation allocates records: ordinary function tables keep their size. */
+typedef struct ta_frame_live {
+    const struct ta_frame_live *previous;
+    ta_bytes code;
+    uint32_t count;
+    uint8_t locals[];
+} ta_frame_live;
+
 typedef struct {
     ta_bytes name;
     ta_bytes parameters[TA_MAX_PARAMETERS];
@@ -465,6 +475,7 @@ typedef struct {
     bool export_memory;
     bool exception_tag;
     const ta_image_layout *layouts;
+    const ta_frame_live *frame_liveness; /* Compilation-only: never serialized. */
     const uint16_t *imports;
     uint32_t import_count;
     ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */

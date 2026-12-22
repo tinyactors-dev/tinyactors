@@ -25,9 +25,46 @@ bool ta_body_series_begin(ta_body *body, ta_arena *arena)
     return !ta_body_registers(body) || ta_bc_series_open(body, arena);
 }
 
+/* Called after preparation, before instruction selection, while the whole machine tree exists.
+ * Module pieces and generated adapters have no ir->function and keep the conservative layout. */
+static ta_frame_live *ta_wasm_frame_live(ta_ir *ir, ta_body *body, uint32_t root)
+{
+    ta_function *function = body->function;
+    if (ir->function != function || function == NULL || function->code.data != NULL) return NULL;
+    if (!function->generator && !function->async && !function->async_generator &&
+        function->callable_kind != TA_JS_GENERATOR && function->callable_kind != TA_JS_ASYNC &&
+        function->callable_kind != TA_JS_ASYNC_GENERATOR && body->owner + 1 != body->program->module_body)
+        return NULL;
+    uint32_t count = function->parameter_count + function->local_count;
+    if (count > TA_MAX_LOCALS) return NULL;
+    ta_arena *arena = body->program->scratch;
+    size_t mark = arena->used;
+    ta_frame_live *live = ta_allocate(arena, sizeof *live + count, _Alignof(ta_frame_live));
+    if (live != NULL) {
+        ta_zero(live, sizeof *live + count);
+        live->count = count;
+        if (ta_ir_frame_live(ir, root, live->locals)) return live;
+    }
+    arena->used = mark;
+    return NULL;
+}
+
 bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
 {
-    if (!ta_body_registers(body)) return ta_ir_emit(ir, body, root);
+    if (!ta_body_registers(body)) {
+        ta_frame_live *live = ta_wasm_frame_live(ir, body, root);
+        body->frame_live = NULL;
+        if (!ta_ir_emit(ir, body, root)) return false;
+        if (live != NULL) {
+            /* Only the final function terminator may follow this tree. A later piece clears the
+             * facts; a changed local count or appended instructions also refuses them at emit. */
+            live->code.data = body->function->code.data;
+            live->code.length = body->writer.output->length -
+                (size_t)(body->function->code.data - body->writer.output->data) + 1;
+            body->frame_live = live;
+        }
+        return true;
+    }
     if (!ta_ir_emit_bc(ir, body, root)) {
         if (body->place && body->place->compilation->status == TA_TINYSCRIPT_OK)
             ta_fail(body->place->compilation, TA_TINYSCRIPT_LIMIT,
@@ -41,7 +78,17 @@ bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
 bool ta_body_finish(ta_body *body)
 {
     if (body->bc_series != NULL && !ta_bc_series_close(body)) return false;
-    if (!ta_body_registers(body)) return ta_wasm_body_finish(body);
+    if (!ta_body_registers(body)) {
+        if (!ta_wasm_body_finish(body)) return false;
+        ta_frame_live *live = body->frame_live;
+        body->frame_live = NULL;
+        if (live != NULL && live->code.length == body->function->code.length &&
+            live->count == body->function->parameter_count + body->function->local_count) {
+            live->previous = body->program->frame_liveness;
+            body->program->frame_liveness = live;
+        }
+        return true;
+    }
     return ta_body_written(body);
 }
 
@@ -64,6 +111,7 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .calls = program->calls, .positions = program->positions,
         .bc_calls = program->bc_calls, .bc_positions = program->bc_positions,
         .code = body->function->code, .bc_code = body->function->bc_code,
+        .frame_live = body->frame_live, .frame_liveness = program->frame_liveness,
         .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
@@ -91,6 +139,8 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->bc_positions = mark->bc_positions;
     body->function->code = mark->code;
     body->function->bc_code = mark->bc_code;
+    body->frame_live = mark->frame_live;
+    program->frame_liveness = mark->frame_liveness;
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
     body->function->local_count = mark->local_count;

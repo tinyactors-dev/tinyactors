@@ -695,6 +695,206 @@ static bool ta_test_optimize(ta_test_pair *pair)
     return passed;
 }
 
+/* Nonconstant parameter reads keep constant propagation out of these liveness checks. */
+static bool ta_test_cfg_stores(ta_test_pair *pair)
+{
+    bool passed = true;
+    /* Both arms overwrite local 4; one arm alone must not kill its incoming value. A dead
+     * assignment of a call result still evaluates the call, even when local 4 is read later. */
+    for (uint32_t scenario = 0; scenario < 3; ++scenario) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        pair->function = (ta_function){.parameter_count = 4, .local_count = 1,
+            .parameter_types = {TA_NUMBER, TA_NUMBER, TA_NUMBER, TA_BOOLEAN}, .local_types = {TA_NUMBER}};
+        ir->function = &pair->function;
+        uint32_t value = scenario == 2 ? ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+            .definition = 0, .type = TA_NUMBER}) : ta_test_local(ir, 0, TA_NUMBER);
+        uint32_t store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER, .value = value});
+        uint32_t then_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER,
+            .value = ta_test_local(ir, 1, TA_NUMBER)});
+        uint32_t else_store = scenario == 1 ? 0 : ta_ir_local_set(ir, (ta_ir_local_set_fields){
+            .local = 4, .variable = TA_NUMBER, .value = ta_test_local(ir, 2, TA_NUMBER)});
+        uint32_t branch = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+            .condition = ta_test_local(ir, 3, TA_BOOLEAN),
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&then_store, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&else_store, else_store ? 1u : 0u}})});
+        uint32_t steps[] = {store, branch, ta_test_local(ir, 4, TA_NUMBER)};
+        uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {steps, 3}});
+        bool optimized = ta_ir_verify(ir, root) && ta_ir_optimize(ir, &root) && ta_ir_verify(ir, root);
+        bool kept = ir->nodes[store].kind == TA_IR_LOCAL_SET && ir->nodes[store].parent != 0;
+        bool effect_kept = scenario != 2 || (ir->nodes[value].kind == TA_IR_CALL_DEFINITION &&
+            ir->nodes[value].parent != 0 && ir->nodes[ir->nodes[value].parent].kind == TA_IR_DROP &&
+            ir->nodes[ir->nodes[value].parent].parent == root);
+        if (!optimized || kept != (scenario == 1) || !effect_kept ||
+            ir->nodes[then_store].kind != TA_IR_LOCAL_SET || ir->nodes[then_store].parent == 0 ||
+            (else_store && (ir->nodes[else_store].kind != TA_IR_LOCAL_SET || ir->nodes[else_store].parent == 0))) {
+            fprintf(stderr, "ir-test: CFG %s store liveness failed (optimized %u, kept %u, effect %u)\n",
+                scenario == 0 ? "both-arm overwrite" : scenario == 1 ? "asymmetric" : "effectful RHS",
+                (unsigned)optimized, (unsigned)kept, (unsigned)effect_kept);
+            passed = false;
+        }
+        ta_ir_end(ir);
+    }
+
+    /* The store is read only on the next iteration, before a second overwrite on the exit path. */
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    pair->function = (ta_function){.parameter_count = 2, .local_count = 1,
+        .parameter_types = {TA_NUMBER, TA_BOOLEAN}, .local_types = {TA_NUMBER}};
+    ir->function = &pair->function;
+    uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+    uint32_t observed = ta_test_local(ir, 2, TA_NUMBER);
+    uint32_t observe = ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0, .variable = TA_NUMBER, .value = observed});
+    uint32_t store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_NUMBER,
+        .value = ta_test_local(ir, 0, TA_NUMBER)});
+    ta_ir_attach(ir, loop, observe);
+    ta_ir_attach(ir, loop, store);
+    ta_ir_attach(ir, loop, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = loop,
+        .condition = ta_test_local(ir, 1, TA_BOOLEAN)}));
+    uint32_t overwrite = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_NUMBER,
+        .value = ta_test_local(ir, 0, TA_NUMBER)});
+    uint32_t steps[] = {loop, overwrite, ta_test_local(ir, 2, TA_NUMBER)};
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {steps, 3}});
+    if (!ta_ir_verify(ir, root) || !ta_ir_optimize(ir, &root) || !ta_ir_verify(ir, root) ||
+        ir->nodes[store].kind != TA_IR_LOCAL_SET || ir->nodes[store].parent != loop ||
+        ir->nodes[observed].kind != TA_IR_LOCAL_GET || ir->nodes[observed].index != 2) {
+        fprintf(stderr, "ir-test: CFG loop back-edge store was lost\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+    return passed;
+}
+
+/* A throwing call, an explicit throw, and a suspension can reach the catch's read before the
+ * normal-path overwrite. The catch target is a block exit, not the try_table's fallthrough. */
+static bool ta_test_cfg_transfers(ta_test_pair *pair)
+{
+    bool passed = true;
+    for (uint32_t scenario = 0; scenario < 3; ++scenario) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        pair->function = (ta_function){.parameter_count = 3, .local_count = 1,
+            .parameter_types = {TA_DYNAMIC, TA_DYNAMIC, TA_BOOLEAN}, .local_types = {TA_DYNAMIC}};
+        ir->function = &pair->function;
+        uint32_t done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+        uint32_t caught = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_DYNAMIC});
+        uint32_t region = ta_ir_try_table(ir, (ta_ir_try_table_fields){.tag = 0, .label = caught, .type = TA_VOID});
+        uint32_t store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 3, .variable = TA_DYNAMIC,
+            .value = ta_test_local(ir, 0, TA_DYNAMIC)});
+        uint32_t transfer;
+        if (scenario == 0)
+            transfer = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir,
+                (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC})});
+        else if (scenario == 1) {
+            uint32_t thrown = ta_test_local(ir, 1, TA_DYNAMIC);
+            transfer = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .values = {&thrown, 1}});
+        } else {
+            uint32_t arguments[] = {ta_test_local(ir, 2, TA_BOOLEAN), ta_test_local(ir, 1, TA_DYNAMIC)};
+            transfer = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir,
+                (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_YIELD,
+                    .type = TA_DYNAMIC, .arguments = {arguments, 2}})});
+        }
+        ta_ir_attach(ir, done, ta_ir_drop(ir, (ta_ir_drop_fields){.value = caught}));
+        ta_ir_attach(ir, caught, region);
+        ta_ir_attach(ir, region, store);
+        ta_ir_attach(ir, region, transfer);
+        ta_ir_attach(ir, region, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 3, .variable = TA_DYNAMIC,
+            .value = ta_test_local(ir, 1, TA_DYNAMIC)}));
+        ta_ir_attach(ir, region, ta_ir_br(ir, (ta_ir_br_fields){.label = done}));
+        ta_ir_attach(ir, caught, ta_ir_br(ir, (ta_ir_br_fields){.label = done}));
+        uint32_t read = ta_test_local(ir, 3, TA_DYNAMIC);
+        ta_ir_attach(ir, done, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0,
+            .variable = TA_DYNAMIC, .value = read}));
+        uint32_t root = done;
+        if (!ta_ir_verify(ir, root) || !ta_ir_optimize(ir, &root) || !ta_ir_verify(ir, root) ||
+            ir->nodes[store].kind != TA_IR_LOCAL_SET || ir->nodes[store].parent != region ||
+            ir->nodes[read].kind != TA_IR_LOCAL_GET || ir->nodes[read].index != 3) {
+            fprintf(stderr, "ir-test: CFG %s lost the catch-path store\n",
+                scenario == 0 ? "throwing call" : scenario == 1 ? "throw" : "suspension");
+            passed = false;
+        }
+        ta_ir_end(ir);
+    }
+    return passed;
+}
+
+/* Frame locals are the union at calls, not every local read anywhere in the function. In
+ * particular, an argument's last use and a call result do not keep their old slots alive. */
+static bool ta_test_frame_live(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    pair->function = (ta_function){.parameter_count = 3, .local_count = 5,
+        .parameter_types = {TA_DYNAMIC, TA_DYNAMIC, TA_BOOLEAN},
+        .local_types = {TA_DYNAMIC, TA_DYNAMIC, TA_DYNAMIC, TA_DYNAMIC, TA_DYNAMIC}};
+    ir->function = &pair->function;
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 3, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 1, TA_DYNAMIC)}));
+    ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 0, TA_DYNAMIC)}));
+    uint32_t argument = ta_test_local(ir, 4, TA_DYNAMIC);
+    ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir,
+        (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC, .arguments = {&argument, 1}})}));
+    ta_ir_attach(ir, root, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 3, TA_DYNAMIC)}));
+    ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 5, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 1, TA_DYNAMIC)}));
+    uint32_t arguments[] = {ta_test_local(ir, 2, TA_BOOLEAN), ta_test_local(ir, 5, TA_DYNAMIC)};
+    ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir,
+        (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_YIELD,
+            .type = TA_DYNAMIC, .arguments = {arguments, 2}})}));
+    ta_ir_attach(ir, root, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 5, TA_DYNAMIC)}));
+    ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 6, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 1, TA_DYNAMIC)}));
+    uint32_t done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t caught = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_DYNAMIC});
+    uint32_t region = ta_ir_try_table(ir, (ta_ir_try_table_fields){.tag = 0, .label = caught, .type = TA_VOID});
+    ta_ir_attach(ir, root, done);
+    ta_ir_attach(ir, done, ta_ir_drop(ir, (ta_ir_drop_fields){.value = caught}));
+    ta_ir_attach(ir, caught, region);
+    ta_ir_attach(ir, region, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir,
+        (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC})}));
+    ta_ir_attach(ir, region, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 6, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 1, TA_DYNAMIC)}));
+    ta_ir_attach(ir, region, ta_ir_br(ir, (ta_ir_br_fields){.label = done}));
+    ta_ir_attach(ir, caught, ta_ir_br(ir, (ta_ir_br_fields){.label = done}));
+    ta_ir_attach(ir, done, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 6, TA_DYNAMIC)}));
+    uint8_t live[8] = {0}; /* parameter_count + local_count, including unused slot 7. */
+    static const uint8_t expected[] = {0, 1, 1, 1, 0, 1, 1, 0};
+    bool passed = ta_ir_verify(ir, root) && ta_ir_frame_live(ir, root, live);
+    for (uint32_t local = 0; local < sizeof live; ++local)
+        if (live[local] != expected[local]) {
+            fprintf(stderr, "ir-test: frame union local %u is %u, expected %u\n", local,
+                (unsigned)live[local], (unsigned)expected[local]);
+            passed = false;
+        }
+    ta_ir_end(ir);
+
+    /* Reads without a call, and a local assigned only after a call, need no preserved slot. */
+    for (uint32_t called = 0; called < 2; ++called) {
+        ta_test_begin(pair);
+        ir = &pair->ir;
+        pair->function = (ta_function){.parameter_count = 1, .local_count = 1,
+            .parameter_types = {TA_DYNAMIC}, .local_types = {TA_DYNAMIC}};
+        ir->function = &pair->function;
+        uint32_t value = called ? ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+            .definition = 0, .type = TA_DYNAMIC}) : ta_test_local(ir, 0, TA_DYNAMIC);
+        uint32_t steps[] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 1,
+            .variable = TA_DYNAMIC, .value = value}), ta_test_local(ir, 1, TA_DYNAMIC)};
+        root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 2}});
+        uint8_t empty[2] = {0};
+        if (!ta_ir_verify(ir, root) || !ta_ir_frame_live(ir, root, empty) || empty[0] || empty[1]) {
+            fprintf(stderr, "ir-test: frame liveness kept %s locals\n", called ? "call-result" : "call-free");
+            passed = false;
+        }
+        ta_ir_end(ir);
+    }
+    return passed;
+}
+
 /* Verification is independent of optimization and emission, and never mutates the machine. */
 static bool ta_test_verification(ta_test_pair *pair)
 {
@@ -964,6 +1164,9 @@ int main(void)
     passed &= ta_test_representation(pair);
     passed &= ta_test_depth(pair);
     passed &= ta_test_optimize(pair);
+    passed &= ta_test_cfg_stores(pair);
+    passed &= ta_test_cfg_transfers(pair);
+    passed &= ta_test_frame_live(pair);
     passed &= ta_test_verification(pair);
     passed &= ta_test_signatures(pair);
     passed &= ta_test_pipeline(pair);

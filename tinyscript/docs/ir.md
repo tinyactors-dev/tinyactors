@@ -109,9 +109,9 @@ Inside `ta_ir_optimize`, two complementary mechanisms run on the function's
 
 ### 1. C analysis and control-flow passes (`src/ir-opt.c`)
 
-Dataflow facts that cross statements or structured control flow live in small,
-explicit-stack C passes over `ta_ir` (using arena-top scratch reclaimed when
-`ta_ir_optimize` returns):
+Dataflow facts that cross statements or structured control flow live in
+iterative C passes over `ta_ir`. The shared execution graph borrows arena
+scratch and reclaims it when each analysis finishes:
 
 - **Purity & side-effect classification:** distinguishes pure expressions
   (constants, local reads, non-trapping scalar ops, pure box/pack) from
@@ -127,8 +127,66 @@ explicit-stack C passes over `ta_ir` (using arena-top scratch reclaimed when
 - **Dead-code elimination:** trims unreachable trailing siblings after
   `TA_IR_NEVER` nodes (`return`, `throw`, `br`, `unreachable`) and drops pure
   unused values inside `TA_IR_DROP`. Whole-function trees also remove dead
-  local stores. Fallthrough simplification and loop rotation run before the
-  final rewrite.
+  local stores using fixed-point liveness, including stores overwritten on
+  every successor path. An unused store retains effectful or trapping RHS
+  evaluation under a `drop`; an unused tee retains its value and exact type.
+  Stores that still imply a representation conversion are kept. There is one
+  dead-store pass: removing an unused RHS does not rebuild the graph to chase
+  newly dead dependencies. Fallthrough simplification and loop rotation run
+  before the final rewrite.
+
+### Shared execution graph and local liveness
+
+Private graph helpers in `src/ir-opt.c` provide backend-neutral control flow
+over the linked tree, shared by dead-store and frame-liveness analysis.
+Each node has an entry point and an operation point: operands execute before
+their operation, so a local write kills its old value only after its RHS.
+An additional point per node supports shared exception dispatch for
+`try_table`. The graph includes:
+
+- Sequential evaluation and both `if` arms, with no fallthrough from a
+  `then` into its `else`.
+- Symbolic label exits, conditional branches, every `br_table` target
+  including its default, and loop backedges to the loop's entry.
+- Terminal returns and traps. Explicit throws select the innermost handler
+  with the matching tag. Intrinsic, definition and indirect calls have both
+  normal and exception successors; unknown call tags conservatively reach
+  enclosing handlers through shared dispatch points. Traps do not catch.
+- Suspension as a call whose normal successor resumes execution. All
+  suspension intrinsics are covered without a separate list. Lowering's
+  resume-kind tests, throws, returns and finally bodies supply abrupt-resume
+  paths in the same graph.
+
+Reachability is computed from the root's entry. Local liveness propagates
+backwards from reachable reads through predecessor edges, stopping at writes
+to that local. A worklist reaches a fixed point even across loop backedges;
+there is no iteration limit. Reads are indexed by local once. Each local's
+propagation starts at its read list and uses a generation stamp to visit each
+live point at most once, without clearing or scanning the whole graph between
+locals. Reaching a write marks that store live; reaching a call marks the
+local live across calls. Neither result needs a separate per-local tree scan.
+
+For `N` node-array entries, `E` edges, and `L` local slots, scratch is
+`O(N + E + L)`, not nodes multiplied by locals. Analysis time is
+`O(N + E + L + P + H)`: `P` is the total number of predecessor edges examined
+over all locals' live regions, and `H` is the enclosing-handler lookup work
+for explicit tagged throws during graph construction. Worst-case `P` is
+`O(L * E)`; sparse short-lived locals do not pay that whole-graph cost.
+There is no repeated dead-store/graph-rebuild loop over dependency layers.
+
+The graph borrows the arena's main gap and restores it on close. Analysis
+declines on short scratch without failing compilation or leaving a partial
+optimization. It never uses arena overflow blocks or a fixed-depth traversal
+stack. Callers must not allocate or change the tree while querying the graph.
+Dead-store elimination finishes its queries before allocation-free rewrites.
+
+`ta_ir_frame_live(ir, root, live)` uses the final prepared tree to mark the
+union of locals live across **any reachable call**, including intrinsic,
+definition and indirect calls, suspensions and exception successors. The
+caller supplies zeroed bytes for parameters followed by locals. The helper
+restores its arena scratch on every path and returns false when analysis is
+unavailable, allowing a caller to retain a conservative frame layout. It
+does not itself alter frame layout or integrate either backend.
 
 ### 2. Spec-generated declarative rewrite rules (`spec/tinyscript.xml` → `build/ir-rewrite.inc`)
 

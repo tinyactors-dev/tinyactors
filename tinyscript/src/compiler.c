@@ -943,6 +943,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
+        .frame_liveness = program->frame_liveness,
         .families = program->families, .regexps = program->regexps, .namespaces = program->namespace_section,
         .positions = program->position_section, .bc_positions = program->bc_position_section,
         .literal_base = program->literal_base, .target = program->target,

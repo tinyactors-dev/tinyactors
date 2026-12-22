@@ -106,6 +106,10 @@ uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
  * bottom-up rewrite rules. ta_ir_rewrite runs the generated local rewrite pass alone. */
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root);
 bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
+/* Union of locals live across any reachable call, including every suspension intrinsic and
+ * exceptional successor. The caller supplies zeroed parameter_count + local_count bytes.
+ * Uses the final prepared tree, restores all scratch, and returns false if unavailable. */
+bool ta_ir_frame_live(ta_ir *ir, uint32_t root, uint8_t *live);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);

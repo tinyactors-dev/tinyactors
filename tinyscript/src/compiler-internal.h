@@ -288,6 +288,7 @@ typedef struct {
     uint32_t intrinsic_count;
     ta_call_site *calls;
     ta_position_site *positions;
+    const ta_frame_live *frame_liveness; /* Completed WebAssembly bodies only, in the scratch arena. */
     ta_bc_call_site *bc_calls;
     ta_bc_position_site *bc_positions;
     ta_bytes bc_position_section;
@@ -357,6 +358,7 @@ typedef struct {
     ta_bytes initializing;
     const ta_place *place; /* While ta_compile_body runs: the source its throw sites are in (ta_mark_token). */
     ta_bc_series *bc_series; /* While its trees are written one after another (a module's start): their bytecode so far. */
+    ta_frame_live *frame_live; /* Pending whole-body WebAssembly facts; NULL after another piece. */
     ta_program *program;
     ta_writer writer;
 } ta_body;
@@ -378,6 +380,8 @@ typedef struct {
     ta_bc_call_site *bc_calls; /* The register code's lists and payload live in the arena too. */
     ta_bc_position_site *bc_positions;
     ta_bytes code, bc_code;
+    ta_frame_live *frame_live;
+    const ta_frame_live *frame_liveness;
     uint32_t intrinsic_count;
     uint32_t local_count;
     uint32_t temporary_slots[4];

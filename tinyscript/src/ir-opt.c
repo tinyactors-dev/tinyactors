@@ -3,6 +3,233 @@
  * over a function's flat ta_ir arena tree before either backend emits bytes. */
 #include "ir.h"
 
+/* Backend-neutral execution points: entry (3*n), operation (3*n+1), and shared exception
+ * dispatch (3*n+2). Point 0 exits the function. The graph borrows arena scratch; querying
+ * must finish before allocation-free rewrites, and close must precede any allocation. */
+typedef struct {
+    uint32_t incoming, outgoing, live, next_read;
+    bool reachable, dead_store;
+} ta_ir_flow_point;
+
+typedef struct {
+    uint32_t source, target, incoming, outgoing;
+} ta_ir_flow_edge;
+
+typedef struct {
+    ta_ir *ir;
+    size_t saved;
+    ta_ir_flow_point *points;
+    ta_ir_flow_edge *edges;
+    uint32_t *continuation, *handler, *order, *work, *reads;
+    uint32_t point_count, edge_count, edge_capacity, count, local_count;
+} ta_ir_flow;
+
+/* A call can throw or suspend even when its particular backend later fuses it into an opcode.
+ * Suspension's normal successor is its resumption; lowered resume-kind tests express abrupt
+ * return/throw and finally paths in the same tree. Never classify calls by backend encoding. */
+static bool ta_ir_flow_call(uint8_t kind)
+{
+    return kind == TA_IR_CALL_INTRINSIC || kind == TA_IR_CALL_DEFINITION || kind == TA_IR_CALL_INDIRECT;
+}
+
+static void *ta_ir_flow_array(ta_arena *arena, uint32_t count, size_t width)
+{
+    if (width != 0 && count > SIZE_MAX / width) return NULL;
+    void *array = ta_allocate(arena, (size_t)count * width, _Alignof(uint64_t));
+    if (array != NULL) ta_zero(array, (size_t)count * width);
+    return array;
+}
+
+/* Edges are one-based, just like tree nodes; an absent edge list is zero. */
+static bool ta_ir_flow_connect(ta_ir_flow *flow, uint32_t source, uint32_t target)
+{
+    if (source >= flow->point_count || target >= flow->point_count ||
+        flow->edge_count + 1 >= flow->edge_capacity) return false;
+    uint32_t edge = ++flow->edge_count;
+    flow->edges[edge] = (ta_ir_flow_edge){.source = source, .target = target,
+        .incoming = flow->points[target].incoming, .outgoing = flow->points[source].outgoing};
+    flow->points[target].incoming = edge;
+    flow->points[source].outgoing = edge;
+    return true;
+}
+
+static uint32_t ta_ir_flow_target(const ta_ir_flow *flow, uint32_t target)
+{
+    if (target == 0 || target >= flow->ir->count) return flow->point_count;
+    return flow->ir->nodes[target].kind == TA_IR_LOOP ? 3 * target : flow->continuation[target];
+}
+
+/* Children execute before the operation, except an if's arms and a table's target metadata.
+ * Exception dispatch is shared per try_table, avoiding call-count times handler-depth storage.
+ * Unknown call tags conservatively reach every enclosing handler; explicit throws select the
+ * innermost matching tag. Traps exit the function, never enter language exception handlers. */
+static bool ta_ir_flow_node(ta_ir_flow *flow, uint32_t node)
+{
+    const ta_ir *ir = flow->ir;
+    const ta_ir_node *entry = &ir->nodes[node];
+    uint32_t start = 3 * node, operation = start + 1, dispatch = start + 2;
+    if (entry->kind == TA_IR_CASE) return true;
+    if (!ta_ir_flow_connect(flow, start, entry->first ? 3 * entry->first : operation)) return false;
+    if (entry->kind == TA_IR_IF) {
+        uint32_t condition = entry->first;
+        uint32_t consequent = condition ? ir->nodes[condition].next : 0;
+        uint32_t alternative = consequent ? ir->nodes[consequent].next : 0;
+        if (consequent == 0) return false;
+        return ta_ir_flow_connect(flow, operation, 3 * consequent) &&
+            ta_ir_flow_connect(flow, operation, alternative ? 3 * alternative : flow->continuation[node]);
+    }
+    if (entry->kind == TA_IR_BR_TABLE) {
+        if (entry->first == 0) return false;
+        for (uint32_t child = ir->nodes[entry->first].next; child != 0; child = ir->nodes[child].next)
+            if (ir->nodes[child].kind != TA_IR_CASE ||
+                !ta_ir_flow_connect(flow, operation, ta_ir_flow_target(flow, ir->nodes[child].target))) return false;
+        return true;
+    }
+    if (entry->kind == TA_IR_BR || entry->kind == TA_IR_BR_IF) {
+        if (!ta_ir_flow_connect(flow, operation, ta_ir_flow_target(flow, entry->target))) return false;
+        if (entry->kind == TA_IR_BR) return true;
+    }
+    if (entry->kind == TA_IR_THROW) {
+        uint32_t handler = flow->handler[node];
+        while (handler != 0 && ir->nodes[handler].index != entry->index) handler = flow->handler[handler];
+        return ta_ir_flow_connect(flow, operation, handler ? ta_ir_flow_target(flow, ir->nodes[handler].target) : 0);
+    }
+    if (entry->kind == TA_IR_RETURN || entry->kind == TA_IR_UNREACHABLE)
+        return ta_ir_flow_connect(flow, operation, 0);
+    if (ta_ir_flow_call(entry->kind) && flow->handler[node] != 0 &&
+        !ta_ir_flow_connect(flow, operation, 3 * flow->handler[node] + 2)) return false;
+    if (entry->kind == TA_IR_TRY_TABLE) {
+        if (!ta_ir_flow_connect(flow, dispatch, ta_ir_flow_target(flow, entry->target)) ||
+            !ta_ir_flow_connect(flow, dispatch, flow->handler[node] ? 3 * flow->handler[node] + 2 : 0)) return false;
+    }
+    return ta_ir_flow_connect(flow, operation, flow->continuation[node]);
+}
+
+static bool ta_ir_flow_begin(ta_ir_flow *flow, ta_ir *ir, uint32_t root)
+{
+    *flow = (ta_ir_flow){0};
+    if (ir->failed || ir->arena == NULL || root == 0 || root >= ir->count || ir->count > UINT32_MAX / 6) return false;
+    /* Only borrow the main gap: overflow blocks cannot be rewound by restoring used. A short
+     * gap declines analysis, without changing ir->failed or exhausting compilation's arena. */
+    ta_arena scratch = *ir->arena;
+    scratch.spill = NULL;
+    flow->ir = ir;
+    flow->saved = scratch.used;
+    flow->point_count = 3 * ir->count;
+    flow->edge_capacity = 6 * ir->count;
+    flow->points = ta_ir_flow_array(&scratch, flow->point_count, sizeof *flow->points);
+    flow->edges = ta_ir_flow_array(&scratch, flow->edge_capacity, sizeof *flow->edges);
+    flow->continuation = ta_ir_flow_array(&scratch, ir->count, sizeof *flow->continuation);
+    flow->handler = ta_ir_flow_array(&scratch, ir->count, sizeof *flow->handler);
+    flow->order = ta_ir_flow_array(&scratch, ir->count, sizeof *flow->order);
+    flow->work = ta_ir_flow_array(&scratch, flow->point_count, sizeof *flow->work);
+    if (flow->points == NULL || flow->edges == NULL || flow->continuation == NULL ||
+        flow->handler == NULL || flow->order == NULL || flow->work == NULL) return false;
+    flow->order[flow->count++] = root;
+    for (uint32_t at = 0; at < flow->count; ++at) {
+        uint32_t node = flow->order[at];
+        const ta_ir_node *entry = &ir->nodes[node];
+        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+            if (entry->index == UINT32_MAX) return false;
+            if (flow->local_count <= entry->index) flow->local_count = entry->index + 1;
+        }
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (child >= ir->count || ir->nodes[child].parent != node || flow->count >= ir->count) return false;
+            flow->order[flow->count++] = child;
+            flow->handler[child] = entry->kind == TA_IR_TRY_TABLE ? node : flow->handler[node];
+            uint32_t next = ir->nodes[child].next;
+            if (next >= ir->count) return false;
+            flow->continuation[child] = next ? 3 * next : 3 * node + 1;
+            if (entry->kind == TA_IR_IF)
+                flow->continuation[child] = child == entry->first ? 3 * node + 1 : flow->continuation[node];
+            else if (entry->kind == TA_IR_BR_TABLE && child == entry->first)
+                flow->continuation[child] = 3 * node + 1;
+        }
+    }
+    for (uint32_t at = 0; at < flow->count; ++at)
+        if (!ta_ir_flow_node(flow, flow->order[at])) return false;
+    flow->reads = ta_ir_flow_array(&scratch, flow->local_count, sizeof *flow->reads);
+    if (flow->reads == NULL) return false;
+    uint32_t count = 0;
+    flow->points[3 * root].reachable = true;
+    flow->work[count++] = 3 * root;
+    while (count != 0) {
+        uint32_t point = flow->work[--count];
+        for (uint32_t edge = flow->points[point].outgoing; edge != 0; edge = flow->edges[edge].outgoing) {
+            uint32_t target = flow->edges[edge].target;
+            if (flow->points[target].reachable) continue;
+            flow->points[target].reachable = true;
+            flow->work[count++] = target;
+        }
+    }
+    for (uint32_t at = 0; at < flow->count; ++at) {
+        uint32_t node = flow->order[at], point = 3 * node + 1;
+        const ta_ir_node *entry = &ir->nodes[node];
+        if (!flow->points[point].reachable) continue;
+        if (entry->kind == TA_IR_LOCAL_GET) {
+            flow->points[point].next_read = flow->reads[entry->index];
+            flow->reads[entry->index] = point;
+        } else if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+            flow->points[point].dead_store = true;
+        }
+    }
+    ir->arena->used = scratch.used;
+    return true;
+}
+
+static void ta_ir_flow_end(ta_ir_flow *flow)
+{
+    flow->ir->arena->used = flow->saved;
+    *flow = (ta_ir_flow){0};
+}
+
+static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
+{
+    const ta_ir *ir = flow->ir;
+    /* Local+1 is a generation, not a bit matrix. No point clearing or whole-tree scan is
+     * needed between locals; only this local's reachable reads seed its propagation. */
+    uint32_t generation = local + 1;
+    uint32_t count = 0;
+    for (uint32_t point = flow->reads[local]; point != 0; point = flow->points[point].next_read) {
+        flow->points[point].live = generation;
+        flow->work[count++] = point;
+    }
+    /* Monotone backward propagation: each live-in bit changes once. A local write kills its
+     * incoming value after evaluating its RHS, not before it (local.set L (local.get L)). */
+    while (count != 0) {
+        uint32_t point = flow->work[--count];
+        if (live != NULL && point % 3 == 1 && ta_ir_flow_call(ir->nodes[point / 3].kind)) live[local] = 1;
+        for (uint32_t edge = flow->points[point].incoming; edge != 0; edge = flow->edges[edge].incoming) {
+            uint32_t source = flow->edges[edge].source;
+            if (!flow->points[source].reachable || flow->points[source].live == generation) continue;
+            const ta_ir_node *entry = &ir->nodes[source / 3];
+            if (source % 3 == 1 && entry->index == local &&
+                (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE)) {
+                flow->points[source].dead_store = false;
+                continue;
+            }
+            flow->points[source].live = generation;
+            flow->work[count++] = source;
+        }
+    }
+}
+
+bool ta_ir_frame_live(ta_ir *ir, uint32_t root, uint8_t *live)
+{
+    if (ir->function == NULL) return false;
+    uint64_t locals = (uint64_t)ir->function->parameter_count + ir->function->local_count;
+    if (locals != 0 && live == NULL) return false;
+    ta_ir_flow flow;
+    if (!ta_ir_flow_begin(&flow, ir, root)) return false;
+    if (flow.local_count > locals) {
+        ta_ir_flow_end(&flow);
+        return false;
+    }
+    for (uint32_t local = 0; local < flow.local_count; ++local) ta_ir_flow_local(&flow, local, live);
+    ta_ir_flow_end(&flow);
+    return true;
+}
+
 enum {
     TA_IR_OPT_MAX_PASSES = 8,
     TA_IR_OPT_TDZ_SLOTS = 64,
@@ -63,18 +290,25 @@ static bool ta_ir_is_01_boolean(const ta_ir *ir, uint32_t node)
  * never visit replaced or trimmed nodes. */
 static void ta_ir_clear_dead(ta_ir *ir, uint32_t dead_root, uint32_t keep)
 {
-    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
-    uint32_t depth = 0;
-    if (dead_root != 0 && dead_root != keep) stack[depth++] = dead_root;
-    while (depth > 0) {
-        uint32_t at = stack[--depth];
-        for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next) {
-            if (child != keep && depth < TA_IR_OPT_STACK_LIMIT) stack[depth++] = child;
+    if (dead_root == keep) return;
+    uint32_t at = dead_root;
+    bool entering = true;
+    while (at != 0) {
+        uint32_t child = ir->nodes[at].first;
+        if (child == keep && child != 0) child = ir->nodes[child].next;
+        if (entering && child != 0) {
+            at = child;
+            continue;
         }
+        uint32_t parent = ir->nodes[at].parent, next = ir->nodes[at].next;
+        if (next == keep && next != 0) next = ir->nodes[next].next;
         ir->nodes[at].first = 0;
         ir->nodes[at].last = 0;
         ir->nodes[at].parent = 0;
         ir->nodes[at].next = 0;
+        if (at == dead_root) break;
+        entering = next != 0;
+        at = entering ? next : parent;
     }
 }
 
@@ -667,18 +901,17 @@ static bool ta_ir_traps(uint8_t opcode)
  * operators of them. Removing or repeating it changes nothing but the time it takes. */
 static bool ta_ir_is_pure_tree(const ta_ir *ir, uint32_t root)
 {
-    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
-    uint32_t depth = 0;
-    stack[depth++] = root;
-    while (depth > 0) {
-        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
         if (entry->kind == TA_IR_UNARY || entry->kind == TA_IR_BINARY) {
             if (ta_ir_traps(entry->opcode)) return false;
         } else if (!ta_ir_is_const_kind(entry->kind) && entry->kind != TA_IR_LOCAL_GET) return false;
-        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
-            if (depth >= TA_IR_OPT_STACK_LIMIT) return false;
-            stack[depth++] = child;
+        if (entry->first != 0) {
+            at = entry->first;
+            continue;
         }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
     }
     return true;
 }
@@ -709,78 +942,33 @@ static uint32_t ta_ir_take_value(ta_ir *ir, uint32_t store)
     return value;
 }
 
-/* Whether the store of a pure value to its local at store is overwritten before anything can read
- * it: the statements that run next, entering blocks and sequences at their first statement, are
- * stores of pure values to other locals that do not read it, then a store to it whose value does
- * not read it. Anything else (a branch, a loop, an if, a call that might throw to a reader) ends
- * the search with no answer. */
-static bool ta_ir_overwritten(const ta_ir *ir, uint32_t store)
-{
-    uint32_t slot = ir->nodes[store].index;
-    uint32_t at = ir->nodes[store].next;
-    while (at != 0) {
-        const ta_ir_node *entry = &ir->nodes[at];
-        if ((entry->kind == TA_IR_BLOCK || entry->kind == TA_IR_SEQUENCE) && entry->first != 0) {
-            at = entry->first;
-            continue;
-        }
-        if (entry->kind != TA_IR_LOCAL_SET || entry->first == 0) return false;
-        if (ta_ir_reads_local(ir, entry->first, slot)) return false;
-        if (entry->index == slot) return true;
-        if (!ta_ir_is_pure_tree(ir, entry->first)) return false;
-        at = entry->next;
-    }
-    return false;
-}
-
-/* Dead-store elimination over a tree whose locals only it reads (ir->function): a store to a
- * local no local_get reads keeps only its value's effects (none for a pure value, drop for one
- * with effects; a tee becomes its value), and a store of a pure value that the next statements
- * overwrite before any read goes. */
+/* Decide every store against the unmodified graph before changing the tree. Rewrites are then
+ * allocation-free, so the borrowed graph cannot be overwritten by a growing node array. */
 static bool ta_ir_dead_stores(ta_ir *ir, uint32_t root)
 {
-    uint8_t read[TA_IR_OPT_CONST_LOCALS] = {0};
-    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
-    uint32_t depth = 0;
-    stack[depth++] = root;
-    while (depth > 0) {
-        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
-        if (entry->kind == TA_IR_LOCAL_GET && entry->index < TA_IR_OPT_CONST_LOCALS) read[entry->index] = 1;
-        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
-            if (depth >= TA_IR_OPT_STACK_LIMIT) return false;
-            stack[depth++] = child;
-        }
-    }
+    ta_ir_flow flow;
+    if (!ta_ir_flow_begin(&flow, ir, root)) return false;
+    for (uint32_t local = 0; local < flow.local_count; ++local) ta_ir_flow_local(&flow, local, NULL);
     bool changed = false;
-    depth = 0;
-    stack[depth++] = root;
-    while (depth > 0 && !ir->failed) {
-        uint32_t at = stack[--depth];
-        const ta_ir_node *entry = &ir->nodes[at];
-        if ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) && entry->first != 0 &&
-            entry->index < TA_IR_OPT_CONST_LOCALS) {
-            uint32_t value = entry->first;
-            bool unread = !read[entry->index];
-            bool pure = ta_ir_is_pure_tree(ir, value);
-            uint32_t replacement = 0;
-            if (entry->kind == TA_IR_LOCAL_TEE) {
-                if (unread && ir->nodes[value].type == entry->type) replacement = ta_ir_take_value(ir, at);
-            } else if ((unread || ta_ir_overwritten(ir, at)) && pure) {
-                replacement = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
-            } else if (unread) {
-                replacement = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_take_value(ir, at)});
-            }
-            if (replacement != 0) {
-                ta_ir_replace_link(ir, at, replacement);
-                changed = true;
-                at = replacement;
-            }
+    for (uint32_t at = 0; at < flow.count; ++at) {
+        uint32_t node = flow.order[at];
+        ta_ir_node *entry = &ir->nodes[node];
+        if (!flow.points[3 * node + 1].dead_store || entry->first == 0) continue;
+        uint32_t value = entry->first;
+        /* Before representation, the store may imply a conversion. Do not discard that
+         * conversion or change a tee's value type merely because its local is dead. */
+        if (ir->nodes[value].type != entry->variable) continue;
+        if (entry->kind == TA_IR_LOCAL_TEE) entry->kind = TA_IR_SEQUENCE;
+        else if (ta_ir_is_pure_tree(ir, value)) {
+            ta_ir_clear_dead(ir, value, 0);
+            entry->first = entry->last = 0;
+            entry->kind = TA_IR_SEQUENCE;
+        } else {
+            entry->kind = TA_IR_DROP;
         }
-        for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next) {
-            if (depth >= TA_IR_OPT_STACK_LIMIT) return changed;
-            stack[depth++] = child;
-        }
+        changed = true;
     }
+    ta_ir_flow_end(&flow);
     return changed;
 }
 

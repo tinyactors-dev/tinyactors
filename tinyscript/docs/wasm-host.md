@@ -249,6 +249,20 @@ locals and operand stack, including operands evaluated before an
 `await` or `yield`. Every suspension calls the runtime's `continuation`
 helper through the module's table and returns from the engine stack.
 
+For a complete prepared function, machine liveness selects the locals
+that need frame slots: the union live across any call, not just a
+suspension. This keeps references rooted during ordinary calls that
+collect and values needed by exception handlers as well as resume
+successors. Other locals stay in engine locals, with no shadow store or
+resume restore. The selected locals have dense slots; operand-stack
+slots keep their original depths after that compact local region.
+Entry, resume, branches and exception landings use the same layout.
+Incomplete or mixed bodies, missing facts and insufficient analysis
+scratch retain a slot for every local. These facts exist only during
+WebAssembly compilation, in separate records rather than ordinary
+function records; the saved frame's header and host protocol are
+unchanged.
+
 The runtime uses the generator protocol's saved heap record and tracing
 for this frame (`ta_generator_save`), not register bytecode. A `next()`,
 `throw()`, `return()` or promise job restores it and calls the module's
