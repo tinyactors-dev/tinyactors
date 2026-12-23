@@ -37,6 +37,7 @@ static const unsigned ta_direct[] = {
     TA_INTRINSIC_ARRAY_WRITE, TA_INTRINSIC_VALUE_TRUTH, TA_INTRINSIC_VALUE_EQUAL, TA_INTRINSIC_VALUE_TYPEOF,
     TA_INTRINSIC_CELL_NEW, TA_INTRINSIC_CELL_INIT, TA_INTRINSIC_MODULE_INITIALIZED, TA_INTRINSIC_STRING_EQUAL,
     TA_INTRINSIC_INSTANCE_METHOD, TA_INTRINSIC_ORDINARY_INSTANCE,
+    TA_INTRINSIC_ARRAY_LENGTH, TA_INTRINSIC_VALUE_UPDATE,
 };
 
 static int ta_is_direct(unsigned intrinsic)
@@ -90,7 +91,8 @@ static int ta_write_export(const ta_export *e)
                e->count ? "operands" : "NULL", e->count);
     else
         printf("    return ta_host_to_%s(%s(&(ta_host_call){%u, %u, %s, %u, true}));\n}\n\n", ta_lane_name(e->result),
-               e->intrinsic == TA_INTRINSIC_SHAPE_LITERAL ? "ta_host_literal" : "ta_host_run",
+               e->intrinsic == TA_INTRINSIC_SHAPE_LITERAL ? "ta_host_literal" :
+               e->intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME ? "ta_host_native" : "ta_host_run",
                e->intrinsic, e->width, e->count ? "operands" : "NULL", e->count);
     return 1;
 }

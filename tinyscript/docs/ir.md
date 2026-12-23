@@ -74,8 +74,13 @@ branch depths.
 
 A plain known-count dynamic call contains the receiver, callee and only the
 supplied arguments. Their count is semantic, not the runtime's fixed frame width.
-WebAssembly selection adds unused lanes and the count operand; bytecode
-selection records the supplied count and padding in `TA_BC_DISPATCH_CALL`.
+Bytecode selection records the supplied count and padding in `TA_BC_DISPATCH_CALL`.
+WebAssembly selection adds the count operand. For zero to three supplied
+arguments, when the full frame would need padding, it targets a shared
+adapter for that count. The linker builds only adapters named by surviving
+call fixups. Each adapter passes ordinary native callees the narrow frame
+and widens it for the general dispatcher, including special RegExp hooks.
+Other counts use the full frame directly.
 Spread calls with a runtime count use an explicit frame-form call instead.
 The distinct named-initializer form carries a hidden naming key after the
 receiver and callee: the key occupies a runtime lane but the supplied argument
@@ -338,9 +343,11 @@ constant-conditional folding.
 In the [preparation order](#preparation-and-verification), cleanup rewrites
 fold constant boxes introduced by representation conversion. For a function's
 own tree, `ta_ir_share_boxes` then reuses small pure expressions, including
-boxes, unboxes and scalar arithmetic, through temporaries within dominating
-scopes. Writes invalidate expressions that read the changed local; control
-flow limits which facts can be reused. This is bounded expression sharing,
+boxes, unboxes, scalar arithmetic and `typeof`, through temporaries within
+dominating scopes. `typeof` reads only its operand's tag, not mutable object
+state; its operand must itself be shareable, so getter and call evaluations
+are not shared. Writes invalidate expressions that read the changed local;
+control flow limits which facts can be reused. This is bounded expression sharing,
 not a claim that full GVN, LICM or liveness-driven register allocation runs.
 With optimization disabled, the conversions remain valid even when unfolded.
 

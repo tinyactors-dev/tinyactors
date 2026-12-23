@@ -42,6 +42,80 @@ typedef struct {
     uint8_t step;
 } ta_ir_wasm_site;
 
+/* A naming key occupies a physical lane, and a spread window may carry overflow.
+ * Only a known argument list can use an adapter with no padding. */
+static bool ta_ir_compact(const ta_ir_node *node, uint32_t carried, uint32_t arity)
+{
+    return node->bits == TA_IR_CALL_ARGUMENTS && carried < TA_COMPACT_ARITIES && carried < arity;
+}
+
+/* Decide from live machine operations, never from emitted bytes. Eight replacements pay for
+ * the immutable initializer and section/count LEB growth even with a five-byte global index.
+ * Smaller pieces stay inline until another piece actually earns the module's shared constant. */
+enum { TA_WASM_UNDEFINED_USES = 8 };
+
+static uint32_t ta_ir_undefined_uses(const ta_ir *ir, uint32_t at, const ta_program *program)
+{
+    const ta_ir_node *node = &ir->nodes[at];
+    if (node->kind == TA_IR_I64_CONST && node->bits == ta_tag_prefix(TA_VOID)) return 1;
+    if (node->kind != TA_IR_CALL_DEFINITION || node->index != TA_CALL_DISPATCH || node->bits == TA_IR_CALL_FRAME)
+        return 0;
+    uint32_t count = 0;
+    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) ++count;
+    if (count < 2 || count - 2 > program->arity || ta_ir_compact(node, count - 2, program->arity)) return 0;
+    return program->arity - (count - 2);
+}
+
+static bool ta_wasm_undefined_pending(const ta_program *program)
+{
+    return program->target == TA_TINYSCRIPT_TARGET_WASM && program->wasm_undefined_global == 0 &&
+        (uint64_t)program->binding_count + program->flag_count + 4u <= UINT32_MAX;
+}
+
+static void ta_wasm_undefined_reserve(ta_program *program)
+{
+    /* Inventory fixes bindings and flags before selection. Append after the shadow, globals and
+     * resume addresses; it must never acquire a realm slot or enter their offset map. */
+    program->wasm_undefined_global = program->binding_count + program->flag_count + 4u;
+}
+
+static void ta_ir_undefined_plan(const ta_ir *ir, ta_program *program, uint32_t root)
+{
+    if (!ta_wasm_undefined_pending(program)) return;
+    uint32_t uses = 0, at = root;
+    for (;;) {
+        uint32_t added = ta_ir_undefined_uses(ir, at, program);
+        if (added >= TA_WASM_UNDEFINED_USES - uses) {
+            ta_wasm_undefined_reserve(program);
+            return;
+        }
+        uses += added;
+        if (ir->nodes[at].first != 0) { at = ir->nodes[at].first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        if (at == root) return;
+        at = ir->nodes[at].next;
+    }
+}
+
+static void ta_wasm_undefined(ta_body *body)
+{
+    if (body->program->wasm_undefined_global != 0)
+        ta_index_instruction(&body->writer, TA_OP_GLOBAL_GET, body->program->wasm_undefined_global - 1u);
+    else {
+        ta_write_byte(&body->writer, TA_OP_I64_CONST);
+        ta_write_signed64(&body->writer, ta_tag_prefix(TA_VOID));
+    }
+}
+
+static uint32_t ta_ir_compact_count(const ta_ir *ir, const ta_ir_node *node)
+{
+    if (node->kind != TA_IR_CALL_DEFINITION || node->index != TA_CALL_DISPATCH ||
+        node->bits != TA_IR_CALL_ARGUMENTS) return UINT32_MAX;
+    uint32_t count = 0;
+    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) ++count;
+    return count >= 2 && ta_ir_compact(node, count - 2, ir->program->arity) ? count - 2 : UINT32_MAX;
+}
+
 static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
 {
     const ta_ir_node *node = &ir->nodes[site.node];
@@ -49,20 +123,40 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
     ta_writer *writer = &body->writer;
     bool operand = step->action >= TA_IR_STEP_UNSIGNED && step->action <= TA_IR_STEP_DEPTH;
     uint64_t value = operand ? ta_ir_operand_value(node, step->argument) : 0;
+    /* The machine still sees a constant: same type, root fact and one instruction ordinal.
+     * Only its selected opcode and immediate change; this is not a mutable-global read. */
+    bool shared = body->program->wasm_undefined_global != 0 && node->kind == TA_IR_I64_CONST &&
+        node->bits == ta_tag_prefix(TA_VOID);
     switch (step->action) {
-        case TA_IR_STEP_OPCODE: ta_write_byte(writer, step->from_node ? ta_ir_runtime_operation(node->opcode) : step->argument); return true;
+        case TA_IR_STEP_OPCODE:
+            ta_write_byte(writer, shared ? TA_OP_GLOBAL_GET : step->from_node ? ta_ir_runtime_operation(node->opcode) : step->argument);
+            return true;
         case TA_IR_STEP_BLOCK_TYPE: ta_write_byte(writer, ta_ir_wasm(node->type)); return true;
         case TA_IR_STEP_UNSIGNED: ta_write_unsigned(writer, (uint32_t)value); return true;
         case TA_IR_STEP_SIGNED: ta_write_signed(writer, (int32_t)(uint32_t)value); return true;
-        case TA_IR_STEP_SIGNED64: ta_write_signed64(writer, value); return true;
+        case TA_IR_STEP_SIGNED64:
+            if (shared) ta_write_unsigned(writer, body->program->wasm_undefined_global - 1u);
+            else ta_write_signed64(writer, value);
+            return true;
         case TA_IR_STEP_DOUBLE: ta_write_double(writer, ((ta_binary64){.bits = value}).number); return true;
         case TA_IR_STEP_BYTE: ta_write_byte(writer, step->argument); return true;
-        case TA_IR_STEP_CALL_INTRINSIC:
-            ta_intrinsic_call(body, node->index);
+        case TA_IR_STEP_CALL_INTRINSIC: {
+            uint32_t intrinsic = node->index;
+            if (intrinsic == TA_INTRINSIC_CALL_NATIVE_FRAME) {
+                uint32_t count = 0;
+                for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) ++count;
+                if (count >= 3 && count - 3 < TA_COMPACT_ARITIES && count - 3 < body->program->arity)
+                    intrinsic = TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + count - 3;
+            }
+            ta_intrinsic_call(body, intrinsic);
             return true;
-        case TA_IR_STEP_CALL_DEFINITION:
-            if (!ta_definition_call(body, node->index)) return ir->exhausted = true, false;
+        }
+        case TA_IR_STEP_CALL_DEFINITION: {
+            uint32_t count = ta_ir_compact_count(ir, node), target = node->index;
+            if (count != UINT32_MAX) target = TA_CALL_DISPATCH + 1u + count;
+            if (!ta_definition_call(body, target)) return ir->exhausted = true, false;
             return true;
+        }
         case TA_IR_STEP_MARK:
             /* Selection alone expands a known-count dispatch to the WASM driver's ABI.
              * These instructions belong to the selected call leaf, also in a suspension
@@ -79,9 +173,9 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
                 if (named && count != 3) return false;
                 /* A naming key occupies a physical lane but is never a supplied argument. */
                 uint32_t carried = count - 2, supplied = named ? 0 : carried;
-                for (uint32_t lane = carried; lane < body->program->arity; ++lane) {
-                    ta_write_byte(writer, TA_OP_I64_CONST);
-                    ta_write_signed64(writer, ta_tag_prefix(TA_VOID));
+                uint32_t width = ta_ir_compact(node, carried, body->program->arity) ? carried : body->program->arity;
+                for (uint32_t lane = carried; lane < width; ++lane) {
+                    ta_wasm_undefined(body);
                     ++body->wasm_ordinal;
                 }
                 ta_integer(writer, supplied);
@@ -129,9 +223,21 @@ static void ta_root_record(ta_root_selector *selector, ta_root_site site)
     ta_root_site *retained = ta_root_allocate(selector, sizeof *retained);
     if (retained == NULL) return;
     site.previous = selector->selection.sites;
+    if (site.kind == TA_ROOT_READ_LOCAL || site.kind == TA_ROOT_WRITE_LOCAL) {
+        site.access.local.region = selector->selection.region;
+        site.access.local.calls = selector->selection.call_count;
+    }
     *retained = site;
     selector->selection.sites = retained;
     ++selector->selection.site_count;
+}
+
+/* A write can dominate a later read only inside one straight-line selected region. Do not
+ * carry that proof over a join, loop edge, catch landing or independently emitted piece. */
+static void ta_root_boundary(ta_root_selector *selector)
+{
+    if (selector->selection.region == UINT32_MAX) selector->ir->failed = selector->ir->exhausted = true;
+    else ++selector->selection.region;
 }
 
 static void ta_root_pop(ta_root_selector *selector)
@@ -168,6 +274,7 @@ static void ta_root_select_step(ta_root_selector *selector, ta_ir_wasm_site site
     if (step->action == TA_IR_STEP_OPCODE || step->action == TA_IR_STEP_CALL_INTRINSIC ||
         step->action == TA_IR_STEP_CALL_DEFINITION) frame->operation = at;
     if (step->action == TA_IR_STEP_OPEN) {
+        ta_root_boundary(selector);
         if (node->kind == TA_IR_IF) ta_root_pop(selector);
         frame->base = selector->selection.values;
         frame->outer = selector->block;
@@ -183,6 +290,7 @@ static void ta_root_select_step(ta_root_selector *selector, ta_ir_wasm_site site
         }
     }
     if (node->kind == TA_IR_ELSE && step->action == TA_IR_STEP_OPCODE) {
+        ta_root_boundary(selector);
         ta_ir_wasm_frame *block = &selector->frames[selector->block];
         selector->selection.values = block->base;
         selector->selection.unreachable = block->unreachable;
@@ -196,6 +304,7 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
     ta_buffer *output = selector->body->writer.output;
     const uint8_t *after = output->data + output->length;
     if (ta_ir_kinds[node->kind].opens) {
+        ta_root_boundary(selector);
         selector->selection.values = frame->base;
         selector->selection.unreachable = frame->unreachable;
         selector->block = frame->outer;
@@ -229,18 +338,27 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
             selector->selection.calls = call;
         }
     }
+    if ((node->kind == TA_IR_LOCAL_GET || node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) &&
+        node->index >= TA_MAX_LOCALS) {
+        selector->ir->failed = true;
+        return;
+    }
     if (node->kind == TA_IR_LOCAL_GET)
-        ta_root_record(selector, (ta_root_site){.at = frame->operation, .index = node->index,
+        ta_root_record(selector, (ta_root_site){.at = frame->operation, .index = (uint16_t)node->index,
             .kind = TA_ROOT_READ_LOCAL, .lane = ta_ir_wasm(node->type), .loop = selector->loop});
     if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) && reachable)
-        ta_root_record(selector, (ta_root_site){.at = after, .index = node->index,
+        ta_root_record(selector, (ta_root_site){.at = after, .index = (uint16_t)node->index,
             .kind = TA_ROOT_WRITE_LOCAL, .lane = ta_ir_wasm(node->variable)});
     if (node->kind == TA_IR_GLOBAL_GET || node->kind == TA_IR_GLOBAL_SET)
-        ta_root_record(selector, (ta_root_site){.at = frame->operation, .length = (size_t)(after - frame->operation),
-            .index = node->index, .kind = node->kind == TA_IR_GLOBAL_GET ? TA_ROOT_READ_GLOBAL : TA_ROOT_WRITE_GLOBAL,
+        ta_root_record(selector, (ta_root_site){.at = frame->operation,
+            .access.global = {.index = node->index, .length = (uint32_t)(after - frame->operation)},
+            .kind = node->kind == TA_IR_GLOBAL_GET ? TA_ROOT_READ_GLOBAL : TA_ROOT_WRITE_GLOBAL,
             .lane = ta_ir_wasm(node->kind == TA_IR_GLOBAL_GET ? node->type : node->variable)});
     if (node->kind == TA_IR_RETURN)
         ta_root_record(selector, (ta_root_site){.at = frame->operation, .kind = TA_ROOT_LEAVE});
+    if (node->kind == TA_IR_BR || node->kind == TA_IR_BR_IF || node->kind == TA_IR_BR_TABLE ||
+        node->kind == TA_IR_RETURN || node->kind == TA_IR_THROW || node->kind == TA_IR_UNREACHABLE)
+        ta_root_boundary(selector);
     if (node->type == TA_IR_NEVER) {
         selector->selection.values = selector->block == 0 ? NULL : selector->frames[selector->block].base;
         selector->selection.unreachable = true;
@@ -250,6 +368,7 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;
+    ta_ir_undefined_plan(ir, body->program, root);
     if (body->function != NULL && body->function->code.data == NULL)
         body->function->code.data = body->writer.output->data + body->writer.output->length;
     size_t saved = ir->arena->capacity;
@@ -259,6 +378,7 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
     frames[root] = (ta_ir_wasm_frame){.cursor = ir->nodes[root].first};
     ta_root_selector selector = {.ir = ir, .body = body, .frames = frames};
     if (body->roots != NULL) selector.selection = *body->roots;
+    ta_root_boundary(&selector);
     bool emitted = false;
     while (!body->writer.failed && !ir->failed) {
         const ta_ir_node *node = &ir->nodes[at];
@@ -307,6 +427,19 @@ bool ta_ir_select_continuation(ta_ir *ir, ta_body *body, ta_continuation_piece *
 {
     if (ir->failed || body->function == NULL || body->writer.failed) return false;
     uint32_t count = piece->plan.count;
+    if (ta_wasm_undefined_pending(body->program)) {
+        uint32_t uses = 0;
+        for (uint32_t at = 0; at < count; ++at) {
+            uint32_t node = piece->plan.steps[at].node;
+            if (node == 0 || node >= ir->count) continue;
+            uint32_t added = ta_ir_undefined_uses(ir, node, body->program);
+            if (added >= TA_WASM_UNDEFINED_USES - uses) {
+                ta_wasm_undefined_reserve(body->program);
+                break;
+            }
+            uses += added;
+        }
+    }
     if ((uint64_t)count * sizeof *piece->selected > SIZE_MAX) return ir->failed = ir->exhausted = true, false;
     piece->selected = count == 0 ? NULL :
         ta_allocate(body->program->scratch, (size_t)count * sizeof *piece->selected, _Alignof(ta_bytes));
@@ -393,10 +526,13 @@ bool ta_wasm_body_finish(ta_body *body)
 /* Imports precede definitions in WebAssembly; only this target patches call byte operands. */
 bool ta_wasm_link(ta_program *program)
 {
+    if (!ta_build_compact_dispatch(program)) return false;
     if (program->function_count + program->intrinsic_count >= (1u << 14)) return false;
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         uint32_t target = call->function;
-        if (target == TA_CALL_DISPATCH && !program->table_count && !program->regex_objects) {
+        if (target > TA_CALL_DISPATCH && target <= TA_CALL_DISPATCH + TA_COMPACT_ARITIES) {
+            target = program->compact_dispatch[target - TA_CALL_DISPATCH - 1u] + program->intrinsic_count;
+        } else if (target == TA_CALL_DISPATCH && !program->table_count && !program->regex_objects) {
             target = program->intrinsic_slots[TA_INTRINSIC_CALL_NATIVE_FRAME] - 1u;
         } else {
             if (target == TA_CALL_DISPATCH) target = program->dispatch;

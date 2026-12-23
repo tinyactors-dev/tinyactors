@@ -1,0 +1,14 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Dominating typeof proofs"><case id="typeof-sharing-effects-and-writes"><description>Repeated typeof shares an unchanged value, not a getter evaluation, a prior local value, a different branch or a loop iteration.</description><file name="payments.ts">export function classify(value: any) { return typeof value === "object" || typeof value === "function"; }
+function changed(value, replacement) { const before = typeof value; value = replacement; return before + ":" + typeof value; }
+function joined(value, flag) { if (flag) value = "paid"; return typeof value + ":" + typeof value; }
+function loop(value) { const names = []; for (let i = 0; i &lt; 3; i++) { names.push(typeof value); value = i === 0 ? "paid" : false; } return names.join(","); }
+export function main() {
+  const results = [NaN, -0, null, undefined, "", 0n, Symbol("payment"), {}, () =&gt; 1].map(classify);
+  let reads = 0;
+  const receipt = { get total() { return ++reads === 1 ? 3 : "paid"; } };
+  const fields = [typeof receipt.total, typeof receipt.total];
+  let attempts = 0;
+  const broken = { get total() { if (++attempts === 2) throw new Error("declined"); return 3; } };
+  try { fields.push(typeof broken.total); fields.push(typeof broken.total); } catch (error) { fields.push(error.message); }
+  return [results.join(","), changed(1, "paid"), joined(1, true), joined(1, false), loop(3), fields.join(","), reads, attempts];
+}</file><command args="run payments.ts"><stdout>["false,false,true,false,false,false,false,true,true","number:string","string:string","number:number","number,string,boolean","number,string,number,declined",2,2]</stdout></command><command args="inspect --target wasm payments.ts"><calls in="classify" to="value_typeof" count="1"/></command></case></cases>

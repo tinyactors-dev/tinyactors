@@ -1785,10 +1785,11 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_binary64 hook = state->hot.values[--state->hot.value_count];
             if (ta_tag_kind(hook.bits) == TA_VOID) break;
             if (!ta_callable(hook)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Instance hook must be callable");
-            if (!width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!room) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!count) frame[2] = ta_pack_value(TA_VOID, 0);
             frame[1] = hook;
             count = 1;
+            ta_cover_window(state, frame + 3);
             truth_result = true;
             continue;
         }
@@ -1819,7 +1820,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             if (__builtin_expect(journals && forwards == 1 && count <= 3 && state->replay == NULL, 0)) {
                 journal = (ta_replay){0};
                 if (shape.replayed && !ta_replay_resume(state, &journal, count)) return false;
-                open = (ta_apply_journal){&journal, frame, {frame[0], frame[1], frame[2], frame[3], frame[4]},
+                open = (ta_apply_journal){&journal, frame, {frame[0], frame[1], target, list, count > 2 ? frame[4] : undef},
                     count, base, state->hot.status, shape.replayed, truth_result};
                 shape.replayed = false; /* The window's native is the target, not Reflect.construct. */
                 state->replay = &journal;

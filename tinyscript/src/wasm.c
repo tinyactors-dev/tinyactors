@@ -124,7 +124,7 @@ static bool ta_reserve_functions(ta_tinyscript_module *module, uint32_t count, t
 static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     uint32_t count = ta_unsigned(input);
-    if (count > TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + (module->engine_image ? 2u : 0u) ||
+    if (count > TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + TA_COMPACT_ARITIES + (module->engine_image ? 2u : 0u) ||
         !ta_reserve_functions(module, count, arena)) return false;
     uint32_t hint = 0;
     for (uint32_t entry = 0; entry < count; ++entry) {
@@ -152,7 +152,7 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_
             module->tag_count = module->exception_tag = 1;
             continue;
         }
-        if (kind != 0 || module->import_count >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return false;
+        if (kind != 0 || module->import_count >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + TA_COMPACT_ARITIES) return false;
         uint32_t index = module->import_count++;
         uint32_t imported_width = 0;
         if (module->engine_image) {

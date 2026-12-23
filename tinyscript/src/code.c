@@ -157,6 +157,7 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .frame_live = body->frame_live, .pieces = body->pieces, .frame_liveness = program->frame_liveness,
         .wasm_ordinal = body->wasm_ordinal,
         .roots = body->roots, .root_bodies = program->root_bodies,
+        .wasm_undefined_global = program->wasm_undefined_global,
         .intrinsic_count = program->intrinsic_count, .code_needs = program->code_needs, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
@@ -192,6 +193,7 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->frame_liveness = mark->frame_liveness;
     body->roots = mark->roots;
     program->root_bodies = mark->root_bodies;
+    program->wasm_undefined_global = mark->wasm_undefined_global;
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
     if (!ta_body_registers(body) && ta_wasm_body_suspends(body)) body->effectful = mark->effectful;

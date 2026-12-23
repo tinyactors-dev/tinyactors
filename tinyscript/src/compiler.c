@@ -941,6 +941,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .frame_liveness = program->frame_liveness,
         .root_bodies = program->root_bodies,
+        .wasm_undefined_global = program->wasm_undefined_global != 0,
         .families = program->families, .regexps = program->regexps, .namespaces = program->namespace_section,
         .positions = program->position_section, .bc_positions = program->bc_position_section,
         .literal_base = program->literal_base, .target = program->target,

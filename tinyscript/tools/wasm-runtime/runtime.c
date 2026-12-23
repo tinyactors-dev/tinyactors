@@ -44,6 +44,11 @@ typedef struct ta_host_code {
     bool *continuations;
 } ta_host_code;
 
+typedef struct {
+    const ta_tinyscript_module *module;
+    uint32_t slot;
+} ta_host_import;
+
 static struct {
     ta_tinyscript_engine *executor;
     ta_tinyscript_session *realm;
@@ -52,6 +57,9 @@ static struct {
     /* The module's import of each intrinsic, and of a shape literal of each field count. */
     uint16_t slots[TA_ALL_INTRINSICS];
     uint16_t literals[TA_LITERAL_FIELDS + 2];
+    /* The last linked/built-in module's slot for each general intrinsic. Its signature is checked
+     * on a hit: frame imports can have several arities. Unlink forgets the module before release. */
+    ta_host_import imports[TA_ALL_INTRINSICS];
     uint32_t status; /* Why the last trap stopped the run (ta_wasm_host_status). */
     ta_bytes reason; /* An unsupported operation's reason, UTF-8 (ta_wasm_host_reason). */
     /* The module's tinyscript.call, in this instance's function table where the host put it
@@ -221,6 +229,7 @@ __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(con
     ta_host.executor->external_unlink = ta_host_linked_close;
     for (uint32_t i = 0; i < TA_ALL_INTRINSICS; ++i) ta_host.slots[i] = TA_HOST_NO_SLOT;
     for (uint32_t i = 0; i < TA_LITERAL_FIELDS + 2; ++i) ta_host.literals[i] = TA_HOST_NO_SLOT;
+    ta_zero(ta_host.imports, sizeof ta_host.imports);
     const ta_tinyscript_program *loaded = ta_host.module;
     for (uint32_t slot = 0; slot < loaded->import_count; ++slot) {
         uint32_t intrinsic = loaded->imports[slot];
@@ -588,12 +597,18 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
         (call->width < TA_LITERAL_FIELDS + 2 ? ta_host.literals[call->width] : TA_HOST_NO_SLOT) : ta_host.slots[call->intrinsic];
     if (state->session.module->linked || state->session.module == &ta_builtins_module) {
         const ta_tinyscript_module *module = state->session.module;
-        slot = TA_HOST_NO_SLOT;
-        for (uint32_t i = 0; i < module->import_count; ++i) {
-            uint32_t intrinsic = module->imports[i];
-            if (intrinsic == TA_INTRINSIC_LINKED_FUNCTION) intrinsic = TA_INTRINSIC_CLOSURE_NEW;
-            if (intrinsic == TA_INTRINSIC_LINKED_CALL_FRAME) intrinsic = module->functions[i].name_offset;
-            if (intrinsic == call->intrinsic && module->functions[i].type->count == call->count) { slot = i; break; }
+        ta_host_import *cached = &ta_host.imports[call->intrinsic];
+        if (cached->module == module && module->functions[cached->slot].type->count == call->count) {
+            slot = cached->slot;
+        } else {
+            slot = TA_HOST_NO_SLOT;
+            for (uint32_t i = 0; i < module->import_count; ++i) {
+                uint32_t intrinsic = module->imports[i];
+                if (intrinsic == TA_INTRINSIC_LINKED_FUNCTION) intrinsic = TA_INTRINSIC_CLOSURE_NEW;
+                if (intrinsic == TA_INTRINSIC_LINKED_CALL_FRAME) intrinsic = module->functions[i].name_offset;
+                if (intrinsic == call->intrinsic && module->functions[i].type->count == call->count) { slot = i; break; }
+            }
+            if (slot != TA_HOST_NO_SLOT) *cached = (ta_host_import){module, slot};
         }
     }
     if (slot == TA_HOST_NO_SLOT) ta_host_trap(TA_TINYSCRIPT_INVALID);
@@ -604,6 +619,29 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
     ta_frame *home = ta_frame_at(state, ta_host.home);
     if (__builtin_expect(ok && state->session.frame_count == ta_host.home + 1 && home->position == TA_HOST_RETURNED, 1)) {
         ta_binary64 result = call->returns ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
+        state->hot.value_count = ta_host.base;
+        return result;
+    }
+    return ta_host_settle(call, ok);
+}
+
+/* Frame imports already carry their physical width. Do not rediscover it
+ * through the module's single intrinsic slot: a module can import both the
+ * ordinary window and compact windows. Linked images retain their existing
+ * bridge, which restores the owning program and realm before forwarding. */
+static ta_binary64 ta_host_native(const ta_host_call *call)
+{
+    ta_tinyscript_engine *state = ta_host.executor;
+    if (state->session.module->linked || state->session.module == &ta_builtins_module)
+        return ta_host_run(call);
+    state->session.collect_below = 0;
+    for (uint32_t index = 0; index < call->count; ++index)
+        if (!ta_push_slot(state, call->operands[index])) ta_host_stopped(state);
+    ta_host_poll(state);
+    bool ok = ta_call_native(state, (ta_native_frame){.width = call->count - 3u, .counted = true, .held = true});
+    ta_frame *home = ta_frame_at(state, ta_host.home);
+    if (__builtin_expect(ok && state->session.frame_count == ta_host.home + 1 && home->position == TA_HOST_RETURNED, 1)) {
+        ta_binary64 result = state->hot.values[state->hot.value_count - 1];
         state->hot.value_count = ta_host.base;
         return result;
     }
@@ -706,6 +744,8 @@ static void ta_host_linked_close(ta_tinyscript_executor *state, const ta_tinyscr
     if (!*at) return;
     ta_host_code *code = *at;
     *at = code->next;
+    for (uint32_t i = 0; i < TA_ALL_INTRINSICS; ++i)
+        if (ta_host.imports[i].module == module) ta_host.imports[i].module = NULL;
     (void)ta_host_link_code(&(ta_host_link_request){.module = module});
     ta_host_release(NULL, code->continuations, module->function_count);
     ta_host_release(NULL, code->globals, ((size_t)module->mutable_globals + 1) * sizeof(ta_binary64));
@@ -1047,6 +1087,14 @@ __attribute__((export_name("value_add"))) int64_t ta_direct_value_add(int64_t le
     return ta_general_value_add(left, right);
 }
 
+/* Numeric ++/-- needs no coercion. Step zero is ToNumeric for a postfix result and must keep -0. */
+__attribute__((export_name("value_update"))) int64_t ta_direct_value_update(int64_t value, int32_t step)
+{
+    ta_binary64 operand = {.bits = (uint64_t)value};
+    if (ta_tag_kind(operand.bits) != TA_NUMBER || step < -1 || step > 1) return ta_general_value_update(value, step);
+    return step ? (int64_t)ta_pack_value(TA_NUMBER, operand.number + step).bits : value;
+}
+
 __attribute__((export_name("value_relational"))) int32_t ta_direct_value_relational(int64_t left, int64_t right, int32_t operation)
 {
     ta_binary64 a = {.bits = (uint64_t)left}, b = {.bits = (uint64_t)right};
@@ -1132,7 +1180,8 @@ __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_fi
     ta_binary64 value = {.bits = (uint64_t)receiver};
     if (ta_tag_kind(value.bits) == TA_RECORD) {
         ta_field_read read = {.name = name, .object = (uint32_t)value.bits};
-        if (ta_read_field(ta_host.executor, &read) && ta_tag_kind(read.value) != TA_ACCESSOR) return (int64_t)read.value;
+        if (ta_read_field(ta_host.executor, &read) && ta_tag_kind(read.value) != TA_ACCESSOR &&
+            read.value != ta_proxy_on_chain()) return (int64_t)read.value;
     } else if (ta_tag_kind(value.bits) == TA_ARRAY) {
         const ta_array *array = ta_array_at(ta_host.executor, ta_unpack_scalar(value));
         /* An array's length is a data property no definition can replace. */
@@ -1150,6 +1199,13 @@ __attribute__((export_name("array_read"))) int64_t ta_direct_array_read(int32_t 
     ta_tinyscript_engine *state = ta_host.executor;
     const ta_array *array = state->hot.has_guest_accessors ? NULL : ta_array_at(state, reference);
     return array ? (int64_t)ta_array_element(state, array, index) : ta_general_array_read(reference, index);
+}
+
+/* An array handle's own length, as the register code's ARRAY_LENGTH. */
+__attribute__((export_name("array_length"))) double ta_direct_array_length(int32_t reference)
+{
+    const ta_array *array = ta_array_at(ta_host.executor, reference);
+    return array ? array->length : ta_general_array_length(reference);
 }
 
 /* An element of a dense array at an index it holds, or one past its end within its capacity, while

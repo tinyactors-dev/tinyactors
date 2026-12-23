@@ -82,8 +82,8 @@ static uint32_t ta_has_suspensions(const ta_image *image)
 }
 
 typedef struct {
-    uint16_t signatures[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS];
-    uint16_t slots[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS];
+    uint16_t signatures[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS + TA_COMPACT_ARITIES];
+    uint16_t slots[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS + TA_COMPACT_ARITIES];
     uint32_t count;
 } ta_import_types;
 
@@ -169,6 +169,13 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
     }
     for (uint32_t index = 0; index < types->count; ++index) {
         unsigned signature = types->signatures[index];
+        if (signature >= TA_ALL_SIGNATURES + TA_LITERAL_FIELDS) {
+            uint32_t count = signature - TA_ALL_SIGNATURES - TA_LITERAL_FIELDS + 3u;
+            frame[count - 1] = TA_BOOLEAN;
+            ta_type(writer, (ta_bytes){frame, count}, TA_DYNAMIC);
+            frame[count - 1] = TA_DYNAMIC;
+            continue;
+        }
         if (signature >= TA_ALL_SIGNATURES) {
             uint8_t params[TA_LITERAL_FIELDS + 1] = {TA_BOOLEAN};
             unsigned count = 2 + signature - TA_ALL_SIGNATURES;
@@ -218,6 +225,8 @@ static uint32_t ta_continuation_type(const ta_image *image, const ta_import_type
  * one function per count, as an engine links an import to an export of exactly its type. */
 static uint32_t ta_import_width(const ta_image *image, unsigned entry)
 {
+    if (entry >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS)
+        return entry - TA_ALL_INTRINSICS - TA_LITERAL_FIELDS + 3u;
     unsigned signature = ta_import_signature(entry);
     if (signature >= TA_ALL_SIGNATURES) return 2 + signature - TA_ALL_SIGNATURES;
     if (ta_signatures[signature].frame) return image->call_arity + (ta_signatures[signature].count - 3u);
@@ -230,7 +239,8 @@ static void ta_imports(ta_writer *writer, const ta_image *image, const ta_import
     ta_write_unsigned(writer, count + 2u);
     for (uint32_t index = 0; index < count; ++index) {
         unsigned entry = image->imports[index];
-        unsigned intrinsic = entry < TA_ALL_INTRINSICS ? entry : TA_INTRINSIC_SHAPE_LITERAL;
+        unsigned intrinsic = entry < TA_ALL_INTRINSICS ? entry :
+            entry < TA_ALL_INTRINSICS + TA_LITERAL_FIELDS ? TA_INTRINSIC_SHAPE_LITERAL : TA_INTRINSIC_CALL_NATIVE_FRAME;
         ta_bytes name = ta_text(ta_intrinsics[intrinsic].name);
         uint32_t width = ta_import_width(image, entry);
         ta_name(writer, ta_text("tinyscript"));
@@ -869,7 +879,7 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
         ta_write_unsigned(body, image->table_count + (uint32_t)__builtin_popcount(widths));
         ta_section(module, 4, body);
     }
-    ta_write_unsigned(body, image->binding_count + image->flag_count + 3u);
+    ta_write_unsigned(body, image->binding_count + image->flag_count + 3u + image->wasm_undefined_global);
     for (const ta_module_binding *b = image->bindings; b; b = b->next) {
         uint8_t lane = ta_wasm_type(b->type);
         ta_write_byte(body, lane);
@@ -896,6 +906,15 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
     ta_write(body, (ta_bytes){pointer, sizeof pointer});
     ta_write(body, (ta_bytes){pointer, sizeof pointer});
     ta_write(body, (ta_bytes){pointer, sizeof pointer});
+    /* Private and immutable: no binding, flag, host-global index or realm slot moves. Old
+     * metadata readers already accept ordinary immutable i64 globals. */
+    if (image->wasm_undefined_global) {
+        ta_write_byte(body, TA_I64);
+        ta_write_byte(body, 0);
+        ta_write_byte(body, TA_OP_I64_CONST);
+        ta_write_signed64(body, ta_tag_prefix(TA_VOID));
+        ta_write_byte(body, TA_OP_END);
+    }
     ta_section(module, 6, body);
     ta_exports(body, image);
     ta_section(module, 7, body);

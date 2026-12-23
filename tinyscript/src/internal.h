@@ -104,6 +104,7 @@ enum {
     TA_SPREAD_WIDTH = 16,
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 4, /* Receiver, callee, new.target and actual count. */
     TA_LITERAL_FIELDS = 32, /* Image layout ordinals and value lanes. */
+    TA_COMPACT_ARITIES = 4, /* Private WASM dispatch entries for known counts zero through three. */
     /* A function's locals: as many as a frame of the executor's locals holds (TA_LOCAL_CHUNK). */
     TA_MAX_LOCALS = 4096,
     TA_INLINE_LOCAL_TYPES = 256, /* The types a function keeps inline (ta_function). */
@@ -427,16 +428,23 @@ typedef struct ta_root_site {
     const struct ta_root_site *previous;
     const ta_root_loop *loop;
     const uint8_t *at;
-    size_t length;
-    uint32_t index;
     uint8_t kind, lane;
+    uint16_t index; /* Local only, bounded by TA_MAX_LOCALS; global indices remain uint32_t. */
+    union {
+        struct { uint32_t region, calls; } local; /* Straight-line region and preceding calls. */
+        struct { uint32_t index, length; } global; /* Encoded global access: at most six bytes. */
+    } access;
 } ta_root_site;
+
+_Static_assert(TA_MAX_LOCALS <= UINT16_MAX, "root local indices fit in uint16_t");
+_Static_assert(sizeof(ta_root_site) <= 4 * sizeof(void *) + 8, "root sites keep their original size");
 
 typedef struct {
     const ta_root_value *values;
     const ta_root_call *calls;
     const ta_root_site *sites;
     uint32_t value_count, call_count, site_count;
+    uint32_t region; /* Monotone across pieces; control boundaries invalidate dominating writes. */
     bool unreachable;
 } ta_root_selection;
 
@@ -568,6 +576,7 @@ typedef struct {
     const ta_image_layout *layouts;
     const ta_frame_live *frame_liveness; /* Compilation-only: never serialized. */
     const ta_root_body *root_bodies; /* Ordinary WebAssembly selection facts, never serialized. */
+    bool wasm_undefined_global; /* Append an immutable boxed undefined, outside the realm's mutable slots. */
     const uint16_t *imports;
     uint32_t import_count;
     ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */

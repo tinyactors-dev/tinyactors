@@ -178,7 +178,7 @@ struct ta_tinyscript_program {
     uint32_t segment_count;
     bool memory_writable;
     uint32_t import_count;
-    uint16_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
+    uint16_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + TA_COMPACT_ARITIES];
     uint8_t callable_version; /* tinyscript.functions' version: 2, each callable with its argument reach. */
     ta_bytes abi_records, callable_records, source_records, layout_records, coercion_records;
     ta_bytes module_texts; /* tinyscript.modules after its version: the count, then each name and text. */
@@ -1080,7 +1080,28 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call);
 bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value);
 bool ta_call_unary(ta_tinyscript_executor *state);
 bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits);
-bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read);
+bool ta_read_field_miss(ta_tinyscript_executor *state, ta_field_read *read, const ta_record *record);
+/* Keep a cache hit in the caller, including the WebAssembly field import. */
+static inline bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
+{
+    const ta_field_read *cached = &state->hot.fields[ta_field_cache_index(read->object, read->name)];
+    if (read->object && cached->object == read->object && cached->name == read->name) {
+        read->value = cached->value;
+        return true;
+    }
+    const ta_record *record = ta_record_at(state, read->object);
+    if (!record) return false;
+    if (record->field_count == TA_RECORD_SHAPED) {
+        uint32_t identity = record->compact.shape->identity;
+        uint32_t i = ta_layout_cache_index(identity, read->name);
+        if (state->layout_fields[i].layout == identity && state->layout_fields[i].name == read->name &&
+            ta_layout_entry_valid(state, identity, state->layout_fields[i].epoch)) {
+            read->value = ta_field_value(record, state->layout_fields[i].slot);
+            return true;
+        }
+    }
+    return ta_read_field_miss(state, read, record);
+}
 unsigned ta_member_function(const ta_tinyscript_executor *state, uint8_t kind, const ta_key *key);
 bool ta_inherited_method(const ta_tinyscript_executor *state, ta_property_reference field, ta_binary64 *value);
 bool ta_builtin_override(ta_tinyscript_executor *state);

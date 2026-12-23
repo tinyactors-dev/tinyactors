@@ -406,24 +406,8 @@ bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_
     return true;
 }
 
-bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
+bool ta_read_field_miss(ta_tinyscript_executor *state, ta_field_read *read, const ta_record *record)
 {
-    ta_field_read *cached = &state->hot.fields[ta_field_cache_index(read->object, read->name)];
-    if (read->object && cached->object == read->object && cached->name == read->name) {
-        read->value = cached->value;
-        return true;
-    }
-    const ta_record *record = ta_record_at(state, read->object);
-    if (!record) return false;
-    if (record->field_count == TA_RECORD_SHAPED) {
-        uint32_t identity = record->compact.shape->identity;
-        uint32_t i = ta_layout_cache_index(identity, read->name);
-        if (state->layout_fields[i].layout == identity && state->layout_fields[i].name == read->name &&
-            ta_layout_entry_valid(state, identity, state->layout_fields[i].epoch)) {
-            read->value = ta_field_value(record, state->layout_fields[i].slot);
-            return true;
-        }
-    }
     if (record->field_count < TA_RECORD_TABLE) {
         for (uint32_t i = 0; i < record->field_count; ++i) {
             const ta_map_pair *field = &ta_record_pairs(record)[i];
@@ -462,7 +446,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
     if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length")) &&
         !ta_equals_ascii(key.tail, ta_text("lastIndex"))) {
         ta_note_cached_record(&state->hot, read->object);
-        *cached = *read;
+        state->hot.fields[ta_field_cache_index(read->object, read->name)] = *read;
     }
     return true;
 }

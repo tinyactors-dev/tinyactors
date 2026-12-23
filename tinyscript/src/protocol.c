@@ -479,6 +479,65 @@ bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
     return true;
 }
 
+/* At most four adapters, shared by every known-count call. Native values use
+ * only their supplied lanes. Everything else still enters the ordinary guest
+ * dispatcher, including its program-specific RegExp hooks. No callee is cloned. */
+static bool ta_build_compact_entry(ta_program *program, uint32_t count)
+{
+    program->compact_dispatch[count] = program->function_count;
+    ta_function *function = ta_generic_entry(program, count + 3u);
+    if (function == NULL) return false;
+    ta_body body = {.function = function, .program = program, .writer = {&program->code, false}};
+    ta_ir tree;
+    ta_ir *ir = &tree;
+    ta_ir_begin(ir, program->scratch);
+    ir->program = program;
+    ir->result = TA_DYNAMIC;
+    uint32_t tag = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_AND, .type = TA_DYNAMIC,
+        .left = ta_search_local(ir, 1, TA_DYNAMIC),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = UINT64_C(0xffffffff00000000), .type = TA_DYNAMIC})});
+    uint32_t native = ta_search_binary(ir, TA_IR_OP_I64_EQ, (uint32_t[]){tag,
+        ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE), .type = TA_DYNAMIC})});
+    if (program->regex_objects) {
+        const uint32_t hooks[] = {TA_NATIVE_PROTO_STRING_SEARCH, TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_TEST};
+        for (uint32_t index = 0; index < sizeof hooks / sizeof hooks[0]; ++index) {
+            uint32_t different = ta_search_binary(ir, TA_IR_OP_I64_NE, (uint32_t[]){ta_search_local(ir, 1, TA_DYNAMIC),
+                ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | hooks[index], .type = TA_DYNAMIC})});
+            native = ta_search_binary(ir, TA_IR_OP_I32_AND, (uint32_t[]){native, different});
+        }
+    }
+    uint32_t direct = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_CALL_NATIVE_FRAME, .type = TA_DYNAMIC});
+    for (uint32_t index = 0; index < count + 2u; ++index)
+        ta_ir_attach(ir, direct, ta_search_local(ir, index, TA_DYNAMIC));
+    ta_ir_attach(ir, direct, ta_search_word(ir, (int32_t)count));
+    uint32_t fallback = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = program->dispatch, .type = TA_DYNAMIC});
+    for (uint32_t index = 0; index < program->arity + 2u; ++index)
+        ta_ir_attach(ir, fallback, index < count + 2u ? ta_search_local(ir, index, TA_DYNAMIC) : ta_search_undefined(ir));
+    ta_ir_attach(ir, fallback, ta_search_word(ir, (int32_t)count));
+    uint32_t root = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = native,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&direct, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&fallback, 1}})});
+    bool written = ta_ir_prepare(ir, &root, true) && ta_ir_emit_code(ir, &body, root);
+    ta_ir_end(ir);
+    return written && ta_body_finish(&body) && ta_body_written(&body);
+}
+
+/* Called after every protocol/coercion driver has been selected: those drivers
+ * can themselves contain newly discovered known-count calls. */
+bool ta_build_compact_dispatch(ta_program *program)
+{
+    /* The surviving fixups are already transactional across emission retries. */
+    uint32_t selected = 0;
+    for (const ta_call_site *call = program->calls; call != NULL; call = call->previous)
+        if (call->function > TA_CALL_DISPATCH && call->function <= TA_CALL_DISPATCH + TA_COMPACT_ARITIES)
+            selected |= 1u << (call->function - TA_CALL_DISPATCH - 1u);
+    for (uint32_t count = 0; count < TA_COMPACT_ARITIES; ++count)
+        if ((selected & (1u << count)) && !ta_build_compact_entry(program, count)) return false;
+    return true;
+}
+
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program)
 {
     uint32_t definitions = program->function_count;

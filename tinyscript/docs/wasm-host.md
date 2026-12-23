@@ -37,6 +37,16 @@ the explicit dispatch policy rather than recognizing instruction
 patterns. A WebAssembly program containing register-bytecode sections
 is refused; preparing it never converts it into a native image.
 
+When a body piece needs at least eight boxed `undefined` values, selection
+appends one private immutable global after the three host globals. That
+piece and later ones read it with `global.get`. The count includes only
+padding the selected call actually needs. The global takes no realm slot.
+
+The runtime uses the width of `call_native_frame/N` at the call itself.
+One module can import several widths. For linked code and compiled built-ins,
+the runtime remembers the last import slot per intrinsic, checks the module
+and operand count on reuse, and clears the module's entries on unlink.
+
 ## The runtime (`tinyscript-runtime.wasm`)
 
 `mise run wasm-host:build` builds `build/tinyscript-runtime.wasm`: the
@@ -449,7 +459,12 @@ A root frame consists of eight-byte slots at the shadow pointer. It holds:
 - each `i64` and `i32` local read after such a call, or in a loop with
   one, written as it changes: a parameter on entry, another local after
   each `local.set` and `local.tee`. A local that is only passed to a
-  call is on the run loop's stack during it;
+  call is on the run loop's stack during it. A read does not require a
+  slot when a write in the same straight-line region follows the last
+  possibly collecting call. Joins, loop boundaries, branches, handler
+  landings and separately emitted body pieces end that proof; reads in
+  a loop with a collecting call remain conservative. If any read still
+  requires a local's slot, every write of that local updates it;
 - each `i64` and `i32` value on the operand stack below such a call's
   operands, written to its depth's slot after the instruction that
   pushed it.

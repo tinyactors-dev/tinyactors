@@ -218,7 +218,10 @@ bool ta_shadow_call_collects(const ta_shadow_module *module, const ta_root_call 
 }
 
 /* Resolve only retained root candidates. Prefix counts answer whether a read's outermost loop
- * contains a collecting call; shared operand tails are visited once, not once per callee. */
+ * contains a collecting call; shared operand tails are visited once, not once per callee.
+ * A same-region write after the last collecting call kills the incoming local's liveness.
+ * This never skips individual updates of a selected slot: an older reference must not stand
+ * in for the local's new value when some other read still needs that slot. */
 static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *selection, ta_arena *arena)
 {
     uint32_t locals = state->function->parameter_count + state->function->local_count;
@@ -248,15 +251,26 @@ static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *se
     for (uint32_t index = 0; index < selection->call_count; ++index) prefix[index + 1] += prefix[index];
     uint32_t count = selection->site_count;
     for (const ta_root_site *site = selection->sites; site != NULL; site = site->previous) sites[--count] = site;
+    /* Until compaction, local_slots holds a last-write site index, UINT32_MAX for none, or
+     * site_count (not an index) for a local already selected. Reuse it instead of another map. */
+    uint32_t selected = selection->site_count;
     for (uint32_t local = 0; local < locals; ++local) state->local_slots[local] = UINT32_MAX;
     for (uint32_t index = 0; index < selection->site_count; ++index) {
         const ta_root_site *site = sites[index];
+        if ((site->kind != TA_ROOT_READ_LOCAL && site->kind != TA_ROOT_WRITE_LOCAL) || site->index >= locals) continue;
+        uint32_t *slot = &state->local_slots[site->index];
+        if (*slot == selected) continue;
+        if (site->kind == TA_ROOT_WRITE_LOCAL) *slot = index;
         bool loop = site->loop != NULL && prefix[site->loop->last_call] != prefix[site->loop->first_call];
-        if (site->kind == TA_ROOT_READ_LOCAL && site->index < locals &&
-            state->local_slots[site->index] == UINT32_MAX && (site->at > first || loop) &&
+        const ta_root_site *written = *slot < selected ? sites[*slot] : NULL;
+        bool fresh = written != NULL && written->access.local.region == site->access.local.region &&
+            prefix[written->access.local.calls] == prefix[site->access.local.calls];
+        if (site->kind == TA_ROOT_READ_LOCAL && ((site->at > first && !fresh) || loop) &&
             ta_reference_local(state->function, site->index))
-            state->local_slots[site->index] = state->reference_locals++;
+            *slot = selected;
     }
+    for (uint32_t local = 0; local < locals; ++local)
+        state->local_slots[local] = state->local_slots[local] == selected ? state->reference_locals++ : UINT32_MAX;
     for (uint32_t index = 0; index < selection->site_count; ++index) {
         const ta_root_site *site = sites[index];
         size_t at = (size_t)(site->at - code.data);
@@ -266,9 +280,10 @@ static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *se
             ta_insert(state, (ta_shadow_insertion){at, 0, site->kind == TA_ROOT_LEAVE ? TA_SHADOW_LEAVE : TA_SHADOW_LAND, 0, 0});
             state->lands |= site->kind == TA_ROOT_LAND;
         } else if ((site->kind == TA_ROOT_READ_GLOBAL || site->kind == TA_ROOT_WRITE_GLOBAL) &&
-            site->index < state->module->global_count && state->module->global_offsets[site->index] != UINT32_MAX) {
-            ta_insert(state, (ta_shadow_insertion){at, state->module->global_offsets[site->index],
-                site->kind == TA_ROOT_READ_GLOBAL ? TA_SHADOW_READ : TA_SHADOW_WRITE, site->lane, (uint32_t)site->length});
+            site->access.global.index < state->module->global_count &&
+            state->module->global_offsets[site->access.global.index] != UINT32_MAX) {
+            ta_insert(state, (ta_shadow_insertion){at, state->module->global_offsets[site->access.global.index],
+                site->kind == TA_ROOT_READ_GLOBAL ? TA_SHADOW_READ : TA_SHADOW_WRITE, site->lane, site->access.global.length});
             state->globals = true;
         }
     }

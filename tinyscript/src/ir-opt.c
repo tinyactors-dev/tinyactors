@@ -1475,17 +1475,20 @@ static void ta_ir_fixed_globals(ta_ir_boxes *boxes, uint32_t root)
     }
 }
 
-/* What the expression at node costs, or 0 when it is not one to number: an operator, a box
- * (value_number) or a fixed global's read whose subtree, of at most TA_IR_CSE_NODES nodes, holds
+/* What the expression at node costs, or 0 when it is not one to number: an operator, a box,
+ * typeof or a fixed global's read whose subtree, of at most TA_IR_CSE_NODES nodes, holds
  * only constants, local reads, fixed globals' reads, tees of this pass's temporaries and
  * non-trapping operators, and reads at least one local or fixed global. The cost counts its
- * operators and reads of globals, a box as two (a call). */
+ * operators and reads of globals, a box or typeof as two (a call). typeof reads only the
+ * value's tag, not mutable object state, and runs no guest code (interpreter.c). Its value
+ * holds across guest calls when its operands do; local writes and control joins still kill it. */
 static uint32_t ta_ir_shareable(const ta_ir_boxes *boxes, uint32_t node)
 {
     const ta_ir *ir = boxes->ir;
     const ta_ir_node *top = &ir->nodes[node];
     if (top->kind != TA_IR_UNARY && top->kind != TA_IR_BINARY && !ta_ir_fixed_read(boxes, node) &&
-        !(top->kind == TA_IR_CALL_INTRINSIC && top->index == TA_INTRINSIC_VALUE_NUMBER)) return 0;
+        !(top->kind == TA_IR_CALL_INTRINSIC &&
+            (top->index == TA_INTRINSIC_VALUE_NUMBER || top->index == TA_INTRINSIC_VALUE_TYPEOF))) return 0;
     uint32_t stack[TA_IR_CSE_NODES], depth = 0, seen = 0, cost = 0;
     bool reads = false;
     stack[depth++] = node;
@@ -1496,7 +1499,8 @@ static uint32_t ta_ir_shareable(const ta_ir_boxes *boxes, uint32_t node)
         if (entry->kind == TA_IR_UNARY || entry->kind == TA_IR_BINARY) {
             if (ta_ir_traps(entry->opcode)) return 0;
             cost += 1;
-        } else if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_NUMBER) cost += 2;
+        } else if (entry->kind == TA_IR_CALL_INTRINSIC &&
+            (entry->index == TA_INTRINSIC_VALUE_NUMBER || entry->index == TA_INTRINSIC_VALUE_TYPEOF)) cost += 2;
         else if (entry->kind == TA_IR_LOCAL_GET) reads = true;
         else if (entry->kind == TA_IR_GLOBAL_GET) {
             if (!ta_ir_fixed_read(boxes, at)) return 0;
