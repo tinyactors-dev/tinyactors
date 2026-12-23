@@ -22,6 +22,7 @@ static uint8_t ta_ir_expected(const ta_ir *ir, ta_ir_edge edge)
     switch (rule->expects) {
         case TA_IR_EXPECT_ANY: {
             if (node->kind != TA_IR_CALL_DEFINITION || ir->program == NULL) return TA_IR_EXPECT_ANY;
+            if (node->index == TA_CALL_DISPATCH && node->bits != TA_IR_CALL_FRAME) return TA_DYNAMIC;
             if (node->index == TA_CALL_DISPATCH || node->index == UINT32_MAX)
                 return edge.ordinal < ir->program->arity + 2u ? TA_DYNAMIC :
                     edge.ordinal == ir->program->arity + 2u ? TA_BOOLEAN : 0;
@@ -197,7 +198,15 @@ static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
     if (node->kind == TA_IR_CASE && (node->parent == 0 || ir->nodes[node->parent].kind != TA_IR_BR_TABLE)) return false;
     if (node->kind == TA_IR_IF && node->type != TA_VOID && node->type != TA_IR_NEVER && ordinal != 3) return false;
     if (node->kind == TA_IR_CALL_DEFINITION && ir->program != NULL) {
-        if (node->index == TA_CALL_DISPATCH || node->index == UINT32_MAX) {
+        if (node->bits > TA_IR_CALL_NAMED_INITIALIZER ||
+            (node->bits != TA_IR_CALL_ARGUMENTS && node->index != TA_CALL_DISPATCH)) return false;
+        if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_NAMED_INITIALIZER) {
+            if (ordinal != 3 || ir->program->arity == 0 ||
+                !ta_ir_same_representation(node->type, TA_DYNAMIC)) return false;
+        } else if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_ARGUMENTS) {
+            if (ordinal < 2 || ordinal > ir->program->arity + 2u ||
+                !ta_ir_same_representation(node->type, TA_DYNAMIC)) return false;
+        } else if (node->index == TA_CALL_DISPATCH || node->index == UINT32_MAX) {
             if (ordinal != ir->program->arity + 3u || !ta_ir_same_representation(node->type, TA_DYNAMIC)) return false;
         } else {
             if (node->index >= ir->program->function_count) return false;
@@ -224,11 +233,30 @@ static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
     return true;
 }
 
-bool ta_ir_verify(const ta_ir *ir, uint32_t root)
+/* The independent verifier and preparation share validation, never cached validity.
+ * Preparation alone requests symbolic facts, committed only after the entire tree passes. */
+typedef struct {
+    uint8_t code_needs;
+    uint32_t named_initializers;
+} ta_ir_preparation;
+
+static bool ta_ir_check(const ta_ir *ir, uint32_t root, ta_ir_preparation *facts)
 {
     if (!ta_ir_topology(ir, root)) return false;
+    ta_ir_preparation found = {0};
     for (uint32_t at = root; at != 0;) {
         if (!ta_ir_verify_node(ir, at)) return false;
+        if (facts != NULL) {
+            const ta_ir_node *node = &ir->nodes[at];
+            if (node->kind == TA_IR_CALL_INTRINSIC && node->index == TA_INTRINSIC_CALL_UNARY)
+                found.code_needs |= TA_CODE_NEEDS_DISPATCH;
+            if (node->kind == TA_IR_CALL_DEFINITION) {
+                if (node->index == UINT32_MAX) found.code_needs |= TA_CODE_NEEDS_CONSTRUCT;
+                else if (node->index >= TA_CALL_DISPATCH) found.code_needs |= TA_CODE_NEEDS_DISPATCH;
+                if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_NAMED_INITIALIZER)
+                    ++found.named_initializers;
+            }
+        }
         if (ir->nodes[at].first != 0) {
             at = ir->nodes[at].first;
             continue;
@@ -236,5 +264,29 @@ bool ta_ir_verify(const ta_ir *ir, uint32_t root)
         while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
         at = at == root ? 0 : ir->nodes[at].next;
     }
+    if (facts != NULL) *facts = found;
+    return true;
+}
+
+bool ta_ir_verify(const ta_ir *ir, uint32_t root)
+{
+    return ta_ir_check(ir, root, NULL);
+}
+
+bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize)
+{
+    ir->code_needs = 0;
+    ir->named_initializers = 0;
+    if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return false;
+    if (optimize && !ta_ir_optimize(ir, root)) return false;
+    if (!ta_ir_represent(ir)) return false;
+    if (optimize) {
+        if (!ta_ir_rewrite(ir, root)) return false;
+        ta_ir_share_boxes(ir, *root);
+    }
+    ta_ir_preparation facts = {0};
+    if (ir->failed || !ta_ir_check(ir, *root, &facts)) return ir->failed = true, false;
+    ir->code_needs = facts.code_needs;
+    ir->named_initializers = facts.named_initializers;
     return true;
 }

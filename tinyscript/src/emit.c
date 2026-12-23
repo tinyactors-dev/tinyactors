@@ -94,83 +94,14 @@ static unsigned ta_import_signature(unsigned entry)
     return entry < TA_ALL_INTRINSICS ? ta_intrinsics[entry].type : TA_ALL_SIGNATURES + entry - TA_ALL_INTRINSICS;
 }
 
-/* A wasm-host module's pass (shadow.c): what it reads of the module, the lanes of the last callee
- * type it asked for, and which functions it rewrote. The module has three globals past the bindings'
+/* A wasm-host module's pass (shadow.c): what it reads of the module and which functions it rewrote.
+ * The module has three globals past the bindings'
  * and flags': the shadow pointer, the realm's globals' address and the resume storage address. */
 typedef struct {
     ta_shadow_module module;
-    const ta_import_types *types;
     bool *may_collect, *rewritten;
     uint32_t *offsets;
-    uint8_t lanes[TA_MAX_PARAMETERS + TA_LITERAL_FIELDS + 4];
 } ta_shadow_plan;
-
-/* A signature of the import table's (an intrinsic's, a frame call's or a shape literal's) as lanes. */
-static void ta_shadow_signature_lanes(ta_shadow_plan *plan, unsigned signature, ta_shadow_signature *lanes)
-{
-    const ta_image *image = plan->module.image;
-    uint8_t *out = plan->lanes;
-    if (signature >= TA_ALL_SIGNATURES) {
-        uint32_t count = 2 + signature - TA_ALL_SIGNATURES;
-        out[0] = TA_BOOLEAN;
-        for (uint32_t i = 1; i < count; ++i) out[i] = TA_I64;
-        *lanes = (ta_shadow_signature){out, count, TA_BOOLEAN};
-    } else if (ta_signatures[signature].frame) {
-        uint32_t count = image->call_arity + (ta_signatures[signature].count - 3u);
-        for (uint32_t i = 0; i < count; ++i) out[i] = TA_I64;
-        out[count - 1] = TA_BOOLEAN;
-        *lanes = (ta_shadow_signature){out, count, TA_I64};
-    } else {
-        uint32_t count = ta_signatures[signature].count;
-        for (uint32_t i = 0; i < count; ++i) out[i] = ta_wasm_type(ta_signatures[signature].arguments[i]);
-        uint8_t result = ta_signatures[signature].result;
-        *lanes = (ta_shadow_signature){out, count, result == TA_VOID ? TA_VOID : ta_wasm_type(result)};
-    }
-}
-
-static void ta_shadow_function_lanes(ta_shadow_plan *plan, const ta_function *function, ta_shadow_signature *lanes)
-{
-    for (uint32_t i = 0; i < function->parameter_count; ++i) plan->lanes[i] = ta_wasm_type(function->parameter_types[i]);
-    uint8_t result = function->result_type;
-    *lanes = (ta_shadow_signature){plan->lanes, function->parameter_count, result == TA_VOID ? TA_VOID : ta_wasm_type(result)};
-}
-
-static bool ta_shadow_call_type(const ta_shadow_module *module, uint32_t function, ta_shadow_signature *lanes)
-{
-    ta_shadow_plan *plan = module->context;
-    const ta_image *image = module->image;
-    if (function < image->import_count) {
-        ta_shadow_signature_lanes(plan, ta_import_signature(image->imports[function]), lanes);
-        return true;
-    }
-    if (function - image->import_count >= image->count) return false;
-    ta_shadow_function_lanes(plan, &image->functions[function - image->import_count], lanes);
-    return true;
-}
-
-/* A type of the module's type section (ta_types): the guest frame's, an import's, a function's. */
-static bool ta_shadow_indirect_type(const ta_shadow_module *module, uint32_t type, ta_shadow_signature *lanes)
-{
-    ta_shadow_plan *plan = module->context;
-    const ta_image *image = module->image;
-    if (image->table_count) {
-        if (type == 0) {
-            for (uint32_t i = 0; i < image->call_arity; ++i) plan->lanes[i] = TA_I64;
-            plan->lanes[image->call_arity] = TA_BOOLEAN;
-            *lanes = (ta_shadow_signature){plan->lanes, image->call_arity + 1, TA_I64};
-            return true;
-        }
-        --type;
-    }
-    if (type < plan->types->count) {
-        ta_shadow_signature_lanes(plan, plan->types->signatures[type], lanes);
-        return true;
-    }
-    type -= plan->types->count;
-    if (type >= image->count) return false;
-    ta_shadow_function_lanes(plan, &image->functions[type], lanes);
-    return true;
-}
 
 /* Which functions may reach a collection: a suspending one, one that calls the runtime or a table
  * slot, and one that calls a function that may, to a fixed point. */
@@ -178,33 +109,23 @@ static bool ta_shadow_plan_open(ta_shadow_plan *plan, ta_arena *arena)
 {
     const ta_image *image = plan->module.image;
     uint32_t count = image->count;
-    size_t total = 0;
-    for (uint32_t i = 0; i < count; ++i) total += image->functions[i].code.length / 2 + 1;
     plan->may_collect = ta_allocate(arena, count + 1, 1);
     plan->rewritten = ta_allocate(arena, count + 1, 1);
-    uint32_t *starts = ta_allocate(arena, (count + 1) * sizeof *starts, _Alignof(uint32_t));
-    uint32_t *edges = total < UINT32_MAX ? ta_allocate(arena, total * sizeof *edges, _Alignof(uint32_t)) : NULL;
-    if (!plan->may_collect || !plan->rewritten || !starts || !edges) return false;
+    if (!plan->may_collect || !plan->rewritten || !ta_shadow_roots(&plan->module, arena)) return false;
     ta_zero(plan->rewritten, count + 1);
     plan->module.may_collect = plan->may_collect;
-    uint32_t used = 0;
     for (uint32_t i = 0; i < count; ++i) {
         const ta_function *function = &image->functions[i];
-        starts[i] = used;
         plan->may_collect[i] = ta_suspending(image, function);
-        if (plan->may_collect[i]) continue;
-        ta_shadow_calls calls = {.callees = edges + used, .callee_capacity = (uint32_t)(total - used)};
-        if (!ta_shadow_calls_of(&plan->module, function, &calls)) return false;
-        plan->may_collect[i] = calls.calls_runtime;
-        used += calls.callee_count;
+        if (!plan->may_collect[i] && plan->module.roots[i] == NULL) return false;
     }
-    starts[count] = used;
     for (bool changed = true; changed;) {
         changed = false;
         for (uint32_t i = 0; i < count; ++i) {
             if (plan->may_collect[i]) continue;
-            for (uint32_t e = starts[i]; e < starts[i + 1]; ++e) {
-                if (edges[e] < count && plan->may_collect[edges[e]]) {
+            for (const ta_root_call *call = plan->module.roots[i]->selection.calls; call != NULL; call = call->previous) {
+                if (!call->runtime && (call->resolved == NULL || *call->resolved >= image->import_count + count)) return false;
+                if (ta_shadow_call_collects(&plan->module, call)) {
                     plan->may_collect[i] = changed = true;
                     break;
                 }
@@ -588,13 +509,14 @@ static void ta_host_resume_body(ta_writer *writer, const ta_image *image, ta_bod
 
 /* A function's body with its shadow frame (shadow.c), when a call of it may collect: its locals and
  * the frame's, then the code rewritten in scratch. False when it has none. */
-static bool ta_shadow_body(ta_writer *writer, const ta_function *function, ta_body_parts parts)
+static bool ta_shadow_body(ta_writer *writer, uint32_t owner, ta_body_parts parts)
 {
+    const ta_function *function = &parts.shadow->module.image->functions[owner];
     ta_buffer *scratch = parts.scratch;
     ta_writer code = {scratch, false};
     scratch->length = 0;
     ta_shadow_output rewritten = {&code, parts.arena, false};
-    if (!ta_shadow_rewrite(&parts.shadow->module, function, &rewritten) || code.failed) {
+    if (!ta_shadow_rewrite(&parts.shadow->module, owner, &rewritten) || code.failed) {
         writer->failed = true;
         return true;
     }
@@ -637,7 +559,7 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
             parts.shadow->rewritten[index] = true;
             continue;
         }
-        if (ta_shadow_body(writer, function, parts)) {
+        if (ta_shadow_body(writer, index, parts)) {
             parts.shadow->rewritten[index] = true;
             continue;
         }
@@ -928,9 +850,7 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
     ta_import_types types = {0};
     ta_types(body, image, &types);
     ta_section(module, 1, body);
-    ta_shadow_plan shadow = {.module = {.image = image, .call_type = ta_shadow_call_type, .indirect_type = ta_shadow_indirect_type},
-                             .types = &types};
-    shadow.module.context = &shadow;
+    ta_shadow_plan shadow = {.module = {.image = image}};
     if (!ta_shadow_plan_open(&shadow, arena)) return TA_EMIT_WORKSPACE_EXHAUSTED;
     ta_imports(body, image, &types);
     ta_section(module, 2, body);

@@ -152,8 +152,7 @@ static uint32_t ta_pattern_read(ta_pattern_walk *walk, uint32_t receiver, int32_
 
 static uint32_t ta_pattern_call(ta_pattern_walk *walk, uint32_t receiver, uint32_t method)
 {
-    uint32_t call = ta_ir_dispatch_none(walk->ir, (ta_ir_dispatch_none_parameters){.receiver = receiver, .method = method,
-        .padding = walk->lowering->program->arity, .site = walk->site});
+    uint32_t call = ta_ir_dispatch_none(walk->ir, (ta_ir_dispatch_none_parameters){ .receiver = receiver, .method = method, .site = walk->site });
     return ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_REQUIRE_OBJECT, TA_DYNAMIC, (ta_ir_children){&call, 1}});
 }
 

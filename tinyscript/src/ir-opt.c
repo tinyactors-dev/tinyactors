@@ -214,22 +214,6 @@ static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
     }
 }
 
-bool ta_ir_frame_live(ta_ir *ir, uint32_t root, uint8_t *live)
-{
-    if (ir->function == NULL) return false;
-    uint64_t locals = (uint64_t)ir->function->parameter_count + ir->function->local_count;
-    if (locals != 0 && live == NULL) return false;
-    ta_ir_flow flow;
-    if (!ta_ir_flow_begin(&flow, ir, root)) return false;
-    if (flow.local_count > locals) {
-        ta_ir_flow_end(&flow);
-        return false;
-    }
-    for (uint32_t local = 0; local < flow.local_count; ++local) ta_ir_flow_local(&flow, local, live);
-    ta_ir_flow_end(&flow);
-    return true;
-}
-
 typedef struct {
     uint32_t first, end, base, child;
     bool dispatched;
@@ -415,9 +399,9 @@ static void ta_ir_continuation_patch(ta_ir_continuation_state *state)
     }
 }
 
-bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_continuation_plan *plan)
+bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *outputs)
 {
-    if (plan == NULL) return false;
+    if (outputs == NULL || outputs->plan == NULL) return false;
     ta_ir_flow flow;
     if (!ta_ir_flow_begin(&flow, ir, root)) return false;
     ta_arena scratch = *ir->arena;
@@ -434,8 +418,8 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_continuation_plan *plan)
         return false;
     }
     ta_ir_continuation_patch(&state);
-    /* Compact into the borrowed gap's beginning only after the last graph query. Copies move
-     * downward in source order, so overlapping ranges never destroy an array still to copy. */
+    /* Reserve compacted ranges without writing them: check every allocation before mutating
+     * optional outputs, but leave the borrowed graph intact for the last liveness query. */
     scratch.used = flow.saved;
     ta_continuation_step *steps = ta_allocate(&scratch, (size_t)state.plan.count * sizeof *steps, _Alignof(uint64_t));
     uint8_t *arguments = ta_allocate(&scratch, state.argument_count, _Alignof(uint64_t));
@@ -444,6 +428,16 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_continuation_plan *plan)
         ta_ir_flow_end(&flow);
         return false;
     }
+    /* The compacted arrays overwrite the graph. Finish optional frame queries while its
+     * reachability, read lists and exceptional edges still describe the final prepared tree. */
+    ta_frame_live *live = outputs->live;
+    if (live != NULL && (ir->function == NULL ||
+        (uint64_t)ir->function->parameter_count + ir->function->local_count != live->count ||
+        flow.local_count > live->count)) live = NULL;
+    if (live != NULL)
+        for (uint32_t local = 0; local < flow.local_count; ++local) ta_ir_flow_local(&flow, local, live->locals);
+    /* Compact only after the last graph query. Copies move downward in source order, so
+     * overlapping ranges never destroy an array still to copy. */
     ta_copy(steps, state.plan.steps, (size_t)state.plan.count * sizeof *steps);
     ta_copy(arguments, state.arguments, state.argument_count);
     ta_copy(branches, state.branches, (size_t)state.branch_count * sizeof *branches);
@@ -452,7 +446,8 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_continuation_plan *plan)
         steps[at].branches = steps[at].branch_count ? branches + (steps[at].branches - state.branches) : NULL;
     }
     state.plan.steps = steps;
-    *plan = state.plan;
+    *outputs->plan = state.plan;
+    outputs->live = live;
     ir->arena->used = scratch.used;
     return true;
 }

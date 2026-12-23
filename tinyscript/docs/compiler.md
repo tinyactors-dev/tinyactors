@@ -620,7 +620,7 @@ Three steps turn a function into bytes:
      iterator, calls `next`, and closes the iterator when the loop is
      left early, by `break`, `return` or a throw.
    - A `switch` over dense integer cases becomes a `br_table`.
-2. **Prepare the machine tree.** `ta_ir_prepare` (`src/code.c`) runs
+2. **Prepare the machine tree.** `ta_ir_prepare` (`src/ir-check.c`) runs
    optional analysis and generated rewrites, places required conversions,
    optionally cleans up and shares expressions, then verifies the tree.
    Source functions, module pieces and generated adapters use this path.
@@ -679,12 +679,11 @@ assembled.
 
 ## Linking and the image
 
-After the last function, the compiler:
+After the source functions, the compiler:
 
-- **links direct calls.** Calls name definitions independently of import
-  order in the machine tree. Backend fixups resolve the final references
-  after imports and definitions are known. An image holds at most 16384
-  functions and intrinsics.
+- **writes the module's initialization.** Each module's top-level code
+  runs in dependency order, and an `await` at top level makes the whole
+  initialization asynchronous.
 - **adds the drivers.** A driver is a function the compiler adds that no
   source contains. Each one implements part of the language that has to
   call back into the program: calling a value whose kind is known only at
@@ -693,9 +692,11 @@ After the last function, the compiler:
   Drivers use the same assembler, preparation and selected backend as
   source functions. Their fixed parts are declared in the specification
   and generated; `src/protocol.c` assembles the program-dependent parts.
-- **writes the module's initialization.** Each module's top-level code
-  runs in dependency order, and an `await` at top level makes the whole
-  initialization asynchronous.
+- **links direct calls.** Backend fixups resolve references after imports,
+  definitions and generated drivers are known. An image holds at most 16384
+  functions and intrinsics. The compiler then serializes source positions
+  recorded during selection; see [the machine representation](ir.md#generated-operations-and-symbolic-control-flow)
+  for the boundaries between verification, emission and linking.
 - **writes the target image**: native TSB declarations and metadata, or a
   WebAssembly module with custom sections.
 

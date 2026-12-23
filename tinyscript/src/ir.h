@@ -24,6 +24,8 @@ typedef struct {
     uint32_t count, capacity;
     size_t top, saved; /* The arena's capacity after the array's last growth, and before its first. */
     uint8_t result; /* The function's result type: what a return expects. */
+    uint8_t code_needs; /* Symbolic requirements of the successfully prepared reachable tree. */
+    uint32_t named_initializers; /* Surviving named calls whose physical operands selection adds. */
     const ta_program *program; /* Signatures of symbolic definitions; NULL for standalone assembler tests. */
     /* The function whose whole body the tree is, or NULL: nothing but the tree's local_gets reads its
      * locals, so the optimizer may drop a store nothing reads and append temporaries to it (in the
@@ -106,14 +108,18 @@ uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
  * bottom-up rewrite rules. ta_ir_rewrite runs the generated local rewrite pass alone. */
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root);
 bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
-/* Union of locals live across any reachable call, including every suspension intrinsic and
- * exceptional successor. The caller supplies zeroed parameter_count + local_count bytes.
- * Uses the final prepared tree, restores all scratch, and returns false if unavailable. */
-bool ta_ir_frame_live(ta_ir *ir, uint32_t root, uint8_t *live);
+typedef struct {
+    ta_continuation_plan *plan;
+    ta_frame_live *live;
+} ta_ir_continuation_outputs;
+
 /* Flattens a prepared machine tree into backend-neutral continuation steps. Successful plans
  * and their argument/edge arrays live at the arena's bottom, independently of the tree.
- * Restores all temporary scratch; failure leaves the arena and output unchanged. */
-bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_continuation_plan *plan);
+ * The same final graph computes the optional union of locals live across reachable calls and
+ * exceptional successors, before compaction. Supply a zeroed live record with the function's
+ * parameter_count + local_count bytes; unavailable facts return outputs->live == NULL.
+ * Restores all temporary scratch; failure leaves the arena and outputs unchanged. */
+bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *outputs);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);

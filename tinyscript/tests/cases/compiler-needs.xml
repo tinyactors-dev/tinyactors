@@ -1,0 +1,13 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Surviving symbolic machine requirements">
+  <case id="construct-from-generic-entry">
+    <description>A construction first emitted while expanding a captured function's generic entry still builds the construction driver and the constructor's own generic entry.</description>
+    <file name="checkout.js"><![CDATA[
+function Receipt(total) { this.total = total; }
+function checkout(total) {
+  return function issue() { return new Receipt(total); };
+}
+export function main() { return checkout(42)().total; }
+]]></file>
+    <command args="run checkout.js"><stdout>42</stdout></command>
+  </case>
+</cases>

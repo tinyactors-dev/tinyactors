@@ -1423,10 +1423,8 @@ static uint32_t ta_tree_unary(ta_tree_lowering *lowering, const ta_tree_frame *f
             arguments[0] = ta_tree_undefined(ir);
             arguments[1] = ta_tree_tagged(ir, callee, site);
             arguments[2] = arg;
-            for (uint32_t i = 1; i < arity; ++i) arguments[2 + i] = ta_tree_undefined(ir);
-            arguments[2 + arity] = ta_tree_word(ir, 1);
             return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-                .site = site, .arguments = {arguments, arity + 3}});
+                .site = site, .arguments = {arguments, 3}});
         }
         return ta_tree_await(lowering, value, site);
     }
@@ -2373,12 +2371,13 @@ uint32_t ta_tree_spread_dispatch(ta_tree_lowering *lowering, const ta_tree_sprea
     }
     lanes[2 + arity] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = length, .type = TA_BOOLEAN});
     ta_ir_attach(ir, root, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = call->definition, .type = TA_DYNAMIC,
+        .frame = call->definition == TA_CALL_DISPATCH ? TA_IR_CALL_FRAME : TA_IR_CALL_ARGUMENTS,
         .site = site, .arguments = {lanes, arity + 3}}));
     return ir->failed ? 0 : root;
 }
 
-/* A call through the dispatch driver: the receiver, the callee, the arguments boxed and undefined up
- * to the image's frame width, and the count. 0 refuses: more arguments than the frame holds. */
+/* A known-count call keeps its receiver, callee and boxed arguments until selection.
+ * 0 refuses more arguments than the frame holds. */
 static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame *frame, ta_tree_dispatch_target target)
 {
     ta_ir *ir = &lowering->ir;
@@ -2399,10 +2398,8 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
         if (!ta_tree_operand(type)) return 0;
         arguments[2 + index] = type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site);
     }
-    for (uint32_t index = values.count; index < arity; ++index) arguments[2 + index] = ta_tree_undefined(ir);
-    arguments[2 + arity] = ta_tree_word(ir, (int32_t)values.count);
     return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = site, .arguments = {arguments, arity + 3}});
+        .site = site, .arguments = {arguments, values.count + 2}});
 }
 
 /* Whether a direct call of callee takes these arguments: as many as its parameters, each of the
@@ -2539,10 +2536,6 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
         }
         slow_arguments[2 + index] = got == TA_DYNAMIC ? read_slow : ta_ir_box(ir, read_slow, call->site);
     }
-    for (uint32_t index = values.count; index < program->arity; ++index)
-        slow_arguments[2 + index] = ta_tree_undefined(ir);
-    slow_arguments[2 + program->arity] = ta_tree_word(ir, (int32_t)values.count);
-
     uint32_t fast_call = ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){{fast_arguments, values.count}, call->site});
     if (lowering->ir.failed) return 0;
     if (fast_call == 0) {
@@ -2553,7 +2546,7 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
     if (ir->nodes[fast_call].type != TA_DYNAMIC) fast_call = ta_ir_box(ir, fast_call, call->site);
     uint32_t slow_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
         .definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC, .site = call->site,
-        .arguments = {slow_arguments, program->arity + 3}});
+        .arguments = {slow_arguments, values.count + 2}});
     steps[values.count] = ta_ir_if(ir, (ta_ir_if_fields){
         .type = TA_DYNAMIC,
         .site = call->site,
@@ -3144,10 +3137,8 @@ static bool ta_tree_number_call(ta_tree_lowering *lowering, const ta_tree_number
     }
     arguments[0] = ta_tree_undefined(ir);
     arguments[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC});
-    for (uint32_t index = input->count; index < arity; ++index) arguments[2 + index] = ta_tree_undefined(ir);
-    arguments[2 + arity] = ta_tree_word(ir, (int32_t)input->count);
     uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = site, .arguments = {arguments, arity + 3}});
+        .site = site, .arguments = {arguments, input->count + 2}});
     uint32_t choice = ta_tree_choose(ir, &(ta_tree_choice){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = original,
         .type = TA_BOOLEAN}), converted, call, site});
     if (choice == 0) return false;
@@ -3843,10 +3834,8 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
         .type = TA_DYNAMIC});
     if (arity < 1) return 0;
     direct[2] = ta_ir_box(ir, environment, site);
-    for (uint32_t index = 1; index < arity; ++index) direct[2 + index] = ta_tree_undefined(ir);
-    direct[2 + arity] = ta_tree_word(ir, 1);
     uint32_t direct_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
-        .type = TA_DYNAMIC, .site = site, .arguments = {direct, arity + 3}});
+        .type = TA_DYNAMIC, .site = site, .arguments = {direct, 3}});
     uint32_t other_call = 0;
     if (by_list) {
         uint32_t length_local = ta_tree_temporary(lowering, TA_BOOLEAN);
@@ -3871,17 +3860,15 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
         }
         other[2 + arity] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = length_local, .type = TA_BOOLEAN});
         uint32_t dispatch = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
-            .type = TA_DYNAMIC, .site = site, .arguments = {other, arity + 3}});
+            .frame = TA_IR_CALL_FRAME, .type = TA_DYNAMIC, .site = site, .arguments = {other, arity + 3}});
         other_call = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){set_len, dispatch}, 2}});
     } else {
         other[0] = ta_tree_undefined(ir);
         other[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee_local, .type = TA_DYNAMIC});
-        for (uint32_t index = 0; index < arity; ++index)
-            other[2 + index] = index < values.count ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[index], .type = TA_DYNAMIC}) :
-                ta_tree_undefined(ir);
-        other[2 + arity] = ta_tree_word(ir, (int32_t)values.count);
+        for (uint32_t index = 0; index < values.count; ++index)
+            other[2 + index] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[index], .type = TA_DYNAMIC});
         other_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
-            .type = TA_DYNAMIC, .site = site, .arguments = {other, arity + 3}});
+            .type = TA_DYNAMIC, .site = site, .arguments = {other, values.count + 2}});
     }
     uint32_t realm = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee_local, .type = TA_DYNAMIC}),
@@ -3985,16 +3972,14 @@ typedef struct {
 static uint32_t ta_tree_visit_generic(ta_tree_lowering *lowering, const ta_tree_visit_locals *locals, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
-    uint32_t arity = lowering->program->arity, count = locals->accumulator != UINT32_MAX ? 2 : 1;
+    uint32_t count = locals->accumulator != UINT32_MAX ? 2 : 1;
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->list, .type = TA_DYNAMIC});
     arguments[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->method, .type = TA_DYNAMIC});
     arguments[2] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->callback, .type = TA_DYNAMIC});
     if (count == 2) arguments[3] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->accumulator, .type = TA_DYNAMIC});
-    for (uint32_t index = count; index < arity; ++index) arguments[2 + index] = ta_tree_undefined(ir);
-    arguments[2 + arity] = ta_tree_word(ir, (int32_t)count);
     return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = site, .arguments = {arguments, arity + 3}});
+        .site = site, .arguments = {arguments, count + 2}});
 }
 
 /* What one present element does in the loop of method: the callback called with it, then the
@@ -4007,7 +3992,7 @@ typedef struct {
 static uint32_t ta_tree_visit_element(ta_tree_lowering *lowering, const ta_tree_visit_locals *locals, ta_tree_visit_step step)
 {
     ta_ir *ir = &lowering->ir;
-    uint32_t arity = lowering->program->arity, lanes[TA_MAX_OPERANDS + 3], lane = 2;
+    uint32_t lanes[TA_MAX_OPERANDS + 3], lane = 2;
     bool reduce = step.method == TA_TREE_VISIT_REDUCE;
     lanes[0] = ta_tree_undefined(ir);
     lanes[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->callback, .type = TA_DYNAMIC});
@@ -4015,9 +4000,6 @@ static uint32_t ta_tree_visit_element(ta_tree_lowering *lowering, const ta_tree_
     lanes[lane++] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->value, .type = TA_DYNAMIC});
     lanes[lane++] = ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->index, .type = TA_NUMBER}), step.site);
     lanes[lane++] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = locals->list, .type = TA_DYNAMIC});
-    uint32_t count = lane - 2;
-    while (lane < arity + 2) lanes[lane++] = ta_tree_undefined(ir);
-    lanes[lane++] = ta_tree_word(ir, (int32_t)count);
     uint32_t answer = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
         .site = step.site, .arguments = {lanes, lane}});
     uint32_t read = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = locals->value, .variable = TA_DYNAMIC,
@@ -4760,11 +4742,10 @@ uint32_t ta_tree_native(ta_tree_lowering *lowering, const ta_tree_native_call *c
     if (arity < call->count || arity + 3 > TA_MAX_OPERANDS) return 0;
     arguments[0] = ta_tree_undefined(ir);
     arguments[1] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | call->native, .type = TA_DYNAMIC});
-    for (uint32_t index = 0; index < arity; ++index)
-        arguments[2 + index] = index < call->count ? call->values[index] : ta_tree_undefined(ir);
-    arguments[2 + arity] = ta_tree_word(ir, (int32_t)call->count);
+    for (uint32_t index = 0; index < call->count; ++index)
+        arguments[2 + index] = call->values[index];
     return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = call->site, .arguments = {arguments, arity + 3}});
+        .site = call->site, .arguments = {arguments, call->count + 2}});
 }
 
 /* A native's call made for its effect: its result dropped; 0 as ta_tree_native. */

@@ -1496,14 +1496,12 @@ static bool ta_tree_eval_import(ta_tree_lowering *lowering, const ta_tree_frame 
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     arguments[1] = ir->nodes[importer].type == TA_DYNAMIC ? importer : ta_ir_box(ir, importer, site);
-    for (uint32_t index = 0; index < arity; ++index) {
-        uint32_t value = index < values.count ? values.nodes[index] :
-            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    for (uint32_t index = 0; index < values.count; ++index) {
+        uint32_t value = values.nodes[index];
         arguments[2 + index] = ir->nodes[value].type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site);
     }
-    arguments[2 + arity] = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)values.count, .type = TA_BOOLEAN});
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
-        .type = TA_DYNAMIC, .site = site, .arguments = {arguments, arity + 3}}));
+        .type = TA_DYNAMIC, .site = site, .arguments = {arguments, values.count + 2}}));
 }
 
 /* import(specifier, options): its arguments evaluated in order, as ImportCall's are. */

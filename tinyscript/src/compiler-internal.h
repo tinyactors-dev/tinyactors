@@ -55,15 +55,16 @@ typedef struct ta_call_site {
     struct ta_call_site *previous;
     uint8_t *operand;
     uint32_t function;
+    uint32_t resolved; /* Late WebAssembly module index, also consumed by ordinary root facts. */
 } ta_call_site;
 
-/* A source position for the instructions from `at` on, to the next site (tinyscript.positions):
- * the token at byte `offset` of source `source`. Kept in code order and moved with the code, as
- * call sites are. */
+/* A source position from a selected instruction ordinal to the next site (tinyscript.positions):
+ * the token at byte `offset` of source `source`. `at` keeps code order and function membership;
+ * the ordinal is captured during selection, before any final body rewrite. */
 typedef struct ta_position_site {
     struct ta_position_site *previous;
     uint8_t *at;
-    uint32_t source, offset;
+    uint32_t source, offset, ordinal;
 } ta_position_site;
 
 /* A Backend A direct-call fixup (resolved in ta_bc_link once intrinsic_count and dispatch settle). */
@@ -196,6 +197,8 @@ static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT3
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, or a dispatch. */
 enum { TA_CALL_DISPATCH = 0x40000000 };
+/* Symbolic requirements of surviving machine calls, independent of either target's fixups. */
+enum { TA_CODE_NEEDS_DISPATCH = 1, TA_CODE_NEEDS_CONSTRUCT = 2 };
 /* A JSON call's operator carries its route above the intrinsic: the guest body directly, or the
  * native call with the guest body when it returns null (d-json-guest). */
 enum { TA_JSON_GUEST = 0x100, TA_JSON_FALLBACK = 0x200 };
@@ -286,9 +289,11 @@ typedef struct {
     uint16_t intrinsics[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     uint16_t intrinsic_slots[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     uint32_t intrinsic_count;
+    uint8_t code_needs;
     ta_call_site *calls;
     ta_position_site *positions;
     const ta_frame_live *frame_liveness; /* Completed WebAssembly bodies only, in the scratch arena. */
+    const ta_root_body *root_bodies;
     ta_bc_call_site *bc_calls;
     ta_bc_position_site *bc_positions;
     ta_bytes bc_position_section;
@@ -360,6 +365,8 @@ typedef struct {
     ta_bc_series *bc_series; /* While its trees are written one after another (a module's start): their bytecode so far. */
     ta_frame_live *frame_live; /* Pending whole-body WebAssembly facts; NULL after another piece. */
     const ta_continuation_piece *pieces; /* Suspending WebAssembly pieces, in reverse emission order. */
+    uint32_t wasm_ordinal; /* Next physical instruction, or selected continuation leaf, across all pieces. */
+    const ta_root_selection *roots; /* Immutable pending ordinary selection, across pieces and marks. */
     ta_program *program;
     ta_writer writer;
 } ta_body;
@@ -384,7 +391,11 @@ typedef struct {
     ta_frame_live *frame_live;
     const ta_continuation_piece *pieces;
     const ta_frame_live *frame_liveness;
+    uint32_t wasm_ordinal;
+    const ta_root_selection *roots;
+    const ta_root_body *root_bodies;
     uint32_t intrinsic_count;
+    uint8_t code_needs;
     uint32_t local_count;
     uint32_t temporary_slots[4];
     uint32_t argument_slot_count;
@@ -575,7 +586,6 @@ uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 /* WebAssembly encoding, linking and instruction ordinals (ir-wasm.c). */
 bool ta_wasm_body_finish(ta_body *body);
 bool ta_wasm_link(ta_program *program);
-size_t ta_wasm_instruction_end(ta_bytes code, size_t at);
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);

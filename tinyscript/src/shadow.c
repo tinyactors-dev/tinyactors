@@ -32,131 +32,10 @@
 #include "shadow.h"
 #include "suspend.h"
 
-typedef struct {
-    const uint8_t *data;
-    size_t length, position;
-    bool failed;
-} ta_code_input;
-
-static uint8_t ta_code_byte(ta_code_input *input)
-{
-    if (input->position >= input->length) {
-        input->failed = true;
-        return 0;
-    }
-    return input->data[input->position++];
-}
-
-static uint32_t ta_code_unsigned(ta_code_input *input)
-{
-    uint32_t value = 0;
-    for (uint32_t shift = 0; shift < 35; shift += 7) {
-        uint8_t byte = ta_code_byte(input);
-        if (input->failed) return 0;
-        value |= (uint32_t)(byte & 127) << shift;
-        if ((byte & 128) == 0) return value;
-    }
-    input->failed = true;
-    return 0;
-}
-
-static void ta_code_skip_number(ta_code_input *input)
-{
-    while (!input->failed && (ta_code_byte(input) & 128) != 0) {}
-}
-
-static void ta_code_skip(ta_code_input *input, size_t count)
-{
-    if (input->length - input->position < count) input->failed = true;
-    else input->position += count;
-}
-
-/* One instruction: its opcode, the index it names (a call's function or type, a local, a global, a
- * branch's depth), its block type, and where it starts and ends in the code. */
-typedef struct {
-    uint8_t opcode, block;
-    uint32_t index; /* A br_table's: its deepest label. */
-    size_t start, end;
-} ta_code_instruction;
-
 static bool ta_lane(uint8_t type)
 {
     return type == TA_I64 || type == TA_BOOLEAN || type == TA_NUMBER || type == TA_F32;
 }
-
-static bool ta_code_next(ta_code_input *input, ta_code_instruction *op)
-{
-    op->start = input->position;
-    op->opcode = ta_code_byte(input);
-    op->index = 0;
-    op->block = TA_VOID;
-    switch (ta_instructions[op->opcode].operand) {
-        case TA_NONE: break;
-        case TA_INDEX: op->index = ta_code_unsigned(input); break;
-        case TA_SIGNED: case TA_SIGNED64: ta_code_skip_number(input); break;
-        case TA_SINGLE: ta_code_skip(input, 4); break;
-        case TA_DOUBLE: ta_code_skip(input, 8); break;
-        case TA_BLOCK:
-            op->block = ta_code_byte(input);
-            if (op->block != TA_VOID && !ta_lane(op->block)) input->failed = true; /* Multi-value types: none emitted. */
-            break;
-        case TA_MEMORY:
-            ta_code_unsigned(input);
-            op->index = ta_code_unsigned(input);
-            break;
-        case TA_INDIRECT:
-            op->index = ta_code_unsigned(input);
-            ta_code_unsigned(input);
-            break;
-        case TA_HANDLERS: {
-            op->block = ta_code_byte(input);
-            if (op->block != TA_VOID && !ta_lane(op->block)) input->failed = true;
-            uint32_t count = ta_code_unsigned(input);
-            for (uint32_t i = 0; i < count && !input->failed; ++i) {
-                uint8_t kind = ta_code_byte(input);
-                if (kind == 0 || kind == 1) ta_code_unsigned(input);
-                ta_code_unsigned(input);
-            }
-            break;
-        }
-        case TA_LABELS: {
-            uint32_t count = ta_code_unsigned(input);
-            for (uint32_t i = 0; i <= count && !input->failed; ++i) {
-                uint32_t label = ta_code_unsigned(input);
-                if (label > op->index) op->index = label;
-            }
-            break;
-        }
-        default: input->failed = true; break;
-    }
-    if (op->opcode == TA_OP_MEMORY_SIZE || op->opcode == TA_OP_MEMORY_GROW) ta_code_byte(input);
-    op->end = input->position;
-    return !input->failed;
-}
-
-bool ta_shadow_calls_of(const ta_shadow_module *module, const ta_function *function, ta_shadow_calls *calls)
-{
-    uint32_t imports = module->image->import_count;
-    ta_code_input input = {function->code.data, function->code.length, 0, false};
-    calls->calls_runtime = false;
-    calls->callee_count = 0;
-    while (input.position < input.length) {
-        ta_code_instruction op;
-        if (!ta_code_next(&input, &op)) return false;
-        if (op.opcode == TA_OP_CALL_INDIRECT || (op.opcode == TA_OP_CALL && op.index < imports)) calls->calls_runtime = true;
-        else if (op.opcode == TA_OP_CALL) {
-            if (calls->callee_count == calls->callee_capacity) return false;
-            calls->callees[calls->callee_count++] = op.index - imports;
-        }
-    }
-    return true;
-}
-
-/* -- The operand stack's lanes, instruction by instruction ------------------------------------- */
-
-typedef struct { uint8_t lane; bool written; size_t producer; } ta_shadow_value;
-/* A block a catch of a try_table branches to is a landing: the pointer is set again after its end. */
-typedef struct { uint8_t result; uint32_t base; bool unreachable, landing; } ta_shadow_block;
 
 /* What the pass adds at a place in the code: after an instruction, the value it pushed written to
  * its slot (TA_SHADOW_VALUE) or the local it wrote (TA_SHADOW_LOCAL, slot the local's index); before
@@ -175,11 +54,8 @@ typedef struct {
     const ta_shadow_module *module;
     const ta_function *function;
     ta_shadow_locals locals;
-    ta_shadow_value *values;
-    ta_shadow_block *blocks;
     ta_shadow_insertion *insertions;
     uint32_t *local_slots; /* Each local's slot, UINT32_MAX for one that holds no reference. */
-    uint32_t value_count, value_capacity, block_count, block_capacity;
     uint32_t insertion_count, insertion_capacity;
     uint32_t reference_locals, spilled_depth;
     bool collects, lands, globals, failed;
@@ -204,32 +80,6 @@ static bool ta_reference_local(const ta_function *function, uint32_t index)
     return ta_reference_type(ta_local_type(function, index - function->parameter_count));
 }
 
-static ta_shadow_block *ta_current_block(ta_shadow_state *state)
-{
-    return &state->blocks[state->block_count - 1];
-}
-
-static void ta_push_lane(ta_shadow_state *state, uint8_t lane, size_t producer)
-{
-    if (ta_current_block(state)->unreachable || lane == TA_VOID) return;
-    if (state->value_count == state->value_capacity) {
-        state->failed = true;
-        return;
-    }
-    state->values[state->value_count++] = (ta_shadow_value){lane, false, producer};
-}
-
-static void ta_pop_lanes(ta_shadow_state *state, uint32_t count)
-{
-    ta_shadow_block *block = ta_current_block(state);
-    if (block->unreachable) return;
-    if (state->value_count < block->base + count) {
-        state->failed = true;
-        return;
-    }
-    state->value_count -= count;
-}
-
 static void ta_insert(ta_shadow_state *state, ta_shadow_insertion insertion)
 {
     if (state->insertion_count == state->insertion_capacity) {
@@ -237,295 +87,6 @@ static void ta_insert(ta_shadow_state *state, ta_shadow_insertion insertion)
         return;
     }
     state->insertions[state->insertion_count++] = insertion;
-}
-
-/* A call of operands operands that may collect: each reference lane below them is written to its
- * depth's slot as it is pushed, and the function gets a frame. */
-static void ta_collecting_call(ta_shadow_state *state, uint32_t operands)
-{
-    if (ta_current_block(state)->unreachable) return;
-    if (state->value_count < operands) {
-        state->failed = true;
-        return;
-    }
-    uint32_t below = state->value_count - operands;
-    for (uint32_t depth = 0; depth < below; ++depth) {
-        ta_shadow_value *value = &state->values[depth];
-        if (value->written || (value->lane != TA_I64 && value->lane != TA_BOOLEAN)) continue;
-        value->written = true;
-        if (depth + 1 > state->spilled_depth) state->spilled_depth = depth + 1;
-        ta_insert(state, (ta_shadow_insertion){value->producer, depth, TA_SHADOW_VALUE, value->lane, 0});
-    }
-    state->collects = true;
-}
-
-static void ta_unreachable_rest(ta_shadow_state *state)
-{
-    ta_shadow_block *block = ta_current_block(state);
-    state->value_count = block->base;
-    block->unreachable = true;
-}
-
-/* An operation's lanes: what it pops, then what it pushes (the MVP's numeric instructions by their
- * ranges of opcodes). */
-typedef struct { uint8_t pop, pops, push; } ta_numeric_effect;
-
-static bool ta_numeric(uint8_t opcode, ta_numeric_effect *effect)
-{
-    static const struct { uint8_t first, last; ta_numeric_effect effect; } ranges[] = {
-        {TA_OP_I32_EQZ, TA_OP_I32_EQZ, {TA_BOOLEAN, 1, TA_BOOLEAN}},
-        {TA_OP_I32_EQ, TA_OP_I32_GE_U, {TA_BOOLEAN, 2, TA_BOOLEAN}},
-        {TA_OP_I64_EQZ, TA_OP_I64_EQZ, {TA_I64, 1, TA_BOOLEAN}},
-        {TA_OP_I64_EQ, TA_OP_I64_GE_U, {TA_I64, 2, TA_BOOLEAN}},
-        {TA_OP_F32_EQ, TA_OP_F32_GE, {TA_F32, 2, TA_BOOLEAN}},
-        {TA_OP_F64_EQ, TA_OP_F64_GE, {TA_NUMBER, 2, TA_BOOLEAN}},
-        {TA_OP_I32_CLZ, TA_OP_I32_POPCNT, {TA_BOOLEAN, 1, TA_BOOLEAN}},
-        {TA_OP_I32_ADD, TA_OP_I32_ROTR, {TA_BOOLEAN, 2, TA_BOOLEAN}},
-        {TA_OP_I64_CLZ, TA_OP_I64_POPCNT, {TA_I64, 1, TA_I64}},
-        {TA_OP_I64_ADD, TA_OP_I64_ROTR, {TA_I64, 2, TA_I64}},
-        {TA_OP_F32_ABS, TA_OP_F32_SQRT, {TA_F32, 1, TA_F32}},
-        {TA_OP_F32_ADD, TA_OP_F32_COPYSIGN, {TA_F32, 2, TA_F32}},
-        {TA_OP_F64_ABS, TA_OP_F64_SQRT, {TA_NUMBER, 1, TA_NUMBER}},
-        {TA_OP_F64_ADD, TA_OP_F64_COPYSIGN, {TA_NUMBER, 2, TA_NUMBER}},
-        {TA_OP_I32_WRAP_I64, TA_OP_I32_WRAP_I64, {TA_I64, 1, TA_BOOLEAN}},
-        {TA_OP_I32_TRUNC_F32_S, TA_OP_I32_TRUNC_F32_U, {TA_F32, 1, TA_BOOLEAN}},
-        {TA_OP_I32_TRUNC_F64_S, TA_OP_I32_TRUNC_F64_U, {TA_NUMBER, 1, TA_BOOLEAN}},
-        {TA_OP_I64_EXTEND_I32_S, TA_OP_I64_EXTEND_I32_U, {TA_BOOLEAN, 1, TA_I64}},
-        {TA_OP_I64_TRUNC_F32_S, TA_OP_I64_TRUNC_F32_U, {TA_F32, 1, TA_I64}},
-        {TA_OP_I64_TRUNC_F64_S, TA_OP_I64_TRUNC_F64_U, {TA_NUMBER, 1, TA_I64}},
-        {TA_OP_F32_CONVERT_I32_S, TA_OP_F32_CONVERT_I32_U, {TA_BOOLEAN, 1, TA_F32}},
-        {TA_OP_F32_CONVERT_I64_S, TA_OP_F32_CONVERT_I64_U, {TA_I64, 1, TA_F32}},
-        {TA_OP_F32_DEMOTE_F64, TA_OP_F32_DEMOTE_F64, {TA_NUMBER, 1, TA_F32}},
-        {TA_OP_F64_CONVERT_I32_S, TA_OP_F64_CONVERT_I32_U, {TA_BOOLEAN, 1, TA_NUMBER}},
-        {TA_OP_F64_CONVERT_I64_S, TA_OP_F64_CONVERT_I64_U, {TA_I64, 1, TA_NUMBER}},
-        {TA_OP_F64_PROMOTE_F32, TA_OP_F64_PROMOTE_F32, {TA_F32, 1, TA_NUMBER}},
-        {TA_OP_I32_REINTERPRET_F32, TA_OP_I32_REINTERPRET_F32, {TA_F32, 1, TA_BOOLEAN}},
-        {TA_OP_I64_REINTERPRET_F64, TA_OP_I64_REINTERPRET_F64, {TA_NUMBER, 1, TA_I64}},
-        {TA_OP_F32_REINTERPRET_I32, TA_OP_F32_REINTERPRET_I32, {TA_BOOLEAN, 1, TA_F32}},
-        {TA_OP_F64_REINTERPRET_I64, TA_OP_F64_REINTERPRET_I64, {TA_I64, 1, TA_NUMBER}},
-        {TA_OP_I32_EXTEND8_S, TA_OP_I32_EXTEND16_S, {TA_BOOLEAN, 1, TA_BOOLEAN}},
-        {TA_OP_I64_EXTEND8_S, TA_OP_I64_EXTEND32_S, {TA_I64, 1, TA_I64}},
-    };
-    for (size_t i = 0; i < sizeof ranges / sizeof ranges[0]; ++i) {
-        if (opcode >= ranges[i].first && opcode <= ranges[i].last) {
-            *effect = ranges[i].effect;
-            return true;
-        }
-    }
-    return false;
-}
-
-/* The lane a load pushes, from i32.load (0x28) to i64.load32_u (0x35). */
-static uint8_t ta_load_lane(uint8_t opcode)
-{
-    if (opcode == TA_OP_I64_LOAD || (opcode >= TA_OP_I64_LOAD8_S && opcode <= TA_OP_I64_LOAD32_U)) return TA_I64;
-    if (opcode == TA_OP_F32_LOAD) return TA_F32;
-    if (opcode == TA_OP_F64_LOAD) return TA_NUMBER;
-    return TA_BOOLEAN;
-}
-
-/* A call's callee: its type, and whether it may collect. */
-typedef struct { ta_shadow_signature signature; bool collects; } ta_shadow_callee;
-
-/* Marks the blocks a try_table's catches branch to (their labels count from outside the try_table).
- * A catch to the function's own label would return without the pointer's reset: none is emitted. */
-static void ta_mark_landings(ta_shadow_state *state, const ta_code_instruction *op)
-{
-    ta_code_input input = {state->function->code.data, op->end, op->start + 1, false};
-    ta_code_byte(&input);
-    uint32_t count = ta_code_unsigned(&input);
-    for (uint32_t i = 0; i < count && !input.failed; ++i) {
-        uint8_t kind = ta_code_byte(&input);
-        if (kind == 0 || kind == 1) ta_code_unsigned(&input);
-        uint32_t label = ta_code_unsigned(&input);
-        if (label + 1 >= state->block_count) state->failed = true;
-        else {
-            state->blocks[state->block_count - 1 - label].landing = true;
-            state->lands = true;
-        }
-    }
-    if (input.failed) state->failed = true;
-}
-
-/* Whether the instruction is a call that may collect. */
-static bool ta_collecting(const ta_shadow_module *module, const ta_code_instruction *op)
-{
-    uint32_t imports = module->image->import_count;
-    if (op->opcode == TA_OP_CALL_INDIRECT) return true;
-    return op->opcode == TA_OP_CALL && (op->index < imports || module->may_collect[op->index - imports]);
-}
-
-/* The locals a collection can find live: those read after a call that may collect, or in a loop
- * with such a call (where the next iteration reads them after it). A local only passed to a call
- * is on the run loop's stack during it. One decode marks the loops with such a call (by their
- * order), another the locals read after one or inside a marked loop. Each such local gets the
- * next slot in state->local_slots (UINT32_MAX for the others); returns how many, or UINT32_MAX when
- * the code does not decode. */
-static uint32_t ta_live_locals(const ta_shadow_state *state, ta_arena *arena)
-{
-    const ta_shadow_module *module = state->module;
-    const ta_function *function = state->function;
-    uint32_t *slots = state->local_slots;
-    ta_bytes code = function->code;
-    uint32_t locals = function->parameter_count + function->local_count, capacity = (uint32_t)code.length + 1;
-    bool *marked = ta_allocate(arena, capacity, 1);
-    uint32_t *open = ta_allocate(arena, capacity * sizeof *open, _Alignof(uint32_t));
-    if (!marked || !open) return UINT32_MAX;
-    ta_zero(marked, capacity);
-    for (uint32_t local = 0; local < locals; ++local) slots[local] = UINT32_MAX;
-    /* open: the block stack, each block's loop ordinal (UINT32_MAX for another block). */
-    uint32_t loops = 0, depth = 0;
-    ta_code_input input = {code.data, code.length, 0, false};
-    while (input.position < input.length) {
-        ta_code_instruction op;
-        if (!ta_code_next(&input, &op) || depth == capacity) return UINT32_MAX;
-        if (op.opcode == TA_OP_BLOCK || op.opcode == TA_OP_IF || op.opcode == TA_OP_TRY_TABLE) open[depth++] = UINT32_MAX;
-        else if (op.opcode == TA_OP_LOOP) open[depth++] = loops++;
-        else if (op.opcode == TA_OP_END && depth > 0) --depth;
-        else if (ta_collecting(module, &op))
-            for (uint32_t i = 0; i < depth; ++i)
-                if (open[i] != UINT32_MAX) marked[open[i]] = true;
-    }
-    bool called = false;
-    uint32_t marked_open = 0, count = 0;
-    loops = depth = 0;
-    input = (ta_code_input){code.data, code.length, 0, false};
-    while (input.position < input.length) {
-        ta_code_instruction op;
-        if (!ta_code_next(&input, &op)) return UINT32_MAX;
-        if (op.opcode == TA_OP_BLOCK || op.opcode == TA_OP_IF || op.opcode == TA_OP_TRY_TABLE) open[depth++] = UINT32_MAX;
-        else if (op.opcode == TA_OP_LOOP) {
-            marked_open += marked[loops];
-            open[depth++] = loops++;
-        } else if (op.opcode == TA_OP_END && depth > 0) {
-            uint32_t loop = open[--depth];
-            if (loop != UINT32_MAX) marked_open -= marked[loop];
-        } else if (ta_collecting(module, &op)) called = true;
-        else if (op.opcode == TA_OP_LOCAL_GET && op.index < locals && slots[op.index] == UINT32_MAX && (called || marked_open) &&
-                 ta_reference_local(function, op.index))
-            slots[op.index] = count++;
-    }
-    return count;
-}
-
-static void ta_call(ta_shadow_state *state, const ta_code_instruction *op, ta_shadow_callee callee)
-{
-    uint32_t operands = callee.signature.count + (op->opcode == TA_OP_CALL_INDIRECT ? 1u : 0u);
-    if (callee.collects) ta_collecting_call(state, operands);
-    ta_pop_lanes(state, operands);
-    ta_push_lane(state, callee.signature.result, op->end);
-}
-
-static void ta_step(ta_shadow_state *state, const ta_code_instruction *op)
-{
-    const ta_shadow_module *module = state->module;
-    const ta_function *function = state->function;
-    uint8_t opcode = op->opcode;
-    ta_numeric_effect effect;
-    if (ta_numeric(opcode, &effect)) {
-        ta_pop_lanes(state, effect.pops);
-        ta_push_lane(state, effect.push, op->end);
-        return;
-    }
-    if (opcode >= TA_OP_I32_LOAD && opcode <= TA_OP_I64_LOAD32_U) {
-        ta_pop_lanes(state, 1);
-        ta_push_lane(state, ta_load_lane(opcode), op->end);
-        return;
-    }
-    if (opcode >= TA_OP_I32_STORE && opcode <= TA_OP_I64_STORE32) {
-        ta_pop_lanes(state, 2);
-        return;
-    }
-    switch (opcode) {
-        case TA_OP_RETURN: case TA_OP_BR:
-            /* A branch to the function's own label returns too. */
-            if (opcode == TA_OP_RETURN || op->index + 1 == state->block_count) ta_insert(state, (ta_shadow_insertion){op->start, 0, TA_SHADOW_LEAVE, 0, 0});
-            ta_unreachable_rest(state);
-            return;
-        case TA_OP_UNREACHABLE: case TA_OP_BR_TABLE: case TA_OP_THROW:
-            /* Returns the pass does not place its pointer's reset before: none are emitted. */
-            if (opcode == TA_OP_BR_TABLE && op->index + 1 >= state->block_count) state->failed = true;
-            ta_unreachable_rest(state);
-            return;
-        case TA_OP_BLOCK: case TA_OP_LOOP: case TA_OP_IF: case TA_OP_TRY_TABLE: {
-            if (opcode == TA_OP_IF) ta_pop_lanes(state, 1);
-            if (state->block_count == state->block_capacity) {
-                state->failed = true;
-                return;
-            }
-            if (opcode == TA_OP_TRY_TABLE) ta_mark_landings(state, op);
-            bool unreachable = ta_current_block(state)->unreachable;
-            state->blocks[state->block_count++] = (ta_shadow_block){op->block, state->value_count, unreachable, false};
-            return;
-        }
-        case TA_OP_ELSE: {
-            ta_shadow_block *block = ta_current_block(state);
-            state->value_count = block->base;
-            block->unreachable = state->block_count > 1 && state->blocks[state->block_count - 2].unreachable;
-            return;
-        }
-        case TA_OP_END: {
-            ta_shadow_block block = *ta_current_block(state);
-            state->value_count = block.base;
-            if (state->block_count == 1) { /* The function's end. */
-                ta_insert(state, (ta_shadow_insertion){op->start, 0, TA_SHADOW_LEAVE, 0, 0});
-                return;
-            }
-            --state->block_count;
-            if (block.landing) ta_insert(state, (ta_shadow_insertion){op->end, 0, TA_SHADOW_LAND, 0, 0});
-            ta_push_lane(state, block.result, op->end);
-            return;
-        }
-        case TA_OP_BR_IF:
-            if (op->index + 1 >= state->block_count) state->failed = true;
-            ta_pop_lanes(state, 1);
-            return;
-        case TA_OP_DROP: ta_pop_lanes(state, 1); return;
-        case TA_OP_LOCAL_GET: ta_push_lane(state, ta_local_lane(function, op->index), op->end); return;
-        case TA_OP_LOCAL_SET: case TA_OP_LOCAL_TEE: {
-            bool reachable = !ta_current_block(state)->unreachable;
-            ta_pop_lanes(state, 1);
-            if (opcode == TA_OP_LOCAL_TEE) ta_push_lane(state, ta_local_lane(function, op->index), op->end);
-            if (reachable && op->index < function->parameter_count + function->local_count &&
-                state->local_slots[op->index] != UINT32_MAX)
-                ta_insert(state, (ta_shadow_insertion){op->end, op->index, TA_SHADOW_LOCAL, ta_local_lane(function, op->index), 0});
-            return;
-        }
-        case TA_OP_GLOBAL_GET: case TA_OP_GLOBAL_SET: {
-            bool writable;
-            uint8_t lane = ta_global_lane(module->image, op->index, &writable);
-            if (opcode == TA_OP_GLOBAL_GET) ta_push_lane(state, lane, op->end);
-            else ta_pop_lanes(state, 1);
-            /* A mutable global lives in the realm's globals (unreachable code's too, which then
-             * refers to the module's global no more). */
-            if (op->index < module->global_count && module->global_offsets[op->index] != UINT32_MAX) {
-                ta_insert(state, (ta_shadow_insertion){op->start, module->global_offsets[op->index],
-                    opcode == TA_OP_GLOBAL_GET ? TA_SHADOW_READ : TA_SHADOW_WRITE, lane, (uint32_t)(op->end - op->start)});
-                state->globals = true;
-            }
-            return;
-        }
-        case TA_OP_MEMORY_SIZE: ta_push_lane(state, TA_BOOLEAN, op->end); return;
-        case TA_OP_MEMORY_GROW: ta_pop_lanes(state, 1); ta_push_lane(state, TA_BOOLEAN, op->end); return;
-        case TA_OP_I32_CONST: ta_push_lane(state, TA_BOOLEAN, op->end); return;
-        case TA_OP_I64_CONST: ta_push_lane(state, TA_I64, op->end); return;
-        case TA_OP_F32_CONST: ta_push_lane(state, TA_F32, op->end); return;
-        case TA_OP_F64_CONST: ta_push_lane(state, TA_NUMBER, op->end); return;
-        case TA_OP_CALL: {
-            ta_shadow_signature signature;
-            if (!module->call_type(module, op->index, &signature)) break;
-            ta_call(state, op, (ta_shadow_callee){signature, ta_collecting(module, op)});
-            return;
-        }
-        case TA_OP_CALL_INDIRECT: {
-            ta_shadow_signature signature;
-            if (!module->indirect_type(module, op->index, &signature)) break;
-            ta_call(state, op, (ta_shadow_callee){signature, true});
-            return;
-        }
-        default: break;
-    }
-    state->failed = true;
 }
 
 /* -- Writing the frame ------------------------------------------------------------------------- */
@@ -623,33 +184,121 @@ static void ta_sort_insertions(ta_shadow_insertion *items, ta_shadow_insertion *
     }
 }
 
-bool ta_shadow_rewrite(const ta_shadow_module *module, const ta_function *function, ta_shadow_output *output)
+bool ta_shadow_roots(ta_shadow_module *module, ta_arena *arena)
+{
+    const ta_image *image = module->image;
+    size_t mark = arena->used;
+    const ta_root_body **roots;
+    if ((image->count != 0 && image->functions == NULL) ||
+        (uint64_t)image->count + 1 > SIZE_MAX / sizeof *roots) return false;
+    size_t bytes = ((size_t)image->count + 1) * sizeof *roots;
+    roots = ta_allocate(arena, bytes, _Alignof(const ta_root_body *));
+    if (roots == NULL) return false;
+    ta_zero(roots, bytes);
+    for (const ta_root_body *body = image->root_bodies; body != NULL; body = body->previous) {
+        if (body->owner >= image->count) goto failed;
+        if (roots[body->owner] != NULL) continue; /* Superseded completed header. */
+        ta_bytes code = image->functions[body->owner].code;
+        if (body->code.data != code.data || body->code.length != code.length) goto failed;
+        roots[body->owner] = body;
+    }
+    module->roots = roots;
+    return true;
+failed:
+    arena->used = mark;
+    return false;
+}
+
+bool ta_shadow_call_collects(const ta_shadow_module *module, const ta_root_call *call)
+{
+    if (call->runtime) return true;
+    if (call->resolved == NULL) return false;
+    uint32_t target = *call->resolved, imports = module->image->import_count;
+    return target < imports || (target - imports < module->image->count && module->may_collect[target - imports]);
+}
+
+/* Resolve only retained root candidates. Prefix counts answer whether a read's outermost loop
+ * contains a collecting call; shared operand tails are visited once, not once per callee. */
+static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *selection, ta_arena *arena)
+{
+    uint32_t locals = state->function->parameter_count + state->function->local_count;
+    uint32_t *prefix = ta_allocate(arena, ((size_t)selection->call_count + 1) * sizeof *prefix, _Alignof(uint32_t));
+    uint8_t *seen = ta_allocate(arena, (size_t)selection->value_count + 1, 1);
+    const ta_root_site **sites = ta_allocate(arena, ((size_t)selection->site_count + 1) * sizeof *sites,
+        _Alignof(const ta_root_site *));
+    if (prefix == NULL || seen == NULL || sites == NULL) return false;
+    ta_zero(seen, (size_t)selection->value_count + 1);
+    ta_zero(prefix, ((size_t)selection->call_count + 1) * sizeof *prefix);
+    ta_bytes code = state->function->code;
+    const uint8_t *first = code.data + code.length;
+    for (const ta_root_call *call = selection->calls; call != NULL; call = call->previous) {
+        if (!ta_shadow_call_collects(state->module, call)) continue;
+        prefix[call->ordinal + 1] = 1;
+        if (call->at < first) first = call->at;
+        if (!call->reachable) continue;
+        state->collects = true;
+        for (const ta_root_value *value = call->pending; value != NULL && !seen[value->ordinal]; value = value->previous) {
+            seen[value->ordinal] = 1;
+            if (value->lane != TA_I64 && value->lane != TA_BOOLEAN) continue;
+            if (value->depth + 1 > state->spilled_depth) state->spilled_depth = value->depth + 1;
+            ta_insert(state, (ta_shadow_insertion){(size_t)(value->after - code.data), value->depth,
+                TA_SHADOW_VALUE, value->lane, 0});
+        }
+    }
+    for (uint32_t index = 0; index < selection->call_count; ++index) prefix[index + 1] += prefix[index];
+    uint32_t count = selection->site_count;
+    for (const ta_root_site *site = selection->sites; site != NULL; site = site->previous) sites[--count] = site;
+    for (uint32_t local = 0; local < locals; ++local) state->local_slots[local] = UINT32_MAX;
+    for (uint32_t index = 0; index < selection->site_count; ++index) {
+        const ta_root_site *site = sites[index];
+        bool loop = site->loop != NULL && prefix[site->loop->last_call] != prefix[site->loop->first_call];
+        if (site->kind == TA_ROOT_READ_LOCAL && site->index < locals &&
+            state->local_slots[site->index] == UINT32_MAX && (site->at > first || loop) &&
+            ta_reference_local(state->function, site->index))
+            state->local_slots[site->index] = state->reference_locals++;
+    }
+    for (uint32_t index = 0; index < selection->site_count; ++index) {
+        const ta_root_site *site = sites[index];
+        size_t at = (size_t)(site->at - code.data);
+        if (site->kind == TA_ROOT_WRITE_LOCAL && site->index < locals && state->local_slots[site->index] != UINT32_MAX)
+            ta_insert(state, (ta_shadow_insertion){at, site->index, TA_SHADOW_LOCAL, site->lane, 0});
+        else if (site->kind == TA_ROOT_LEAVE || site->kind == TA_ROOT_LAND) {
+            ta_insert(state, (ta_shadow_insertion){at, 0, site->kind == TA_ROOT_LEAVE ? TA_SHADOW_LEAVE : TA_SHADOW_LAND, 0, 0});
+            state->lands |= site->kind == TA_ROOT_LAND;
+        } else if ((site->kind == TA_ROOT_READ_GLOBAL || site->kind == TA_ROOT_WRITE_GLOBAL) &&
+            site->index < state->module->global_count && state->module->global_offsets[site->index] != UINT32_MAX) {
+            ta_insert(state, (ta_shadow_insertion){at, state->module->global_offsets[site->index],
+                site->kind == TA_ROOT_READ_GLOBAL ? TA_SHADOW_READ : TA_SHADOW_WRITE, site->lane, (uint32_t)site->length});
+            state->globals = true;
+        }
+    }
+    ta_insert(state, (ta_shadow_insertion){code.length - 1, 0, TA_SHADOW_LEAVE, 0, 0});
+    return !state->failed;
+}
+
+bool ta_shadow_rewrite(const ta_shadow_module *module, uint32_t owner, ta_shadow_output *output)
 {
     output->rewritten = false;
     ta_arena *arena = output->arena;
     size_t mark = arena->used;
+    if (owner >= module->image->count || module->image->functions == NULL || module->roots == NULL) return false;
+    const ta_function *function = &module->image->functions[owner];
     ta_bytes code = function->code;
-    uint32_t capacity = code.length < UINT32_MAX / 2 ? (uint32_t)code.length + 1 : UINT32_MAX / 2;
-    ta_shadow_state state = {.module = module, .function = function, .value_capacity = capacity, .block_capacity = capacity,
-                             .insertion_capacity = 2 * capacity};
-    state.values = ta_allocate(arena, capacity * sizeof *state.values, _Alignof(ta_shadow_value));
-    state.blocks = ta_allocate(arena, capacity * sizeof *state.blocks, _Alignof(ta_shadow_block));
-    state.insertions = ta_allocate(arena, 2u * capacity * sizeof *state.insertions, _Alignof(ta_shadow_insertion));
-    ta_shadow_insertion *scratch = ta_allocate(arena, 2u * capacity * sizeof *scratch, _Alignof(ta_shadow_insertion));
+    const ta_root_body *body = module->roots[owner];
+    if (body == NULL || body->owner != owner || body->code.data != code.data || body->code.length != code.length ||
+        code.length == 0) return false;
+    const ta_root_selection *selection = &body->selection;
+    if (selection->value_count >= UINT32_MAX - selection->site_count) return false;
+    uint32_t capacity = selection->value_count + selection->site_count + 1;
+    if ((uint64_t)capacity * sizeof(ta_shadow_insertion) > SIZE_MAX) return false;
+    ta_shadow_state state = {.module = module, .function = function, .insertion_capacity = capacity};
+    state.insertions = ta_allocate(arena, (size_t)capacity * sizeof *state.insertions, _Alignof(ta_shadow_insertion));
+    ta_shadow_insertion *scratch = ta_allocate(arena, (size_t)capacity * sizeof *scratch, _Alignof(ta_shadow_insertion));
     uint32_t locals = function->parameter_count + function->local_count;
     state.local_slots = ta_allocate(arena, (locals + 1) * sizeof *state.local_slots, _Alignof(uint32_t));
-    if (!state.values || !state.blocks || !state.insertions || !scratch || !state.local_slots) return false;
-    state.reference_locals = ta_live_locals(&state, arena);
-    if (state.reference_locals == UINT32_MAX) {
+    if (!state.insertions || !scratch || !state.local_slots || !ta_shadow_select(&state, selection, arena)) {
         arena->used = mark;
         return false;
-    }
-    state.blocks[state.block_count++] = (ta_shadow_block){function->result_type == TA_VOID ? TA_VOID : ta_wasm_type(function->result_type), 0, false, false};
-    ta_code_input input = {code.data, code.length, 0, false};
-    while (input.position < input.length && !state.failed) {
-        ta_code_instruction op;
-        if (!ta_code_next(&input, &op)) state.failed = true;
-        else ta_step(&state, &op);
     }
     /* A frame only for a function with a collecting call and something to keep, or a catch. */
     bool framed = state.collects && (state.reference_locals + state.spilled_depth != 0 || state.lands);

@@ -399,6 +399,54 @@ typedef struct ta_continuation_piece {
     ta_bytes *selected;
 } ta_continuation_piece;
 
+/* Ordinary WebAssembly roots retain selection facts, not instructions. Values share immutable
+ * operand tails; calls keep symbolic definition edges until the module's collection closure. */
+typedef struct ta_root_value {
+    const struct ta_root_value *previous;
+    const uint8_t *after;
+    uint32_t depth, ordinal;
+    uint8_t lane;
+} ta_root_value;
+
+typedef struct ta_root_call {
+    const struct ta_root_call *previous;
+    const ta_root_value *pending;
+    const uint8_t *at;
+    const uint32_t *resolved; /* Definition fixup's late module index; NULL for runtime/table calls. */
+    uint32_t ordinal;
+    bool runtime, reachable;
+} ta_root_call;
+
+enum { TA_ROOT_READ_LOCAL, TA_ROOT_WRITE_LOCAL, TA_ROOT_READ_GLOBAL, TA_ROOT_WRITE_GLOBAL,
+       TA_ROOT_LEAVE, TA_ROOT_LAND };
+typedef struct {
+    uint32_t first_call, last_call; /* Outermost loop's half-open call ordinal range. */
+} ta_root_loop;
+
+typedef struct ta_root_site {
+    const struct ta_root_site *previous;
+    const ta_root_loop *loop;
+    const uint8_t *at;
+    size_t length;
+    uint32_t index;
+    uint8_t kind, lane;
+} ta_root_site;
+
+typedef struct {
+    const ta_root_value *values;
+    const ta_root_call *calls;
+    const ta_root_site *sites;
+    uint32_t value_count, call_count, site_count;
+    bool unreachable;
+} ta_root_selection;
+
+typedef struct ta_root_body {
+    const struct ta_root_body *previous;
+    ta_bytes code;
+    ta_root_selection selection;
+    uint32_t owner; /* Physical function-table index, not the body's source-definition owner. */
+} ta_root_body;
+
 /* Compilation-only facts for one complete prepared WebAssembly body. The bytes live in the
  * compilation arena through final emission; a missing or mismatched fact means all locals.
  * Only WebAssembly compilation allocates records: ordinary function tables keep their size. */
@@ -519,6 +567,7 @@ typedef struct {
     bool exception_tag;
     const ta_image_layout *layouts;
     const ta_frame_live *frame_liveness; /* Compilation-only: never serialized. */
+    const ta_root_body *root_bodies; /* Ordinary WebAssembly selection facts, never serialized. */
     const uint16_t *imports;
     uint32_t import_count;
     ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */

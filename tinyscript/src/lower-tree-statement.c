@@ -1658,7 +1658,7 @@ static uint32_t ta_tree_close(ta_tree_lowering *lowering, uint32_t base, bool aw
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("return")}}, &offset)) return 0;
     uint32_t key = ta_ir_box(ir, ta_tree_constant(ir, (int32_t)offset, TA_STRING), 0);
     uint32_t read = ta_tree_call(ir, TA_INTRINSIC_PROPERTY_READ, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, iterator, TA_DYNAMIC), key}, 2});
-    uint32_t returned = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = iterator, .method = method, .padding = lowering->program->arity});
+    uint32_t returned = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = iterator, .method = method });
     if (awaits) returned = ta_tree_await(lowering, returned, 0);
     uint32_t call = ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){&returned, 1});
     uint32_t dropped = ta_ir_drop(ir, (ta_ir_drop_fields){.value = call});
@@ -1670,7 +1670,7 @@ static uint32_t ta_tree_close(ta_tree_lowering *lowering, uint32_t base, bool aw
         uint32_t sync = base + TA_TREE_OF_LOCALS, value = base + TA_TREE_OF_VALUE;
         uint32_t sync_steps[] = {
             ta_tree_set(ir, value, ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
-                ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = iterator, .method = method, .padding = lowering->program->arity})}, 1})),
+                ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = iterator, .method = method })}, 1})),
             ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_box(ir, ta_tree_truth(lowering, ta_ir_protocol_read(ir,
                 (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0), 0)}),
             ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
@@ -1726,7 +1726,7 @@ static bool ta_tree_of_parts(ta_tree_lowering *lowering, const ta_tree_loop_head
     uint32_t open[] = {
         ta_tree_set(ir, method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = source, .kind = TA_SYMBOL, .key = TA_WELL_KNOWN_ITERATOR})),
         ta_tree_set(ir, iterator, ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
-            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = source, .method = method, .padding = lowering->program->arity})}, 1})),
+            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = source, .method = method })}, 1})),
         ta_tree_set(ir, method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = iterator, .kind = TA_STRING, .key = TA_FIELD_NEXT}))};
     uint32_t done = ta_tree_truth(lowering, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0);
     uint32_t built_in = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GE_S, .type = TA_BOOLEAN,
@@ -1742,7 +1742,7 @@ static bool ta_tree_of_parts(ta_tree_lowering *lowering, const ta_tree_loop_head
         ta_tree_when(ir, ta_tree_is(ir, cursor, 0), (ta_ir_children){open, 3}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_STEPPING, TA_ITERATOR)}),
         ta_tree_set(ir, value, ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
-            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = iterator, .method = method, .padding = lowering->program->arity})}, 1})),
+            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = iterator, .method = method })}, 1})),
         ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = head->exit, .condition = done}),
         ta_tree_set(ir, value, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_VALUE})),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_INSIDE, TA_ITERATOR)})};
@@ -1766,7 +1766,7 @@ static bool ta_tree_of_await_parts(ta_tree_lowering *lowering, const ta_tree_loo
     ta_ir *ir = &lowering->ir;
     uint32_t base = head->base, source = base + TA_TREE_OF_SOURCE, cursor = base + TA_TREE_OF_CURSOR;
     uint32_t iterator = base + TA_TREE_OF_ITERATOR, method = base + TA_TREE_OF_METHOD, value = base + TA_TREE_OF_VALUE;
-    uint32_t sync = base + TA_TREE_OF_LOCALS, done_read = sync + 1, arity = lowering->program->arity;
+    uint32_t sync = base + TA_TREE_OF_LOCALS, done_read = sync + 1;
     uint32_t start = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
         ta_tree_set(ir, source, ta_ir_box(ir, head->right, 0)),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, 0, TA_ITERATOR)})}, 2}});
@@ -1779,9 +1779,9 @@ static bool ta_tree_of_await_parts(ta_tree_lowering *lowering, const ta_tree_loo
             (ta_ir_nullish_local_parameters){.slot = method})}),
         ta_tree_when(ir, ta_tree_get(ir, sync, TA_BOOLEAN), (ta_ir_children){&from_sync, 1}),
         ta_tree_set(ir, iterator, ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
-            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = source, .method = method, .padding = arity})}, 1})),
+            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = source, .method = method })}, 1})),
         ta_tree_set(ir, method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = iterator, .kind = TA_STRING, .key = TA_FIELD_NEXT}))};
-    uint32_t result = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = iterator, .method = method, .padding = arity});
+    uint32_t result = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = iterator, .method = method });
     uint32_t awaited = ta_tree_set(ir, value, ta_tree_await(lowering, ta_tree_get(ir, value, TA_DYNAMIC), 0));
     /* A sync result: its done, then its value, into the promise the step makes, awaited. The step is
      * given true when done, else the sync iterator, which it closes when the value rejects. */
@@ -2509,8 +2509,7 @@ static uint32_t ta_tree_dispose(ta_tree_lowering *lowering, const ta_tree_frame 
     }
     for (uint32_t i = count; i-- > 0;) {
         uint32_t value = ta_tree_using_slot(ir, frame, i), method = value + 1, hint = value + 2;
-        uint32_t result = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){
-            .receiver = value, .method = method, .padding = lowering->program->arity});
+        uint32_t result = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = value, .method = method });
         uint32_t call;
         if (awaits) {
             uint32_t settled = ta_tree_await(lowering, ta_tree_get(ir, scratch, TA_DYNAMIC), 0);

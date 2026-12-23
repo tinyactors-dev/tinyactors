@@ -619,38 +619,8 @@ static bool ta_locate(ta_source_cursor *cursor, uint32_t source, uint32_t offset
     return true;
 }
 
-typedef struct {
-    const uint8_t **instructions; /* Planned leaves, the body end marker, then one-past-code. */
-} ta_position_code;
-
-/* Planned instruction boundaries already exist before encoding; do not decode their selected
- * leaves to recover them. Ordinary bodies retain the existing WebAssembly ordinal walk. */
-static bool ta_position_body(ta_program *program, const ta_function *function, ta_position_code *positions)
-{
-    *positions = (ta_position_code){0};
-    if (!ta_function_suspends(function,
-        program->module_body ? &program->functions[program->module_body - 1] : NULL)) return true;
-    const ta_frame_live *live = program->frame_liveness;
-    while (live != NULL && live->code.data != function->code.data) live = live->previous;
-    if (live == NULL || live->pieces == NULL || live->code.length != function->code.length) return false;
-    uint64_t count = 0;
-    for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous)
-        for (uint32_t step = 0; step < piece->plan.count; ++step) count += piece->selected[step].length != 0;
-    if (count >= UINT32_MAX || count + 2 > SIZE_MAX / sizeof *positions->instructions) return false;
-    positions->instructions = ta_take_top(program->scratch, (size_t)(count + 2) * sizeof *positions->instructions);
-    if (positions->instructions == NULL) return false;
-    uint32_t at = (uint32_t)count;
-    positions->instructions[at] = function->code.data + function->code.length - 1;
-    positions->instructions[at + 1] = function->code.data + function->code.length;
-    for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous)
-        for (uint32_t step = piece->plan.count; step != 0; --step)
-            if (piece->selected[step - 1].length != 0)
-                positions->instructions[--at] = piece->selected[step - 1].data;
-    return true;
-}
-
 /* tinyscript.positions: each function's position sites, by instruction ordinal, with their line and
- * column. The sites are in code order; a site that does not start an instruction says nothing. */
+ * column. Selection keeps the ordinals; source lookup and serialization stay here. */
 static bool ta_collect_positions(const ta_compilation *compilation, ta_program *program)
 {
     uint32_t count = 0;
@@ -675,9 +645,6 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
     for (uint32_t function = 0; function < program->function_count; ++function) {
         ta_bytes code = program->functions[function].code;
         if (code.data == NULL || code.length == 0) continue;
-        size_t top = program->scratch->capacity;
-        ta_position_code positions;
-        if (!ta_position_body(program, &program->functions[function], &positions)) return false;
         uint32_t next = 0, end = count;
         while (next < end) {
             uint32_t middle = next + (end - next) / 2;
@@ -685,39 +652,33 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
             else end = middle;
         }
         bool first = true;
-        uint32_t ordinal = 0, written_ordinal = 0, line = 0, column = 0, source = 0;
-        for (size_t at = 0; at < code.length && next < count && sites[next]->at < code.data + code.length; ++ordinal) {
-            while (next < count && sites[next]->at < code.data + at) ++next;
-            if (next < count && sites[next]->at == code.data + at) {
-                while (next + 1 < count && sites[next + 1]->at == code.data + at) ++next;
-                const ta_position_site *site = sites[next++];
-                if (!ta_locate(&cursor, site->source, site->offset)) return false;
-                /* A wrapped source's first line starts after its wrapper's prefix. */
-                uint32_t at_column = cursor.column;
-                if (cursor.line == 1) {
-                    uint32_t shift = ta_source_shift_of(compilation, site->source);
-                    at_column = at_column > shift ? at_column - shift : 1;
-                }
-                if (first || site->source != source || cursor.line != line || at_column != column) {
-                    uint32_t wasm = program->intrinsic_count + function;
-                    ta_write_unsigned(&entries, wasm - written_function);
-                    ta_write_unsigned(&entries, first ? ordinal : ordinal - written_ordinal);
-                    ta_write_unsigned(&entries, site->source);
-                    ta_write_unsigned(&entries, cursor.line);
-                    ta_write_unsigned(&entries, at_column);
-                    written_function = wasm;
-                    written_ordinal = ordinal;
-                    source = site->source;
-                    line = cursor.line;
-                    column = at_column;
-                    first = false;
-                    ++entry_count;
-                }
+        uint32_t written_ordinal = 0, line = 0, column = 0, source = 0;
+        while (next < count && sites[next]->at < code.data + code.length) {
+            while (next + 1 < count && sites[next + 1]->at == sites[next]->at) ++next;
+            const ta_position_site *site = sites[next++];
+            if (!ta_locate(&cursor, site->source, site->offset)) return false;
+            /* A wrapped source's first line starts after its wrapper's prefix. */
+            uint32_t at_column = cursor.column;
+            if (cursor.line == 1) {
+                uint32_t shift = ta_source_shift_of(compilation, site->source);
+                at_column = at_column > shift ? at_column - shift : 1;
             }
-            at = positions.instructions != NULL ?
-                (size_t)(positions.instructions[ordinal + 1] - code.data) : ta_wasm_instruction_end(code, at);
+            if (first || site->source != source || cursor.line != line || at_column != column) {
+                uint32_t wasm = program->intrinsic_count + function;
+                ta_write_unsigned(&entries, wasm - written_function);
+                ta_write_unsigned(&entries, first ? site->ordinal : site->ordinal - written_ordinal);
+                ta_write_unsigned(&entries, site->source);
+                ta_write_unsigned(&entries, cursor.line);
+                ta_write_unsigned(&entries, at_column);
+                written_function = wasm;
+                written_ordinal = site->ordinal;
+                source = site->source;
+                line = cursor.line;
+                column = at_column;
+                first = false;
+                ++entry_count;
+            }
         }
-        program->scratch->capacity = top;
     }
     ta_buffer section_buffer = {section_bytes, names + 5 + (size_t)count * 25, 0};
     ta_writer section = {&section_buffer, false};
@@ -979,6 +940,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .frame_liveness = program->frame_liveness,
+        .root_bodies = program->root_bodies,
         .families = program->families, .regexps = program->regexps, .namespaces = program->namespace_section,
         .positions = program->position_section, .bc_positions = program->bc_position_section,
         .literal_base = program->literal_base, .target = program->target,

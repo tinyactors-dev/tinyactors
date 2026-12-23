@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ir.h"
+#include "shadow.h"
 
 enum { TA_TEST_CODE = 4096, TA_TEST_SCRATCH = 1 << 18, TA_TEST_SITE = 5, TA_TEST_TEXT = 4096 };
 
@@ -862,13 +863,19 @@ static bool ta_test_frame_live(ta_test_pair *pair)
     ta_ir_attach(ir, caught, ta_ir_br(ir, (ta_ir_br_fields){.label = done}));
     ta_ir_attach(ir, done, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0, .variable = TA_DYNAMIC,
         .value = ta_test_local(ir, 6, TA_DYNAMIC)}));
-    uint8_t live[8] = {0}; /* parameter_count + local_count, including unused slot 7. */
     static const uint8_t expected[] = {0, 1, 1, 1, 0, 1, 1, 0};
-    bool passed = ta_ir_verify(ir, root) && ta_ir_frame_live(ir, root, live);
-    for (uint32_t local = 0; local < sizeof live; ++local)
-        if (live[local] != expected[local]) {
+    ta_frame_live *live = ta_allocate(ir->arena, sizeof *live + sizeof expected, _Alignof(ta_frame_live));
+    if (live == NULL) return false;
+    ta_zero(live, sizeof *live + sizeof expected);
+    live->count = sizeof expected; /* Includes unused slot 7. */
+    ta_continuation_plan plan = {0};
+    ta_ir_continuation_outputs outputs = {.plan = &plan, .live = live};
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &outputs) &&
+        outputs.live == live && plan.count != 0;
+    for (uint32_t local = 0; local < sizeof expected; ++local)
+        if (live->locals[local] != expected[local]) {
             fprintf(stderr, "ir-test: frame union local %u is %u, expected %u\n", local,
-                (unsigned)live[local], (unsigned)expected[local]);
+                (unsigned)live->locals[local], (unsigned)expected[local]);
             passed = false;
         }
     ta_ir_end(ir);
@@ -885,13 +892,46 @@ static bool ta_test_frame_live(ta_test_pair *pair)
         uint32_t steps[] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 1,
             .variable = TA_DYNAMIC, .value = value}), ta_test_local(ir, 1, TA_DYNAMIC)};
         root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 2}});
-        uint8_t empty[2] = {0};
-        if (!ta_ir_verify(ir, root) || !ta_ir_frame_live(ir, root, empty) || empty[0] || empty[1]) {
+        live = ta_allocate(ir->arena, sizeof *live + 2, _Alignof(ta_frame_live));
+        if (live == NULL) return false;
+        ta_zero(live, sizeof *live + 2);
+        live->count = 2;
+        plan = (ta_continuation_plan){0};
+        outputs = (ta_ir_continuation_outputs){.plan = &plan, .live = live};
+        if (!ta_ir_verify(ir, root) || !ta_ir_continuations(ir, root, &outputs) ||
+            outputs.live != live || live->locals[0] || live->locals[1]) {
             fprintf(stderr, "ir-test: frame liveness kept %s locals\n", called ? "call-result" : "call-free");
             passed = false;
         }
         ta_ir_end(ir);
     }
+
+    /* DSE's earlier graph sees a read after the call, but preparation removes that dead
+     * store and its read. Only the final graph may decide the saved frame and the plan. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    pair->function = (ta_function){.parameter_count = 1, .local_count = 1,
+        .parameter_types = {TA_DYNAMIC}, .local_types = {TA_DYNAMIC}};
+    ir->function = &pair->function;
+    uint32_t read = ta_test_local(ir, 0, TA_DYNAMIC);
+    uint32_t dead = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 1,
+        .variable = TA_DYNAMIC, .value = read});
+    uint32_t body[] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir,
+        (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC})}), dead};
+    root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {body, 2}});
+    passed &= ta_ir_prepare(ir, &root, true) && ir->nodes[read].parent == 0 &&
+        ir->nodes[dead].kind != TA_IR_LOCAL_SET;
+    live = ta_allocate(ir->arena, sizeof *live + 2, _Alignof(ta_frame_live));
+    if (live == NULL) return false;
+    ta_zero(live, sizeof *live + 2);
+    live->count = 2;
+    plan = (ta_continuation_plan){0};
+    outputs = (ta_ir_continuation_outputs){.plan = &plan, .live = live};
+    passed &= ta_ir_continuations(ir, root, &outputs) && outputs.live == live &&
+        !live->locals[0] && !live->locals[1] && plan.count == 2 &&
+        plan.steps[0].kind == TA_IR_CALL_DEFINITION && plan.steps[1].kind == TA_IR_DROP;
+    ta_ir_end(ir);
+    if (!passed) fprintf(stderr, "ir-test: final-graph frame liveness failed\n");
     return passed;
 }
 
@@ -953,7 +993,7 @@ static bool ta_test_continuation_operands(ta_test_pair *pair)
         {.kind = TA_IR_RETURN, .height = 1, .pops = 1, .arguments = number_arguments, .result = TA_VOID}
     };
     ta_continuation_plan plan = {0}, expected = {.count = 7, .maximum = 3, .steps = steps};
-    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &(ta_ir_continuation_outputs){.plan = &plan}) &&
         ta_test_continuation_steps("pending operand", &plan, &expected);
     if (passed) {
         passed = plan.steps[3].node == yielded && plan.steps[3].index == TA_INTRINSIC_GENERATOR_YIELD &&
@@ -997,7 +1037,7 @@ static bool ta_test_continuation_conditional(ta_test_pair *pair)
         {.kind = TA_IR_RETURN, .height = 1, .pops = 1, .arguments = numbers, .result = TA_VOID}
     };
     ta_continuation_plan plan = {0}, expected = {.count = 8, .maximum = 2, .steps = steps};
-    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &(ta_ir_continuation_outputs){.plan = &plan}) &&
         ta_test_continuation_steps("conditional join", &plan, &expected);
     if (passed) passed = plan.steps[2].node == choice && plan.steps[2].branch.target == 5 &&
         plan.steps[2].branch.base == 1 && plan.steps[2].branch.result == TA_VOID &&
@@ -1016,7 +1056,7 @@ static bool ta_test_continuation_conditional(ta_test_pair *pair)
         (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD,
             .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 5}), .right = joined})});
     plan = (ta_continuation_plan){0};
-    bool joined_passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+    bool joined_passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &(ta_ir_continuation_outputs){.plan = &plan}) &&
         plan.count == 5 && plan.maximum == 2;
     if (joined_passed) joined_passed = plan.steps[2].node == transfer &&
         plan.steps[2].kind == TA_IR_BR && plan.steps[2].height == 2 &&
@@ -1053,7 +1093,7 @@ static bool ta_test_continuation_loops(ta_test_pair *pair)
         {.kind = TA_IR_DROP, .height = 1, .pops = 1, .arguments = number, .result = TA_VOID}
     };
     ta_continuation_plan plan = {0}, expected = {.count = 5, .maximum = 1, .steps = steps};
-    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &(ta_ir_continuation_outputs){.plan = &plan}) &&
         ta_test_continuation_steps("loop", &plan, &expected);
     if (passed) passed = plan.steps[1].node == exit && plan.steps[1].branch.target == 3 &&
         plan.steps[1].branch.base == 0 && plan.steps[1].branch.result == TA_VOID &&
@@ -1074,7 +1114,7 @@ static bool ta_test_continuation_loops(ta_test_pair *pair)
     ta_ir_attach(ir, table, ta_ir_case(ir, (ta_ir_case_fields){.label = done}));
     ta_ir_attach(ir, loop, table);
     plan = (ta_continuation_plan){0};
-    bool table_passed = ta_ir_verify(ir, done) && ta_ir_continuations(ir, done, &plan) &&
+    bool table_passed = ta_ir_verify(ir, done) && ta_ir_continuations(ir, done, &(ta_ir_continuation_outputs){.plan = &plan}) &&
         plan.count == 2 && plan.maximum == 1;
     if (table_passed) {
         const ta_continuation_step *step = &plan.steps[1];
@@ -1137,7 +1177,7 @@ static bool ta_test_continuation_exception(ta_test_pair *pair)
         {.kind = TA_IR_RETURN, .height = 1, .pops = 1, .arguments = numbers, .result = TA_VOID}
     };
     ta_continuation_plan plan = {0}, expected = {.count = 12, .maximum = 2, .steps = steps};
-    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &plan) &&
+    bool passed = ta_ir_verify(ir, root) && ta_ir_continuations(ir, root, &(ta_ir_continuation_outputs){.plan = &plan}) &&
         ta_test_continuation_steps("exception landing", &plan, &expected);
     if (passed) passed = plan.steps[2].node == called && plan.steps[2].handler == 9 &&
         plan.steps[2].handler_base == 1 && plan.steps[7].node == transfer &&
@@ -1157,8 +1197,14 @@ static bool ta_test_continuation_arena(ta_test_pair *pair)
     size_t used = ir->arena->used;
     ir->arena->capacity = ir->arena->used;
     ta_continuation_plan plan = {0};
-    bool passed = !ta_ir_continuations(ir, root, &plan) && ir->arena->used == used &&
-        plan.count == 0 && plan.maximum == 0 && plan.steps == NULL;
+    ta_frame_live live = {0};
+    ta_ir_continuation_outputs outputs = {.plan = &plan, .live = &live};
+    bool passed = !ta_ir_continuations(ir, root, &outputs) && ir->arena->used == used &&
+        plan.count == 0 && plan.maximum == 0 && plan.steps == NULL && outputs.live == &live;
+    /* A nonempty but insufficient gap must also leave both outputs untouched. */
+    ir->arena->capacity = used + sizeof(ta_continuation_step);
+    passed &= !ta_ir_continuations(ir, root, &outputs) && ir->arena->used == used &&
+        plan.count == 0 && plan.maximum == 0 && plan.steps == NULL && outputs.live == &live;
     ir->arena->capacity = capacity;
     ta_ir_end(ir);
 
@@ -1167,12 +1213,53 @@ static bool ta_test_continuation_arena(ta_test_pair *pair)
     ir = &pair->ir;
     root = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1});
     plan = (ta_continuation_plan){0};
-    passed &= ta_ir_continuations(ir, root, &plan) && plan.count == 1 && plan.maximum == 1 &&
+    passed &= ta_ir_continuations(ir, root, &(ta_ir_continuation_outputs){.plan = &plan}) && plan.count == 1 && plan.maximum == 1 &&
         plan.steps[0].kind == TA_IR_F64_CONST && plan.steps[0].node == root &&
         plan.steps[0].height == 0 && plan.steps[0].pops == 0 && plan.steps[0].result == TA_NUMBER &&
         plan.steps[0].leader && !plan.steps[0].suspend;
     if (!passed) fprintf(stderr, "ir-test: continuation arena refusal or fragment boundary failed\n");
     ta_ir_end(ir);
+    return passed;
+}
+
+/* Missing whole-function facts, a short frame record and an out-of-range tree local all
+ * decline optional liveness, not the mandatory continuation plan. */
+static bool ta_test_continuation_fallback(ta_test_pair *pair)
+{
+    bool passed = true;
+    for (uint32_t scenario = 0; scenario < 3; ++scenario) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        pair->function = (ta_function){.parameter_count = scenario == 1 ? 1u : 0u,
+            .parameter_types = {TA_NUMBER}};
+        if (scenario != 0) ir->function = &pair->function;
+        uint32_t root = ta_test_local(ir, 0, TA_NUMBER);
+        ta_frame_live live = {0};
+        ta_continuation_plan plan = {0};
+        ta_ir_continuation_outputs outputs = {.plan = &plan, .live = &live};
+        passed &= ta_ir_continuations(ir, root, &outputs) && outputs.live == NULL &&
+            plan.count == 1 && plan.steps[0].kind == TA_IR_LOCAL_GET && plan.steps[0].node == root;
+        ta_ir_end(ir);
+    }
+
+    /* An emission with no graph workspace fails as LIMIT and restores its pending pieces. */
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    pair->function = (ta_function){.generator = true, .result_type = TA_DYNAMIC};
+    pair->tree.body.function = &pair->function;
+    pair->tree.program.target = TA_TINYSCRIPT_TARGET_WASM;
+    ir->function = &pair->function;
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    size_t capacity = ir->arena->capacity;
+    /* Leave room for the durable records, but none for a graph. */
+    ir->arena->capacity = ir->arena->used + sizeof(ta_frame_live) +
+        sizeof(ta_continuation_piece) + 2 * _Alignof(uint64_t);
+    passed &= ta_ir_prepare(ir, &root, false) && !ta_ir_emit_code(ir, &pair->tree.body, root) &&
+        ir->failed && ir->exhausted && pair->tree.code.length == 0 &&
+        pair->tree.body.pieces == NULL && pair->tree.body.frame_live == NULL;
+    ir->arena->capacity = capacity;
+    ta_ir_end(ir);
+    if (!passed) fprintf(stderr, "ir-test: continuation optional facts or mandatory workspace failure failed\n");
     return passed;
 }
 
@@ -1286,6 +1373,237 @@ static bool ta_test_verification(ta_test_pair *pair)
     return passed;
 }
 
+/* Known-count dispatch remains semantic through planning. Both WASM selectors add the
+ * same physical lanes and count, with the source mark on the call, not its padding. */
+static bool ta_test_dispatch_selection(ta_test_pair *pair)
+{
+    bool passed = true;
+    for (uint32_t supplied = 0; supplied <= 3; ++supplied)
+        for (uint32_t continuation = 0; continuation < 3; ++continuation) {
+            ta_test_begin(pair);
+            ta_ir *ir = &pair->ir;
+            ir->program = &pair->tree.program;
+            pair->function = (ta_function){.result_type = TA_DYNAMIC};
+            if (continuation) pair->tree.body.function = &pair->function;
+            uint32_t arguments[5];
+            for (uint32_t lane = 0; lane < supplied + 2; ++lane) {
+                arguments[lane] = ta_test_local(ir, lane, TA_DYNAMIC);
+                ta_index_instruction(&pair->hand.body.writer, TA_OP_LOCAL_GET, lane);
+            }
+            uint32_t root = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+                .definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC, .site = TA_TEST_SITE,
+                .arguments = {arguments, supplied + 2}});
+            uint32_t semantic_count = ir->count;
+            passed &= ta_ir_represent(ir) && ta_ir_verify(ir, root) && ir->count == semantic_count;
+            for (uint32_t lane = supplied; lane < 3; ++lane) {
+                ta_write_byte(&pair->hand.body.writer, TA_OP_I64_CONST);
+                ta_write_signed64(&pair->hand.body.writer, ta_tag_prefix(TA_VOID));
+            }
+            ta_integer(&pair->hand.body.writer, supplied);
+            passed &= ta_mark_token(&pair->hand.body, TA_TEST_SITE - 1) &&
+                ta_definition_call(&pair->hand.body, TA_CALL_DISPATCH);
+            if (!continuation) {
+                passed &= ta_test_same("compact dispatch", pair, root);
+                const ta_position_site *position = pair->tree.program.positions;
+                /* Physical ordinals include the padding and count inserted at selection. */
+                passed &= position != NULL && position->ordinal == pair->tree.program.arity + 3u &&
+                    pair->tree.body.wasm_ordinal == pair->tree.program.arity + 4u;
+                continue;
+            }
+            if (continuation == 2) {
+                pair->function.parameter_count = 5;
+                for (uint32_t lane = 0; lane < 5; ++lane) pair->function.parameter_types[lane] = TA_DYNAMIC;
+                pair->tree.program.target = TA_TINYSCRIPT_TARGET_BYTECODE;
+                pair->tree.body.writer.output = NULL;
+                bool emitted = ta_ir_emit_bc(ir, &pair->tree.body, root);
+                passed &= emitted;
+                if (emitted) {
+                    /* This small payload has eight single-byte header fields, two 8-byte
+                     * operations and exactly the supplied operand registers, with no constants. */
+                    ta_bytes payload = pair->function.bc_code;
+                    bool sized = payload.length == 8 + 16 + supplied + 2;
+                    passed &= sized;
+                    if (sized) {
+                        passed &= payload.data[0] < 128 && payload.data[1] == 0 && payload.data[2] == 2 &&
+                            payload.data[3] == supplied + 2 && payload.data[4] == 0 && payload.data[5] == 0 &&
+                            payload.data[6] < 128 && payload.data[7] == 0;
+                        passed &= payload.data[8] == TA_BC_DISPATCH_CALL && payload.data[9] == 7 &&
+                            payload.data[11] == supplied; /* Unchanged physical-frame fuel, semantic count. */
+                    }
+                    passed &= pair->tree.program.bc_calls != NULL &&
+                        pair->tree.program.bc_calls->function == TA_CALL_DISPATCH && ir->count == semantic_count;
+                }
+                ta_ir_end(ir);
+                continue;
+            }
+            ta_continuation_piece piece = {0};
+            bool planned = ta_ir_continuations(ir, root, &(ta_ir_continuation_outputs){.plan = &piece.plan});
+            passed &= planned;
+            if (planned) {
+                const ta_continuation_step *call = &piece.plan.steps[piece.plan.count - 1];
+                passed &= piece.plan.maximum == supplied + 2 && call->height == supplied + 2 &&
+                    call->pops == supplied + 2 && call->index == TA_CALL_DISPATCH && call->node == root;
+                passed &= ta_ir_select_continuation(ir, &pair->tree.body, &piece);
+                passed &= ir->count == semantic_count && pair->tree.code.length == pair->hand.code.length &&
+                    memcmp(pair->tree.code.data, pair->hand.code.data, pair->hand.code.length) == 0;
+                passed &= ta_test_lists("selected dispatch", pair, ta_test_calls) &&
+                    ta_test_lists("selected dispatch", pair, ta_test_marks);
+                const ta_position_site *position = pair->tree.program.positions;
+                /* Logical source ordinals retain the removed padding and count slots. */
+                passed &= position != NULL && position->ordinal == pair->tree.program.arity + 3u &&
+                    pair->tree.body.wasm_ordinal == pair->tree.program.arity + 4u;
+                /* All padding belongs to the call's leaf; no synthetic plan steps. */
+                passed &= piece.plan.count == supplied + 3 && piece.selected[piece.plan.count - 1].length >= 5;
+            }
+            ta_ir_end(ir);
+        }
+    /* A hidden naming key is a semantic operand, not a supplied argument. Compare both
+     * selectors against the former explicit frame, including pooled constants after a
+     * temporary key, source-less calls, wider frames and continuation stack effects. */
+    static const uint32_t widths[] = {1, 3, 16};
+    for (uint32_t width = 0; width < sizeof widths / sizeof widths[0]; ++width)
+        for (uint32_t mode = 0; mode < 3; ++mode)
+            for (uint32_t pressure = 0; pressure < 2; ++pressure)
+                for (uint32_t marked = 0; marked < 2; ++marked) {
+                    ta_test_begin(pair);
+                    uint32_t arity = widths[width], site = marked ? TA_TEST_SITE : 0;
+                    ta_ir *semantic = &pair->ir;
+                    ta_ir physical;
+                    ta_ir_begin(&physical, &pair->hand.arena);
+                    pair->tree.program.arity = pair->hand.program.arity = arity;
+                    semantic->program = &pair->tree.program;
+                    physical.program = &pair->hand.program;
+                    pair->function = (ta_function){.parameter_count = 3, .result_type = TA_DYNAMIC,
+                        .local_count = pressure ? 221 : 0};
+                    for (uint32_t lane = 0; lane < 3; ++lane) pair->function.parameter_types[lane] = TA_DYNAMIC;
+                    for (uint32_t local = 0; local < pair->function.local_count; ++local)
+                        pair->function.local_types[local] = TA_DYNAMIC;
+                    ta_function former = pair->function;
+                    pair->tree.body.function = &pair->function;
+                    pair->hand.body.function = &former;
+                    pair->tree.program.functions = &pair->function;
+                    pair->hand.program.functions = &former;
+                    pair->tree.program.function_count = pair->hand.program.function_count = 1;
+                    uint32_t arguments[3], frame[TA_MAX_OPERANDS + 3];
+                    for (uint32_t lane = 0; lane < 3; ++lane) {
+                        arguments[lane] = ta_test_local(semantic, lane, TA_DYNAMIC);
+                        frame[lane] = ta_test_local(&physical, lane, TA_DYNAMIC);
+                    }
+                    if (pressure) {
+                        arguments[2] = ta_ir_binary(semantic, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_OR,
+                            .type = TA_DYNAMIC, .left = arguments[2], .right = ta_test_local(semantic, 2, TA_DYNAMIC)});
+                        frame[2] = ta_ir_binary(&physical, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_OR,
+                            .type = TA_DYNAMIC, .left = frame[2], .right = ta_test_local(&physical, 2, TA_DYNAMIC)});
+                    }
+                    for (uint32_t lane = 1; lane < arity; ++lane)
+                        frame[2 + lane] = ta_ir_i64_const(&physical, (ta_ir_i64_const_fields){
+                            .i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+                    frame[2 + arity] = ta_ir_i32_const(&physical, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN});
+                    uint32_t root = ta_ir_call_definition(semantic, (ta_ir_call_definition_fields){
+                        .definition = TA_CALL_DISPATCH, .frame = TA_IR_CALL_NAMED_INITIALIZER,
+                        .type = TA_DYNAMIC, .site = site, .arguments = {arguments, 3}});
+                    uint32_t old_root = ta_ir_call_definition(&physical, (ta_ir_call_definition_fields){
+                        .definition = TA_CALL_DISPATCH, .frame = TA_IR_CALL_FRAME,
+                        .type = TA_DYNAMIC, .site = site, .arguments = {frame, arity + 3}});
+                    /* Allocated but disconnected calls must not contribute sizing facts. */
+                    uint32_t disconnected[3];
+                    for (uint32_t lane = 0; lane < 3; ++lane)
+                        disconnected[lane] = ta_test_local(semantic, lane, TA_DYNAMIC);
+                    passed &= ta_ir_call_definition(semantic, (ta_ir_call_definition_fields){
+                        .definition = TA_CALL_DISPATCH, .frame = TA_IR_CALL_NAMED_INITIALIZER,
+                        .type = TA_DYNAMIC, .arguments = {disconnected, 3}}) != 0;
+                    uint32_t semantic_count = semantic->count;
+                    passed &= ta_ir_prepare(semantic, &root, false) && ta_ir_verify(semantic, root) &&
+                        ta_ir_prepare(&physical, &old_root, false) && ta_ir_verify(&physical, old_root) &&
+                        semantic->count == semantic_count && semantic->named_initializers == 1 && physical.named_initializers == 0;
+                    if (mode == 2) {
+                        pair->tree.program.target = pair->hand.program.target = TA_TINYSCRIPT_TARGET_BYTECODE;
+                        pair->tree.body.writer.output = pair->hand.body.writer.output = NULL;
+                        bool emitted = ta_ir_emit_bc(semantic, &pair->tree.body, root) &&
+                            ta_ir_emit_bc(&physical, &pair->hand.body, old_root);
+                        passed &= emitted;
+                        if (emitted) {
+                            passed &= pair->function.bc_code.length == former.bc_code.length &&
+                                memcmp(pair->function.bc_code.data, former.bc_code.data, former.bc_code.length) == 0;
+                            const ta_bc_call_site *call = pair->tree.program.bc_calls;
+                            bool found = call != NULL && call->op_offset >= 6 &&
+                                call->op_offset < pair->function.bc_code.length;
+                            passed &= found;
+                            if (found) {
+                                passed &= call->function == TA_CALL_DISPATCH &&
+                                    pair->function.bc_code.data[call->op_offset - 6] == TA_BC_CALL_GUEST &&
+                                    pair->function.bc_code.data[call->op_offset - 5] == arity + 5;
+                                passed &= pair->hand.program.bc_calls != NULL &&
+                                    call->op_offset == pair->hand.program.bc_calls->op_offset;
+                            }
+                            const ta_bc_position_site *position = pair->tree.program.bc_positions;
+                            const ta_bc_position_site *old_position = pair->hand.program.bc_positions;
+                            if (marked)
+                                passed &= position != NULL && old_position != NULL && position->rpc == old_position->rpc &&
+                                    position->source == old_position->source && position->offset == old_position->offset;
+                            else passed &= position == NULL && old_position == NULL;
+                        }
+                    } else {
+                        passed &= ta_ir_emit(&physical, &pair->hand.body, old_root);
+                        if (mode == 0) {
+                            passed &= ta_ir_emit(semantic, &pair->tree.body, root);
+                        } else {
+                            ta_continuation_piece piece = {0};
+                            bool planned = ta_ir_continuations(semantic, root,
+                                &(ta_ir_continuation_outputs){.plan = &piece.plan});
+                            passed &= planned;
+                            if (planned) {
+                                const ta_continuation_step *call = &piece.plan.steps[piece.plan.count - 1];
+                                passed &= call->pops == 3 && call->height == 3 && call->index == TA_CALL_DISPATCH &&
+                                    call->node == root && piece.plan.maximum == (pressure ? 4u : 3u) &&
+                                    piece.plan.count == (pressure ? 6u : 4u);
+                                passed &= ta_ir_select_continuation(semantic, &pair->tree.body, &piece);
+                            }
+                        }
+                        passed &= pair->tree.code.length == pair->hand.code.length &&
+                            memcmp(pair->tree.code.data, pair->hand.code.data, pair->hand.code.length) == 0 &&
+                            pair->tree.body.wasm_ordinal == pair->hand.body.wasm_ordinal;
+                        passed &= ta_test_lists("named initializer", pair, ta_test_calls) &&
+                            ta_test_lists("named initializer", pair, ta_test_marks);
+                        if (marked) {
+                            const ta_position_site *position = pair->tree.program.positions;
+                            const ta_position_site *old_position = pair->hand.program.positions;
+                            passed &= position != NULL && old_position != NULL && position->ordinal == old_position->ordinal;
+                        }
+                    }
+                    passed &= semantic->count == semantic_count;
+                    uint32_t without_call = ta_test_local(semantic, 0, TA_DYNAMIC);
+                    passed &= ta_ir_prepare(semantic, &without_call, false) &&
+                        semantic->named_initializers == 0 && semantic->code_needs == 0;
+                    ta_ir_end(&physical);
+                    ta_ir_end(semantic);
+                }
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    ir->program = &pair->tree.program;
+    uint32_t root = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = 0, .method = 1});
+    passed &= ta_ir_verify(ir, root) && ir->nodes[ir->nodes[root].first].next == ir->nodes[root].last;
+    ir->nodes[root].bits = TA_IR_CALL_FRAME; /* A runtime-count frame cannot omit the physical lanes and count. */
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[root].bits = TA_IR_CALL_NAMED_INITIALIZER;
+    passed &= !ta_ir_verify(ir, root); /* A named initializer must retain its key. */
+    ta_ir_attach(ir, root, ta_test_local(ir, 2, TA_DYNAMIC));
+    passed &= ta_ir_verify(ir, root);
+    pair->tree.program.arity = 0;
+    passed &= !ta_ir_verify(ir, root); /* Its hidden key needs a lane, even with zero supplied. */
+    pair->tree.program.arity = 3;
+    ta_ir_attach(ir, root, ta_test_local(ir, 3, TA_DYNAMIC));
+    passed &= !ta_ir_verify(ir, root); /* The naming key is not an ordinary supplied list. */
+    ir->nodes[root].bits = TA_IR_CALL_NAMED_INITIALIZER + 1u;
+    passed &= !ta_ir_verify(ir, root);
+    ir->nodes[root].bits = TA_IR_CALL_ARGUMENTS;
+    pair->tree.program.arity = 0;
+    passed &= !ta_ir_verify(ir, root); /* A known call may not exceed the frame width. */
+    ta_ir_end(ir);
+    if (!passed) fprintf(stderr, "ir-test: compact dispatch selection failed\n");
+    return passed;
+}
+
 static bool ta_test_signatures(ta_test_pair *pair)
 {
     ta_test_begin(pair);
@@ -1367,6 +1685,8 @@ static bool ta_test_pipeline(ta_test_pair *pair)
         pair->function = (ta_function){.local_count = 1, .local_types = {TA_NUMBER}, .result_type = TA_DYNAMIC};
         pair->tree.body.function = &pair->function;
         pair->tree.program.target = targets[target];
+        pair->tree.program.functions = &pair->function;
+        pair->tree.program.function_count = 1;
         if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE) pair->tree.body.writer.output = NULL;
         passed &= ta_body_series_begin(&pair->tree.body, &pair->tree.arena);
         uint32_t root = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_NUMBER,
@@ -1386,6 +1706,65 @@ static bool ta_test_pipeline(ta_test_pair *pair)
         ta_ir_end(ir);
     }
     if (!passed) fprintf(stderr, "ir-test: selected-target pipeline failed\n");
+    return passed;
+}
+
+/* Ordinary positions count physical instructions before rewriting. Continuation positions count
+ * selected leaves, excluding plan edges. Both span pieces and retain the final end marker. */
+static bool ta_test_source_ordinals(ta_test_pair *pair)
+{
+    bool passed = true;
+    for (uint32_t suspended = 0; suspended < 2; ++suspended) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        ta_body *body = &pair->tree.body;
+        pair->function = (ta_function){.async = suspended != 0, .result_type = TA_VOID};
+        body->function = &pair->function;
+        pair->tree.program.functions = &pair->function;
+        pair->tree.program.function_count = 1;
+        pair->tree.program.target = TA_TINYSCRIPT_TARGET_WASM;
+        pair->tree.program.code = pair->tree.code;
+        body->writer.output = &pair->tree.program.code;
+        uint32_t first = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir,
+            (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC, .site = 5})});
+        uint32_t second = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir,
+            (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC, .site = 6})});
+        uint32_t root = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+            .condition = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN}),
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&first, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&second, 1}})});
+        passed &= ta_mark_token(body, 0) && ta_mark_token(body, 1);
+        const ta_position_site *initial = body->program->positions;
+        passed &= initial != NULL && initial->previous == NULL && initial->offset == 0 && initial->ordinal == 0;
+        passed &= ta_ir_emit_code(ir, body, root);
+        const ta_position_site *last = body->program->positions;
+        passed &= body->wasm_ordinal == (suspended ? 5u : 8u) && last != NULL &&
+            last->offset == 5 && last->ordinal == (suspended ? 3u : 5u) &&
+            last->previous != NULL && last->previous->offset == 4 &&
+            last->previous->ordinal == (suspended ? 1u : 2u) && last->previous->previous == initial;
+        ta_ir_end(ir);
+
+        ta_ir_begin(ir, &pair->tree.arena);
+        root = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_definition(ir,
+            (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC, .site = 7})});
+        ta_emission_mark mark = ta_mark_emission(body);
+        passed &= ta_ir_emit_code(ir, body, root) && ta_body_finish(body);
+        ta_restore_emission(body, &mark);
+        passed &= body->wasm_ordinal == mark.wasm_ordinal && body->program->positions == last &&
+            body->pieces == mark.pieces && body->program->code.length == mark.code_length;
+        passed &= ta_ir_emit_code(ir, body, root);
+        last = body->program->positions;
+        passed &= last != NULL && last->offset == 6 && last->ordinal == (suspended ? 5u : 8u);
+        /* The same source token at a later instruction still contributes no new mark. */
+        passed &= ta_mark_token(body, 6) && body->program->positions == last;
+        passed &= ta_mark_token(body, 7) && ta_mark_token(body, 8);
+        last = body->program->positions;
+        passed &= last != NULL && last->offset == 7 && last->ordinal == (suspended ? 7u : 10u);
+        passed &= ta_body_finish(body) && body->wasm_ordinal == (suspended ? 8u : 11u) &&
+            last->at == pair->function.code.data + pair->function.code.length - 1;
+        ta_ir_end(ir);
+    }
+    if (!passed) fprintf(stderr, "ir-test: selected source ordinals, duplicates or rollback failed\n");
     return passed;
 }
 
@@ -1419,7 +1798,8 @@ static bool ta_test_emission_transaction(ta_test_pair *pair)
         passed &= !ta_function_written(&pair->function) && pair->function.code.length == 0 &&
             pair->function.bc_code.length == 0 && pair->tree.program.code.length == 0 &&
             pair->tree.program.calls == NULL && pair->tree.program.positions == NULL &&
-            pair->tree.program.bc_calls == NULL && pair->tree.program.bc_positions == NULL;
+            pair->tree.program.bc_calls == NULL && pair->tree.program.bc_positions == NULL &&
+            pair->tree.body.roots == NULL && pair->tree.program.root_bodies == NULL;
         passed &= ta_ir_emit_code(ir, &pair->tree.body, root) && ta_body_finish(&pair->tree.body);
         passed &= ta_function_written(&pair->function);
         ta_emission_mark completed = ta_mark_emission(&pair->tree.body);
@@ -1427,10 +1807,360 @@ static bool ta_test_emission_transaction(ta_test_pair *pair)
         ta_restore_emission(&pair->tree.body, &completed);
         passed &= ta_function_written(&pair->function) &&
             pair->function.code.data == completed.code.data && pair->function.code.length == completed.code.length &&
-            pair->function.bc_code.data == completed.bc_code.data && pair->function.bc_code.length == completed.bc_code.length;
+            pair->function.bc_code.data == completed.bc_code.data && pair->function.bc_code.length == completed.bc_code.length &&
+            pair->tree.body.roots == completed.roots && pair->tree.program.root_bodies == completed.root_bodies;
+        if (targets[target] == TA_TINYSCRIPT_TARGET_WASM) {
+            ta_image image = {.functions = &pair->function, .count = 1, .root_bodies = pair->tree.program.root_bodies};
+            ta_shadow_module module = {.image = &image};
+            passed &= ta_shadow_roots(&module, &pair->hand.arena) && module.roots[0] == completed.root_bodies &&
+                module.roots[0]->owner == 0;
+        }
         ta_ir_end(ir);
     }
     if (!passed) fprintf(stderr, "ir-test: emission transaction failed\n");
+    return passed;
+}
+
+/* Preparation collects symbolic facts without publishing them. Actual shared emission publishes
+ * each successful piece, including suspending WebAssembly; failures and rollback publish nothing. */
+static bool ta_test_code_needs(ta_test_pair *pair)
+{
+    bool passed = true;
+    static const uint8_t expected[] = {0, TA_CODE_NEEDS_DISPATCH, TA_CODE_NEEDS_CONSTRUCT, TA_CODE_NEEDS_DISPATCH};
+    for (uint32_t mode = 0; mode < 3; ++mode)
+        for (uint32_t scenario = 0; scenario < 4; ++scenario)
+            for (uint32_t optimize = 0; optimize < 2; ++optimize)
+                for (uint32_t dead = 0; dead < 2; ++dead) {
+                    ta_test_begin(pair);
+                    ta_ir *ir = &pair->ir;
+                    ta_program *program = &pair->tree.program;
+                    ta_body *body = &pair->tree.body;
+                    pair->function = (ta_function){.result_type = TA_DYNAMIC, .async = mode == 2};
+                    body->function = &pair->function;
+                    body->place = NULL;
+                    program->target = mode == 0 ? TA_TINYSCRIPT_TARGET_BYTECODE : TA_TINYSCRIPT_TARGET_WASM;
+                    program->arity = 0;
+                    program->code = pair->tree.code;
+                    program->functions = &pair->function;
+                    program->function_count = 1;
+                    body->writer.output = mode == 0 ? NULL : &program->code;
+                    ir->result = TA_DYNAMIC;
+                    ir->program = program;
+                    ir->function = &pair->function;
+                    uint32_t call;
+                    if (scenario == 3) {
+                        uint8_t signature = ta_intrinsics[TA_INTRINSIC_CALL_UNARY].type;
+                        call = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                            .intrinsic = TA_INTRINSIC_CALL_UNARY, .type = TA_DYNAMIC});
+                        for (uint32_t i = 0; i < ta_signatures[signature].count; ++i)
+                            ta_ir_attach(ir, call, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){
+                                .i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}));
+                    } else {
+                        call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+                            .definition = scenario == 0 ? 0 : scenario == 1 ? TA_CALL_DISPATCH : UINT32_MAX,
+                            .type = TA_DYNAMIC});
+                        if (scenario != 0) {
+                            for (uint32_t i = 0; i < 2; ++i)
+                                ta_ir_attach(ir, call, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){
+                                    .i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}));
+                            /* Known-count dispatch has only semantic operands; construction keeps
+                             * the physical frame's final count lane. */
+                            if (scenario == 2)
+                                ta_ir_attach(ir, call, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0}));
+                        }
+                    }
+                    uint32_t root = ta_ir_return(ir, (ta_ir_return_fields){.value = call});
+                    if (dead) {
+                        uint32_t then = ta_ir_then(ir, (ta_ir_then_fields){0});
+                        ta_ir_attach(ir, then, root);
+                        root = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+                            .condition = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0}),
+                            .consequent = then});
+                        uint32_t steps[] = {root, ta_ir_return(ir, (ta_ir_return_fields){
+                            .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){
+                                .i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})})};
+                        root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {steps, 2}});
+                    }
+                    bool prepared = ta_ir_prepare(ir, &root, optimize != 0);
+                    uint8_t needed = dead && optimize ? 0 : expected[scenario];
+                    passed &= prepared && ir->code_needs == needed && program->code_needs == 0 && ta_ir_verify(ir, root);
+                    if (prepared) {
+                        ta_emission_mark mark = ta_mark_emission(body);
+                        size_t capacity = pair->tree.arena.capacity, code_capacity = program->code.capacity;
+                        if (mode == 0) pair->tree.arena.capacity = pair->tree.arena.used;
+                        else program->code.capacity = 1;
+                        passed &= !ta_ir_emit_code(ir, body, root) && program->code_needs == 0 && ir->code_needs == needed;
+                        pair->tree.arena.capacity = capacity;
+                        program->code.capacity = code_capacity;
+                        ta_restore_emission(body, &mark);
+                        ir->failed = ir->exhausted = body->writer.failed = false;
+                    }
+                    /* Retry once with no prior facts, once preserving an independent requirement. */
+                    for (uint32_t retry = 0; prepared && retry < 2; ++retry) {
+                        uint8_t prior = retry == 0 ? 0 : TA_CODE_NEEDS_DISPATCH;
+                        program->code_needs = prior;
+                        ta_emission_mark mark = ta_mark_emission(body);
+                        bool emitted = ta_ir_emit_code(ir, body, root);
+                        passed &= !emitted || program->code_needs == (uint8_t)(prior | needed);
+                        if (emitted && mode == 2) emitted = ta_ir_emit_code(ir, body, root);
+                        emitted = emitted && ta_body_finish(body);
+                        if (!emitted || program->code_needs != (uint8_t)(prior | needed)) {
+                            fprintf(stderr, "ir-test: code requirements mode %u scenario %u optimize %u dead %u retry %u: emitted %u needs %u expected %u\n",
+                                mode, scenario, optimize, dead, retry, (unsigned)emitted,
+                                program->code_needs, (unsigned)(prior | needed));
+                            passed = false;
+                        }
+                        if (emitted && needed && scenario != 3)
+                            passed &= mode == 0 ? program->bc_calls != NULL : program->calls != NULL;
+                        ta_restore_emission(body, &mark);
+                        passed &= program->code_needs == prior && program->intrinsic_count == 0 &&
+                            program->calls == NULL && program->bc_calls == NULL && !ta_function_written(&pair->function) &&
+                            body->pieces == NULL && body->frame_live == NULL && program->frame_liveness == NULL;
+                    }
+                    if (prepared && !dead) {
+                        /* The independent verifier must still inspect a previously prepared tree.
+                         * A failed new preparation clears cached needs, not the program's union. */
+                        ir->nodes[root].first = 0;
+                        passed &= !ta_ir_verify(ir, root) && ir->code_needs == needed;
+                        passed &= !ta_ir_prepare(ir, &root, false) && ir->code_needs == 0 &&
+                            program->code_needs == TA_CODE_NEEDS_DISPATCH;
+                    }
+                    ta_ir_end(ir);
+                }
+    if (!passed) fprintf(stderr, "ir-test: symbolic code requirements failed\n");
+    return passed;
+}
+
+/* Dispatch construction consumes symbolic facts, not target artifacts. Descriptor-driven entries
+ * and the need for a construction driver remain independent. */
+static bool ta_test_dispatch_needs(ta_test_pair *pair)
+{
+    bool passed = true;
+    for (uint32_t target = 0; target < 2; ++target)
+        for (uint32_t scenario = 0; scenario < 4; ++scenario) {
+            ta_test_reset(&pair->tree);
+            ta_program *program = &pair->tree.program;
+            program->target = target == 0 ? TA_TINYSCRIPT_TARGET_BYTECODE : TA_TINYSCRIPT_TARGET_WASM;
+            program->code = pair->tree.code;
+            program->arity = 0;
+            program->needs_descriptors = scenario == 1;
+            program->code_needs = scenario == 2 ? TA_CODE_NEEDS_DISPATCH : scenario == 3 ? TA_CODE_NEEDS_CONSTRUCT : 0;
+            ta_call_site wasm = {.function = UINT32_MAX};
+            ta_bc_call_site bytecode = {.function = UINT32_MAX};
+            if (scenario == 0) {
+                program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] = 1;
+                program->calls = &wasm;
+                program->bc_calls = &bytecode;
+            }
+            bool built = ta_build_dispatch(NULL, NULL, program);
+            passed &= built && program->function_count == (scenario == 0 ? 0u : scenario == 3 ? 2u : 1u);
+            if (scenario == 3) passed &= program->construct == 1;
+        }
+    if (!passed) fprintf(stderr, "ir-test: dispatch requirements failed\n");
+    return passed;
+}
+
+/* Selection preserves symbolic calls and pending operands across pieces. The local is read only
+ * before the call, so it needs a slot only if the late collecting edge marks its loop. */
+static bool ta_test_ordinary_roots(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    ta_body *body = &pair->tree.body;
+    ta_program *program = &pair->tree.program;
+    pair->function = (ta_function){.local_count = 1, .local_types = {TA_DYNAMIC}, .result_type = TA_DYNAMIC};
+    body->function = &pair->function;
+    program->target = TA_TINYSCRIPT_TARGET_WASM;
+    program->functions = &pair->function;
+    program->function_count = 1;
+    ir->program = program;
+    uint32_t root = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_DYNAMIC,
+        .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = 7, .type = TA_DYNAMIC})});
+    bool passed = ta_ir_prepare(ir, &root, false) && ta_ir_emit_code(ir, body, root);
+    const ta_root_selection *first_piece = body->roots;
+    ta_ir_end(ir);
+    size_t capacity = pair->tree.arena.capacity, written = pair->tree.code.length;
+    pair->tree.arena.capacity = pair->tree.arena.used;
+    passed &= !ta_body_finish(body) && body->roots == first_piece && program->root_bodies == NULL &&
+        pair->tree.code.length == written;
+    pair->tree.arena.capacity = capacity;
+    ta_ir_begin(ir, &pair->tree.arena);
+    ir->program = program;
+    uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+    uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC});
+    uint32_t sum = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_ADD,
+        .left = ta_test_local(ir, 0, TA_DYNAMIC), .right = call});
+    ta_ir_attach(ir, loop, ta_ir_drop(ir, (ta_ir_drop_fields){.value = sum}));
+    root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC});
+    ta_ir_attach(ir, root, loop);
+    ta_ir_attach(ir, root, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.type = TA_DYNAMIC}));
+    passed &= ta_ir_prepare(ir, &root, false) && ta_ir_emit_code(ir, body, root) && ta_body_finish(body);
+    ta_ir_end(ir);
+    ta_image image = {.root_bodies = program->root_bodies, .functions = &pair->function, .count = 1};
+    bool collects = false;
+    ta_shadow_module module = {.image = &image, .globals_global = 1, .may_collect = &collects};
+    passed &= ta_shadow_roots(&module, &pair->hand.arena);
+    const ta_root_selection *selection = module.roots != NULL && module.roots[0] != NULL ? &module.roots[0]->selection : NULL;
+    passed &= first_piece != NULL && selection != NULL && body->roots == NULL;
+    if (selection == NULL) return false;
+    passed &= selection->call_count == 1 && !selection->calls->runtime &&
+        selection->calls->pending != NULL && selection->calls->pending->depth == 0 &&
+        *selection->calls->resolved == UINT32_MAX;
+    passed &= ta_wasm_link(program) && *selection->calls->resolved == 0;
+    ta_shadow_output output = {.output = &pair->hand.body.writer, .arena = &pair->hand.arena};
+    passed &= ta_shadow_rewrite(&module, 0, &output) && !output.rewritten && pair->hand.code.length == 0;
+    collects = true;
+    passed &= ta_shadow_rewrite(&module, 0, &output) && output.rewritten;
+    /* One local and one pending operand: 16 bytes, with frame address in local 1. */
+    static const uint8_t prefix[] = {TA_OP_GLOBAL_GET, 1, TA_OP_I32_LOAD, 2, 0, TA_OP_LOCAL_SET, 1,
+        TA_OP_GLOBAL_GET, 1, TA_OP_LOCAL_GET, 1, TA_OP_I32_CONST, 16, TA_OP_I32_ADD, TA_OP_I32_STORE, 2, 0};
+    passed &= pair->hand.code.length >= sizeof prefix && memcmp(pair->hand.code.data, prefix, sizeof prefix) == 0;
+    /* Exhausting placement scratch refuses without consuming it or touching the selection. */
+    size_t saved = pair->hand.arena.capacity, mark = pair->hand.arena.used;
+    pair->hand.arena.capacity = pair->hand.arena.used;
+    passed &= !ta_shadow_rewrite(&module, 0, &output) && pair->hand.arena.used == mark &&
+        &module.roots[0]->selection == selection;
+    pair->hand.arena.capacity = saved;
+    if (!passed) fprintf(stderr, "ir-test: ordinary selected roots failed\n");
+    return passed;
+}
+
+/* Physical owners differ from source owners and survive function-table relocation. A stale newest
+ * header cannot recover facts from an older matching body; superseded older headers cannot win. */
+static bool ta_test_root_owners(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_function functions[2] = {{0}, {.result_type = TA_DYNAMIC}};
+    ta_body *body = &pair->tree.body;
+    ta_program *program = &pair->tree.program;
+    program->target = TA_TINYSCRIPT_TARGET_WASM;
+    program->functions = functions;
+    program->function_count = 2;
+    body->owner = 0; /* A generic entry for source 0, or an adapter with no explicit source owner. */
+    body->function = &functions[1];
+    pair->ir.program = program;
+    pair->ir.function = body->function;
+    uint32_t root = ta_ir_i64_const(&pair->ir, (ta_ir_i64_const_fields){.i64 = 7, .type = TA_DYNAMIC});
+    bool passed = ta_ir_prepare(&pair->ir, &root, false) && ta_ir_emit_code(&pair->ir, body, root);
+    ta_ir_end(&pair->ir);
+    size_t written = pair->tree.code.length, used = pair->tree.arena.used;
+    const ta_root_selection *pending = body->roots;
+    body->function = functions + 2;
+    passed &= !ta_wasm_body_finish(body);
+    body->function = NULL;
+    passed &= !ta_wasm_body_finish(body);
+    /* Aligned, but not at a function element's boundary; never dereferenced. */
+    body->function = (ta_function *)(void *)((uint8_t *)(void *)functions + _Alignof(ta_function));
+    passed &= !ta_wasm_body_finish(body);
+    body->function = &pair->function; /* Not an element of program->functions. */
+    passed &= !ta_wasm_body_finish(body);
+    body->function = &functions[1];
+    program->functions = NULL;
+    passed &= !ta_wasm_body_finish(body);
+    program->functions = functions;
+    passed &= pending != NULL && body->roots == pending && program->root_bodies == NULL &&
+        pair->tree.code.length == written && pair->tree.arena.used == used;
+    passed &= ta_body_finish(body) && program->root_bodies != NULL && program->root_bodies->owner == 1 && body->owner == 0;
+    if (program->root_bodies == NULL) return false;
+
+    ta_function relocated[2] = {functions[0], functions[1]};
+    ta_image image = {.functions = relocated, .count = 2, .root_bodies = program->root_bodies};
+    ta_shadow_module module = {.image = &image};
+    passed &= ta_shadow_roots(&module, &pair->hand.arena);
+    if (module.roots == NULL) return false;
+    passed &= module.roots[0] == NULL && module.roots[1] == program->root_bodies;
+    ta_shadow_output output = {.output = &pair->hand.body.writer, .arena = &pair->hand.arena};
+    passed &= !ta_shadow_rewrite(&module, 0, &output) && !ta_shadow_rewrite(&module, 2, &output) &&
+        ta_shadow_rewrite(&module, 1, &output) && !output.rewritten && pair->hand.code.length == 0;
+
+    /* Index allocation and malformed headers refuse atomically, preserving the existing map. */
+    const ta_root_body *const *indexed = module.roots;
+    size_t mark = pair->hand.arena.used, capacity = pair->hand.arena.capacity;
+    pair->hand.arena.capacity = mark;
+    passed &= !ta_shadow_roots(&module, &pair->hand.arena) && pair->hand.arena.used == mark && module.roots == indexed;
+    pair->hand.arena.capacity = capacity;
+    --relocated[1].code.length;
+    passed &= !ta_shadow_roots(&module, &pair->hand.arena) && !ta_shadow_rewrite(&module, 1, &output) &&
+        pair->hand.arena.used == mark && module.roots == indexed;
+    ++relocated[1].code.length;
+    ++relocated[1].code.data;
+    passed &= !ta_shadow_roots(&module, &pair->hand.arena) && !ta_shadow_rewrite(&module, 1, &output) &&
+        pair->hand.arena.used == mark && module.roots == indexed;
+    --relocated[1].code.data;
+    ta_root_body newest = *program->root_bodies, older = newest;
+    newest.previous = &older;
+    image.root_bodies = &newest;
+    --newest.code.length;
+    passed &= !ta_shadow_roots(&module, &pair->hand.arena) && pair->hand.arena.used == mark && module.roots == indexed;
+    ++newest.code.length;
+    newest.owner = image.count;
+    passed &= !ta_shadow_roots(&module, &pair->hand.arena) && pair->hand.arena.used == mark && module.roots == indexed;
+    newest.owner = 1;
+    --older.code.length;
+    passed &= ta_shadow_roots(&module, &pair->hand.arena) && module.roots[1] == &newest;
+    /* Equal code spans are not a substitute for distinct owner slots. */
+    relocated[0] = relocated[1];
+    older = newest;
+    older.previous = NULL;
+    older.owner = 0;
+    passed &= ta_shadow_roots(&module, &pair->hand.arena) && module.roots[0] == &older && module.roots[1] == &newest;
+    if (!passed) fprintf(stderr, "ir-test: selected root owners failed\n");
+    return passed;
+}
+
+static bool ta_test_root_globals_and_landings(ta_test_pair *pair)
+{
+    bool passed = true;
+    static const uint8_t types[] = {TA_DYNAMIC, TA_BOOLEAN, TA_NUMBER};
+    for (size_t index = 0; index < sizeof types; ++index) {
+        ta_test_begin(pair);
+        pair->function = (ta_function){.result_type = types[index]};
+        pair->tree.body.function = &pair->function;
+        pair->tree.program.target = TA_TINYSCRIPT_TARGET_WASM;
+        pair->tree.program.functions = &pair->function;
+        pair->tree.program.function_count = 1;
+        uint32_t root = ta_ir_global_get(&pair->ir, (ta_ir_global_get_fields){.global = 0, .type = types[index]});
+        passed &= ta_ir_prepare(&pair->ir, &root, false) && ta_ir_emit_code(&pair->ir, &pair->tree.body, root) &&
+            ta_body_finish(&pair->tree.body);
+        ta_ir_end(&pair->ir);
+        ta_image image = {.root_bodies = pair->tree.program.root_bodies, .functions = &pair->function, .count = 1};
+        uint32_t offset = 24;
+        ta_shadow_module module = {.image = &image, .globals_global = 1, .global_count = 1, .global_offsets = &offset};
+        ta_shadow_output output = {.output = &pair->hand.body.writer, .arena = &pair->hand.arena};
+        passed &= ta_shadow_roots(&module, &pair->hand.arena) && ta_shadow_rewrite(&module, 0, &output) && output.rewritten;
+        uint8_t expected[] = {TA_OP_GLOBAL_GET, 1, types[index] == TA_DYNAMIC ? TA_OP_I64_LOAD : TA_OP_F64_LOAD,
+            3, 24, TA_OP_END, TA_OP_END};
+        size_t length = sizeof expected - 1;
+        if (types[index] == TA_BOOLEAN) { expected[5] = TA_OP_I32_TRUNC_F64_S; ++length; }
+        passed &= pair->hand.code.length == length && memcmp(pair->hand.code.data, expected, length) == 0;
+    }
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    pair->function = (ta_function){.result_type = TA_DYNAMIC};
+    pair->tree.body.function = &pair->function;
+    pair->tree.program.target = TA_TINYSCRIPT_TARGET_WASM;
+    pair->tree.program.functions = &pair->function;
+    pair->tree.program.function_count = 1;
+    ir->program = &pair->tree.program;
+    uint32_t root = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_DYNAMIC});
+    uint32_t guarded = ta_ir_try_table(ir, (ta_ir_try_table_fields){.tag = 0, .label = root, .type = TA_VOID});
+    ta_ir_attach(ir, root, guarded);
+    uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = 0, .type = TA_DYNAMIC});
+    ta_ir_attach(ir, guarded, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}));
+    ta_ir_attach(ir, root, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.type = TA_DYNAMIC}));
+    passed &= ta_ir_prepare(ir, &root, false) && ta_ir_emit_code(ir, &pair->tree.body, root) &&
+        ta_body_finish(&pair->tree.body) && ta_wasm_link(&pair->tree.program);
+    ta_ir_end(ir);
+    ta_image image = {.root_bodies = pair->tree.program.root_bodies, .functions = &pair->function, .count = 1};
+    bool collects = true;
+    ta_shadow_module module = {.image = &image, .globals_global = 1, .may_collect = &collects};
+    passed &= ta_shadow_roots(&module, &pair->hand.arena);
+    const ta_root_selection *selection = module.roots != NULL && module.roots[0] != NULL ? &module.roots[0]->selection : NULL;
+    passed &= selection != NULL && selection->sites != NULL && selection->sites->kind == TA_ROOT_LAND &&
+        selection->sites->at == pair->function.code.data + pair->function.code.length - 1;
+    ta_shadow_output output = {.output = &pair->hand.body.writer, .arena = &pair->hand.arena};
+    passed &= ta_shadow_rewrite(&module, 0, &output) && output.rewritten;
+    if (!passed) fprintf(stderr, "ir-test: selected globals and exception landings failed\n");
     return passed;
 }
 
@@ -1453,10 +2183,18 @@ int main(void)
     passed &= ta_test_continuation_loops(pair);
     passed &= ta_test_continuation_exception(pair);
     passed &= ta_test_continuation_arena(pair);
+    passed &= ta_test_continuation_fallback(pair);
     passed &= ta_test_verification(pair);
+    passed &= ta_test_dispatch_selection(pair);
     passed &= ta_test_signatures(pair);
     passed &= ta_test_pipeline(pair);
+    passed &= ta_test_source_ordinals(pair);
     passed &= ta_test_emission_transaction(pair);
+    passed &= ta_test_code_needs(pair);
+    passed &= ta_test_dispatch_needs(pair);
+    passed &= ta_test_ordinary_roots(pair);
+    passed &= ta_test_root_owners(pair);
+    passed &= ta_test_root_globals_and_landings(pair);
     free(pair);
     if (!passed) return 1;
     printf("ir-test: the IR writes what the code helpers write\n");

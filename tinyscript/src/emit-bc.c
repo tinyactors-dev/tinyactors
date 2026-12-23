@@ -73,8 +73,6 @@ typedef struct {
     uint16_t hint;
     uint16_t saved_temp;
     uint16_t label_index;
-    uint16_t eval_base;
-    uint16_t eval_count;
     uint8_t phase;
     uint8_t flags;
 } ta_bc_frame;
@@ -656,36 +654,6 @@ static bool ta_bc_match_pack_word(const ta_ir *ir, uint32_t node_id, ta_bc_pair 
     return false;
 }
 
-/* Recognizes a padded TA_CALL_DISPATCH call whose trailing arguments are undef constants + i32 supplied count. */
-static bool ta_bc_match_dispatch(const ta_ir *ir, uint32_t node_id, ta_bc_pair *out)
-{
-    const ta_ir_node *node = &ir->nodes[node_id];
-    if (node->kind != TA_IR_CALL_DEFINITION || node->index != TA_CALL_DISPATCH) return false;
-    uint32_t total = 0;
-    uint32_t last = 0;
-    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
-        last = child;
-        ++total;
-    }
-    if (total < 3u || last == 0 || ir->nodes[last].kind != TA_IR_I32_CONST) return false;
-    int32_t supplied_signed = (int32_t)(uint32_t)ir->nodes[last].bits;
-    uint32_t arity = total - 3u;
-    if (supplied_signed < 0 || (uint32_t)supplied_signed > arity) return false;
-    uint32_t supplied = (uint32_t)supplied_signed;
-    uint32_t pad = arity - supplied;
-    if (supplied > 255u || pad > 255u) return false;
-    uint64_t undef_bits = ta_tag_prefix(TA_VOID);
-    uint32_t index = 0;
-    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next, ++index) {
-        if (index >= supplied + 2u && index < total - 1u) {
-            if (ir->nodes[child].kind != TA_IR_I64_CONST || ir->nodes[child].bits != undef_bits)
-                return false;
-        }
-    }
-    *out = (ta_bc_pair){supplied, pad};
-    return true;
-}
-
 /* The comparison a branch's condition jumps on, or 0: the condition itself, or the one an i32.eqz
  * negates, which jumps the other way (exactly the negation, NaN included, as IR rewrites of f64
  * orderings cannot be). */
@@ -800,21 +768,38 @@ static uint16_t ta_bc_emit_intrinsic_node(ta_bc_emitter *emitter, const ta_ir_no
     return has_result ? destination : TA_BC_NO_REG;
 }
 
-static uint16_t ta_bc_emit_definition_node(ta_bc_emitter *emitter, uint32_t node_id, uint16_t hint)
+static uint16_t ta_bc_emit_definition_node(ta_bc_emitter *emitter, const ta_bc_frame *frame)
 {
-    const ta_ir_node *node = &emitter->ir->nodes[node_id];
-    ta_bc_pair dispatch = {0};
-    if (ta_bc_match_dispatch(emitter->ir, node_id, &dispatch)) {
-        uint32_t supplied = dispatch.first, pad = dispatch.second;
-        uint32_t used = supplied + 2u;
-        if (used > emitter->eval_count) {
+    const ta_ir_node *node = &emitter->ir->nodes[frame->node];
+    uint32_t arg_count = 0;
+    for (uint32_t child = node->first; child != 0; child = emitter->ir->nodes[child].next) ++arg_count;
+    if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_NAMED_INITIALIZER) {
+        uint32_t arity = emitter->body->program->arity;
+        if (arg_count != 3 || arity == 0 || arity + 3u > 127u || arg_count > emitter->eval_count ||
+            arity > emitter->limit - emitter->eval_count) {
             emitter->declined = true;
             return 0;
         }
+        /* Retain the hidden key in lane zero, with zero supplied arguments. Expand only
+         * here, before releasing operand temporaries: pooled constants must not overwrite
+         * the receiver, callee or key. The generic guest call and its fuel stay unchanged. */
+        for (uint32_t lane = 1; lane < arity; ++lane)
+            emitter->eval_registers[emitter->eval_count++] = ta_bc_add_constant(emitter, ta_tag_prefix(TA_VOID));
+        emitter->eval_registers[emitter->eval_count++] = ta_bc_add_constant(emitter, ta_ir_double_bits(0));
+        arg_count = arity + 3u;
+    }
+    emitter->temp_top = frame->saved_temp;
+    if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_ARGUMENTS) {
+        uint32_t used = arg_count;
+        if (used < 2u || used - 2u > emitter->body->program->arity || used > emitter->eval_count) {
+            emitter->declined = true;
+            return 0;
+        }
+        uint32_t supplied = used - 2u, pad = emitter->body->program->arity - supplied;
         uint32_t base = emitter->eval_count - used;
         uint16_t offset = ta_bc_push_args(emitter, emitter->eval_registers + base, used);
         emitter->eval_count = base;
-        uint16_t destination = ta_bc_choose_destination(emitter, hint);
+        uint16_t destination = ta_bc_choose_destination(emitter, frame->hint);
         uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
             .opcode = TA_BC_DISPATCH_CALL,
             .cost = 1u,
@@ -828,8 +813,6 @@ static uint16_t ta_bc_emit_definition_node(ta_bc_emitter *emitter, uint32_t node
         ta_bc_record_site(emitter, op_index, node->site);
         return destination;
     }
-    uint32_t arg_count = 0;
-    for (uint32_t child = node->first; child != 0; child = emitter->ir->nodes[child].next) ++arg_count;
     if (arg_count > emitter->eval_count || arg_count > 127u) {
         emitter->declined = true;
         return 0;
@@ -838,7 +821,7 @@ static uint16_t ta_bc_emit_definition_node(ta_bc_emitter *emitter, uint32_t node
     const uint16_t *operands = emitter->eval_registers + base;
     emitter->eval_count = base;
     bool has_result = ta_bc_is_value_type(node->type);
-    uint16_t destination = has_result ? ta_bc_choose_destination(emitter, hint) : 0;
+    uint16_t destination = has_result ? ta_bc_choose_destination(emitter, frame->hint) : 0;
     uint16_t first = arg_count >= 1u ? operands[0] : 0;
     uint16_t second = arg_count >= 2u ? operands[1] : 0;
     if (arg_count > 2u) {
@@ -1174,14 +1157,6 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
             case TA_IR_CALL_DEFINITION:
             case TA_IR_CALL_INDIRECT: {
                 if (frame->phase == 0) {
-                    ta_bc_pair dispatch = {0};
-                    uint32_t limit = UINT32_MAX;
-                    if (node->kind == TA_IR_CALL_DEFINITION &&
-                        ta_bc_match_dispatch(ir, frame->node, &dispatch)) {
-                        limit = dispatch.first + 2u;
-                    }
-                    frame->eval_base = (uint16_t)emitter->eval_count;
-                    frame->eval_count = limit == UINT32_MAX ? 0xffffu : (uint16_t)limit;
                     frame->child = node->first;
                     frame->phase = 1u;
                 } else {
@@ -1190,8 +1165,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     uint16_t reg = ta_bc_protect_local(emitter, last_result, next_child);
                     emitter->eval_registers[emitter->eval_count++] = reg;
                 }
-                uint32_t evaluated = emitter->eval_count - frame->eval_base;
-                if (frame->child != 0 && (frame->eval_count == 0xffffu || evaluated < frame->eval_count)) {
+                if (frame->child != 0) {
                     if (depth >= emitter->limit) { emitter->declined = true; break; }
                     uint32_t current = frame->child;
                     frame->child = ir->nodes[current].next;
@@ -1199,13 +1173,15 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         .node = current, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else {
-                    emitter->temp_top = frame->saved_temp;
-                    if (node->kind == TA_IR_CALL_INTRINSIC)
-                        last_result = ta_bc_emit_intrinsic_node(emitter, node, frame->hint);
-                    else if (node->kind == TA_IR_CALL_INDIRECT)
-                        last_result = ta_bc_emit_indirect_node(emitter, node, frame->hint);
-                    else
-                        last_result = ta_bc_emit_definition_node(emitter, frame->node, frame->hint);
+                    if (node->kind == TA_IR_CALL_DEFINITION) {
+                        last_result = ta_bc_emit_definition_node(emitter, frame);
+                    } else {
+                        emitter->temp_top = frame->saved_temp;
+                        if (node->kind == TA_IR_CALL_INTRINSIC)
+                            last_result = ta_bc_emit_intrinsic_node(emitter, node, frame->hint);
+                        else
+                            last_result = ta_bc_emit_indirect_node(emitter, node, frame->hint);
+                    }
                     --depth;
                 }
                 break;
@@ -2163,17 +2139,26 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         if (series) series->emitter.declined = true;
         return false;
     }
-    if (series && !ta_bc_series_reserve(series, ir->count)) {
+    /* A named initializer adds arity - 1 padding operands and its zero supplied count
+     * during selection, not to the IR. Reserve as for those former physical nodes,
+     * including pooled constants and operand lists, in both single trees and series. */
+    uint64_t expanded = ir->count + (uint64_t)ir->named_initializers * program->arity;
+    if (expanded > (UINT32_MAX - 8u) / 3u) {
+        if (series) series->emitter.declined = true;
+        return false;
+    }
+    uint32_t selected_count = (uint32_t)expanded;
+    if (series && !ta_bc_series_reserve(series, selected_count)) {
         if (body->place) body->place->compilation->status = TA_TINYSCRIPT_LIMIT;
         series->emitter.declined = true;
         return false;
     }
 
-    uint32_t limit = ir->count + 8u;
+    uint32_t limit = selected_count + 8u;
     /* A function that may have more instructions than a jump's aux addresses has far jumps, each
      * with the instruction its target is in. */
-    bool far = ir->count * 2u + 8u > TA_BC_MAX_OPS;
-    uint32_t op_capacity = ir->count * (far ? 3u : 2u) + 8u;
+    bool far = selected_count * 2u + 8u > TA_BC_MAX_OPS;
+    uint32_t op_capacity = selected_count * (far ? 3u : 2u) + 8u;
     if (op_capacity > TA_BC_MAX_FAR_OPS) op_capacity = TA_BC_MAX_FAR_OPS;
     uint32_t arg_capacity = limit < TA_BC_MAX_ARGS ? limit : TA_BC_MAX_ARGS;
     uint32_t call_capacity = ir->count / 2u + 8u;

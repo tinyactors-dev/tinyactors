@@ -105,9 +105,7 @@ static uint32_t ta_search_to_string(ta_ir *ir, uint32_t slot)
 
 static uint32_t ta_search_dispatch(const ta_search_tree *tree, const ta_ir_dispatch_one_parameters *call)
 {
-    ta_ir_dispatch_one_parameters padded = *call;
-    padded.padding = tree->body->program->arity - 1u;
-    return ta_ir_dispatch_one(tree->ir, padded);
+    return ta_ir_dispatch_one(tree->ir, *call);
 }
 
 typedef struct { uint32_t key, previous; } ta_last_index;
@@ -371,7 +369,7 @@ bool ta_build_own_value_driver(ta_program *program)
  * calls. The loop backedge is fuel-metered even for a native iterator. */
 bool ta_build_iterable_driver(ta_program *program)
 {
-    if (!ta_driver_iterable(program, (ta_driver_iterable_parameters){.padding = program->arity})) return false;
+    if (!ta_driver_iterable(program)) return false;
     program->iterable_driver = program->function_count;
     return true;
 }
@@ -458,8 +456,6 @@ bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
     ta_place reader = {compilation, program->sources[0], 0, 0};
     ta_body strings = {.program = program};
     ta_driver_coercion_parameters coercion = {
-        .padding = program->arity,
-        .rest = program->arity - 1u,
         .default_name = (int32_t)ta_coercion_string(&reader, &strings, "default"),
         .not_callable = (int32_t)ta_coercion_string(&reader, &strings, "Symbol.toPrimitive is not callable"),
         .symbol_string = (int32_t)ta_coercion_string(&reader, &strings, "Cannot convert a Symbol to a string"),
@@ -497,11 +493,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
         if (text == ta_host_source || text == ta_compiler_source) continue;
         program->addressed[i] = true;
     }
-    bool needs_dispatch = program->needs_descriptors || program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
-    for (ta_call_site *site = program->calls; site; site = site->previous)
-        if (site->function >= TA_CALL_DISPATCH) needs_dispatch = true;
-    for (ta_bc_call_site *site = program->bc_calls; site; site = site->previous)
-        if (site->function >= TA_CALL_DISPATCH) needs_dispatch = true;
+    bool needs_dispatch = program->needs_descriptors || program->code_needs != 0;
     for (uint32_t i = 0; i < definitions; ++i) /* A generator's generic entry is its only compiled body. */
         if (program->addressed[i] && program->functions[i].generator) needs_dispatch = true;
     if (!needs_dispatch && !program->closure_count) {
@@ -546,11 +538,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             extended = true;
         }
     } while (extended);
-    bool constructs = false;
-    for (ta_call_site *site = program->calls; site; site = site->previous)
-        if (site->function == UINT32_MAX) constructs = true;
-    for (ta_bc_call_site *site = program->bc_calls; site; site = site->previous)
-        if (site->function == UINT32_MAX) constructs = true;
+    bool constructs = (program->code_needs & TA_CODE_NEEDS_CONSTRUCT) != 0;
     if (program->table_count) {
         /* Both native imports borrow the same operand window. They interpret
          * its first lane as either an ordinary receiver or newTarget. */

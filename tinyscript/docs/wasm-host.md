@@ -433,10 +433,18 @@ next collection's size (twice what the last one kept, and at least
 256 MiB heap within one call runs in a heap of the size its live values
 need.
 
-Backend B's pass (`src/shadow.c`) gives each function with a call that
-may collect a frame of eight-byte slots at the shadow pointer. A call
-may collect when it calls the runtime (an import or a table slot) or a
-module function that may. The frame holds:
+Ordinary WebAssembly selection (`src/ir-wasm.c`) retains calls, pending
+operand values, local/global accesses, loops and handler landings as
+compilation-only root facts. At module emission, after call linking,
+`src/emit.c` computes which functions may collect to a fixed point:
+runtime imports, table calls and suspending functions may collect, as
+do their callers. `src/shadow.c` combines that result with the retained
+facts to choose roots and insertion sites, then copies byte spans with
+the required instrumentation. It does not decode bodies or reconstruct
+their control flow or stack effects. Facts must match the completed body;
+missing facts or workspace refuse emission rather than weaken rooting.
+
+A root frame consists of eight-byte slots at the shadow pointer. It holds:
 
 - each `i64` and `i32` local read after such a call, or in a loop with
   one, written as it changes: a parameter on entry, another local after

@@ -1,0 +1,10 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="dispatch">
+  <case id="compact-dispatch">
+    <description>Known-count calls keep order, receiver, supplied length, boxing, guarded fallback, generated coercion and callback helpers, suspension operands and class construction on both backends; runtime-count spread still works.</description>
+    <command args="run tests/compact-dispatch.ts"><stdout>"0|1:a|3:b:c:d|2:e:f|41|5|9|4:6|1:2:3|pending|1:paid|true|12|Invoice|Invoice|callee,order-7,callee,a,order-7,callee,b,c,d,order-7,callee,order-7,convert,callee,order-7"</stdout></command>
+    <command args="build -g -o compact.tsb tests/compact-dispatch.ts"/>
+    <command args="compact.tsb"><stdout>"0|1:a|3:b:c:d|2:e:f|41|5|9|4:6|1:2:3|pending|1:paid|true|12|Invoice|Invoice|callee,order-7,callee,a,order-7,callee,b,c,d,order-7,callee,order-7,convert,callee,order-7"</stdout></command>
+    <command args="build -g --target wasm --no-link -o compact.wasm tests/compact-dispatch.ts"/>
+    <command args="compact.wasm"><stdout>"0|1:a|3:b:c:d|2:e:f|41|5|9|4:6|1:2:3|pending|1:paid|true|12|Invoice|Invoice|callee,order-7,callee,a,order-7,callee,b,c,d,order-7,callee,order-7,convert,callee,order-7"</stdout></command>
+  </case>
+</cases>

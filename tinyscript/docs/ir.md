@@ -70,26 +70,54 @@ legacy instruction codes, translated at that boundary by generated helpers.
 A direct call's definition index is separate from its eventual imports-first
 function index. A branch names an enclosing label node; the bytecode backend
 patches register instruction targets, and the WebAssembly backend computes
-branch depths. Source sites stay on the operation until each backend assigns
-instruction positions.
+branch depths.
+
+A plain known-count dynamic call contains the receiver, callee and only the
+supplied arguments. Their count is semantic, not the runtime's fixed frame width.
+WebAssembly selection adds unused lanes and the count operand; bytecode
+selection records the supplied count and padding in `TA_BC_DISPATCH_CALL`.
+Spread calls with a runtime count use an explicit frame-form call instead.
+The distinct named-initializer form carries a hidden naming key after the
+receiver and callee: the key occupies a runtime lane but the supplied argument
+count is zero. These forms do not require lowering to choose a backend.
+
+Preparation's verification walk, `ta_ir_check` in `src/ir-check.c`, derives
+symbolic dispatch and construction needs from the validated tree. Common
+emission (`ta_ir_emit_code`) publishes those facts to the program only when
+the selected backend succeeds; selectors do not derive them. `ta_build_dispatch`
+combines them with descriptor, closure and generator requirements to build
+generic entries and drivers. Linking then resolves call fixups to final targets;
+it does not infer requirements from code bytes. Emission rollback restores
+the published needs along with the discarded code.
+
+Source sites stay on machine operations until selection records their
+function-local ordinals: instruction ordinals for ordinary WebAssembly,
+selected-leaf ordinals for continuation bodies, and register PCs for bytecode.
+Synthetic padding and count instructions retain ordinal slots within a
+continuation call leaf, before the call's site. Continuation ordinals are not
+plan indices or counts of the final rewritten instructions. Counters continue
+across body pieces and rewind with emission rollback. `src/compiler.c` resolves
+source offsets to lines and columns and serializes the position sections;
+it does not decode bodies to recover ordinals.
 
 ## Preparation and verification
 
-`ta_ir_prepare(ir, &root, optimize)` in `src/code.c` is the common preparation
+`ta_ir_prepare(ir, &root, optimize)` in `src/ir-check.c` is the common preparation
 path for source functions, module pieces and generated adapters:
 
 1. With optimization enabled, run `ta_ir_optimize`.
 2. Run `ta_ir_represent` to insert conversions required by the child edges.
 3. With optimization enabled, run cleanup rewrites and `ta_ir_share_boxes`.
-4. Run `ta_ir_verify` before selected-target emission.
+4. Validate the tree and derive symbolic needs with `ta_ir_check` before emission.
 
 With `optimize = false`, steps 2 and 4 still run. Constant folding,
 specialization and expression sharing are not needed to make valid code.
 
-`src/ir-check.c` implements representation conversion and independent
-verification. It checks reachable-tree topology, parent/child links and
-child counts, scalar operand/result representations, intrinsic and known
-definition signatures, function-local types when available, returns,
+`src/ir-check.c` implements preparation, representation conversion and
+independent verification. `ta_ir_verify` uses the same validation walk without
+publishing needs or trusting cached validity. It checks reachable-tree topology,
+parent/child links and child counts, scalar operand/result representations,
+intrinsic and known definition signatures, function-local types when available, returns,
 value-producing joins and symbolic branch targets. Labels must enclose the
 branch and be open at its position. Non-fallthrough values use `TA_IR_NEVER`.
 This is verification of the compiler's machine tree; each image loader or
@@ -138,7 +166,7 @@ scratch and reclaims it when each analysis finishes:
 ### Shared execution graph and local liveness
 
 Private graph helpers in `src/ir-opt.c` provide backend-neutral control flow
-over the linked tree, shared by dead-store and frame-liveness analysis.
+over the linked tree for dead-store analysis and final continuation planning.
 Each node has an entry point and an operation point: operands execute before
 their operation, so a local write kills its old value only after its RHS.
 An additional point per node supports shared exception dispatch for
@@ -174,25 +202,37 @@ for explicit tagged throws during graph construction. Worst-case `P` is
 `O(L * E)`; sparse short-lived locals do not pay that whole-graph cost.
 There is no repeated dead-store/graph-rebuild loop over dependency layers.
 
-The graph borrows the arena's main gap and restores it on close. Analysis
-declines on short scratch without failing compilation or leaving a partial
-optimization. It never uses arena overflow blocks or a fixed-depth traversal
-stack. Callers must not allocate or change the tree while querying the graph.
-Dead-store elimination finishes its queries before allocation-free rewrites.
-
-`ta_ir_frame_live(ir, root, live)` uses the final prepared tree to mark the
-union of locals live across **any reachable call**, including intrinsic,
-definition and indirect calls, suspensions and exception successors. The
-caller supplies zeroed bytes for parameters followed by locals. The helper
-restores its arena scratch on every path and returns false when analysis is
-unavailable, allowing a caller to retain a conservative frame layout. It
-does not itself alter frame layout or integrate either backend.
+The graph borrows the arena's main gap, never overflow blocks or a fixed-depth
+traversal stack. Dead-store elimination finishes its queries before its
+allocation-free rewrites and releases its graph; short scratch simply declines
+that optimization. Preparation can then change the tree. Continuation planning
+builds one new graph of the final verified tree and shares it with optional
+frame liveness. All graph queries finish before plan compaction overwrites the
+borrowed storage; the earlier DSE graph is never reused.
 
 ### Machine continuation plans
 
-`ta_ir_continuations(ir, root, plan)` flattens a final prepared machine tree
-into a backend-neutral `ta_continuation_plan`. Steps retain symbolic
-operation kinds, node and operand indices, machine argument and result types,
+```c
+typedef struct {
+    ta_continuation_plan *plan;
+    ta_frame_live *live;
+} ta_ir_continuation_outputs;
+
+bool ta_ir_continuations(ta_ir *ir, uint32_t root,
+    ta_ir_continuation_outputs *outputs);
+```
+
+`outputs->plan` is required. Optional `outputs->live` supplies a record whose
+`count` equals parameters plus locals, with that many zeroed trailing bytes.
+The shared graph marks their union live across **any reachable call**, including
+suspensions and exceptional successors. Unavailable facts return
+`outputs->live == NULL`, allowing a conservative frame layout without declining
+the plan. Module pieces and generated adapters without a whole-function tree
+use that fallback.
+
+The planner flattens the final prepared machine tree into a backend-neutral
+`ta_continuation_plan`. Steps retain symbolic operation kinds, node and
+operand indices, machine argument and result types,
 and the operand height before each operation. They contain no physical
 registers, WebAssembly instruction bytes, import indices or backend types.
 Consumers convert machine types to their own lanes and select instructions
@@ -228,8 +268,10 @@ Traversal and graph scratch are linear in the node array and use no recursive
 C calls or fixed nesting limit. On success, the compact plan and its argument
 and branch arrays remain at the arena's bottom and survive releasing the
 tree at its top; temporary storage is released. On failure, arena bounds,
-the output plan and the tree are unchanged. A short main-arena gap returns
-false without allocating overflow blocks or marking compilation failed.
+outputs and the tree are unchanged. A short main-arena gap returns false
+without allocating overflow blocks. The suspending-body emitter requires a
+plan and reports its workspace failure as `LIMIT`, never as a fallback to
+encoded control-flow analysis.
 
 ### 2. Spec-generated declarative rewrite rules (`spec/tinyscript.xml` → `build/ir-rewrite.inc`)
 
@@ -382,6 +424,9 @@ the module, types, imports and table. The module imports the runtime's
 memory and exception tag; Tinyscript can merge it with the runtime into a
 standalone module. It carries declarations and runtime metadata, but no
 bytecode payload or interpreter entry for its guest bodies.
+
+[`Collection`](wasm-host.md#collection) describes ordinary selection's root
+facts and their late use by the shadow pass.
 
 `src/shadow.c` exposes live references to collection and lowers suspending
 bodies with `ta_suspend_rewrite`. Continuation control flow, operand effects

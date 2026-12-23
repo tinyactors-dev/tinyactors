@@ -1,19 +1,6 @@
 /* Selected-target pipeline, emission transactions, generic entries and frame facts. */
 #include "ir.h"
 
-bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize)
-{
-    if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return false;
-    if (optimize && !ta_ir_optimize(ir, root)) return false;
-    if (!ta_ir_represent(ir)) return false;
-    if (optimize) {
-        if (!ta_ir_rewrite(ir, root)) return false;
-        ta_ir_share_boxes(ir, *root);
-    }
-    if (ir->failed || !ta_ir_verify(ir, *root)) return ir->failed = true, false;
-    return true;
-}
-
 static bool ta_body_registers(const ta_body *body)
 {
     return body->program->target == TA_TINYSCRIPT_TARGET_DEFAULT ||
@@ -27,7 +14,7 @@ bool ta_body_series_begin(ta_body *body, ta_arena *arena)
 
 /* Called after preparation, before instruction selection, while the whole machine tree exists.
  * Module pieces and generated adapters have no ir->function and keep the conservative layout. */
-static ta_frame_live *ta_wasm_frame_live(ta_ir *ir, ta_body *body, uint32_t root)
+static ta_frame_live *ta_wasm_frame_reserve(ta_ir *ir, ta_body *body)
 {
     ta_function *function = body->function;
     if (ir->function != function || function == NULL || function->code.data != NULL) return NULL;
@@ -39,7 +26,7 @@ static ta_frame_live *ta_wasm_frame_live(ta_ir *ir, ta_body *body, uint32_t root
     if (live != NULL) {
         ta_zero(live, sizeof *live + count);
         live->count = count;
-        if (ta_ir_frame_live(ir, root, live->locals)) return live;
+        return live;
     }
     arena->used = mark;
     return NULL;
@@ -56,16 +43,18 @@ static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;
     ta_emission_mark mark = ta_mark_emission(body);
-    ta_frame_live *live = ta_wasm_frame_live(ir, body, root);
+    ta_frame_live *live = ta_wasm_frame_reserve(ir, body);
     ta_continuation_piece *piece = ta_allocate(body->program->scratch, sizeof *piece, _Alignof(ta_continuation_piece));
     if (piece == NULL) ir->failed = ir->exhausted = true;
     if (piece != NULL) {
         *piece = (ta_continuation_piece){.previous = body->pieces};
-        if (!ta_ir_continuations(ir, root, &piece->plan)) {
+        ta_ir_continuation_outputs outputs = {.plan = &piece->plan, .live = live};
+        if (!ta_ir_continuations(ir, root, &outputs)) {
             /* Preparation has already verified the tree. A mandatory plan without workspace
              * refuses compilation as a limit, never a fallback to encoded control flow. */
             ir->exhausted = true;
         } else if (ta_ir_select_continuation(ir, body, piece)) {
+            live = outputs.live;
             body->pieces = piece;
             body->frame_live = live;
             if (live != NULL) {
@@ -87,16 +76,18 @@ static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
 bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (!ta_body_registers(body)) {
-        if (ta_wasm_body_suspends(body)) return ta_wasm_continuation(ir, body, root);
-        return ta_ir_emit(ir, body, root);
-    }
-    if (!ta_ir_emit_bc(ir, body, root)) {
+        bool emitted = ta_wasm_body_suspends(body) ? ta_wasm_continuation(ir, body, root) : ta_ir_emit(ir, body, root);
+        if (!emitted) return false;
+    } else if (!ta_ir_emit_bc(ir, body, root)) {
         if (body->place && body->place->compilation->status == TA_TINYSCRIPT_OK)
             ta_fail(body->place->compilation, TA_TINYSCRIPT_LIMIT,
                 (ta_tinyscript_diagnostic){"function exceeds the register bytecode frame limit",
                     body->place->source_index, body->place->offset, {0}});
         return false;
     }
+    /* Each successful piece contributes its prepared symbolic facts, regardless of target.
+     * A later retry restores the program's union with the rest of the emission mark. */
+    body->program->code_needs |= ir->code_needs;
     return true;
 }
 
@@ -164,7 +155,9 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .bc_calls = program->bc_calls, .bc_positions = program->bc_positions,
         .code = body->function->code, .bc_code = body->function->bc_code,
         .frame_live = body->frame_live, .pieces = body->pieces, .frame_liveness = program->frame_liveness,
-        .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
+        .wasm_ordinal = body->wasm_ordinal,
+        .roots = body->roots, .root_bodies = program->root_bodies,
+        .intrinsic_count = program->intrinsic_count, .code_needs = program->code_needs, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
@@ -190,11 +183,15 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->positions = mark->positions;
     program->bc_calls = mark->bc_calls;
     program->bc_positions = mark->bc_positions;
+    program->code_needs = mark->code_needs;
     body->function->code = mark->code;
     body->function->bc_code = mark->bc_code;
     body->frame_live = mark->frame_live;
     body->pieces = mark->pieces;
+    body->wasm_ordinal = mark->wasm_ordinal;
     program->frame_liveness = mark->frame_liveness;
+    body->roots = mark->roots;
+    program->root_bodies = mark->root_bodies;
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
     if (!ta_body_registers(body) && ta_wasm_body_suspends(body)) body->effectful = mark->effectful;

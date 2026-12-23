@@ -1266,9 +1266,7 @@ static uint32_t ta_tree_delegate_method(ta_tree_lowering *lowering, const ta_tre
 static uint32_t ta_tree_delegate_call(ta_tree_lowering *lowering, const ta_tree_delegation *delegation, uint32_t method)
 {
     ta_ir *ir = &lowering->ir;
-    return ta_tree_slot_set(ir, delegation->inner, ta_ir_dispatch_one(ir, (ta_ir_dispatch_one_parameters){
-        .receiver = delegation->iterator, .method = method, .argument = delegation->received, .type = TA_DYNAMIC,
-        .padding = lowering->body->program->arity - 1, .site = delegation->site}));
+    return ta_tree_slot_set(ir, delegation->inner, ta_ir_dispatch_one(ir, (ta_ir_dispatch_one_parameters){ .receiver = delegation->iterator, .method = method, .argument = delegation->received, .type = TA_DYNAMIC, .site = delegation->site }));
 }
 
 static uint32_t ta_tree_delegate_if(ta_ir *ir, uint32_t condition, ta_ir_children consequent)
@@ -1298,8 +1296,7 @@ static uint32_t ta_tree_delegate_abrupt(ta_tree_lowering *lowering, const ta_tre
         uint32_t has = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN,
             .operand = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = delegation->method, .site = delegation->site})});
         uint32_t closed = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_require_object(lowering,
-            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = delegation->iterator, .method = delegation->method,
-                .padding = lowering->body->program->arity, .site = delegation->site}), delegation->site)});
+            ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = delegation->iterator, .method = delegation->method, .site = delegation->site }), delegation->site)});
         /* RequireObjectCoercible's TypeError for the missing method: undefined is no object. */
         uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
         uint32_t failed = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_require_object(lowering, undefined, delegation->site)});
@@ -1330,8 +1327,7 @@ static uint32_t ta_tree_delegate(ta_tree_lowering *lowering, uint32_t operand, u
         ta_tree_slot_set(ir, delegation.method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){
             .receiver = delegation.iterator, .kind = TA_SYMBOL, .key = TA_WELL_KNOWN_ITERATOR, .site = site})),
         ta_tree_slot_set(ir, delegation.iterator, ta_tree_require_object(lowering, ta_ir_dispatch_none(ir,
-            (ta_ir_dispatch_none_parameters){.receiver = delegation.iterator, .method = delegation.method,
-                .padding = lowering->body->program->arity, .site = site}), site)),
+            (ta_ir_dispatch_none_parameters){ .receiver = delegation.iterator, .method = delegation.method, .site = site }), site)),
         ta_tree_slot_set(ir, delegation.next, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){
             .receiver = delegation.iterator, .kind = TA_STRING, .key = TA_FIELD_NEXT, .site = site})),
         ta_tree_slot_set(ir, delegation.received, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID),
@@ -1491,13 +1487,11 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     arguments[1] = ta_ir_box(ir, ta_tree_definition_function(lowering, body->owner, 0), 0);
-    for (uint32_t index = 0; index < arity; ++index)
-        arguments[2 + index] = index < function->parameter_count ?
-            ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index, .type = function->parameter_types[index]}), 0) :
-            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
-    arguments[2 + arity] = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)function->parameter_count, .type = TA_BOOLEAN});
+    for (uint32_t index = 0; index < function->parameter_count; ++index)
+        arguments[2 + index] = ta_ir_box(ir,
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index, .type = function->parameter_types[index]}), 0);
     uint32_t result = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .arguments = {arguments, arity + 3}});
+        .arguments = {arguments, function->parameter_count + 2}});
     uint32_t returned = ta_ir_return(ir, (ta_ir_return_fields){.value = result});
     ir->result = TA_DYNAMIC;
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {&returned, 1}});

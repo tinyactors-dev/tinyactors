@@ -307,15 +307,15 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
         }
         uint32_t value = ta_class_undefined(ir);
         if (field->initializer) {
-            uint32_t arguments[TA_MAX_OPERANDS + 3];
+            uint32_t arguments[3];
             arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC});
             arguments[1] = ta_class_list_read(ir, placement, 2 * field->index + 1);
-            for (uint32_t index = 0; index < arity; ++index) arguments[2 + index] = ta_class_undefined(ir);
             /* An anonymous class's initializer takes the key, its name (binding.c, field.key). */
-            if (lowering->program->closures[field->initializer - 1]->named_class) arguments[2] = ta_class_list_read(ir, placement, 2 * field->index);
-            arguments[2 + arity] = ta_class_word(ir, 0);
+            bool named = lowering->program->closures[field->initializer - 1]->named_class;
+            if (named) arguments[2] = ta_class_list_read(ir, placement, 2 * field->index);
             value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-                .arguments = {arguments, arity + 3}});
+                .frame = named ? TA_IR_CALL_NAMED_INITIALIZER : TA_IR_CALL_ARGUMENTS,
+                .arguments = {arguments, named ? 3 : 2}});
         }
         if (field->kind == TA_FIELD_BLOCK) {
             ta_ir_attach(ir, sequence, ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
@@ -811,11 +811,10 @@ static uint32_t ta_class_reflect(ta_tree_lowering *lowering, const ta_class_refl
     if (arity < call->count || arity + 3 > TA_MAX_OPERANDS) return 0;
     arguments[0] = ta_class_undefined(ir);
     arguments[1] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | call->method, .type = TA_DYNAMIC});
-    for (uint32_t index = 0; index < arity; ++index)
-        arguments[2 + index] = index < call->count ? call->values[index] : ta_class_undefined(ir);
-    arguments[2 + arity] = ta_class_word(ir, (int32_t)call->count);
+    for (uint32_t index = 0; index < call->count; ++index)
+        arguments[2 + index] = call->values[index];
     return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = call->site, .arguments = {arguments, arity + 3}});
+        .site = call->site, .arguments = {arguments, call->count + 2}});
 }
 
 static uint32_t ta_class_dynamic_local(ta_ir *ir, uint32_t local)
@@ -940,10 +939,8 @@ static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class
     } else {
         values[0] = receiver;
         values[1] = target;
-        for (uint32_t index = list.count; index < arity; ++index) values[2 + index] = ta_class_undefined(ir);
-        values[2 + arity] = ta_class_word(ir, (int32_t)list.count);
         call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-            .site = member->site, .arguments = {values, arity + 3}});
+            .site = member->site, .arguments = {values, list.count + 2}});
     }
     uint32_t statements[2] = {setup, call};
     if (member->optional) {
@@ -1087,13 +1084,10 @@ uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = target, .type = TA_DYNAMIC});
     arguments[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = method, .type = TA_DYNAMIC});
-    for (uint32_t index = 0; index < arity; ++index)
-        arguments[2 + index] = index == 0 ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = value, .type = TA_DYNAMIC}) :
-            ta_class_undefined(ir);
-    arguments[2 + arity] = ta_class_word(ir, 1);
+    arguments[2] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = value, .type = TA_DYNAMIC});
     if (arity == 0) return 0;
     uint32_t called = ta_tree_truth(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
-        .definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC, .site = site, .arguments = {arguments, arity + 3}}), site);
+        .definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC, .site = site, .arguments = {arguments, 3}}), site);
     if (called == 0) return 0;
     uint32_t choice = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_BOOLEAN, .site = site, .condition = none,
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&ordinary, 1}}),
