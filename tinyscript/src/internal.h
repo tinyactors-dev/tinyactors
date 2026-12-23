@@ -392,12 +392,20 @@ typedef struct {
     ta_continuation_step *steps;
 } ta_continuation_plan;
 
+/* A selected call retains its symbolic link and ABI expansion, never decodes its bytes. */
+typedef struct {
+    ta_bytes code;
+    const uint32_t *resolved;
+    uint32_t target, prefix, guest_slot;
+    bool tail, nonreentrant, closed_native_construct;
+} ta_continuation_selection;
+
 /* WebAssembly selection borrows raw operational leaf bytes from program code. The ordinary
  * linker patches them in place. Pieces are linked in reverse emission order. */
 typedef struct ta_continuation_piece {
     const struct ta_continuation_piece *previous;
     ta_continuation_plan plan;
-    ta_bytes *selected;
+    ta_continuation_selection *selected;
 } ta_continuation_piece;
 
 /* Ordinary WebAssembly roots retain selection facts, not instructions. Values share immutable
@@ -500,6 +508,9 @@ typedef struct {
     bool arguments_main;
     bool generator;
     bool async; /* An async function: a generator body the promise driver steps (27.7). */
+    bool recursive_activation; /* Owns a recursive non-tail edge, or an addressed bridge retaining one. */
+    bool suspending_path; /* Linked direct-call path to a saved body; acyclic bodies may stay raw. */
+    bool pending_suspending_path; /* A raw path reaches saved code while retaining a non-tail caller. */
     bool async_generator; /* Also async: a generator body whose requests the async generator driver queues (27.6). */
     bool script;
     bool declarations_only; /* A script's declare entry: its declarations, none of its statements. */
@@ -523,14 +534,17 @@ typedef struct {
  * module body is identified by its actual function, never a generic entry's source owner. */
 static inline bool ta_function_suspends(const ta_function *function, const ta_function *module_body)
 {
-    bool suspends = function->generator || function->async || function->callable_kind == TA_JS_GENERATOR ||
-        function->callable_kind == TA_JS_ASYNC || function->callable_kind == TA_JS_ASYNC_GENERATOR ||
-        function == module_body;
+    bool suspends = function->recursive_activation || function->generator || function->async ||
+        function->callable_kind == TA_JS_GENERATOR || function->callable_kind == TA_JS_ASYNC ||
+        function->callable_kind == TA_JS_ASYNC_GENERATOR || function == module_body;
     return suspends && !(function->exported && function->generator && !function->async);
 }
 
 /* The type of the function's local at index (code.c). */
 uint8_t ta_local_type(const ta_function *fn, uint32_t index);
+
+/* Conservative compiler fact: the intrinsic can invoke guest code. */
+bool ta_intrinsic_reenters(uint32_t intrinsic);
 
 typedef struct ta_module_binding {
     struct ta_module_binding *next;

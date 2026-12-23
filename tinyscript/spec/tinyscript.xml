@@ -1934,7 +1934,7 @@
     <instruction code="14" name="br_table" operand="labels"/>
     <instruction code="15" name="return" operand="none"/>
     <instruction code="16" name="call" operand="index"/>
-    <instruction code="17" name="call_indirect" operand="indirect"/>
+    <instruction code="17" name="call_indirect" operand="indirect"/><instruction code="18" name="return_call" operand="index"/><instruction code="19" name="return_call_indirect" operand="indirect"/>
     <instruction code="26" name="drop" operand="none" inline="true"/>
     <instruction code="31" name="try_table" operand="handlers"/>
     <instruction code="32" name="local.get" operand="index"/>
@@ -2331,12 +2331,12 @@
       <emit><children/><mark/><call-intrinsic/></emit>
     </node>
     <node name="call_definition" operands="definition frame" result="given" print="call">
-      <about>A symbolic definition or driver call. Known-count dispatch keeps only the receiver, callee and supplied arguments. A named initializer keeps receiver, callee and its hidden naming key, with zero supplied arguments. A frame dispatch carries physical lanes and a runtime count; construction retains its frame contract. Instruction selection alone materializes physical dispatch frames. A throw site.</about>
+      <about>A symbolic definition or driver call. Known-count dispatch keeps only the receiver, callee and supplied arguments. A named initializer keeps receiver, callee and its hidden naming key, with zero supplied arguments. A frame dispatch carries physical lanes and a runtime count; construction retains its frame contract. Instruction selection alone materializes physical dispatch frames. Ordinary WebAssembly selection uses return_call only when the verified tree returns this call's unchanged result with no enclosing exception handler or pending cleanup; the caller's shadow roots leave before the transfer. A throw site.</about>
       <child name="arguments" expects="any" list="true"/>
       <emit><children/><mark/><call-definition/></emit>
     </node>
     <node name="call_indirect" result="given" print="call_indirect">
-      <about>A call through the image's function table, of the generic signature (type 0, table 0): the entry is the last argument, a slot the dispatch_slot intrinsic gives. Only the dispatch driver writes one.</about>
+      <about>A call through the image's function table, of the generic signature (type 0, table 0): the entry is the last argument, a slot the dispatch_slot intrinsic gives. Only the dispatch driver writes one. Ordinary WebAssembly selection uses return_call_indirect when the verified tree proves the same unchanged-result tail position as a definition call, with no enclosing handler.</about>
       <child name="arguments" expects="any" list="true"/>
       <emit><children/><opcode name="call_indirect"/><byte value="0"/><byte value="0"/></emit>
     </node>

@@ -1086,7 +1086,8 @@ enum { TA_LANE_VALUE, TA_LANE_I32, TA_LANE_UNTYPED };
  * frame ends its window with its constants and has the rest of its locals past it, the frame's tail. */
 static uint8_t ta_lane_of(const ta_prepared_function *function, uint32_t slot)
 {
-    if (function->continuation == TA_CONTINUATION_DRIVER || function->continuation == TA_CONTINUATION_BRIDGE) return TA_LANE_UNTYPED;
+    if (function->continuation == TA_CONTINUATION_DRIVER || function->continuation == TA_CONTINUATION_BRIDGE ||
+        function->continuation == TA_CONTINUATION_COMPILED) return TA_LANE_UNTYPED;
     uint32_t index = slot;
     if (function->bc != NULL) {
         uint32_t window = function->const_base + function->constant_count, tail = function->root_count - window;

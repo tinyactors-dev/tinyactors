@@ -248,9 +248,15 @@ static int ta_cli_wasm_leb(ta_tinyscript_bytes *bytes, uint32_t *value)
     return 0;
 }
 
+typedef struct {
+    uint32_t slot;
+    bool present;
+} ta_cli_wasm_continuation;
+
 /* Read continuation metadata from the original module, never a runtime-image conversion. */
-static int ta_cli_wasm_continuations(ta_cli_wasmtime *host)
+static int ta_cli_wasm_read_continuation(ta_cli_wasmtime *host, ta_cli_wasm_continuation *continuation)
 {
+    *continuation = (ta_cli_wasm_continuation){0};
     ta_tinyscript_bytes bytes = host->request->module;
     if (bytes.length < 8) return ta_cli_wasm_fail(host, "module header is missing");
     bytes.data += 8;
@@ -272,28 +278,36 @@ static int ta_cli_wasm_continuations(ta_cli_wasmtime *host)
         if (name != sizeof wanted - 1 || memcmp(section.data, wanted, name) != 0) continue;
         section.data += name;
         section.length -= name;
-        if (!section.length || *section.data++ != 1) return ta_cli_wasm_fail(host, "unsupported continuation ABI");
+        if (!section.length || *section.data != 2)
+            return ta_cli_wasm_fail(host, "incompatible tinyscript.continuations version: expected 2; recompile the program");
+        ++section.data;
         --section.length;
-        uint32_t slot;
-        if (!ta_cli_wasm_leb(&section, &slot)) return ta_cli_wasm_fail(host, "missing continuation table slot");
-        wasmtime_extern_t table, function;
-        if (!ta_cli_wasm_export(host, &(ta_cli_wasm_call_request){.instance = &host->program, .name = "tinyscript.table"}, &table))
-            return ta_cli_wasm_fail(host, "compiled module's table is missing");
-        if (!ta_cli_wasm_export(host, &(ta_cli_wasm_call_request){.name = "continuation"}, &function)) {
-            wasmtime_extern_delete(&table);
-            return ta_cli_wasm_fail(host, "runtime continuation export is missing");
-        }
-        int good = table.kind == WASMTIME_EXTERN_TABLE && function.kind == WASMTIME_EXTERN_FUNC;
-        if (good) {
-            wasmtime_val_t value = {.kind = WASMTIME_FUNCREF, .of.funcref = function.of.func};
-            host->error = wasmtime_table_set(host->context, &table.of.table, slot, &value);
-            good = host->error == NULL;
-        }
-        wasmtime_extern_delete(&function);
-        wasmtime_extern_delete(&table);
-        if (!good) return ta_cli_wasm_fail(host, "could not bind compiled continuations");
+        if (continuation->present) return ta_cli_wasm_fail(host, "duplicate continuation metadata");
+        if (!ta_cli_wasm_leb(&section, &continuation->slot)) return ta_cli_wasm_fail(host, "missing continuation table slot");
+        continuation->present = true;
     }
     return 1;
+}
+
+static int ta_cli_wasm_bind_continuation(ta_cli_wasmtime *host, const ta_cli_wasm_continuation *continuation)
+{
+    if (!continuation->present) return 1;
+    wasmtime_extern_t table, function;
+    if (!ta_cli_wasm_export(host, &(ta_cli_wasm_call_request){.instance = &host->program, .name = "tinyscript.table"}, &table))
+        return ta_cli_wasm_fail(host, "compiled module's table is missing");
+    if (!ta_cli_wasm_export(host, &(ta_cli_wasm_call_request){.name = "continuation"}, &function)) {
+        wasmtime_extern_delete(&table);
+        return ta_cli_wasm_fail(host, "runtime continuation export is missing");
+    }
+    int good = table.kind == WASMTIME_EXTERN_TABLE && function.kind == WASMTIME_EXTERN_FUNC;
+    if (good) {
+        wasmtime_val_t value = {.kind = WASMTIME_FUNCREF, .of.funcref = function.of.func};
+        host->error = wasmtime_table_set(host->context, &table.of.table, continuation->slot, &value);
+        good = host->error == NULL;
+    }
+    wasmtime_extern_delete(&function);
+    wasmtime_extern_delete(&table);
+    return good ? 1 : ta_cli_wasm_fail(host, "could not bind compiled continuations");
 }
 
 /* Link failures are synchronous refusals, not fatal host errors: the runtime turns the refusal
@@ -384,7 +398,8 @@ static int ta_cli_wasm_link_instance(ta_cli_wasmtime *host, const uint32_t *fiel
     nested.request = &request;
     wasmtime_module_t *module = NULL;
     wasmtime_linker_t *linker = wasmtime_linker_new(host->engine);
-    int good = linker != NULL;
+    ta_cli_wasm_continuation continuation;
+    int good = linker != NULL && ta_cli_wasm_read_continuation(&nested, &continuation);
     if (good) {
         nested.error = wasmtime_module_new(host->engine, bytes, fields[1], &module);
         good = nested.error == NULL;
@@ -409,7 +424,7 @@ static int ta_cli_wasm_link_instance(ta_cli_wasmtime *host, const uint32_t *fiel
     if (good) {
         wasmtime_val_t globals = ta_cli_wasm_i32(fields[3]);
         good = ta_cli_wasm_call(&nested, &(ta_cli_wasm_call_request){.instance = &nested.program,
-            .name = "tinyscript.globals", .arguments = &globals, .count = 1}) && ta_cli_wasm_continuations(&nested);
+            .name = "tinyscript.globals", .arguments = &globals, .count = 1}) && ta_cli_wasm_bind_continuation(&nested, &continuation);
     }
     if (good) {
         *linked = (ta_cli_wasm_linked){host->linked, fields[2], nested.program};
@@ -583,8 +598,10 @@ static int ta_cli_wasm_builtins(ta_cli_wasmtime *host)
     trusted.request = &request;
     wasmtime_module_t *module = NULL;
     wasmtime_linker_t *linker = wasmtime_linker_new(host->engine);
+    ta_cli_wasm_continuation continuation;
     int good = linker != NULL;
     if (!good) ta_cli_wasm_fail(&trusted, "could not allocate built-ins linker");
+    if (good) good = ta_cli_wasm_read_continuation(&trusted, &continuation);
     if (good) {
         trusted.error = wasmtime_module_new(host->engine, bytes, length, &module);
         good = trusted.error == NULL;
@@ -600,7 +617,7 @@ static int ta_cli_wasm_builtins(ta_cli_wasmtime *host)
     };
     for (size_t index = 0; good && index < sizeof bindings / sizeof bindings[0]; ++index)
         good = ta_cli_wasm_bind(&trusted, &bindings[index]);
-    if (good) good = ta_cli_wasm_continuations(&trusted);
+    if (good) good = ta_cli_wasm_bind_continuation(&trusted, &continuation);
     if (!good) {
         host->error = trusted.error;
         host->trap = trusted.trap;
@@ -614,6 +631,9 @@ static int ta_cli_wasm_builtins(ta_cli_wasmtime *host)
 
 static int ta_cli_wasm_start(ta_cli_wasmtime *host)
 {
+    /* Refuse an incompatible split or merged program before instantiating any guest code. */
+    ta_cli_wasm_continuation continuation;
+    if (!ta_cli_wasm_read_continuation(host, &continuation)) return 0;
     wasm_config_t *config = wasm_config_new();
     if (!config) return ta_cli_wasm_fail(host, "could not allocate Wasmtime configuration");
     wasmtime_config_wasm_exceptions_set(config, true);
@@ -683,7 +703,8 @@ static int ta_cli_wasm_start(ta_cli_wasmtime *host)
     };
     for (size_t index = 0; index < sizeof bindings / sizeof bindings[0]; ++index)
         if (!ta_cli_wasm_bind(host, &bindings[index])) return 0;
-    return ta_cli_wasm_continuations(host) && ta_cli_wasm_status(host, &(ta_cli_wasm_call_request){.name = "ta_wasm_host_bind"});
+    return ta_cli_wasm_bind_continuation(host, &continuation) &&
+        ta_cli_wasm_status(host, &(ta_cli_wasm_call_request){.name = "ta_wasm_host_bind"});
 }
 
 static int ta_cli_wasm_result_bytes(ta_cli_wasmtime *host, ta_tinyscript_bytes *bytes)

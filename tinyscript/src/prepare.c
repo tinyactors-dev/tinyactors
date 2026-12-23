@@ -416,6 +416,8 @@ static const char *ta_refusal(const ta_tinyscript_module *module, ta_arena *aren
     static const char unknown_owned[] = "unknown image section";
     ta_bytes name = module->refused_section;
     if (!name.data) return generic;
+    if (ta_equal(name, ta_text("tinyscript.continuations")))
+        return "incompatible tinyscript.continuations version: expected 2; recompile the program";
     if (owned_workspace) return unknown_owned;
     char *message = ta_allocate(arena, sizeof unknown + name.length, 1);
     if (!message) return generic;
@@ -623,6 +625,14 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     ta_prepare_literal_index(module, &arena);
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &ta_preparing_functions(module)[i];
+        if (fn->continuation == TA_CONTINUATION_COMPILED) {
+            fn->parameter_base = TA_SUSPEND_HEADER;
+            if (fn->suspended_width < TA_SUSPEND_HEADER + fn->type->count) {
+                result->diagnostic = (ta_tinyscript_diagnostic){"invalid compiled continuation frame width", 0, 0, {0}};
+                return TA_TINYSCRIPT_INVALID;
+            }
+            continue;
+        }
         if (fn->bc != NULL) continue;
         fn->root_count = fn->local_count;
         fn->frame_width = fn->local_count;

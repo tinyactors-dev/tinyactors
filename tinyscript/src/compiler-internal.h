@@ -273,6 +273,8 @@ typedef struct {
      * the program calls Number and names valueOf or toString. */
     uint32_t scan_arity;
     bool calls_number, names_conversion;
+    bool closed_coercions; /* Source selection can only revoke this closed-world capability proof. */
+    bool closed_native_calls; /* No source read can obtain another native besides Number/Error. */
     uint8_t families; /* The intrinsic families it can reach (d-intrinsic-families). */
     bool extended_visitors; /* The program names a member whose bytecode calls back with up to four arguments (ta_wide_visitor_names). */
     ta_lexical **closures;
@@ -593,7 +595,7 @@ void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
 /* False when the workspace has no room for the call site: the body's writer is left as it was. */
-bool ta_definition_call(ta_body *body, uint32_t function);
+bool ta_definition_call(ta_body *body, uint32_t function, bool tail);
 /* The instruction emitted next is a throw site, at byte offset of the body's source. False when the
  * workspace has no room for the site. */
 bool ta_mark_token(ta_body *body, uint32_t offset);

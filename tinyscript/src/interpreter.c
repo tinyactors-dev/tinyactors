@@ -329,7 +329,8 @@ static bool ta_generator_save(ta_tinyscript_executor *state, double handle)
 {
     const ta_frame *frame = ta_frame_top(state);
     const ta_prepared_function *fn = frame->function;
-    uint32_t locals = fn->bc ? fn->suspended_width : fn->local_count, values = state->hot.value_count - frame->value_base;
+    uint32_t locals = fn->bc || fn->continuation == TA_CONTINUATION_COMPILED ? fn->suspended_width : fn->local_count;
+    uint32_t values = state->hot.value_count - frame->value_base;
     ta_generator_record *generator = ta_generator_at(state, handle);
     ta_generator_frame *saved = generator->frame;
     if (!saved || saved->capacity < locals + values) {

@@ -460,6 +460,16 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
         case TA_OP_TRY_TABLE: case TA_OP_UNREACHABLE: case TA_OP_BLOCK: case TA_OP_LOOP: case TA_OP_IF:
         case TA_OP_ELSE: case TA_OP_END: case TA_OP_BR: case TA_OP_BR_IF: case TA_OP_BR_TABLE: case TA_OP_RETURN:
             return ta_control_instruction(state, instruction);
+        case TA_OP_RETURN_CALL:
+            if (argument >= state->module->function_count ||
+                state->module->functions[argument].type->result != state->function->type->result ||
+                !ta_validate_call(state, state->module->functions[argument].type)) return false;
+            return ta_control_instruction(state, instruction);
+        case TA_OP_RETURN_CALL_INDIRECT:
+            if (argument >= state->module->type_count || instruction->table_index >= state->module->table_count ||
+                state->module->types[argument].result != state->function->type->result ||
+                !ta_pop_type(state, TA_BOOLEAN) || !ta_validate_call(state, &state->module->types[argument])) return false;
+            return ta_control_instruction(state, instruction);
         case TA_OP_CALL:
             if (argument >= state->module->function_count) return false;
             return ta_validate_call(state, state->module->functions[argument].type);
@@ -828,7 +838,7 @@ static bool ta_decode_globals(ta_input *input, ta_tinyscript_module *module, ta_
 
 /* Engine-specific references can precede their declarations. Check them only after all sections
  * are read; the engine, not this metadata loader, validates executable function bodies. */
-static bool ta_engine_references(ta_bytes bytes, const ta_tinyscript_module *module)
+static bool ta_engine_references(ta_bytes bytes, ta_tinyscript_module *module)
 {
     ta_input input = {bytes, 8, false};
     bool shadowed = false, continued = false;
@@ -839,6 +849,7 @@ static bool ta_engine_references(ta_bytes bytes, const ta_tinyscript_module *mod
         if (input.failed) return false;
         if (kind != 0) continue;
         ta_bytes name = ta_read_name(&section);
+        bool widths = false;
         if (ta_equal(name, ta_text("tinyscript.shadow"))) {
             if (shadowed || ta_byte(&section) != 2) return false;
             shadowed = true;
@@ -846,7 +857,13 @@ static bool ta_engine_references(ta_bytes bytes, const ta_tinyscript_module *mod
             if (global >= module->global_count || module->globals[global].type != TA_BOOLEAN || !module->globals[global].slot)
                 return false;
         } else if (ta_equal(name, ta_text("tinyscript.continuations"))) {
-            if (continued || ta_byte(&section) != 1) return false;
+            uint8_t version = ta_byte(&section);
+            if (version != 2) {
+                module->refused_section = name;
+                return false;
+            }
+            if (continued) return false;
+            widths = true;
             continued = true;
             uint32_t slot = ta_unsigned(&section);
             if (!module->table_count || slot >= module->tables[0].length || module->tables[0].slots[slot]) return false;
@@ -857,6 +874,13 @@ static bool ta_engine_references(ta_bytes bytes, const ta_tinyscript_module *mod
             uint32_t function = ta_unsigned(&section);
             if (function < previous || function >= module->function_count) return false;
             previous = function + 1u;
+            if (widths) {
+                uint32_t width = ta_unsigned(&section);
+                ta_prepared_function *prepared = &ta_preparing_functions(module)[function];
+                if (section.failed || width < prepared->type->count || width > TA_MAX_LOCALS) return false;
+                prepared->root_count = prepared->frame_width = prepared->suspended_width = width;
+                prepared->continuation = TA_CONTINUATION_COMPILED;
+            }
         }
         if (section.failed || section.position != section.bytes.length) return false;
     }

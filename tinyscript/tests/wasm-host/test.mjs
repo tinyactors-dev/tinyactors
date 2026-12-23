@@ -13,7 +13,7 @@
 //
 // The default programs are tests/wasm-host/ladder/ and tests/wasm-host/dynamic/ (code compiled at run
 // time; with --core, which names the core runtime, each must end with its UNSUPPORTED refusal),
-// plus the host service checks. --all adds every tests/*.js and tests/*.ts, whose failures
+// plus call-depth.js and the host service checks. --all adds every tests/*.js and tests/*.ts, whose failures
 // are reported but do not fail the run.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -47,7 +47,7 @@ const ladder = readdirSync(join(here, 'ladder')).sort().map((name) => join(here,
 // beside it (tinyscript run --host-replies).
 const dynamic = readdirSync(join(here, 'dynamic')).filter((name) => /\.(js|ts)$/.test(name)).sort().map((name) => join(here, 'dynamic', name));
 const services = ['wasm-timer-settlement.js', 'wasm-mixed-deadlines.js', 'abort.js', 'timers.js', 'order-catalog.ts',
-    'atomics.js', 'atomics-requests.js', 'sharedarraybuffer.js', 'shared-memory-host.js'];
+    'atomics.js', 'atomics-requests.js', 'sharedarraybuffer.js', 'shared-memory-host.js', 'call-depth.js'];
 if (!options.core) services.push('realm-constructors.js');
 const required = options.files.length ? options.files : [...ladder, ...dynamic, ...services.map(name => join(here, '..', name))];
 // The directory that answers a program's tinyscript:host requests, when it has one.

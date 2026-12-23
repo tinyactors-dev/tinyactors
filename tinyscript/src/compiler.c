@@ -840,6 +840,9 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
     program->builtins = compile->builtins;
     program->exception_tag = compile->linked;
     program->target = request->target;
+    program->closed_coercions = !compile->linked && !compile->builtins && !request->script_count &&
+        !request->session_variable_count && !request->layout_count && !compile->wrapped.body_close;
+    program->closed_native_calls = program->closed_coercions;
     /* The host module, namespace modules and resolved imports join the
      * request's sources as the table grows. */
     if (!ta_reserve_sources(compilation, program, request->source_count + 1)) return TA_TINYSCRIPT_LIMIT;

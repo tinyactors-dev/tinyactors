@@ -393,7 +393,8 @@ static void ta_ir_continuation_patch(ta_ir_continuation_state *state)
             ta_ir_continuation_leader(plan, branches[branch].target);
         }
         uint8_t kind = step->kind;
-        if (step->suspend || kind == TA_IR_IF || kind == TA_IR_BR || kind == TA_IR_BR_IF ||
+        if (step->suspend || kind == TA_IR_CALL_INTRINSIC || kind == TA_IR_CALL_DEFINITION ||
+            kind == TA_IR_CALL_INDIRECT || kind == TA_IR_IF || kind == TA_IR_BR || kind == TA_IR_BR_IF ||
             kind == TA_IR_BR_TABLE || kind == TA_IR_RETURN || kind == TA_IR_THROW || kind == TA_IR_UNREACHABLE)
             ta_ir_continuation_leader(plan, at + 1);
     }

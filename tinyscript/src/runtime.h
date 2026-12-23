@@ -60,7 +60,10 @@ typedef struct { uint32_t opening, tag, target, base; } ta_handler;
 typedef struct { uint32_t start, end, target; uint8_t destination, tag; } ta_bc_handler;
 /* Runtime frames have no guest instructions. Their resume states retain the values used by
  * session offloads, but are interpreted only by the continuation, never as instruction offsets. */
-typedef enum { TA_CONTINUATION_NONE, TA_CONTINUATION_DRIVER, TA_CONTINUATION_BRIDGE, TA_CONTINUATION_HOST } ta_continuation_kind;
+typedef enum {
+    TA_CONTINUATION_NONE, TA_CONTINUATION_DRIVER, TA_CONTINUATION_BRIDGE, TA_CONTINUATION_HOST,
+    TA_CONTINUATION_COMPILED
+} ta_continuation_kind;
 enum { TA_CONTINUATION_RETURNED = 2, TA_CONTINUATION_THREW = 3, TA_CONTINUATION_CONTINUE = 4 };
 typedef struct {
     const ta_type *type;
@@ -76,6 +79,7 @@ typedef struct {
      * wider than the frame drops the rest (d-wide-spread). */
     uint8_t argument_reach;
     uint8_t continuation; /* ta_continuation_kind; zero for every image function. */
+    uint8_t parameter_base; /* First parameter in a compiled saved frame, zero in ordinary frames. */
     /* The adapter's arguments start coercion_depth values below the top: bit 0 of coercion_mask that
      * value, bit 1 the next. */
     uint8_t coercion_depth, coercion_mask;

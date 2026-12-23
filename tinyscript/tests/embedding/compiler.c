@@ -1,5 +1,6 @@
 /* The compiler: runtime compilation, library images, small workspaces, resumable compilation and image targets. */
 #include "support.h"
+#include "suspend.h"
 
 /* A compile costs more fuel than a run of 1000 has: the first run pauses before the compile takes
  * its operands, taking no workspace, and ends spent; the next compiles anyway and ends spent too;
@@ -538,7 +539,8 @@ static int literal_images(regions memory)
     size_t fields = image_pattern(code, section) + section.length;
     static const uint8_t signature[] = {0x60, 4, 0x7f, 0x7e, 0x7e, 0x7e, 1, 0x7f};
     size_t type = image_pattern(code, (ta_bytes){signature, sizeof signature});
-    static const uint8_t first_value[] = {0x41, 0, 0x42}; /* descriptor; first folded i64.const */
+    /* Acyclic record construction keeps the ordinary descriptor and folded constant. */
+    static const uint8_t first_value[] = {0x41, 0, 0x42};
     size_t ordinal = image_pattern(code, (ta_bytes){first_value, sizeof first_value});
     if (!check(fields + 6 <= code.length && type < code.length && ordinal < code.length &&
                code.data[fields] == 1 && code.data[fields + 1] == 1 &&
@@ -778,8 +780,128 @@ static int dual_backend_targets(regions memory)
     bool owned_metadata = ta_tinyscript_program_open(&owned, &program, NULL) == TA_TINYSCRIPT_OK;
     ta_tinyscript_program_close(program);
     *opcode = saved;
-    return check(refused && metadata_only && owned_refused && owned_metadata && !count.blocks && !count.bytes,
-                 "both storage modes validate malformed bodies only for inspection and release failed allocations");
+    if (!check(refused && metadata_only && owned_refused && owned_metadata && !count.blocks && !count.bytes,
+               "both storage modes validate malformed bodies only for inspection and release failed allocations")) return 0;
+
+    input = (ta_tinyscript_source){ta_text("recursive-invoices.ts"), ta_text(
+        "export function leaf(n:number):number{return n+1;}"
+        "export function hot(n:number):number{return leaf(n)+leaf(n+1);}"
+        "export function recur(n:number):number{return n?1+recur(n-1):0;}"
+        "export function tail(n:number,total:number):number{return n?tail(n-1,total+1):total;}"
+        "export function invoke(n:number):number{return recur(n)+1;}"
+        "export function pending(n:number):number{return n?1+handoff(n-1):0;}"
+        "export function handoff(n:number):number{return forward(n);}"
+        "export function mixed(n:number):number{if(!n)return 0;return n%2?1+mixed(n-1):mixed(n-1);}"
+        "export function forward(n:number):number{return pending(n);}"
+        "export function invoice(n:number):number{if(!n)return 1;"
+        "const operand={valueOf(){return invoice(n-1);}};return +operand+1;}")};
+    compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK,
+               "compile selective recursive activations")) return 0;
+    prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+               "load selective continuation facts during validation")) return 0;
+    static const char *const names[] = {"leaf", "hot", "recur", "tail", "invoke", "pending", "handoff", "mixed", "forward"};
+    for (uint32_t index = 0; index < sizeof names / sizeof names[0]; ++index) {
+        const ta_prepared_function *function = ta_find_export(prepared.module, ta_text(names[index]));
+        bool saved_frame = index == 2 || (index >= 5 && index <= 7);
+        if (!check(function != NULL && !function->bc &&
+                   (function->continuation == TA_CONTINUATION_COMPILED) == saved_frame &&
+                   (!saved_frame || (function->frame_width == function->suspended_width &&
+                                     function->frame_width > function->type->count)),
+                   "recursive non-tail activations retain frames; acyclic and tail-only bridges stay raw")) return 0;
+    }
+    inspect.image = prepare.image;
+    if (!check(ta_tinyscript_program_open(&inspect, &inspected, &diagnostic) == TA_TINYSCRIPT_OK,
+               "inspect selective recursive bodies")) return 0;
+    static const char *const transfers[] = {"tail", "handoff", "mixed", "forward"};
+    for (uint32_t index = 0; index < sizeof transfers / sizeof transfers[0]; ++index) {
+        const ta_prepared_function *function = ta_find_export(inspected, ta_text(transfers[index]));
+        bool tail = false;
+        for (uint32_t operation = 0; operation < function->count; ++operation)
+            tail |= function->instructions[operation].opcode == TA_OP_RETURN_CALL;
+        if (!check(tail, "ordinary, bridging and saved bodies retain genuine engine tail transfers")) return 0;
+    }
+    for (uint32_t index = inspected->import_count; index < inspected->function_count; ++index) {
+        const ta_prepared_function *function = &inspected->functions[index];
+        const ta_prepared_function *retained = &prepared.module->functions[index];
+        if (!check(function->frame_width == retained->frame_width &&
+                   function->suspended_width == retained->suspended_width &&
+                   function->continuation == retained->continuation,
+                   "inspection and metadata retain the same prepared continuation widths")) return 0;
+    }
+    bool coercion_saved = false;
+    for (uint32_t index = 0; index < prepared.module->import_count; ++index) {
+        const ta_prepared_function *function = &prepared.module->functions[index];
+        if (!function->coercion) continue;
+        const ta_prepared_function *adapter = &prepared.module->functions[function->coercion - 1];
+        coercion_saved |= adapter->continuation == TA_CONTINUATION_COMPILED;
+    }
+    if (!check(coercion_saved, "runtime-started coercion adapters retain recursive non-tail activations")) return 0;
+    if (!check(prepared.module->dispatch &&
+               prepared.module->functions[prepared.module->dispatch - 1].continuation == TA_CONTINUATION_COMPILED,
+               "runtime-started dispatch retains its saved callback tail chain")) return 0;
+
+    size_t continuation_at = image_pattern(compiled.image, ta_text("tinyscript.continuations")) +
+        ta_text("tinyscript.continuations").length;
+    if (!check(continuation_at < compiled.image.length && compiled.image.data[continuation_at] == 2,
+               "compiled continuation metadata uses only version 2")) return 0;
+    ta_input records = {{compiled.image.data, compiled.image.length}, continuation_at + 1, false};
+    (void)ta_unsigned(&records); /* The continuation table slot. */
+    uint32_t entries = ta_unsigned(&records);
+    size_t width_at = 0, width_end = 0;
+    uint32_t parameter_count = 0;
+    for (uint32_t index = 0; index < entries && !records.failed; ++index) {
+        uint32_t function = ta_unsigned(&records);
+        size_t start = records.position;
+        (void)ta_unsigned(&records);
+        if (function < prepared.module->function_count && prepared.module->functions[function].type->count) {
+            width_at = start;
+            width_end = records.position;
+            parameter_count = prepared.module->functions[function].type->count;
+            break;
+        }
+    }
+    if (!check(!records.failed && width_at && width_end - width_at <= 5,
+               "negative ABI checks select a saved frame with parameters")) return 0;
+    static const uint8_t incompatible[] = {0, 1, 3, 255};
+    for (uint32_t storage = 0; storage < 2; ++storage) {
+        for (uint32_t inspection = 0; inspection < 2; ++inspection) {
+            ta_tinyscript_program_request damaged = prepare;
+            damaged.inspection = inspection;
+            if (storage) {
+                damaged.workspace = (ta_buffer){0};
+                damaged.allocator = (ta_tinyscript_allocator){&count, counted_allocate, counted_release};
+            }
+            for (size_t index = 0; index < sizeof incompatible; ++index) {
+                compiled.image.data[continuation_at] = incompatible[index];
+                ta_tinyscript_program *unpublished = NULL;
+                ta_tinyscript_status status = ta_tinyscript_program_open(&damaged, &unpublished, &diagnostic);
+                compiled.image.data[continuation_at] = 2;
+                if (!check(status == TA_TINYSCRIPT_INVALID && !unpublished && diagnostic.message &&
+                           strcmp(diagnostic.message, "incompatible tinyscript.continuations version: expected 2; recompile the program") == 0 &&
+                           !count.blocks && !count.bytes,
+                           "incompatible continuation versions fail loading with a durable diagnostic, not a published program")) return 0;
+            }
+            uint8_t original[5]; /* A uint32_t LEB128 occupies at most five bytes. */
+            uint32_t narrow = TA_SUSPEND_HEADER + parameter_count - 1u;
+            for (size_t index = width_at; index < width_end; ++index) {
+                original[index - width_at] = compiled.image.data[index];
+                compiled.image.data[index] = (uint8_t)((narrow & 127u) | (index + 1 < width_end ? 128u : 0u));
+                narrow >>= 7;
+            }
+            ta_tinyscript_program *unpublished = NULL;
+            ta_tinyscript_status status = ta_tinyscript_program_open(&damaged, &unpublished, &diagnostic);
+            ta_copy(compiled.image.data + width_at, original, width_end - width_at);
+            if (!check(status == TA_TINYSCRIPT_INVALID && !unpublished && diagnostic.message &&
+                       strcmp(diagnostic.message, "invalid compiled continuation frame width") == 0 &&
+                       !count.blocks && !count.bytes,
+                       "a saved frame missing its last parameter slot is refused before publication")) return 0;
+        }
+    }
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+               "restored version 2 continuation metadata loads")) return 0;
+    return 1;
 }
 
 typedef struct {

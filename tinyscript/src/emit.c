@@ -100,7 +100,7 @@ static unsigned ta_import_signature(unsigned entry)
 typedef struct {
     ta_shadow_module module;
     bool *may_collect, *rewritten;
-    uint32_t *offsets;
+    uint32_t *offsets, *widths;
 } ta_shadow_plan;
 
 /* Which functions may reach a collection: a suspending one, one that calls the runtime or a table
@@ -111,7 +111,9 @@ static bool ta_shadow_plan_open(ta_shadow_plan *plan, ta_arena *arena)
     uint32_t count = image->count;
     plan->may_collect = ta_allocate(arena, count + 1, 1);
     plan->rewritten = ta_allocate(arena, count + 1, 1);
-    if (!plan->may_collect || !plan->rewritten || !ta_shadow_roots(&plan->module, arena)) return false;
+    plan->widths = ta_allocate(arena, ((size_t)count + 1) * sizeof *plan->widths, _Alignof(uint32_t));
+    if (!plan->may_collect || !plan->rewritten || !plan->widths || !ta_shadow_roots(&plan->module, arena)) return false;
+    ta_zero(plan->widths, ((size_t)count + 1) * sizeof *plan->widths);
     ta_zero(plan->rewritten, count + 1);
     plan->module.may_collect = plan->may_collect;
     for (uint32_t i = 0; i < count; ++i) {
@@ -426,6 +428,24 @@ static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffe
 /* Scratch for host entry points and continuation bodies, plus the continuation helper's type. */
 typedef struct { ta_buffer *scratch; uint32_t continuation_type; ta_shadow_plan *shadow; ta_arena *arena; } ta_body_parts;
 
+/* A genuine tail chain may resize the current saved frame before giving its
+ * result or exception to this adapter. Ask for that retained frame, not the old
+ * entry pointer. No guest instructions run while resolving this address. */
+static void ta_host_resume_frame(ta_writer *writer, const ta_image *image, ta_body_parts parts)
+{
+    ta_write_byte(writer, TA_OP_I32_CONST);
+    ta_write_signed(writer, TA_SUSPEND_FRAME);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, 1);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, 0);
+    ta_write_byte(writer, TA_OP_I32_CONST);
+    ta_write_signed(writer, (int32_t)image->table_count);
+    ta_index_instruction(writer, TA_OP_CALL_INDIRECT, parts.continuation_type);
+    ta_write_unsigned(writer, 0);
+    ta_write_byte(writer, TA_OP_I32_WRAP_I64);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, 1);
+}
+
 static void ta_host_resume_body(ta_writer *writer, const ta_image *image, ta_body_parts parts)
 {
     ta_buffer *scratch = parts.scratch;
@@ -463,9 +483,13 @@ static void ta_host_resume_body(ta_writer *writer, const ta_image *image, ta_bod
         for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter) {
             uint8_t lane = ta_wasm_type(function->parameter_types[parameter]);
             if (suspended) {
-                ta_write_byte(&body, lane == TA_I64 ? TA_OP_I64_CONST : lane == TA_NUMBER ? TA_OP_F64_CONST : TA_OP_I32_CONST);
+                ta_write_byte(&body, lane == TA_I64 ? TA_OP_I64_CONST : lane == TA_NUMBER ? TA_OP_F64_CONST :
+                    lane == TA_F32 ? TA_OP_F32_CONST : TA_OP_I32_CONST);
                 if (lane == TA_NUMBER) ta_write_double(&body, 0);
-                else ta_write_unsigned(&body, 0);
+                else if (lane == TA_F32) {
+                    static const uint8_t zero[] = {0, 0, 0, 0};
+                    ta_write(&body, (ta_bytes){zero, sizeof zero});
+                } else ta_write_unsigned(&body, 0);
             } else {
                 ta_index_instruction(&body, TA_OP_LOCAL_GET, 1);
                 ta_memory_operation(&body, lane == TA_I64 || lane == TA_F32 ? TA_OP_I64_LOAD : TA_OP_F64_LOAD, 8 * parameter);
@@ -478,9 +502,7 @@ static void ta_host_resume_body(ta_writer *writer, const ta_image *image, ta_bod
         }
         ta_write_byte(&body, TA_OP_CALL);
         ta_write_unsigned(&body, image->import_count + index);
-        if (suspended) {
-            if (function->result_type != TA_VOID) ta_write_byte(&body, TA_OP_DROP);
-        } else if (function->result_type != TA_VOID) {
+        if (function->result_type != TA_VOID) {
             uint8_t lane = ta_wasm_type(function->result_type);
             if (lane == TA_BOOLEAN) ta_write_byte(&body, TA_OP_F64_CONVERT_I32_S);
             if (lane == TA_NUMBER || lane == TA_BOOLEAN) ta_write_byte(&body, TA_OP_I64_REINTERPRET_F64);
@@ -489,9 +511,21 @@ static void ta_host_resume_body(ta_writer *writer, const ta_image *image, ta_bod
                 ta_write_byte(&body, TA_OP_I64_EXTEND_I32_U);
             }
             ta_index_instruction(&body, TA_OP_LOCAL_SET, 2);
+            bool saved = suspended || ta_suspending(image, function);
+            if (saved) {
+                ta_host_resume_frame(&body, image, parts);
+                ta_index_instruction(&body, TA_OP_LOCAL_GET, 1);
+                ta_memory_operation(&body, TA_OP_I64_LOAD, 8 * TA_SUSPEND_OPERATION);
+                ta_write_byte(&body, TA_OP_I64_CONST);
+                ta_write_signed64(&body, TA_SUSPEND_ENGINE_TAIL);
+                ta_write_byte(&body, TA_OP_I64_EQ);
+                ta_write_byte(&body, TA_OP_IF);
+                ta_write_byte(&body, TA_VOID);
+            }
             ta_index_instruction(&body, TA_OP_LOCAL_GET, 1);
             ta_index_instruction(&body, TA_OP_LOCAL_GET, 2);
-            ta_memory_operation(&body, TA_OP_I64_STORE, 0);
+            ta_memory_operation(&body, TA_OP_I64_STORE, saved ? 8 * TA_SUSPEND_VALUE : 0);
+            if (saved) ta_write_byte(&body, TA_OP_END);
         }
         ta_write_byte(&body, TA_OP_I32_CONST);
         ta_write_unsigned(&body, 0);
@@ -504,6 +538,7 @@ static void ta_host_resume_body(ta_writer *writer, const ta_image *image, ta_bod
     ta_write_byte(&body, TA_OP_END);
     ta_write_byte(&body, TA_OP_LOCAL_SET);
     ta_write_unsigned(&body, 2);
+    if (ta_has_suspensions(image)) ta_host_resume_frame(&body, image, parts);
     ta_write_byte(&body, TA_OP_LOCAL_GET);
     ta_write_unsigned(&body, 1);
     ta_write_byte(&body, TA_OP_LOCAL_GET);
@@ -560,6 +595,7 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
                 .function = image->import_count + index, .resume_global = parts.shadow->module.globals_global + 1,
                 .helper_slot = image->table_count, .helper_type = parts.continuation_type};
             if (!ta_suspend_rewrite(&parts.shadow->module, function, &output) || stub.failed) writer->failed = true;
+            parts.shadow->widths[index] = output.width;
             static const uint8_t extra[] = {4, TA_BOOLEAN, 1, TA_I64};
             ta_locals(&locals, function, (ta_bytes){extra, sizeof extra});
             ta_write_unsigned(writer, (uint32_t)(local_output.length + scratch->length));
@@ -846,17 +882,6 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
     ta_writer *module = emission->module, *body = emission->body;
     ta_arena *arena = emission->arena;
     size_t capacity = body->output->capacity;
-    if (ta_has_suspensions(image)) {
-        uint32_t functions = 0;
-        ta_name(body, ta_text("tinyscript.continuations"));
-        ta_write_byte(body, 1);
-        ta_write_unsigned(body, image->table_count);
-        for (uint32_t i = 0; i < image->count; ++i) functions += ta_suspending(image, &image->functions[i]);
-        ta_write_unsigned(body, functions);
-        for (uint32_t i = 0; i < image->count; ++i)
-            if (ta_suspending(image, &image->functions[i])) ta_write_unsigned(body, image->import_count + i);
-        ta_metadata(module, body, image);
-    }
     ta_import_types types = {0};
     ta_types(body, image, &types);
     ta_section(module, 1, body);
@@ -940,6 +965,20 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
     ta_buffer scratch = {globals, capacity, 0};
     ta_bodies(body, image, (ta_body_parts){&scratch, ta_continuation_type(image, &types), &shadow, arena});
     ta_section(module, 10, body);
+    if (ta_has_suspensions(image)) {
+        uint32_t functions = 0;
+        ta_name(body, ta_text("tinyscript.continuations"));
+        ta_write_byte(body, 2);
+        ta_write_unsigned(body, image->table_count);
+        for (uint32_t i = 0; i < image->count; ++i) functions += shadow.widths[i] != 0;
+        ta_write_unsigned(body, functions);
+        for (uint32_t i = 0; i < image->count; ++i) {
+            if (!shadow.widths[i]) continue;
+            ta_write_unsigned(body, image->import_count + i);
+            ta_write_unsigned(body, shadow.widths[i]);
+        }
+        ta_metadata(module, body, image);
+    }
     /* For the runtime: the shadow pointer's global (docs/wasm-host.md, collection). */
     ta_name(body, ta_text("tinyscript.shadow"));
     ta_write_byte(body, 2);

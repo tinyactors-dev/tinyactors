@@ -363,7 +363,7 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, uint32_t owner, ta_shadow
  * local to their piece; offset translates them only when emitting an edge. */
 typedef struct {
     const ta_continuation_step *step;
-    ta_bytes selected;
+    ta_continuation_selection selected;
     uint32_t offset, count, state;
 } ta_suspend_binding;
 
@@ -373,7 +373,7 @@ typedef struct {
     ta_suspend_output *output;
     ta_suspend_binding *bindings;
     uint32_t count, width, locals, frame, position, handler, handler_base, temporary;
-    uint32_t saved_locals, states;
+    uint32_t saved_locals, states, arguments;
     uint32_t *local_slots; /* NULL: conservative identity mapping; UINT32_MAX: engine-only local. */
 } ta_suspend_state;
 
@@ -391,7 +391,8 @@ static void ta_suspend_local_slots(ta_suspend_state *state, const ta_frame_live 
     state->saved_locals = 0;
     state->local_slots = slots;
     for (uint32_t local = 0; local < state->locals; ++local)
-        slots[local] = live->locals[local] ? TA_SUSPEND_HEADER + state->saved_locals++ : UINT32_MAX;
+        slots[local] = live->locals[local] || local < state->function->parameter_count ?
+            TA_SUSPEND_HEADER + state->saved_locals++ : UINT32_MAX;
 }
 
 static void ta_suspend_constant(ta_writer *writer, uint32_t value)
@@ -426,8 +427,11 @@ static void ta_suspend_store(ta_suspend_state *state, uint32_t slot, uint8_t lan
 
 static void ta_suspend_header(ta_suspend_state *state, uint32_t slot, uint32_t value)
 {
-    ta_suspend_constant(state->output->output.output, value);
-    ta_suspend_store(state, slot, TA_BOOLEAN);
+    ta_writer *writer = state->output->output.output;
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, value);
+    ta_globals_operation(writer, TA_OP_I64_STORE, 8 * slot);
 }
 
 /* The selected pieces are linked newest first. Fill backwards so step indices, fallthrough and
@@ -493,15 +497,45 @@ static void ta_suspend_pointer(ta_suspend_state *state, bool leave)
     ta_globals_operation(writer, TA_OP_I32_STORE, state->module->pointer_offset);
 }
 
+/* Convert the top raw machine lane to the run loop's numeric/tagged slot convention. */
+static void ta_suspend_numeric(ta_writer *writer, uint8_t lane)
+{
+    lane = ta_wasm_type(lane);
+    if (lane == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+    if (lane == TA_F32) {
+        ta_write_byte(writer, TA_OP_I32_REINTERPRET_F32);
+        ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
+    } else if (lane != TA_I64) ta_write_byte(writer, TA_OP_I64_REINTERPRET_F64);
+}
+
+/* With a numeric/tagged value on the stack, hand off and leave this engine activation. */
+static void ta_suspend_request(ta_suspend_state *state, uint32_t operation)
+{
+    ta_writer *writer = state->output->output.output;
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state->temporary);
+    ta_suspend_pointer(state, true);
+    ta_suspend_constant(writer, operation);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->temporary);
+    ta_suspend_constant(writer, state->output->helper_slot);
+    ta_index_instruction(writer, TA_OP_CALL_INDIRECT, state->output->helper_type);
+    ta_write_unsigned(writer, 0);
+}
+
 static void ta_suspend_result(ta_suspend_state *state)
 {
     ta_writer *writer = state->output->output.output;
     uint8_t result = state->function->result_type == TA_VOID ? TA_VOID : ta_wasm_type(state->function->result_type);
     if (result == TA_VOID) ta_write_byte(writer, TA_OP_DROP);
-    else if (result != TA_I64) {
+    else if (result == TA_F32) {
+        ta_write_byte(writer, TA_OP_I32_WRAP_I64);
+        ta_write_byte(writer, TA_OP_F32_REINTERPRET_I32);
+    } else if (result != TA_I64) {
         ta_write_byte(writer, TA_OP_F64_REINTERPRET_I64);
-        if (result == TA_BOOLEAN) ta_write_byte(writer, TA_OP_I32_TRUNC_F64_S);
-        if (result == TA_F32) ta_write_byte(writer, TA_OP_F32_DEMOTE_F64);
+        if (result == TA_BOOLEAN) {
+            ta_write_byte(writer, TA_OP_I64_TRUNC_F64_S);
+            ta_write_byte(writer, TA_OP_I32_WRAP_I64);
+        }
     }
     ta_write_byte(writer, TA_OP_RETURN);
 }
@@ -512,9 +546,147 @@ static void ta_suspend_return(ta_suspend_state *state, uint32_t height)
     if (state->function->result_type != TA_VOID) {
         if (height == 0) { writer->failed = true; return; }
         ta_suspend_load(state, TA_SUSPEND_HEADER + state->saved_locals + height - 1, state->function->result_type);
+        ta_suspend_numeric(writer, state->function->result_type);
+    } else {
+        ta_write_byte(writer, TA_OP_I64_CONST);
+        ta_write_signed64(writer, 0);
     }
-    ta_suspend_pointer(state, true);
-    ta_write_byte(writer, TA_OP_RETURN);
+    ta_suspend_request(state, TA_SUSPEND_RETURN);
+    ta_suspend_result(state);
+}
+
+static uint32_t ta_suspend_call_count(const ta_suspend_state *state, const ta_suspend_binding *binding)
+{
+    const ta_continuation_step *step = binding->step;
+    if (step->kind != TA_IR_CALL_DEFINITION) return step->pops - (step->kind == TA_IR_CALL_INDIRECT);
+    const ta_image *image = state->module->image;
+    uint32_t target = binding->selected.resolved ? *binding->selected.resolved : binding->selected.target;
+    if (target >= image->import_count && target - image->import_count < image->count)
+        return image->functions[target - image->import_count].parameter_count;
+    if (target < image->import_count) {
+        uint32_t intrinsic = image->imports[target];
+        if (intrinsic >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS)
+            return intrinsic - TA_ALL_INTRINSICS - TA_LITERAL_FIELDS + 3;
+        if (intrinsic < TA_ALL_INTRINSICS && ta_signatures[ta_intrinsics[intrinsic].type].frame)
+            return image->call_arity + ta_signatures[ta_intrinsics[intrinsic].type].count - 3u;
+    }
+    return UINT32_MAX;
+}
+
+static uint8_t ta_suspend_call_lane(const ta_suspend_state *state, const ta_suspend_binding *binding, uint32_t argument)
+{
+    if (binding->step->kind != TA_IR_CALL_DEFINITION) return binding->step->arguments[argument];
+    const ta_image *image = state->module->image;
+    uint32_t target = binding->selected.resolved ? *binding->selected.resolved : binding->selected.target;
+    if (target >= image->import_count) return image->functions[target - image->import_count].parameter_types[argument];
+    return argument + 1 == ta_suspend_call_count(state, binding) ? TA_BOOLEAN : TA_I64;
+}
+
+static bool ta_suspend_call(const ta_suspend_state *state, const ta_suspend_binding *binding)
+{
+    const ta_continuation_step *step = binding->step;
+    if (step->suspend || binding->selected.nonreentrant) return false;
+    if (step->kind == TA_IR_CALL_INDIRECT) return true;
+    if (step->kind == TA_IR_CALL_INTRINSIC) return ta_intrinsic_reenters(step->index);
+    if (step->kind != TA_IR_CALL_DEFINITION) return false;
+    if (binding->selected.tail) return true;
+    const ta_image *image = state->module->image;
+    uint32_t target = binding->selected.resolved ? *binding->selected.resolved : binding->selected.target;
+    if (target < image->import_count) return ta_intrinsic_reenters(image->imports[target]);
+    return target - image->import_count < image->count &&
+        (image->functions[target - image->import_count].suspending_path ||
+         ta_function_suspends(&image->functions[target - image->import_count],
+            image->module_body ? &image->functions[image->module_body - 1] : NULL));
+}
+
+/* Numeric operands cannot invoke ToPrimitive callbacks. Keep those existing
+ * intrinsic fast paths on the engine, while nonnumeric values still leave a
+ * saved activation before the runtime can call guest code. */
+static bool ta_suspend_numeric_guard(ta_suspend_state *state, const ta_suspend_binding *binding)
+{
+    const ta_continuation_step *step = binding->step;
+    if (step->kind != TA_IR_CALL_INTRINSIC) return false;
+    switch (step->index) {
+        case TA_INTRINSIC_VALUE_TO_NUMBER: case TA_INTRINSIC_VALUE_NUMERIC_PLUS:
+        case TA_INTRINSIC_VALUE_TO_BIGINT: case TA_INTRINSIC_VALUE_TO_STRING:
+        case TA_INTRINSIC_VALUE_ADD: case TA_INTRINSIC_VALUE_ARITHMETIC:
+        case TA_INTRINSIC_VALUE_RELATIONAL: case TA_INTRINSIC_VALUE_LOOSE_EQUAL:
+        case TA_INTRINSIC_VALUE_BIT_NOT: case TA_INTRINSIC_VALUE_NEGATE:
+        case TA_INTRINSIC_VALUE_UPDATE: break;
+        default: return false;
+    }
+    ta_writer *writer = state->output->output.output;
+    bool guarded = false;
+    uint32_t values = TA_SUSPEND_HEADER + state->saved_locals;
+    for (uint32_t argument = 0; argument < step->pops; ++argument) {
+        if (ta_wasm_type(step->arguments[argument]) != TA_I64) continue;
+        ta_suspend_load(state, values + step->height - step->pops + argument, TA_I64);
+        ta_write_byte(writer, TA_OP_I64_CONST);
+        ta_write_signed64(writer, 40);
+        ta_write_byte(writer, TA_OP_I64_SHR_U);
+        ta_write_byte(writer, TA_OP_I64_CONST);
+        ta_write_signed64(writer, UINT64_C(0xfff900));
+        ta_write_byte(writer, TA_OP_I64_NE);
+        if (guarded) ta_write_byte(writer, TA_OP_I32_AND);
+        guarded = true;
+    }
+    return guarded;
+}
+
+static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index)
+{
+    const ta_suspend_binding *binding = &state->bindings[index];
+    const ta_continuation_step *step = binding->step;
+    ta_writer *writer = state->output->output.output;
+    uint32_t count = ta_suspend_call_count(state, binding), values = TA_SUSPEND_HEADER + state->saved_locals;
+    if (count == UINT32_MAX || count > state->width - state->arguments || state->bindings[index + 1].state == UINT32_MAX) {
+        writer->failed = true;
+        return;
+    }
+    for (uint32_t argument = 0; argument < step->pops; ++argument)
+        ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
+    if (step->kind == TA_IR_CALL_INDIRECT) ta_suspend_store(state, TA_SUSPEND_TARGET, TA_BOOLEAN);
+    else {
+        ta_write(writer, (ta_bytes){binding->selected.code.data, binding->selected.prefix});
+        uint32_t target = binding->selected.resolved ? *binding->selected.resolved : binding->selected.target;
+        ta_suspend_header(state, TA_SUSPEND_TARGET, target);
+    }
+    for (uint32_t argument = count; argument != 0; --argument) {
+        ta_suspend_numeric(writer, ta_suspend_call_lane(state, binding, argument - 1));
+        ta_suspend_store(state, state->arguments + argument - 1, TA_I64);
+    }
+    ta_suspend_header(state, TA_SUSPEND_COUNT, count);
+    ta_suspend_header(state, TA_SUSPEND_HAS_RESULT, step->result != TA_VOID);
+    ta_suspend_header(state, TA_SUSPEND_ARGUMENTS, state->arguments);
+    ta_suspend_header(state, TA_SUSPEND_POSITION, state->bindings[index + 1].state);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler);
+    ta_suspend_store(state, TA_SUSPEND_HANDLER, TA_BOOLEAN);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler_base);
+    ta_suspend_store(state, TA_SUSPEND_HANDLER_BASE, TA_BOOLEAN);
+    ta_suspend_header(state, TA_SUSPEND_COMPLETION, TA_SUSPEND_WAITING);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, 0);
+    uint32_t operation = step->kind == TA_IR_CALL_INDIRECT ?
+        (binding->selected.tail ? TA_SUSPEND_TAIL_INDIRECT : TA_SUSPEND_INDIRECT) :
+        (binding->selected.tail ? TA_SUSPEND_TAIL_CALL : TA_SUSPEND_CALL);
+    ta_suspend_request(state, operation);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state->temporary);
+    ta_suspend_load(state, TA_SUSPEND_COMPLETION, TA_BOOLEAN);
+    ta_suspend_constant(writer, TA_SUSPEND_NORMAL);
+    ta_write_byte(writer, TA_OP_I32_EQ);
+    ta_write_byte(writer, TA_OP_IF);
+    ta_write_byte(writer, TA_VOID);
+    /* A guarded data read completed without calling guest code or collecting.
+     * Restore the running shadow range and keep executing this activation. */
+    ta_suspend_pointer(state, false);
+    if (step->result != TA_VOID) {
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, state->temporary);
+        ta_suspend_store(state, values + step->height - step->pops, TA_I64);
+    }
+    ta_write_byte(writer, TA_OP_ELSE);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->temporary);
+    ta_suspend_result(state);
+    ta_write_byte(writer, TA_OP_END);
 }
 
 typedef struct {
@@ -576,6 +748,10 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
         ta_index_instruction(writer, TA_OP_LOCAL_SET, state->handler);
         ta_suspend_constant(writer, values + step->handler_base);
         ta_index_instruction(writer, TA_OP_LOCAL_SET, state->handler_base);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler);
+        ta_suspend_store(state, TA_SUSPEND_HANDLER, TA_BOOLEAN);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler_base);
+        ta_suspend_store(state, TA_SUSPEND_HANDLER_BASE, TA_BOOLEAN);
     }
     if (step->kind == TA_IR_RETURN) {
         ta_suspend_return(state, step->height);
@@ -638,9 +814,51 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
         ta_suspend_result(state);
         return;
     }
+    bool engine_tail = binding->selected.tail && (step->kind == TA_IR_CALL_INDIRECT ||
+        (step->kind == TA_IR_CALL_DEFINITION && binding->selected.resolved &&
+         *binding->selected.resolved >= state->module->image->import_count));
+    if (engine_tail && step->kind == TA_IR_CALL_DEFINITION) {
+        const ta_image *image = state->module->image;
+        uint32_t target = *binding->selected.resolved - image->import_count;
+        if (target >= image->count) { writer->failed = true; return; }
+        const ta_function *function = &image->functions[target];
+        engine_tail = !function->pending_suspending_path || ta_function_suspends(function,
+            image->module_body ? &image->functions[image->module_body - 1] : NULL);
+    }
+    if (engine_tail) {
+        /* Preserve the selector's genuine engine tail instruction. The helper
+         * marks this scheduler record reusable if the tail chain reaches a saved
+         * body; a wholly raw chain returns its value through the resume adapter. */
+        ta_write_byte(writer, TA_OP_I64_CONST);
+        ta_write_signed64(writer, 0);
+        ta_suspend_request(state, TA_SUSPEND_ENGINE_TAIL);
+        ta_write_byte(writer, TA_OP_DROP);
+        for (uint32_t argument = 0; argument < step->pops; ++argument)
+            ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
+        ta_write(writer, binding->selected.code);
+        return;
+    }
+    if (ta_suspend_call(state, binding)) {
+        if (!ta_suspend_numeric_guard(state, binding)) {
+            ta_suspend_dispatch(state, index);
+            return;
+        }
+        ta_write_byte(writer, TA_OP_I32_EQZ);
+        ta_write_byte(writer, TA_OP_IF);
+        ta_write_byte(writer, TA_VOID);
+        ta_suspend_dispatch(state, index);
+        ta_write_byte(writer, TA_OP_END);
+    }
     if (step->kind == TA_IR_CALL_INTRINSIC && step->index == TA_INTRINSIC_RESUME_KIND)
         ta_suspend_load(state, TA_SUSPEND_KIND, TA_BOOLEAN);
-    else {
+    else if (step->kind == TA_IR_CALL_INTRINSIC && !binding->selected.nonreentrant &&
+             (step->index == TA_INTRINSIC_VALUE_TO_NUMBER || step->index == TA_INTRINSIC_VALUE_NUMERIC_PLUS)) {
+        /* The guard above proved Number, for which both conversions are the
+         * identity, including NaN and signed zero. The callback path returned
+         * to the dispatcher; no import or extra scheduler turn is needed here. */
+        if (step->pops != 1 || ta_wasm_type(step->result) != TA_NUMBER) { writer->failed = true; return; }
+        ta_suspend_load(state, values + step->height - 1, TA_NUMBER);
+    } else {
         for (uint32_t argument = 0; argument < step->pops; ++argument)
             ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
         if ((step->kind == TA_IR_GLOBAL_GET || step->kind == TA_IR_GLOBAL_SET) &&
@@ -648,8 +866,8 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
             ta_suspend_global(state, step);
         else {
             /* The selector already applied the ordinary import/definition fixups to this leaf. */
-            if (binding->selected.data == NULL || binding->selected.length == 0) { writer->failed = true; return; }
-            ta_write(writer, binding->selected);
+            if (binding->selected.code.data == NULL || binding->selected.code.length == 0) { writer->failed = true; return; }
+            ta_write(writer, binding->selected.code);
         }
     }
     if (step->result != TA_VOID)
@@ -693,20 +911,28 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
         return false;
     }
     state.width += state.saved_locals;
+    state.arguments = state.width;
+    uint32_t arguments = 0;
+    for (uint32_t index = 0; index < state.count; ++index) {
+        if (!ta_suspend_call(&state, &state.bindings[index])) continue;
+        uint32_t count = ta_suspend_call_count(&state, &state.bindings[index]);
+        if (count > arguments) arguments = count;
+    }
+    if (arguments > TA_MAX_LOCALS - state.width) { arena->used = mark; return false; }
+    output->width = state.width += arguments;
     ta_writer *writer = output->output.output;
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
     ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state.frame);
-    /* Clear every slot, including dead operand slots: all of them are conservative GC roots. */
-    for (uint32_t slot = 0; slot < state.width; ++slot) ta_suspend_header(&state, slot, 0);
     ta_suspend_pointer(&state, false);
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
     ta_write_byte(writer, TA_OP_IF);
     ta_write_byte(writer, TA_VOID);
     for (uint32_t slot = 0; slot < state.width; ++slot) {
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, state.frame);
         ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
         ta_globals_operation(writer, TA_OP_I64_LOAD, 8 * slot);
-        ta_suspend_store(&state, slot, TA_I64);
+        ta_globals_operation(writer, TA_OP_I64_STORE, 8 * slot);
     }
     ta_suspend_constant(writer, 0);
     ta_index_instruction(writer, TA_OP_GLOBAL_SET, output->resume_global);
@@ -720,27 +946,67 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state.position);
     for (uint32_t index = 0; index < state.count; ++index) {
         const ta_continuation_step *step = state.bindings[index].step;
-        if (!step->suspend || step->result == TA_VOID) continue;
+        if ((!step->suspend && !ta_suspend_call(&state, &state.bindings[index])) || step->result == TA_VOID) continue;
         uint32_t slot = TA_SUSPEND_HEADER + state.saved_locals + step->height - step->pops;
         ta_index_instruction(writer, TA_OP_LOCAL_GET, state.position);
         ta_suspend_constant(writer, state.bindings[index + 1].state);
         ta_write_byte(writer, TA_OP_I32_EQ);
+        ta_suspend_load(&state, TA_SUSPEND_COMPLETION, TA_BOOLEAN);
+        ta_suspend_constant(writer, TA_SUSPEND_THROWN);
+        ta_write_byte(writer, TA_OP_I32_NE);
+        ta_write_byte(writer, TA_OP_I32_AND);
         ta_write_byte(writer, TA_OP_IF);
         ta_write_byte(writer, TA_VOID);
         ta_suspend_load(&state, TA_SUSPEND_INPUT, TA_I64);
+        if (ta_suspend_call(&state, &state.bindings[index]) && ta_wasm_type(step->result) == TA_BOOLEAN) {
+            ta_write_byte(writer, TA_OP_F64_REINTERPRET_I64);
+            /* Runtime i32 results include unsigned descriptors with bit 31 set. */
+            ta_write_byte(writer, TA_OP_I64_TRUNC_F64_S);
+        }
         ta_suspend_store(&state, slot, TA_I64);
         ta_write_byte(writer, TA_OP_END);
     }
     ta_write_byte(writer, TA_OP_ELSE);
+    /* A resume copies every slot. Fresh entries must clear even dead operand
+     * slots, since the entire shadow frame is conservatively traced. The helper
+     * uses the retained prepared width and a bulk fill, not a store per slot. */
+    ta_suspend_constant(writer, TA_SUSPEND_CLEAR);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state.frame);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, output->function);
+    ta_suspend_constant(writer, output->helper_slot);
+    ta_index_instruction(writer, TA_OP_CALL_INDIRECT, output->helper_type);
+    ta_write_unsigned(writer, 0);
+    ta_write_byte(writer, TA_OP_DROP);
     ta_suspend_header(&state, TA_SUSPEND_FUNCTION, output->function);
     ta_suspend_header(&state, TA_SUSPEND_WIDTH, state.width);
+    ta_suspend_header(&state, TA_SUSPEND_HANDLER, UINT32_MAX);
     for (uint32_t local = 0; local < state.locals; ++local) {
         uint32_t slot = ta_suspend_local_slot(&state, local);
         if (slot == UINT32_MAX) continue;
         ta_index_instruction(writer, TA_OP_LOCAL_GET, local);
         ta_suspend_store(&state, slot, ta_local_lane(function, local));
     }
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, 0);
+    ta_suspend_request(&state, TA_SUSPEND_ENTER);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state.temporary);
+    ta_suspend_load(&state, TA_SUSPEND_COMPLETION, TA_BOOLEAN);
+    ta_suspend_constant(writer, TA_SUSPEND_TAIL_ENTERED);
+    ta_write_byte(writer, TA_OP_I32_NE);
+    ta_write_byte(writer, TA_OP_IF);
+    ta_write_byte(writer, TA_VOID);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state.temporary);
+    ta_suspend_result(&state);
     ta_write_byte(writer, TA_OP_END);
+    /* A real tail transfer continues immediately, not as another scheduler turn. */
+    ta_suspend_pointer(&state, false);
+    ta_suspend_header(&state, TA_SUSPEND_COMPLETION, TA_SUSPEND_NORMAL);
+    ta_write_byte(writer, TA_OP_END);
+    ta_suspend_load(&state, TA_SUSPEND_HANDLER, TA_BOOLEAN);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state.handler);
+    ta_suspend_load(&state, TA_SUSPEND_HANDLER_BASE, TA_BOOLEAN);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state.handler_base);
     /* Only basic-block leaders have states. A selected leaf falls through to its successor,
      * including across piece boundaries. A real transfer redispatches with an empty engine stack.
      * The outer handler uses the exact plan's catch edge, including after a resume. */
@@ -754,6 +1020,15 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_write_byte(writer, 0);
     ta_write_unsigned(writer, 0);
     ta_write_unsigned(writer, 0);
+    ta_suspend_load(&state, TA_SUSPEND_COMPLETION, TA_BOOLEAN);
+    ta_suspend_constant(writer, TA_SUSPEND_THROWN);
+    ta_write_byte(writer, TA_OP_I32_EQ);
+    ta_write_byte(writer, TA_OP_IF);
+    ta_write_byte(writer, TA_VOID);
+    ta_suspend_header(&state, TA_SUSPEND_COMPLETION, TA_SUSPEND_NORMAL);
+    ta_suspend_load(&state, TA_SUSPEND_INPUT, TA_I64);
+    ta_index_instruction(writer, TA_OP_THROW, 0);
+    ta_write_byte(writer, TA_OP_END);
     for (uint32_t index = 0; index < state.states; ++index) {
         ta_write_byte(writer, TA_OP_BLOCK);
         ta_write_byte(writer, TA_VOID);

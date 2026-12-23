@@ -34,9 +34,9 @@ static ta_frame_live *ta_wasm_frame_reserve(ta_ir *ir, ta_body *body)
 
 static bool ta_wasm_body_suspends(const ta_body *body)
 {
-    const ta_program *program = body->program;
-    return body->function != NULL && ta_function_suspends(body->function,
-        program->module_body ? &program->functions[program->module_body - 1] : NULL);
+    /* Keep a plan until the linked call graph can distinguish non-tail cycles from
+     * acyclic calls. Ordinary selection still emits the direct engine body and roots. */
+    return body->function != NULL && !(body->function->exported && body->function->generator && !body->function->async);
 }
 
 static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
@@ -53,9 +53,23 @@ static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
             /* Preparation has already verified the tree. A mandatory plan without workspace
              * refuses compilation as a limit, never a fallback to encoded control flow. */
             ir->exhausted = true;
-        } else if (ta_ir_select_continuation(ir, body, piece)) {
-            live = outputs.live;
+        } else {
+            uint32_t count = piece->plan.count;
+            piece->selected = count == 0 ? NULL : ta_allocate(body->program->scratch,
+                (size_t)count * sizeof *piece->selected, _Alignof(ta_continuation_selection));
+            if (count != 0 && piece->selected == NULL) {
+                ir->failed = ir->exhausted = true;
+                ta_restore_emission(body, &mark);
+                return false;
+            }
+            for (uint32_t index = 0; index < count; ++index)
+                piece->selected[index] = (ta_continuation_selection){.target = UINT32_MAX};
             body->pieces = piece;
+            if (!ta_ir_emit(ir, body, root)) {
+                ta_restore_emission(body, &mark);
+                return false;
+            }
+            live = outputs.live;
             body->frame_live = live;
             if (live != NULL) {
                 live->previous = body->program->frame_liveness;

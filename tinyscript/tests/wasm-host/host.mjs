@@ -139,6 +139,15 @@ function leb(input) {
     return value;
 }
 
+function continuationSlots(sections) {
+    return sections.map((section) => {
+        const bytes = new Uint8Array(section);
+        if (bytes[0] !== 2)
+            throw new Error('incompatible tinyscript.continuations version: expected 2; recompile the program');
+        return leb({ bytes, at: 1 });
+    });
+}
+
 // The contents of a module's custom sections of that name, after the name, as WebAssembly.Module
 // gives them, from its bytes.
 function customSections(bytes, name) {
@@ -187,12 +196,14 @@ export class Runtime {
 
     // Opens a realm for the module's bytes and instantiates the module against it.
     async open(bytes) {
-        const runtime = await this.start();
         const program = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
+        const continuations = WebAssembly.Module.customSections(program, 'tinyscript.continuations');
+        continuationSlots(continuations);
+        await this.start();
         this.openRealm(bytes);
         this.programModule = program;
         this.program = (await this.instantiate(program)).exports;
-        this.bind(WebAssembly.Module.customSections(program, 'tinyscript.continuations'));
+        this.bind(continuations);
         return this;
     }
 
@@ -201,11 +212,13 @@ export class Runtime {
     async openMerged() {
         const [embedded] = WebAssembly.Module.customSections(this.module, 'tinyscript.module');
         if (!embedded) throw new Error('not a merged module: no tinyscript.module section');
-        const runtime = await this.start();
         const bytes = new Uint8Array(embedded);
+        const continuations = customSections(bytes, 'tinyscript.continuations');
+        continuationSlots(continuations);
+        const runtime = await this.start();
         this.openRealm(bytes);
         this.program = runtime;
-        this.bind(customSections(bytes, 'tinyscript.continuations'));
+        this.bind(continuations);
         return this;
     }
 
@@ -224,10 +237,8 @@ export class Runtime {
         const table = runtime.__indirect_function_table;
         table.set(runtime.ta_wasm_host_builtins_globals_slot(), this.builtins['tinyscript.globals']);
         table.set(runtime.ta_wasm_host_builtins_resume_slot(), this.builtins['tinyscript.resume']);
-        for (const section of WebAssembly.Module.customSections(builtinsModule, 'tinyscript.continuations')) {
-            const input = { bytes: new Uint8Array(section), at: 1 };
-            this.builtins['tinyscript.table'].set(leb(input), runtime.continuation);
-        }
+        for (const slot of continuationSlots(WebAssembly.Module.customSections(builtinsModule, 'tinyscript.continuations')))
+            this.builtins['tinyscript.table'].set(slot, runtime.continuation);
         return this.runtime;
     }
 
@@ -240,12 +251,10 @@ export class Runtime {
         try {
             const module = new WebAssembly.Module(new Uint8Array(runtime.memory.buffer, bytes, length));
             if (WebAssembly.Module.customSections(module, 'tinyscript.bc').length) throw new Error('dynamic WASM contains bytecode');
+            const slots = continuationSlots(WebAssembly.Module.customSections(module, 'tinyscript.continuations'));
             const instance = new WebAssembly.Instance(module, { tinyscript: runtime });
             instance.exports['tinyscript.globals'](globals);
-            for (const section of WebAssembly.Module.customSections(module, 'tinyscript.continuations')) {
-                const input = { bytes: new Uint8Array(section), at: 1 };
-                instance.exports['tinyscript.table'].set(leb(input), runtime.continuation);
-            }
+            for (const slot of slots) instance.exports['tinyscript.table'].set(slot, runtime.continuation);
             this.dynamicInstances.set(identity, instance);
             this.dynamicLinks++;
             return 1;
@@ -292,10 +301,7 @@ export class Runtime {
         table.set(runtime.ta_wasm_host_globals_slot(), this.program['tinyscript.globals']);
         if (this.program['tinyscript.call']) table.set(runtime.ta_wasm_host_call_slot(), this.program['tinyscript.call']);
         table.set(runtime.ta_wasm_host_resume_slot(), this.program['tinyscript.resume']);
-        for (const section of continuations) {
-            const input = { bytes: new Uint8Array(section), at: 1 };
-            this.program['tinyscript.table'].set(leb(input), runtime.continuation);
-        }
+        for (const slot of continuationSlots(continuations)) this.program['tinyscript.table'].set(slot, runtime.continuation);
         const bound = runtime.ta_wasm_host_bind();
         if (bound !== 0) throw new Error(`ta_wasm_host_bind: ${STATUS[bound] ?? bound}`);
         if (this.program['tinyscript.start']) this.call('tinyscript.start');

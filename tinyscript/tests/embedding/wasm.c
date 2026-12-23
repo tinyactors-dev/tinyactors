@@ -68,6 +68,55 @@ static int many_functions(regions memory)
                  "an image of more than 256 functions prepares");
 }
 
+/* Tail transfers have the caller's result type, valid targets and a typed table selector. */
+static int wasm_tail_transfers(regions memory)
+{
+    uint8_t direct[] = {
+        0,97,115,109,1,0,0,0,
+        1,9,2,96,0,1,124,96,0,1,127,
+        3,3,2,0,0,
+        7,8,1,4,'m','a','i','n',0,0,
+        10,10,2,4,0,18,1,11,3,0,0,11
+    };
+    ta_tinyscript_program_request request = {.image = {direct, sizeof direct},
+        .workspace = {memory.module, MODULE_BYTES, 0}, .inspection = true};
+    ta_tinyscript_prepare_result module;
+    if (!check(ta_tinyscript_program_open(&request, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK,
+               "return_call validates and prepares for inspection")) return 0;
+    direct[sizeof direct - 6] = 2; /* Unknown callee. */
+    if (!check(ta_tinyscript_program_open(&request, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID,
+               "return_call refuses an unknown function")) return 0;
+    direct[sizeof direct - 6] = 1;
+    direct[23] = 1; /* The callee returns i32 while the caller returns f64. */
+    if (!check(ta_tinyscript_program_open(&request, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID,
+               "return_call refuses a mismatched result")) return 0;
+
+    uint8_t indirect[] = {
+        0,97,115,109,1,0,0,0,
+        1,9,2,96,0,1,124,96,0,1,127,
+        3,2,1,0,
+        4,4,1,112,0,1,
+        7,8,1,4,'m','a','i','n',0,0,
+        10,9,1,7,0,65,0,19,0,0,11
+    };
+    request.image = (ta_bytes){indirect, sizeof indirect};
+    if (!check(ta_tinyscript_program_open(&request, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK,
+               "return_call_indirect validates and prepares for inspection")) return 0;
+    for (uint8_t type = 1; type <= 2; ++type) {
+        indirect[sizeof indirect - 3] = type;
+        if (!check(ta_tinyscript_program_open(&request, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID,
+                   "return_call_indirect refuses a mismatched or unknown signature")) return 0;
+    }
+    indirect[sizeof indirect - 3] = 0;
+    indirect[sizeof indirect - 2] = 1;
+    if (!check(ta_tinyscript_program_open(&request, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID,
+               "return_call_indirect refuses an unknown table")) return 0;
+    indirect[sizeof indirect - 2] = 0;
+    indirect[sizeof indirect - 6] = 66; /* An i64 table selector. */
+    return check(ta_tinyscript_program_open(&request, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID,
+                 "return_call_indirect requires an i32 selector");
+}
+
 /* 'step' increments a mutable i32 by an immutable i32; writes to the immutable global or to one
  * that does not exist are refused. */
 static int wasm_globals(regions memory)

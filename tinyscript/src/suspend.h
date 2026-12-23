@@ -1,5 +1,6 @@
 /* The compiled WebAssembly continuation frame. Slots are eight bytes, in the shadow region while
- * executing and in a generator's traced frame between entries. No engine stack survives a yield. */
+ * executing, in traced runtime locals while a call waits, and in a generator's traced heap frame
+ * across a yield. No recursive guest activation retains an engine call frame. */
 #ifndef TA_SUSPEND_H
 #define TA_SUSPEND_H
 
@@ -11,8 +12,23 @@ enum {
     TA_SUSPEND_INPUT,
     TA_SUSPEND_OPERATION,
     TA_SUSPEND_VALUE,
+    TA_SUSPEND_HANDLER,
+    TA_SUSPEND_HANDLER_BASE,
+    TA_SUSPEND_TARGET,
+    TA_SUSPEND_ARGUMENTS,
+    TA_SUSPEND_COUNT,
+    TA_SUSPEND_COMPLETION,
+    TA_SUSPEND_HAS_RESULT,
     TA_SUSPEND_HEADER,
 };
+
+/* Internal dispatcher requests, disjoint from the intrinsic IDs. */
+enum {
+    TA_SUSPEND_ENTER = 65536, TA_SUSPEND_CALL, TA_SUSPEND_INDIRECT, TA_SUSPEND_RETURN,
+    TA_SUSPEND_TAIL_CALL, TA_SUSPEND_TAIL_INDIRECT, TA_SUSPEND_ENGINE_TAIL, TA_SUSPEND_FRAME,
+    TA_SUSPEND_CLEAR
+};
+enum { TA_SUSPEND_NORMAL, TA_SUSPEND_WAITING, TA_SUSPEND_THROWN, TA_SUSPEND_TAIL_ENTERED };
 
 /* The entry selector's high bit means an ordinary call using numeric runtime parameter lanes,
  * rather than restoring a saved continuation frame with raw WebAssembly lanes. */

@@ -435,8 +435,14 @@ bytecode payload or interpreter entry for its guest bodies.
 [`Collection`](wasm-host.md#collection) describes ordinary selection's root
 facts and their late use by the shadow pass.
 
-`src/shadow.c` exposes live references to collection and lowers suspending
-bodies with `ta_suspend_rewrite`. Continuation control flow, operand effects
+Selection records whether a call returns its result unchanged, with no
+pending handler or cleanup. Once definition targets are resolved, the
+compiler checks the call graph for recursive paths that need a saved
+caller. Tail transfers use `return_call` or `return_call_indirect` and
+can reuse the caller's activation.
+
+`src/shadow.c` exposes live references to collection and lowers bodies that
+need a saved activation with `ta_suspend_rewrite`. Continuation control flow, operand effects
 and handler destinations come from prepared machine continuation plans,
 before physical WebAssembly instruction selection. The WebAssembly consumer
 maps machine types to lanes, selects leaf instructions and saves locals and

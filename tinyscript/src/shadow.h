@@ -38,7 +38,7 @@ enum { TA_SHADOW_EXTRA_LOCALS = 4 };
  * The output includes the closing end but no local declarations. */
 typedef struct {
     ta_shadow_output output;
-    uint32_t function, resume_global, helper_slot, helper_type;
+    uint32_t function, resume_global, helper_slot, helper_type, width;
 } ta_suspend_output;
 bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *function, ta_suspend_output *output);
 enum { TA_SUSPEND_EXTRA_LOCALS = 5 };

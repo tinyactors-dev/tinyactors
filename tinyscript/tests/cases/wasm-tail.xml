@@ -1,0 +1,59 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm-tail">
+  <case id="wasm-tail-orders">
+    <description>Deep finite self, mutual and dispatched tail calls, branch results, root unwinding and catch/finally returns run on split and merged Wasm.</description>
+    <command args="run --target wasm tests/wasm-host/ladder/29-tail-orders.js"><stdout>0</stdout></command>
+    <command args="build --target wasm --no-link -g -o orders-split.wasm tests/wasm-host/ladder/29-tail-orders.js"/>
+    <command args="inspect orders-split.wasm">
+      <contains>return_call </contains>
+      <contains>return_call_indirect type=0 table=0</contains>
+      <contains> caughtOrder</contains>
+      <contains> finalizedOrder</contains>
+      <contains function="caughtOrder" absent="true">return_call</contains>
+      <contains function="finalizedOrder" absent="true">return_call</contains>
+    </command>
+    <command args="build --target wasm -g -o orders-merged.wasm tests/wasm-host/ladder/29-tail-orders.js"/>
+    <command args="inspect orders-merged.wasm"><contains>return_call </contains></command>
+    <command args="run orders-merged.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="wasm-tail-pending-computation">
+    <description>A call under arithmetic, conversion, catch or finally is not selected as a tail transfer.</description>
+    <file name="pending.ts"><![CDATA[
+export function total(n: number): number { return n === 0 ? 0 : total(n - 1) + 1; }
+export function converted(n: number): string { return String(total(n)); }
+export function caught(n: number): number { try { return total(n); } catch (_) { return -1; } }
+let completed = 0;
+export function finalized(n: number): number { try { return total(n); } finally { completed++; } }
+export function main(): number {
+    return converted(10) === '10' && caught(10) === 10 && finalized(10) === 10 && completed === 1 ? 0 : 1;
+}
+    ]]></file>
+    <command args="build --target wasm --no-link -g -o pending.wasm pending.ts"/>
+    <command args="inspect pending.wasm">
+      <contains> total</contains>
+      <contains> converted</contains>
+      <contains> caught</contains>
+      <contains> finalized</contains>
+      <contains function="total" absent="true">return_call</contains>
+      <calls in="converted" to="total" count="1"/>
+      <contains function="caught" absent="true">return_call</contains>
+      <contains function="finalized" absent="true">return_call</contains>
+    </command>
+    <command args="run --target wasm pending.ts"><stdout>0</stdout></command>
+  </case>
+  <case id="wasm-tail-void">
+    <description>A void guest call followed only by a bare return transfers its frame.</description>
+    <file name="void-order.ts"><![CDATA[
+let completed = 0;
+export function settleOrder(n: number): void {
+    if (n === 0) { completed++; return; }
+    return settleOrder(n - 1);
+}
+export function main(): number { settleOrder(100000); return completed === 1 ? 0 : 1; }
+    ]]></file>
+    <command args="build --target wasm --no-link -g -o void-order.wasm void-order.ts"/>
+    <command args="inspect void-order.wasm"><contains function="settleOrder">return_call </contains></command>
+    <command args="run --target wasm void-order.ts"><stdout>0</stdout></command>
+    <command args="build --target wasm -o void-order-merged.wasm void-order.ts"/>
+    <command args="run void-order-merged.wasm"><stdout>0</stdout></command>
+  </case>
+</cases>

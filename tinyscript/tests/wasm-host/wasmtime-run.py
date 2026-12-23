@@ -243,9 +243,15 @@ class Host:
         table = self.runtime['__indirect_function_table']
         table.set(self.store, self.call_runtime('ta_wasm_host_builtins_globals_slot'), self.builtins['tinyscript.globals'])
         table.set(self.store, self.call_runtime('ta_wasm_host_builtins_resume_slot'), self.builtins['tinyscript.resume'])
-        continuations = custom_section(builtins_bytes, b'tinyscript.continuations')
-        if continuations is not None:
-            self.builtins['tinyscript.table'].set(self.store, leb(continuations, [1]), self.runtime['continuation'])
+        self.bind_continuations(builtins_bytes, self.builtins)
+
+    def bind_continuations(self, module, exports):
+        section = custom_section(module, b'tinyscript.continuations')
+        if section is None:
+            return
+        if not section or section[0] != 2:
+            raise RuntimeError('incompatible tinyscript.continuations version: expected 2; recompile the program')
+        exports['tinyscript.table'].set(self.store, leb(section, [1]), self.runtime['continuation'])
 
     def call_runtime(self, name, *args):
         return self.runtime[name](self.store, *args)
@@ -269,10 +275,7 @@ class Host:
             instance = linker.instantiate(self.store, module)
             exports = instance.exports(self.store)
             exports['tinyscript.globals'](self.store, globals_address)
-            continuations = custom_section(code, b'tinyscript.continuations')
-            if continuations is not None:
-                slot = leb(continuations, [1])
-                exports['tinyscript.table'].set(self.store, slot, self.runtime['continuation'])
+            self.bind_continuations(code, exports)
             # Catch in WASM, not Python: Wasmtime's Python API does not expose exception values.
             result = next(e.type.results for e in module.exports if e.name == 'main')
             lane = str(result[0]) if result else None
@@ -463,11 +466,7 @@ class Host:
         if 'tinyscript.call' in self.types:
             table.set(self.store, self.call_runtime('ta_wasm_host_call_slot'), self.program['tinyscript.call'])
         table.set(self.store, self.call_runtime('ta_wasm_host_resume_slot'), self.program['tinyscript.resume'])
-        continuations = custom_section(module_bytes, b'tinyscript.continuations')
-        if continuations is not None:
-            position = [1]
-            slot = leb(continuations, position)
-            self.program['tinyscript.table'].set(self.store, slot, self.runtime['continuation'])
+        self.bind_continuations(module_bytes, self.program)
         status = self.call_runtime('ta_wasm_host_bind')
         if status:
             raise RuntimeError(f'ta_wasm_host_bind: {STATUS[status]}')
