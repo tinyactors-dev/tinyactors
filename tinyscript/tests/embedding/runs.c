@@ -644,4 +644,127 @@ static int main_cli_arguments_array(regions memory)
     return check(ok, "main(xs: Array<string>) receives CLI arguments as an array and accepts explicit calls");
 }
 
+/* A Promise constructor getter and a flatMap callback throw objects across an await driver and a
+ * built-in bridge. Slice at each instruction, collect at each yield, and reload
+ * the two caught-throw continuations. Copies of their metadata must work too: neither execution,
+ * unwinding nor offloading may use the address of the shared function as its discriminator. */
+static int continuation_frames(regions memory)
+{
+    static const char source[] =
+        "let total = 0;\n"
+        "async function settle() {\n"
+        "  const promise = Promise.resolve(1);\n"
+        "  Object.defineProperty(promise, 'constructor', {get() { throw {amount: 40}; }});\n"
+        "  try { await promise; } catch (error) { total = error.amount; }\n"
+        "  try { [1].flatMap(value => { throw {amount: value + 1}; }); } catch (error) { total += error.amount; }\n"
+        "}\n"
+        "export function check() { settle(); return 0; }\n"
+        "export function summary() { return total; }\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("checkout.js"), ta_text(source)});
+    if (!program) return 0;
+    ta_tinyscript_session *session = NULL;
+    bool ok = open_call(program, &(call_start){.name = ta_text("check"),
+        .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK;
+    const ta_prepared_function driver = ta_driver_function, bridge = ta_bridge_function;
+    ok = ok && !driver.instructions && !driver.handlers && !driver.count &&
+        !bridge.instructions && !bridge.handlers && !bridge.count;
+    uint32_t driver_states = 0, bridge_states = 0, moved = 0;
+    ta_tinyscript_step out = {0};
+    bool finished = false;
+    for (unsigned slices = 0; ok && !finished && slices < 10000; ++slices) {
+        ta_tinyscript_status status = ta_tinyscript_run(session, 1, &out);
+        ok = out.instructions <= 1;
+        if (status == TA_TINYSCRIPT_DONE) {
+            status = ta_tinyscript_run_jobs(session);
+            finished = status == TA_TINYSCRIPT_DONE;
+            ok = ok && (finished || status == TA_TINYSCRIPT_OK);
+            continue;
+        }
+        ok = ok && status == TA_TINYSCRIPT_YIELD;
+        ta_tinyscript_executor *state = session->executor;
+        for (uint32_t i = 0; ok && i < state->session.frame_count; ++i) {
+            ta_frame *frame = ta_frame_at(state, i);
+            if (frame->function->continuation == TA_CONTINUATION_DRIVER) {
+                driver_states |= 1u << frame->position;
+                frame->function = &driver;
+            } else if (frame->function->continuation == TA_CONTINUATION_BRIDGE) {
+                bridge_states |= 1u << frame->position;
+                frame->function = &bridge;
+            }
+        }
+        if (!ok) break;
+        const ta_frame *top = ta_frame_top(state);
+        uint32_t kind = top->function->continuation, position = top->position;
+        ok = ta_tinyscript_run(session, 0, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 0 &&
+            ta_frame_top(state)->position == position;
+        ta_tinyscript_collection collected;
+        ok = ok && ta_tinyscript_collect(session, &collected) == TA_TINYSCRIPT_OK;
+        if (ok && kind != TA_CONTINUATION_NONE && position == TA_CONTINUATION_THREW && !(moved & (1u << kind))) {
+            ta_buffer blob = {memory.compiler, COMPILE_BYTES, 0};
+            ok = ta_tinyscript_session_offload(session, NULL, &blob) == TA_TINYSCRIPT_OK;
+            if (!ok) break;
+            ta_tinyscript_session_close(session);
+            session = NULL;
+            ok = ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = executor(),
+                .workspace = {memory.frames, RUN_BYTES, 0}, .image = {blob.data, blob.length}}, &session, NULL) == TA_TINYSCRIPT_OK;
+            moved |= 1u << kind;
+        }
+    }
+    bool reported = session && finished && run_export(session, (export_call){.name = "summary"}, &out) == TA_TINYSCRIPT_DONE;
+    const uint32_t request_states = (1u << TA_CONTINUATION_RETURNED) | (1u << TA_CONTINUATION_THREW);
+    const uint32_t all_driver_states = request_states | (1u << TA_CONTINUATION_CONTINUE);
+    const uint32_t moved_kinds = (1u << TA_CONTINUATION_DRIVER) | (1u << TA_CONTINUATION_BRIDGE);
+    ok = ok && reported && driver_states == all_driver_states && bridge_states == request_states &&
+        moved == moved_kinds && out.number == 42;
+    if (!ok) fprintf(stderr, "continuations: finished=%u driver=%u bridge=%u moved=%u result=%g\n",
+        (unsigned)finished, driver_states, bridge_states, moved, out.number);
+    if (session) ta_tinyscript_session_close(session);
+    return check(ok, "explicit continuations return, catch, collect and reload without instruction or function identity");
+}
+
+/* The external engine's frame is a boundary, not a trap instruction: return and throw stop with
+ * the boundary intact, an inactive boundary catches nothing, and a genuine bytecode trap stays a
+ * trap in its guest frame. Exercise both a register run reaching it and a run starting on it. */
+static int host_continuation_boundary(regions memory)
+{
+    static const char source[] = "export function check() { return 42; } export function fail() { throw 17; }";
+    static const ta_type type = {.result = TA_DYNAMIC};
+    static const ta_prepared_function host = {.type = &type, .continuation = TA_CONTINUATION_HOST};
+    static const ta_bc_op trap = {.opcode = TA_BC_TRAP};
+    static const ta_prepared_function trapped = {.type = &type, .bc = &trap, .bc_count = 1};
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("checkout.js"), ta_text(source)});
+    if (!program) return 0;
+    bool ok = true;
+    for (unsigned scenario = 0; ok && scenario < 4; ++scenario) {
+        ta_tinyscript_session *session = NULL;
+        ok = open_call(program, &(call_start){.name = ta_text("check"),
+            .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK;
+        if (!ok) break;
+        ta_tinyscript_executor *state = ta_swap_in(session);
+        if (!state) { ta_tinyscript_session_close(session); return 0; }
+        ta_clear_frames(state);
+        state->hot.value_count = 0;
+        ok = ta_start_frame(state, &host);
+        if (ok) ta_frame_top(state)->position = scenario == 3 ? TA_CONTINUATION_CONTINUE : TA_CONTINUATION_RETURNED;
+        ok = ok && ta_start_frame(state, scenario == 2 ? &trapped :
+            ta_find_export(program, ta_text(scenario == 0 ? "check" : "fail")));
+        ta_tinyscript_step out;
+        ta_tinyscript_status status = ok ? ta_executor_run(state, 10000, &out) : TA_TINYSCRIPT_INVALID;
+        if (scenario == 2) ok = status == TA_TINYSCRIPT_TRAP && state->session.frame_count == 2;
+        else if (scenario == 3) ok = status == TA_TINYSCRIPT_THROWN && state->session.frame_count == 0;
+        else {
+            ok = status == TA_TINYSCRIPT_YIELD && state->session.frame_count == 1 &&
+                ta_frame_top(state)->function->continuation == TA_CONTINUATION_HOST &&
+                ta_frame_top(state)->position == (scenario ? TA_CONTINUATION_THREW : TA_CONTINUATION_RETURNED) &&
+                (scenario ? (ta_binary64){.bits = state->thrown.bits}.number == 17 :
+                    state->hot.value_count == 1 && state->hot.values[0].number == 42);
+            ok = ok && ta_executor_run(state, 0, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 0 &&
+                ta_executor_run(state, 1, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 1 &&
+                state->session.frame_count == 1;
+        }
+        ta_tinyscript_session_close(session);
+    }
+    return check(ok, "host continuations stop nested runs and catch requests without disguising genuine traps");
+}
+
 #include "embedding/runs.inc"

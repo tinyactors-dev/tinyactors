@@ -692,8 +692,8 @@ static void ta_put_module(ta_offload *offload, const ta_tinyscript_module *modul
 /* A frame's function: the driver's, a bridge's, or one of a module's by its index. */
 static void ta_put_code(ta_offload *offload, const ta_prepared_function *function)
 {
-    if (function == &ta_driver_function || function == &ta_bridge_function) {
-        ta_put_u8(offload, function == &ta_driver_function ? TA_CODE_DRIVER : TA_CODE_BRIDGE);
+    if (function->continuation == TA_CONTINUATION_DRIVER || function->continuation == TA_CONTINUATION_BRIDGE) {
+        ta_put_u8(offload, function->continuation == TA_CONTINUATION_DRIVER ? TA_CODE_DRIVER : TA_CODE_BRIDGE);
         return;
     }
     const ta_tinyscript_module *modules[2] = {offload->state->session.program, &ta_builtins_module};
@@ -760,7 +760,7 @@ static void ta_put_run(ta_offload *offload)
         for (uint32_t j = 0; j < function->frame_width; ++j) {
             /* A bridge's first local is the module its exit returns to; register code's constants are
              * its function's, which the reload loads again. */
-            if (function == &ta_bridge_function && j == 0)
+            if (function->continuation == TA_CONTINUATION_BRIDGE && j == 0)
                 ta_put_module(offload, (const ta_tinyscript_module *)(uintptr_t)frame->locals[0].bits);
             else if (j - function->const_base >= function->constant_count) ta_put_value(offload, frame->locals[j].bits);
         }
@@ -1086,7 +1086,7 @@ enum { TA_LANE_VALUE, TA_LANE_I32, TA_LANE_UNTYPED };
  * frame ends its window with its constants and has the rest of its locals past it, the frame's tail. */
 static uint8_t ta_lane_of(const ta_prepared_function *function, uint32_t slot)
 {
-    if (function == &ta_driver_function || function == &ta_bridge_function) return TA_LANE_UNTYPED;
+    if (function->continuation == TA_CONTINUATION_DRIVER || function->continuation == TA_CONTINUATION_BRIDGE) return TA_LANE_UNTYPED;
     uint32_t index = slot;
     if (function->bc != NULL) {
         uint32_t window = function->const_base + function->constant_count, tail = function->root_count - window;
@@ -1806,7 +1806,7 @@ static void ta_get_run(ta_reload *reload)
         if (frame->value_base > hot->value_count) reload->failed = true;
         /* Register code's constants are its function's, here the instance's at its literal base. */
         for (uint32_t j = 0; j < function->frame_width && !reload->failed; ++j) {
-            if (function == &ta_bridge_function && j == 0) frame->locals[j].bits = (uint64_t)(uintptr_t)ta_get_module(reload);
+            if (function->continuation == TA_CONTINUATION_BRIDGE && j == 0) frame->locals[j].bits = (uint64_t)(uintptr_t)ta_get_module(reload);
             else if (j - function->const_base < function->constant_count) frame->locals[j].number = function->constants[j - function->const_base];
             else frame->locals[j].bits = ta_get_lane(reload, ta_lane_of(function, j));
         }

@@ -1,0 +1,63 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm-shared">
+  <case id="wasm-cli-sharedarraybuffer">
+    <description>Shared memory and real host waiters work on split and merged Wasmtime with either runtime.</description>
+    <command args="run --target wasm --runtime full tests/sharedarraybuffer.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime full -o full.wasm tests/sharedarraybuffer.js"/>
+    <command args="full.wasm">
+      <stdout>0</stdout>
+    </command>
+    <command args="run --target wasm --runtime core tests/sharedarraybuffer.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime core -o core.wasm tests/sharedarraybuffer.js"/>
+    <command args="core.wasm">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-atomics">
+    <description>Shared memory and real host waiters work on split and merged Wasmtime with either runtime.</description>
+    <command args="run --target wasm --runtime full tests/atomics.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime full -o full.wasm tests/atomics.js"/>
+    <command args="full.wasm">
+      <stdout>0</stdout>
+    </command>
+    <command args="run --target wasm --runtime core tests/atomics.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime core -o core.wasm tests/atomics.js"/>
+    <command args="core.wasm">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-shared-requests">
+    <description>Shared memory and real host waiters work on split and merged Wasmtime with either runtime.</description>
+    <command args="run --target wasm --runtime full tests/shared-memory-host.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime full -o full.wasm tests/shared-memory-host.js"/>
+    <command args="full.wasm">
+      <stdout>0</stdout>
+    </command>
+    <command args="run --target wasm --runtime core tests/shared-memory-host.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime core -o core.wasm tests/shared-memory-host.js"/>
+    <command args="core.wasm">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-shared-realm-constructors">
+    <description>SharedArrayBuffer constructors use the other realm's prototype on the full Wasmtime runtime.</description>
+    <command args="run --target wasm tests/realm-constructors.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm -o constructors.wasm tests/realm-constructors.js"/>
+    <command args="constructors.wasm">
+      <stdout>0</stdout>
+    </command>
+  </case>
+</cases>

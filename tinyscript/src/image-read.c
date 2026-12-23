@@ -82,7 +82,7 @@ bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         uint32_t hooks = ta_unsigned(section);
         if (bypass > 1 || native > bypass || hooks > 4 || (!bypass && hooks)) return false;
         module->engine_image = true;
-        module->dispatch_policy = (ta_instruction){.opcode = bypass ? TA_OP_CALL_INDIRECT : 0, .argument = 0, .table_index = 0};
+        module->dispatch_bypass = bypass != 0;
         module->plain_native_dispatch = native != 0;
         module->dispatch_hook_count = (uint8_t)hooks;
         for (uint32_t i = 0; i < hooks; ++i) {

@@ -1,0 +1,47 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm-exceptions">
+  <case id="wasm-exception-aot">
+    <description>An ahead-of-time guest exception reports its string, not its scalar string reference or a Wasmtime backtrace.</description>
+    <command args="build --target wasm --no-link -o exception-split.wasm tests/linked-parity-aot.js"/>
+    <command args="exception-split.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <stderr>tinyscript: uncaught exception: TypeError: Invalid property receiver</stderr>
+    </command>
+    <command args="build --target wasm -o exception-merged.wasm tests/linked-parity-aot.js"/>
+    <command args="exception-merged.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <stderr>tinyscript: uncaught exception: TypeError: Invalid property receiver</stderr>
+    </command>
+  </case>
+  <case id="wasm-exception-dynamic">
+    <description>A dynamically compiled guest exception retains its text in split and merged modules.</description>
+    <command args="build --target wasm --no-link -o exception-split.wasm tests/linked-parity-throw.js"/>
+    <command args="exception-split.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <stderr>tinyscript: uncaught exception: TypeError: Invalid property receiver</stderr>
+    </command>
+    <command args="build --target wasm -o exception-merged.wasm tests/linked-parity-throw.js"/>
+    <command args="exception-merged.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <stderr>tinyscript: uncaught exception: TypeError: Invalid property receiver</stderr>
+    </command>
+  </case>
+  <case id="wasm-exception-initialization">
+    <description>A module initialization exception is described before any export runs, in split and merged modules.</description>
+    <command args="build --target wasm --no-link -o exception-split.wasm tests/module-failure.js"/>
+    <command args="exception-split.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <stderr>tinyscript: uncaught exception: ReferenceError: Module binding is uninitialized</stderr>
+    </command>
+    <command args="build --target wasm -o exception-merged.wasm tests/module-failure.js"/>
+    <command args="exception-merged.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <stderr>tinyscript: uncaught exception: ReferenceError: Module binding is uninitialized</stderr>
+    </command>
+  </case>
+</cases>

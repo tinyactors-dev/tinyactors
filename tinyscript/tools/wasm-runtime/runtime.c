@@ -88,9 +88,6 @@ static struct {
     /* The host frame (ta_host_frame): under an intrinsic's operands, where a guest frame it starts
      * returns or a value it throws is caught. */
     ta_prepared_function frame;
-    ta_instruction frame_code[4];
-    uint8_t frame_locals[2];
-    ta_handler frame_handler;
     ta_type frame_type;
     ta_buffer output; /* The last result's CBOR (ta_wasm_host_result). */
     ta_host_code *linked, *active;
@@ -122,9 +119,70 @@ static bool ta_host_linked_call(ta_tinyscript_executor *state, uint32_t function
 static bool ta_host_linked_open(ta_tinyscript_executor *state, const ta_tinyscript_module *module, ta_bytes image);
 static void ta_host_linked_close(ta_tinyscript_executor *state, const ta_tinyscript_module *module);
 
-enum { TA_HOST_RETURNED = 2, TA_HOST_CAUGHT = 3 }; /* The host frame's positions (ta_host_frame_function). */
 static void ta_host_frame_function(void);
 static _Noreturn void ta_host_trap(uint32_t status);
+
+/* Shared blocks live in the instance's linear memory, not the moving session heap. The existing
+ * shared-memory provider contract owns their references. The protocol id combines the descriptor's
+ * address (low 32 bits) and an allocation generation, so a waiter cannot meet a recycled block.
+ * Hosts resolve that wasm32 descriptor while handling atomics.* (never retain a native pointer
+ * across memory.grow). The descriptor is ta_tinyscript_shared_block's wasm32 layout. */
+typedef struct ta_host_shared {
+    ta_tinyscript_shared_block block;
+    struct ta_host_shared *next;
+    uint32_t references;
+} ta_host_shared;
+
+static ta_host_shared *ta_host_shared_blocks;
+static uint32_t ta_host_shared_generation;
+
+_Static_assert(offsetof(ta_tinyscript_shared_block, id) == 16 &&
+    offsetof(ta_tinyscript_shared_block, growable) == 24, "the host reads wasm32 shared descriptors");
+
+static ta_tinyscript_shared_block *ta_host_shared_create(void *context, const ta_tinyscript_shared_request *request)
+{
+    (void)context;
+    if (ta_host_shared_generation == UINT32_MAX) return NULL;
+    ta_host_shared *made = ta_host_allocate(NULL, sizeof *made, 8);
+    uint8_t *data = made ? ta_host_allocate(NULL, request->max_length, 8) : NULL;
+    if (!data) {
+        ta_host_release(NULL, made, sizeof *made);
+        return NULL;
+    }
+    ta_zero(data, request->max_length);
+    *made = (ta_host_shared){.block = {data, request->max_length, request->length,
+        (uint64_t)++ta_host_shared_generation << 32 | (uint64_t)(uintptr_t)made, request->growable},
+        .next = ta_host_shared_blocks, .references = 1};
+    ta_host_shared_blocks = made;
+    return &made->block;
+}
+
+static ta_tinyscript_shared_block *ta_host_shared_open(void *context, uint64_t id)
+{
+    (void)context;
+    for (ta_host_shared *each = ta_host_shared_blocks; each; each = each->next) {
+        if (each->block.id != id) continue;
+        if (each->references == UINT32_MAX) return NULL;
+        ++each->references;
+        return &each->block;
+    }
+    return NULL;
+}
+
+static void ta_host_shared_release(void *context, ta_tinyscript_shared_block *block)
+{
+    (void)context;
+    for (ta_host_shared **at = &ta_host_shared_blocks; *at; at = &(*at)->next) {
+        ta_host_shared *each = *at;
+        if (&each->block != block) continue;
+        if (--each->references == 0) {
+            *at = each->next;
+            ta_host_release(NULL, block->data, block->max_length);
+            ta_host_release(NULL, each, sizeof *each);
+        }
+        return;
+    }
+}
 
 /* A block for the host to write bytes into: the module's bytes before ta_wasm_host_open. */
 __attribute__((export_name("ta_wasm_host_allocate"))) void *ta_wasm_host_allocate(uint32_t size)
@@ -164,7 +222,7 @@ static void ta_host_enter(ta_tinyscript_engine *state)
     state->hot.value_count = 0;
     /* The host frame stays beneath every intrinsic the engine calls, until the next enter. */
     ta_frame *frame = ta_push_frame(state, ta_host.frame.frame_width);
-    if (frame) *frame = (ta_frame){.function = &ta_host.frame, .position = TA_HOST_RETURNED, .value_base = 0,
+    if (frame) *frame = (ta_frame){.function = &ta_host.frame, .position = TA_CONTINUATION_RETURNED, .value_base = 0,
                                    .locals = frame->locals, .segment_end = frame->segment_end};
     state->hot.status = TA_TINYSCRIPT_YIELD;
     state->session.result_type = TA_DYNAMIC;
@@ -215,6 +273,7 @@ __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(con
     status = ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
         .workspace = {ta_host_allocate(NULL, TA_HOST_EXECUTOR_BYTES, 8), TA_HOST_EXECUTOR_BYTES, 0},
         .allocator = ta_host_allocator, .compile_cache_bytes = (size_t)32 << 20,
+        .shared = {NULL, ta_host_shared_create, ta_host_shared_open, ta_host_shared_release},
         .host_packet = {NULL, TA_HOST_TRANSPORT_BYTES, 0}, .host_scratch = {NULL, TA_HOST_TRANSPORT_BYTES, 0}},
         &ta_host.executor);
     if (status != TA_TINYSCRIPT_OK) return status;
@@ -493,7 +552,7 @@ static void ta_host_unwind(ta_tinyscript_engine *state)
         return;
     }
     ta_cut_frames(state, ta_host.home + 1);
-    ta_frame_at(state, ta_host.home)->position = TA_HOST_RETURNED;
+    ta_frame_at(state, ta_host.home)->position = TA_CONTINUATION_RETURNED;
     state->hot.value_count = ta_host.base;
     state->hot.status = TA_TINYSCRIPT_YIELD;
 }
@@ -512,22 +571,12 @@ static _Noreturn void ta_host_stopped(ta_tinyscript_engine *state)
     ta_host_trap(status);
 }
 
-/* The host frame's code, as the linked bridge's (linked.c): a catch-all around instruction 2, where a
- * returning frame goes on; instruction 3 is its catch's target. Each traps, which ends the nested run
- * with the frame on top. */
-
+/* A nested run stops at this explicit host boundary without trapping or popping it. The unwinder
+ * catches an outstanding request here, leaving its thrown value for ta_host_settle to forward. */
 static void ta_host_frame_function(void)
 {
     ta_host.frame_type = (ta_type){.count = 0, .result = TA_DYNAMIC};
-    ta_host.frame_code[0] = (ta_instruction){.opcode = TA_OP_TRY_TABLE, .block_end = 3};
-    ta_host.frame_code[1] = (ta_instruction){.opcode = TA_OP_UNREACHABLE};
-    ta_host.frame_code[2] = (ta_instruction){.opcode = TA_OP_UNREACHABLE};
-    ta_host.frame_code[3] = (ta_instruction){.opcode = TA_OP_UNREACHABLE};
-    ta_host.frame_handler = (ta_handler){.opening = 0, .tag = TA_NO_TARGET, .target = TA_HOST_CAUGHT, .base = 0};
-    ta_host.frame = (ta_prepared_function){.type = &ta_host.frame_type, .handlers = &ta_host.frame_handler,
-        .handler_count = 1, .instructions = ta_host.frame_code, .count = 4,
-        .local_count = 2, .root_count = 2, .frame_width = 2, .local_types = ta_host.frame_locals};
-    ta_host.frame_locals[0] = ta_host.frame_locals[1] = TA_I64;
+    ta_host.frame = (ta_prepared_function){.type = &ta_host.frame_type, .continuation = TA_CONTINUATION_HOST};
 }
 
 /* A host request or notification the run stopped at, for the host to answer (tinyscript_host.service,
@@ -549,12 +598,23 @@ static void ta_host_answer(ta_tinyscript_engine *state)
 {
     static uint8_t reply[TA_HOST_REPLY_BYTES];
     uint32_t status = state->hot.status;
-    ta_host_service service = {state->session.effect.message.data, (uint32_t)state->session.effect.message.length, reply, sizeof reply, 0};
+    /* WAITING keeps the compiled caller and the jobs driver live. An empty service input asks
+     * for the next asynchronous reply, without re-entering WASM from the host callback. */
+    ta_bytes message = status == TA_TINYSCRIPT_WAITING ? (ta_bytes){0} : state->session.effect.message;
+    ta_host_service service = {message.data, (uint32_t)message.length, reply, sizeof reply, 0};
     ta_host_serve(&service);
-    if (status == TA_TINYSCRIPT_NOTIFY) return;
+    if (!service.reply_length) {
+        if (status == TA_TINYSCRIPT_NOTIFY) return;
+        ta_host_trap(status == TA_TINYSCRIPT_WAITING ? TA_TINYSCRIPT_WAITING : TA_TINYSCRIPT_INVALID);
+    }
+    /* An async request also stops on NOTIFY. Its host may already have an answer, but reply
+     * refuses a paused notification. Queue the answer at a safe point, then let ta_notified
+     * finish the native's return as usual; queued jobs still run only after the current call. */
+    if (status == TA_TINYSCRIPT_NOTIFY) state->hot.status = TA_TINYSCRIPT_YIELD;
     if (service.reply_length > sizeof reply ||
         ta_tinyscript_reply(ta_host.realm, (ta_bytes){reply, service.reply_length}) != TA_TINYSCRIPT_OK)
         ta_host_trap(TA_TINYSCRIPT_INVALID);
+    if (status == TA_TINYSCRIPT_NOTIFY) state->hot.status = status;
     state->session.collect_below = 0;
 }
 
@@ -584,9 +644,8 @@ static bool ta_host_raise(ta_tinyscript_engine *state)
 /* An intrinsic's call from the engine: the host frame, then its operands, then the intrinsic. A
  * guest frame it starts (a getter, a coercion, a callback a driver calls) runs on the runtime's own
  * run loop until it returns to the host frame (docs/wasm-host.md, nested runs), and so does what
- * follows a host request the host answered. The host frame is left at TA_HOST_RETURNED when the
- * intrinsic returned without a run, one past it after a run returned to it; at TA_HOST_CAUGHT, or
- * one past it, when a value was thrown. */
+ * follows a host request the host answered. The host frame keeps its returned or threw state
+ * until ta_host_settle consumes the outcome; reaching it never executes a guest instruction. */
 static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok);
 
 static ta_binary64 ta_host_run(const ta_host_call *call)
@@ -617,7 +676,7 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
     ta_host_poll(state);
     bool ok = ta_step_intrinsic(state, slot);
     ta_frame *home = ta_frame_at(state, ta_host.home);
-    if (__builtin_expect(ok && state->session.frame_count == ta_host.home + 1 && home->position == TA_HOST_RETURNED, 1)) {
+    if (__builtin_expect(ok && state->session.frame_count == ta_host.home + 1 && home->position == TA_CONTINUATION_RETURNED, 1)) {
         ta_binary64 result = call->returns ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
         state->hot.value_count = ta_host.base;
         return result;
@@ -640,7 +699,7 @@ static ta_binary64 ta_host_native(const ta_host_call *call)
     ta_host_poll(state);
     bool ok = ta_call_native(state, (ta_native_frame){.width = call->count - 3u, .counted = true, .held = true});
     ta_frame *home = ta_frame_at(state, ta_host.home);
-    if (__builtin_expect(ok && state->session.frame_count == ta_host.home + 1 && home->position == TA_HOST_RETURNED, 1)) {
+    if (__builtin_expect(ok && state->session.frame_count == ta_host.home + 1 && home->position == TA_CONTINUATION_RETURNED, 1)) {
         ta_binary64 result = state->hot.values[state->hot.value_count - 1];
         state->hot.value_count = ta_host.base;
         return result;
@@ -673,32 +732,27 @@ static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok)
     ta_tinyscript_engine *state = ta_host.executor;
     uint32_t depth = ta_host.home;
     if (!ok && state->hot.pending_error) ok = ta_host_raise(state);
-    bool ran = false;
     uint32_t position;
     for (;;) {
         if (state->session.frame_count <= depth) ta_host_trap(200 + state->hot.status);
         bool at_home = state->session.frame_count == depth + 1;
         ta_frame *home = ta_frame_at(state, depth);
-        if (!ok && at_home && ran && state->hot.status == TA_TINYSCRIPT_TRAP) {
-            state->hot.status = TA_TINYSCRIPT_YIELD;
-            ok = true;
-        }
-        if (ok && at_home) {
-            position = home->position - (ran ? 1u : 0u);
-            if (position == TA_HOST_RETURNED || position == TA_HOST_CAUGHT) break;
+        if (at_home && (ok || (state->hot.status == TA_TINYSCRIPT_YIELD && !state->hot.pending_error))) {
+            position = home->position;
+            if (position == TA_CONTINUATION_RETURNED || position == TA_CONTINUATION_THREW) break;
         }
         /* A run ends YIELD when a native paused within its steps: the next run finishes it. */
         if (!ok && state->hot.status != TA_TINYSCRIPT_YIELD) {
-            if (state->hot.status != TA_TINYSCRIPT_NOTIFY && state->hot.status != TA_TINYSCRIPT_EFFECT) ta_host_stopped(state);
+            if (state->hot.status != TA_TINYSCRIPT_NOTIFY && state->hot.status != TA_TINYSCRIPT_EFFECT &&
+                state->hot.status != TA_TINYSCRIPT_WAITING) ta_host_stopped(state);
             ta_host_answer(state);
         }
         ta_tinyscript_step outcome;
         ta_executor_run(state, UINT64_MAX / 2, &outcome);
-        ran = true;
         ok = false;
     }
-    ta_frame_at(state, depth)->position = TA_HOST_RETURNED;
-    if (position == TA_HOST_CAUGHT) {
+    ta_frame_at(state, depth)->position = TA_CONTINUATION_RETURNED;
+    if (position == TA_CONTINUATION_THREW) {
         uint64_t thrown = state->thrown.bits;
         ta_host_unwind(state);
         ta_wasm_throw(thrown, ta_host.stack);
@@ -773,7 +827,7 @@ static bool ta_host_code_enter(ta_tinyscript_engine *state, ta_host_code *code, 
         .continuation = ta_host.active_continuation};
     ta_frame *frame = ta_push_frame(state, ta_host.frame.frame_width);
     if (!frame) return false;
-    *frame = (ta_frame){.function = &ta_host.frame, .position = TA_HOST_RETURNED, .value_base = entry->values,
+    *frame = (ta_frame){.function = &ta_host.frame, .position = TA_CONTINUATION_RETURNED, .value_base = entry->values,
         .locals = frame->locals, .segment_end = frame->segment_end};
     uint32_t *source = ta_host_shadow_slot();
     uint32_t shadow = source && !(ta_host.draining && !ta_host.external_depth) ? *source :
@@ -1038,7 +1092,7 @@ __attribute__((export_name("ta_wasm_host_drain"))) void ta_wasm_host_drain(void)
             ta_executor_run(state, UINT64_MAX / 2, &outcome);
             uint32_t status = state->hot.status;
             if (status == TA_TINYSCRIPT_DONE) break;
-            if (status == TA_TINYSCRIPT_NOTIFY || status == TA_TINYSCRIPT_EFFECT) ta_host_answer(state);
+            if (status == TA_TINYSCRIPT_NOTIFY || status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_WAITING) ta_host_answer(state);
             else if (status != TA_TINYSCRIPT_YIELD) ta_host_stopped(state);
         }
     }
@@ -1458,7 +1512,7 @@ __attribute__((export_name("ta_wasm_host_describe"))) uint32_t ta_wasm_host_desc
         ta_host_enter(state);
         return TA_TINYSCRIPT_UNSUPPORTED;
     }
-    ta_binary64 text = state->hot.values[--state->hot.value_count];
+    ta_binary64 text = ta_pack_value(TA_STRING, ta_pop(state));
     state->hot.value_count = base;
     return ta_wasm_host_result((int64_t)text.bits);
 }

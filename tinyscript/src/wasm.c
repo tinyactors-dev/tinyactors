@@ -15,7 +15,8 @@ typedef struct {
     ta_instruction *instructions;
     uint8_t *jump_top; /* Temporary destinations grow down in the reserved instruction space. */
     uint8_t values[TA_VALUE_DEPTH];
-    ta_control control[TA_CONTROL_DEPTH];
+    ta_control *control;
+    uint32_t control_capacity;
     uint32_t value_count;
     uint32_t control_count;
     uint32_t count;
@@ -362,7 +363,7 @@ static bool ta_control_instruction(ta_validation *state, ta_instruction *instruc
     ta_control *current = &state->control[state->control_count - 1];
     if (opcode == TA_OP_BLOCK || opcode == TA_OP_LOOP || opcode == TA_OP_IF || opcode == TA_OP_TRY_TABLE) {
         if ((opcode == TA_OP_IF && !ta_pop_type(state, TA_BOOLEAN)) ||
-            state->control_count == TA_CONTROL_DEPTH)
+            state->control_count == state->control_capacity)
             return false;
         state->control[state->control_count++] = (ta_control){
             .instruction = state->count, .alternative = TA_NO_TARGET,
@@ -679,7 +680,7 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
     if (state->instructions == NULL) return false;
     state->jump_top = (uint8_t *)(state->instructions + capacity);
     state->control_count = 1;
-    state->control[0].result = function->type->result;
+    state->control[0] = (ta_control){.result = function->type->result};
     while (state->control_count != 0)
         if (!ta_decode_instruction(input, state, arena)) return false;
     for (uint32_t index = 0; index < state->count; ++index) {
@@ -724,7 +725,7 @@ static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_are
     module->bodies = ta_allocate(arena, (count ? count : 1) * sizeof *module->bodies, _Alignof(ta_bytes));
     if (module->bodies == NULL) return false;
     /* Read locals now; validate listing bodies after all declarations and metadata are known.
-     * Engine images leave executable bodies to their WebAssembly host. */
+     * Ordinary engine loading leaves executable bodies to its WebAssembly host. */
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t length = ta_unsigned(input);
         ta_input body = {ta_slice(input, length), 0, false};
@@ -742,8 +743,28 @@ static bool ta_decode_bodies(ta_tinyscript_module *module, ta_arena *arena)
         ta_bytes *pending = &ta_preparing_bodies(module)[index - module->import_count];
         ta_input body = {*pending, 0, false};
         ta_validation state = {.module = module, .function = &ta_preparing_functions(module)[index]};
-        module->decoding_need = (pending->length + 1) * sizeof(ta_instruction);
-        if (!ta_decode_body(&body, &state, arena)) return false;
+        /* Every nested control needs at least an opcode and a block type. Its temporary
+         * stack lives at the workspace's far end, outside the retained instruction arena.
+         * Async state dispatches can legitimately nest hundreds of blocks. */
+        size_t controls = pending->length / 2 + 1;
+        size_t alignment = _Alignof(ta_control);
+        module->decoding_need = SIZE_MAX;
+        if (pending->length > UINT32_MAX || pending->length >= SIZE_MAX / sizeof(ta_instruction) ||
+            controls > (SIZE_MAX - alignment) / sizeof(ta_control)) return false;
+        size_t control_bytes = controls * sizeof(ta_control) + alignment;
+        size_t instruction_bytes = (pending->length + 1) * sizeof(ta_instruction);
+        if (control_bytes > SIZE_MAX - instruction_bytes) return false;
+        module->decoding_need = instruction_bytes + control_bytes;
+        if (control_bytes > arena->capacity - arena->used) return false;
+        ta_arena decoding = *arena;
+        decoding.capacity -= control_bytes;
+        ta_arena temporary = {decoding.data + decoding.capacity, control_bytes, 0, NULL};
+        state.control = ta_allocate(&temporary, controls * sizeof(ta_control), alignment);
+        if (!state.control) return false;
+        state.control_capacity = (uint32_t)controls;
+        bool decoded = ta_decode_body(&body, &state, &decoding);
+        arena->used = decoding.used;
+        if (!decoded) return false;
         module->memory_writable |= state.writes_memory;
         *pending = (ta_bytes){0};
     }
@@ -842,8 +863,11 @@ static bool ta_engine_references(ta_bytes bytes, const ta_tinyscript_module *mod
     return !input.failed;
 }
 
-bool ta_decode_wasm(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
+bool ta_decode_wasm(const ta_wasm_decode *call)
 {
+    ta_input *input = call->input;
+    ta_tinyscript_module *module = call->module;
+    ta_arena *arena = call->arena;
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
     if (!ta_equal(ta_slice(input, sizeof header), (ta_bytes){header, sizeof header})) return false;
     uint8_t last_section = 0;
@@ -918,11 +942,11 @@ bool ta_decode_wasm(ta_input *input, ta_tinyscript_module *module, ta_arena *are
     if (module->engine_image) {
         uint64_t pages = module->input_memory ? 2u : (module->data.length + (uint64_t)TA_PAGE_BYTES - 1u) / TA_PAGE_BYTES;
         if (!module->memory_declared || module->tag_count != 1 || module->exception_tag != 1 ||
-            (module->dispatch_policy.opcode && !module->dispatch) || pages > module->maximum_pages) return false;
+            (module->dispatch_bypass && !module->dispatch) || pages > module->maximum_pages) return false;
         module->pages = (uint32_t)pages;
         if (!ta_engine_references(input->bytes, module)) return false;
     }
     return (code || module->function_count == module->import_count) && !input->failed &&
-        (!code || module->engine_image || ta_decode_bodies(module, arena)) && ta_finish_abi(module) &&
+        (!code || (module->engine_image && !call->inspection) || ta_decode_bodies(module, arena)) && ta_finish_abi(module) &&
         ta_bind_source_text(module, arena) && ta_prepare_layouts(module, arena);
 }

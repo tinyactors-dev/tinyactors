@@ -89,8 +89,26 @@ static int wasm_globals(regions memory)
     return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) != TA_TINYSCRIPT_OK, "unknown global index rejected");
 }
 
-/* An image section of Tinyscript's that this runtime does not know is refused with its name, since
- * the image may need what it says; a custom section of another tool's is skipped. */
+/* Release invalidates and poisons the allocation, but keeps the backing region alive so the test
+ * can reject a diagnostic into it without ever reading released diagnostic text. */
+static void *poison_allocate(void *context, size_t size, size_t alignment)
+{
+    ta_buffer *storage = context;
+    (void)alignment;
+    if (storage->length || size > storage->capacity) return NULL;
+    storage->length = size;
+    return storage->data;
+}
+
+static void poison_release(void *context, void *pointer, size_t size)
+{
+    ta_buffer *storage = context;
+    memset(pointer, 0xa5, size);
+    storage->length = 0;
+}
+
+/* An unknown Tinyscript section is refused: named in caller workspace, static in allocator mode.
+ * The image may need what it says; a custom section of another tool's is skipped. */
 static int image_sections(regions memory)
 {
     uint8_t bytes[] = {
@@ -103,9 +121,35 @@ static int image_sections(regions memory)
     };
     ta_tinyscript_program_request prepare = {.image = {bytes, sizeof bytes}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID && module.diagnostic.message &&
-               strcmp(module.diagnostic.message, "unknown image section tinyscript.future") == 0,
-               "an unknown tinyscript section is refused with its name")) return 0;
+    for (uint32_t inspection = 0; inspection < 2; ++inspection) {
+        prepare.inspection = inspection;
+        if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID &&
+                   !module.module && module.diagnostic.message &&
+                   strcmp(module.diagnostic.message, "unknown image section tinyscript.future") == 0,
+                   "caller workspace keeps the unknown section's name in either inspection mode")) return 0;
+        uint32_t offset = module.diagnostic.offset;
+        ta_buffer storage = {memory.compilation, COMPILE_BYTES, 0};
+        ta_tinyscript_program_request owned = {.image = prepare.image, .inspection = inspection,
+            .allocator = {&storage, poison_allocate, poison_release}};
+        ta_tinyscript_status status = ta_tinyscript_program_open(&owned, &module.module, &module.diagnostic);
+        uintptr_t message = (uintptr_t)module.diagnostic.message;
+        bool outside = message < (uintptr_t)storage.data || message >= (uintptr_t)(storage.data + storage.capacity);
+        if (!check(status == TA_TINYSCRIPT_INVALID && !module.module && !storage.length && storage.data[0] == 0xa5 &&
+                   outside && module.diagnostic.message && strcmp(module.diagnostic.message, "unknown image section") == 0 &&
+                   module.diagnostic.offset == offset,
+                   "allocator refusal keeps a static diagnostic after released-storage poisoning")) return 0;
+
+        bytes[0] = 0xff;
+        status = ta_tinyscript_program_open(&owned, &module.module, &module.diagnostic);
+        bytes[0] = 0;
+        message = (uintptr_t)module.diagnostic.message;
+        outside = message < (uintptr_t)storage.data || message >= (uintptr_t)(storage.data + storage.capacity);
+        if (!check(status == TA_TINYSCRIPT_INVALID && !module.module && !storage.length && storage.data[0] == 0xa5 &&
+                   outside && module.diagnostic.message &&
+                   strcmp(module.diagnostic.message, "invalid or unsupported program image") == 0,
+                   "allocator ownership does not mask a malformed image with an unknown-section diagnostic")) return 0;
+    }
+    prepare.inspection = 0;
     memcpy(bytes + 30, "othertools", 10); /* Another tool's section: othertools.future. */
     if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK,
                "a custom section of another tool is skipped")) return 0;
@@ -137,13 +181,21 @@ static int image_sections(regions memory)
     }
     /* This is real listing-only WASM, not a hybrid function's missing-bytecode stub. */
     static const uint8_t trapping[] = {
-        0,97,115,109,1,0,0,0, 1,4,1,96,0,0, 3,2,1,0, 10,5,1,3,0,0,11
+        0,97,115,109,1,0,0,0, 1,4,1,96,0,0, 3,2,1,0,
+        7,8,1,4,'m','a','i','n',0,0, 10,5,1,3,0,0,11
     };
     prepare.image = (ta_bytes){trapping, sizeof trapping};
-    return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
                  module.module->functions[0].count == 2 && module.module->functions[0].instructions &&
                  !module.module->functions[0].bc,
-                 "listing-only WebAssembly decodes unreachable and end without a bytecode fallback");
+                 "listing-only WebAssembly decodes unreachable and end without a bytecode fallback")) return 0;
+    call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_session *session;
+    if (!check(open_call(module.module, &call, &session) == TA_TINYSCRIPT_OK, "open a listing-only call")) return 0;
+    ta_tinyscript_step outcome;
+    int passed = check(ta_tinyscript_run(session, 10, &outcome) == TA_TINYSCRIPT_UNSUPPORTED && outcome.instructions == 0,
+                       "a listing's unreachable is not executed or charged as a register trap");
+    return check(ta_tinyscript_session_close(session) == TA_TINYSCRIPT_OK, "close the refused listing call") && passed;
 }
 
 /* (param i64) (result i64): an i64 argument is an I64 value of all eight bytes. */

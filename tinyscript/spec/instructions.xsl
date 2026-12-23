@@ -39,10 +39,10 @@ enum ta_opcode {
       <xsl:value-of select="'    TA_' || upper-case(@name) || ' = ' || xs:integer(@code) || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
-static const struct { const char *name; uint8_t operand; } ta_instructions[256] = {
+static const struct { const char *name; uint8_t operand, scalar_arity; } ta_instructions[256] = {
 </xsl:text>
     <xsl:for-each select="instructions/instruction">
-      <xsl:value-of select="'    [' || @code || '] = { &quot;' || @name || '&quot;, TA_' || upper-case(@operand) || ' },&#xA;'"/>
+      <xsl:value-of select="'    [' || @code || '] = { &quot;' || @name || '&quot;, TA_' || upper-case(@operand) || ', ' || (if (@operand = 'memory' and contains(@name, '.load')) then 1 else (@arity, 0)[1]) || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>

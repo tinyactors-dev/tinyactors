@@ -36,24 +36,28 @@ is in `src/driver.c`, and six kinds use it (`enum ta_driver_kind`, `ta_driver_ki
 ## The driver frame
 
 Every driver runs in a frame whose function is `ta_driver_function`, one prepared function shared
-by every executor and module. It has five instructions:
+by every executor and module. Its `continuation` kind is `TA_CONTINUATION_DRIVER`; it has no guest
+instructions or exception-handler table. The frame's `position` holds its resume state:
 
-| Instruction | What it is |
+| State | What it means |
 |---|---|
-| 0 | `try_table` to 3; its one handler catches everything and continues at 3 |
-| 1 | never runs |
-| 2 | *returned*: the outstanding request's result is on the value stack |
-| 3 | *threw*: the outstanding request threw; the exception is on the value stack |
-| 4 | *continue*: no request; the next step runs |
+| `TA_CONTINUATION_RETURNED` | the outstanding request's result is on the value stack |
+| `TA_CONTINUATION_THREW` | the outstanding request threw; the exception is on the value stack |
+| `TA_CONTINUATION_CONTINUE` | no request; the next step runs |
 
-Instructions 2 to 4 are `unreachable`s that `ta_unreachable` recognizes as the driver's (before
-the linked bridge's) and hands to `ta_driver_resume`.
+Both run loops dispatch a runtime frame by its continuation kind, through `ta_continuation_resume`,
+which hands a driver to `ta_driver_resume`. A guest `unreachable` still traps. A linked bridge uses
+`TA_CONTINUATION_BRIDGE`: its return or throw restores the caller's module and realm before passing
+the outcome on. The WebAssembly runtime's `TA_CONTINUATION_HOST` is a nested run's boundary:
+reaching it stops the run with the frame intact, without manufacturing a trap. Its caller consumes
+the return or forwards the exception to the external engine.
 
-One rule keeps the catch-all honest: **the frame's position is 2 exactly while a request is
-outstanding, and 4 otherwise.** The handler covers only position 2, so it catches what a request
-throws and never an error a step raises itself. The unwinder gives the driver's handler the thrown
-value on the value stack, as it gives a tagged catch its payload, so a collection while the run is
-paused between the unwind and the resume finds it there (the executor's thrown value is no root).
+One rule keeps the catch honest: **the frame's position is returned exactly while a request is
+outstanding, and continue while a step runs.** The unwinder recognizes the continuation kind and
+catches only an outstanding request, never an error a step raises itself. It gives drivers and
+bridges the thrown value on the value stack, as it gives a tagged catch its payload, so a collection
+or offload while the run is paused between the unwind and the resume finds it there (the executor's
+thrown value is no root).
 A step that resumes from a result or with no request first collects when the heap's gap is low,
 as an intrinsic's step does, so a driver that builds a large result in a fixed heap reclaims what
 its earlier steps left; one that resumes from a throw does not.
@@ -74,15 +78,15 @@ bool steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_inpu
 
 registered in `ta_driver_kinds`. The input says how the driver resumes (started, a request
 returned a value, a request threw a value) and at which step. Before a step runs, the value stack
-is back at the frame's base and the position is 4. A step does bounded work and ends in exactly one
+is back at the frame's base and the position is continue. A step does bounded work and ends in exactly one
 of these:
 
 - **A request.** `ta_driver_call` calls a value with a receiver and arguments through the
   interpreter's generic call (`ta_call_native`). `ta_driver_await` marks a request the kind starts
   itself: a guest body's frame, or a pending error the run loop answers on the stack (the promise
-  job take). Both record the step that takes the outcome and set the position to 2. If the request
+  job take). Both record the step that takes the outcome and set the position to returned. If the request
   starts a frame, the run loop goes on in it; if it finishes at once, its result is on the stack and
-  instruction 2 resumes the driver at the run loop's next step, for one unit of fuel.
+  the returned continuation resumes the driver at the run loop's next step, for one unit of fuel.
 - **A return.** `ta_driver_return` gives the driver's value to its caller as a frame's return
   does (`ta_leave_frame`), with the frame's truth conversion and return mode, and at the bottom of
   the stack ends the export or the job drain.
@@ -91,8 +95,9 @@ of these:
 A driver never resumes synchronously: a request that finishes at once still returns to the run
 loop, so no C loop or C recursion grows with the number of native callees, and every step is
 charged fuel. A run can therefore pause between any two steps of a driver, its frame on the stack,
-and resume after a park, a yield or an effect as any frame does. Snapshots and hibernation are
-taken only between calls, when there are no frames.
+and resume after a park, a yield or an effect as any frame does. Session offloads preserve the
+continuation kind and state through the existing driver and bridge code tags and position values;
+they carry live frames, including a driver paused between catching an exception and resuming.
 
 `ta_driver_start` pushes a driver's frame with its kind, up to seven operands, and the truth
 conversion and return mode its return applies; it runs no step itself, the run loop's next step

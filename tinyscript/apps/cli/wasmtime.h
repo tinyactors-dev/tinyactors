@@ -18,8 +18,9 @@ typedef struct {
     /* Answer a host frame into reply (empty for notifications). Views last only for the callback;
      * callbacks must not re-enter WASM. A refusal is 0, never a truncated reply. */
     int (*service)(void *context, ta_tinyscript_bytes frame, ta_tinyscript_buffer *reply);
-    /* The next asynchronous reply: 1, 0 when none remains, -1 on failure. */
-    int (*next)(void *context, ta_tinyscript_buffer *reply);
+    /* The next timer or atomic reply for scope (the adapter's instance identity): 1, 0 when
+     * none remains, -1 on failure. Used both inside service polls and between engine calls. */
+    int (*next)(void *context, const void *scope, ta_tinyscript_buffer *reply);
     /* Write the final value using the CLI's existing CBOR result writer. */
     int (*result)(void *context, ta_tinyscript_bytes value);
 } ta_cli_wasmtime_request;

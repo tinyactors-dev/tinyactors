@@ -369,6 +369,8 @@ return
   else if (exists($instructions[@operand = 'memory'][not(@lane and @align) or xs:integer(@align) gt 3]) or
            exists($instructions[@operand != 'memory'][@lane or @align]))
     then error((), 'Invalid scalar memory instruction descriptor')
+  else if (exists($instructions[exists(@arity) != (@operand = 'none' and matches(@name, '^(i32|i64|f32|f64)[.]'))]))
+    then error((), 'A scalar numeric instruction must declare its arity; other instructions derive it')
   else if (exists($features[@native-length][@global-type != 'function' or xs:integer(@native-length) gt 255]))
     then error((), 'Invalid callable global descriptor')
   else if (exists($intrinsics[boolean(@coerce-hint) != boolean(@coerce-mask) or
@@ -503,4 +505,3 @@ return
   else if (exists(local:operator-errors($root))) then error((), local:operator-errors($root)[1])
   else if (exists(local:estree-errors($root))) then error((), local:estree-errors($root)[1])
   else 'Tinyscript specification valid'
-

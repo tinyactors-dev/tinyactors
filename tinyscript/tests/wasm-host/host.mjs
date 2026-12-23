@@ -4,6 +4,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
 
 const STATUS = ['OK', 'INVALID', 'UNSUPPORTED', 'LIMIT', 'TRAP', 'YIELD', 'EFFECT', 'DONE', 'SUSPENDED', 'THROWN', 'NOTIFY', 'WAITING'];
 
@@ -108,7 +109,8 @@ function cborHead(bytes, major, n) {
 // One value of a reply: null, booleans, whole numbers as integers, other numbers as binary64, text,
 // arrays and CBOR already encoded (a Uint8Array).
 function cborItem(bytes, v) {
-    if (v === null) bytes.push(0xf6);
+    if (v === undefined) bytes.push(0xf7);
+    else if (v === null) bytes.push(0xf6);
     else if (v === false || v === true) bytes.push(v ? 0xf5 : 0xf4);
     else if (v instanceof Uint8Array) for (const b of v) bytes.push(b);
     else if (Array.isArray(v)) { cborHead(bytes, 4, v.length); for (const item of v) cborItem(bytes, item); }
@@ -179,6 +181,8 @@ export class Runtime {
         this.dynamicInstances = new Map();
         this.dynamicLinks = 0;
         this.dynamicCalls = 0;
+        this.timers = new Map();
+        this.timerWait = new Int32Array(new SharedArrayBuffer(4));
     }
 
     // Opens a realm for the module's bytes and instantiates the module against it.
@@ -308,7 +312,21 @@ export class Runtime {
     // A call of the module's export: its result as a value the runtime converts, or a thrown Error
     // whose message is what tinyscript run reports.
     call(name, ...args) {
-        return this.value(this.run(name, ...args), this.resultType(name));
+        const result = this.run(name, ...args);
+        if (result === undefined) return undefined;
+        const runtime = this.runtime;
+        const bits = typeof result === 'bigint' ? result : runtime.ta_wasm_host_box(this.resultType(name), Number(result));
+        const settlement = runtime.ta_wasm_host_settled(bits);
+        if (settlement === 0) throw new Error(`${name}'s promise is still pending`);
+        if (settlement === 2) {
+            const reason = runtime.ta_wasm_host_settled_value();
+            const value = this.value(reason);
+            const text = runtime.ta_wasm_host_describe(reason) === 0 ? this.resultBytes() : JSON.stringify(value);
+            const thrown = new Error(`uncaught exception: ${text}`);
+            thrown.value = value;
+            throw thrown;
+        }
+        return this.value(settlement === 1 ? runtime.ta_wasm_host_settled_value() : bits);
     }
 
     // The same call, its result left as the export gives it, unconverted.
@@ -320,6 +338,13 @@ export class Runtime {
             // The drain may collect: a value's bits stay rooted while the host holds them.
             if (typeof result === 'bigint') runtime.ta_wasm_host_keep(result);
             runtime.ta_wasm_host_drain();
+            for (let reply; (reply = this.nextReply());) {
+                const at = runtime.ta_wasm_host_allocate(reply.length);
+                new Uint8Array(runtime.memory.buffer, at, reply.length).set(reply);
+                const status = runtime.ta_wasm_host_reply(at, reply.length);
+                if (status !== 0) throw new Error(`reply: ${STATUS[status] ?? status}`);
+                runtime.ta_wasm_host_drain();
+            }
             return result;
         } catch (error) {
             throw this.translate(error);
@@ -401,24 +426,113 @@ export class Runtime {
         return Runtime.jsonFile(join(this.hostReplies, method, `${name}.json`));
     }
 
+    // One selector for in-call service polls and between-call drains. Compare absolute timer,
+    // atomic timeout and notify times, even when several events are already overdue. Infinite
+    // waitAsync requests alone do not keep the loop alive. No guest call is re-entered here.
+    nextReply() {
+        let next, atomic = false;
+        for (const timer of this.timers.values())
+            if (!next || timer.deadline < next.deadline) next = timer;
+        for (const waiter of this.atomicWaiters ?? []) {
+            if (Number.isFinite(waiter.deadline) && (!next || waiter.deadline <= next.deadline)) {
+                // Preserve FIFO for waiters with the same wake time.
+                if (atomic && waiter.deadline === next.deadline) continue;
+                next = waiter;
+                atomic = true;
+            }
+        }
+        if (!next || !Number.isFinite(next.deadline)) return null;
+        for (let wait; (wait = next.deadline - performance.now()) > 0;)
+            this.atomicSleep(wait);
+        if (atomic) {
+            this.atomicWaiters.splice(this.atomicWaiters.indexOf(next), 1);
+            return encodeCBOR([2, next.id, next.woken ? 'ok' : 'timed-out']);
+        }
+        this.timers.delete(next.id);
+        return encodeCBOR([2, next.id, undefined]);
+    }
+
     // A host request or notification the runtime stopped at (ta_host_service): console.write is
     // written to standard output, clock.now and random.next answered, and intl.localeData,
     // intl.calendarData and intl.timeZone from the localeData and timeZoneData directories when they are set, as
     // tinyscript run does.
     service(at) {
         const memory = this.runtime.memory.buffer, fields = new Uint32Array(memory, at, 5);
+        if (!fields[1]) {
+            const reply = this.nextReply();
+            if (reply) {
+                if (reply.length > fields[3]) throw new Error('reply too large');
+                new Uint8Array(memory, fields[2], reply.length).set(reply);
+                fields[4] = reply.length;
+            }
+            return;
+        }
         const frame = decodeCBOR(new Uint8Array(memory, fields[0], fields[1]).slice());
         const [kind, ...rest] = frame;
         const [id, method, args] = kind === 4 ? [0, ...rest] : rest;
+        if (kind === 1 && method === 'timer.set') {
+            this.timers.set(id, { id, deadline: performance.now() + args[0] });
+            return;
+        }
+        if (kind === 4 && method === 'timer.cancel') this.timers.delete(args[0]);
         if (method === 'console.write') this.write(args[0]);
         if (kind === 4) return;
-        const value = method === 'clock.now' ? Date.now() : method === 'random.next' ? Math.random() :
+        const value = method.startsWith('atomics.') ? this.atomics(method, args) :
+            method === 'clock.now' ? Date.now() : method === 'random.next' ? Math.random() :
             method === 'intl.localeData' ? this.localeAnswer(args[0]) : method === 'intl.timeZone' ? this.timeZoneAnswer(args[0]) :
             method === 'intl.calendarData' ? this.calendarAnswer(args[0]) : this.replyAnswer(method, args[0]);
         const reply = encodeCBOR([2, id, value]);
         if (reply.length > fields[3]) throw new Error('reply too large');
         new Uint8Array(memory, fields[2], reply.length).set(reply);
         new Uint32Array(memory, at, 5)[4] = reply.length;
+    }
+
+    // The shared provider's wasm32 descriptor, named by [generation:32, address:32]. Resolve on
+    // every request: memory.grow detaches old JavaScript views. Waiters retain ids, not views.
+    sharedBlock(shared) {
+        const id = BigInt(shared[0]), address = Number(id & 0xffffffffn);
+        const memory = this.runtime.memory.buffer;
+        if (!address || address % 8 || address + 28 > memory.byteLength) throw new Error('invalid shared descriptor');
+        const descriptor = new DataView(memory, address, 28);
+        const data = descriptor.getUint32(0, true), maximum = descriptor.getUint32(4, true), length = descriptor.getUint32(8, true);
+        if (descriptor.getBigUint64(16, true) !== id || !data || data % 8 || length > maximum ||
+            data + maximum > memory.byteLength || descriptor.getUint32(24, true) > 1) throw new Error('invalid shared block');
+        return { id, data, length };
+    }
+
+    atomics(method, args) {
+        const block = this.sharedBlock(args[0]), index = args[1], now = performance.now();
+        this.atomicWaiters ??= [];
+        if (method === 'atomics.notify') {
+            let woken = 0;
+            for (const waiter of this.atomicWaiters) {
+                if (woken >= args[2]) break;
+                if (waiter.block !== block.id || waiter.index !== index || waiter.woken || waiter.deadline <= now) continue;
+                waiter.woken = true;
+                waiter.deadline = now;
+                woken++;
+            }
+            return woken;
+        }
+        if (method !== 'atomics.wait' && method !== 'atomics.waitAsync') throw new Error(`unknown method ${method}`);
+        const size = args[2], expected = args[3], timeout = args[4];
+        if ((size !== 4 && size !== 8) || !Number.isInteger(index) || index < 0 || index % size || index + size > block.length)
+            throw new Error('invalid atomic element');
+        const view = new DataView(this.runtime.memory.buffer, block.data + index, size);
+        const equal = size === 8 ? view.getBigInt64(0, true) === BigInt.asIntN(64, BigInt(expected)) :
+            view.getInt32(0, true) === (Number(expected) | 0);
+        if (!equal) return 'not-equal';
+        if (timeout === 0) return 'timed-out';
+        if (method === 'atomics.wait') {
+            this.atomicSleep(timeout);
+            return 'timed-out';
+        }
+        this.atomicWaiters.push({ block: block.id, index, id: args[5], deadline: now + timeout, woken: false });
+        return 'async';
+    }
+
+    atomicSleep(milliseconds) {
+        Atomics.wait(this.timerWait, 0, 0, milliseconds);
     }
 
     write(value) {

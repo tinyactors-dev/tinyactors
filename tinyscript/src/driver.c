@@ -6,31 +6,20 @@
  * driver with the request's result or exception at a later step of its run loop, never from C
  * (d-native-reentry): a driver never resumes synchronously.
  *
- * The frame's function is ta_driver_function, the same for every executor and module, shaped like
- * the linked bridge (linked.c): instruction 0 opens a try block to 3 whose catch-all handler targets
- * 3, which takes the thrown value on the stack as a tagged catch does (ta_unwind), so a collection
- * while paused before the resume roots it; 2 resumes the driver with a returned value, 3 with a
- * thrown one, 4 with nothing. The position
- * is 2 exactly while a request is outstanding, so the catch-all catches only what a request throws;
- * otherwise it is 4. Local 0 holds the driver's kind and step, locals 1 to 7 its operands; the
+ * The frame's function is ta_driver_function, the same for every executor and module. Its
+ * continuation kind distinguishes it from guest code; position holds an explicit resume state:
+ * returned while a request is outstanding, threw when unwinding catches its exception, continue
+ * otherwise. ta_unwind roots a caught payload on the value stack until the next resume.
+ * Local 0 holds the driver's kind and step, locals 1 to 7 its operands; the
  * collector roots them as any frame's locals, and parking copies them with the frame. */
 #include "runtime.h"
 
-enum { TA_DRIVER_RETURNED = 2, TA_DRIVER_THREW = 3, TA_DRIVER_CONTINUE = 4, TA_DRIVER_CODE = 5, TA_DRIVER_STEP = 256 };
+enum { TA_DRIVER_STEP = 256 };
 
 static const ta_type ta_driver_type = {.count = 0, .result = TA_DYNAMIC};
-static const ta_instruction ta_driver_code[TA_DRIVER_CODE] = {
-    {.opcode = TA_OP_TRY_TABLE, .block_end = TA_DRIVER_THREW},
-    {.opcode = TA_OP_UNREACHABLE}, {.opcode = TA_OP_UNREACHABLE}, {.opcode = TA_OP_UNREACHABLE}, {.opcode = TA_OP_UNREACHABLE},
-};
-/* The catch-all (its tag UINT32_MAX, TA_NO_TARGET) over the outstanding request. */
-static const ta_handler ta_driver_handler = {.opening = 0, .tag = UINT32_MAX, .target = TA_DRIVER_THREW, .base = 0};
 const ta_prepared_function ta_driver_function = {
     .type = &ta_driver_type,
-    .handlers = (ta_handler *)(uintptr_t)&ta_driver_handler,
-    .handler_count = 1,
-    .instructions = (ta_instruction *)(uintptr_t)ta_driver_code,
-    .count = TA_DRIVER_CODE,
+    .continuation = TA_CONTINUATION_DRIVER,
     .local_count = TA_DRIVER_SLOTS,
     .root_count = TA_DRIVER_SLOTS,
     .frame_width = TA_DRIVER_SLOTS,
@@ -54,7 +43,7 @@ bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *
     ta_frame *frame = ta_push_frame(state, TA_DRIVER_SLOTS);
     if (frame == NULL) return false;
     frame->function = &ta_driver_function;
-    frame->position = TA_DRIVER_CONTINUE;
+    frame->position = TA_CONTINUATION_CONTINUE;
     frame->generator = 0;
     frame->value_base = base;
     frame->truth_result = spec->truth_result;
@@ -65,23 +54,18 @@ bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *
     return true;
 }
 
-bool ta_driver_code_at(const ta_instruction *op)
-{
-    return op >= ta_driver_code && op < ta_driver_code + TA_DRIVER_CODE;
-}
-
 void ta_driver_await(ta_frame *driver, uint32_t step)
 {
     unsigned kind = (unsigned)driver->locals[0].number % TA_DRIVER_STEP;
     driver->locals[0] = (ta_binary64){.number = kind + (double)step * (double)TA_DRIVER_STEP};
-    driver->position = TA_DRIVER_RETURNED;
+    driver->position = TA_CONTINUATION_RETURNED;
 }
 
 void ta_driver_continue(ta_frame *driver, uint32_t step)
 {
     unsigned kind = (unsigned)driver->locals[0].number % TA_DRIVER_STEP;
     driver->locals[0] = (ta_binary64){.number = kind + (double)step * (double)TA_DRIVER_STEP};
-    driver->position = TA_DRIVER_CONTINUE;
+    driver->position = TA_CONTINUATION_CONTINUE;
 }
 
 bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call)
@@ -116,26 +100,27 @@ bool ta_driver_throw(ta_tinyscript_executor *state, ta_frame *driver, ta_binary6
     return ta_throw_value(state, value);
 }
 
-/* The driver at the top has reached one of its resume instructions: a request returned (2), threw (3),
+/* The driver at the top has reached one of its resume states: a request returned (2), threw (3),
  * or there was none (4). Its step runs with the value stack at its base and the position at 4 until
  * it makes a request. */
-bool ta_driver_resume(ta_tinyscript_executor *state, const ta_instruction *op)
+bool ta_driver_resume(ta_tinyscript_executor *state)
 {
     ta_frame *driver = ta_frame_top(state);
-    unsigned at = (unsigned)(op - ta_driver_code);
+    uint32_t at = driver->position;
+    driver->position = TA_CONTINUATION_CONTINUE; /* The resume itself is outside the request's catch. */
+    if (at != TA_CONTINUATION_RETURNED && at != TA_CONTINUATION_THREW && at != TA_CONTINUATION_CONTINUE)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     /* No step holds a pointer into the heap yet, and a result is on the value stack: a step that
      * builds a large result collects as a guest loop's intrinsics do. A throw may be only in the
      * executor's thrown value, which is no root, so it does not. */
-    if (__builtin_expect(at != TA_DRIVER_THREW && state->hot.managed.capacity - state->hot.managed.used < state->session.collect_below, 0))
+    if (__builtin_expect(at != TA_CONTINUATION_THREW && state->hot.managed.capacity - state->hot.managed.used < state->session.collect_below, 0))
         ta_collect_under_pressure(state);
-    ta_driver_input input = {.how = at == TA_DRIVER_RETURNED ? TA_DRIVER_INPUT_RETURNED : at == TA_DRIVER_THREW ?
+    ta_driver_input input = {.how = at == TA_CONTINUATION_RETURNED ? TA_DRIVER_INPUT_RETURNED : at == TA_CONTINUATION_THREW ?
         TA_DRIVER_INPUT_THREW : TA_DRIVER_INPUT_STARTED, .value = ta_pack_value(TA_VOID, 0)};
-    if (at != TA_DRIVER_CONTINUE && state->hot.value_count > driver->value_base)
+    if (at != TA_CONTINUATION_CONTINUE && state->hot.value_count > driver->value_base)
         input.value = state->hot.values[state->hot.value_count - 1];
-    else if (at == TA_DRIVER_THREW) input.value = (ta_binary64){.bits = state->thrown.bits};
-    else if (at != TA_DRIVER_CONTINUE && at != TA_DRIVER_RETURNED) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    else if (at == TA_CONTINUATION_THREW) input.value = (ta_binary64){.bits = state->thrown.bits};
     state->hot.value_count = driver->value_base;
-    driver->position = TA_DRIVER_CONTINUE;
     double word = driver->locals[0].number;
     unsigned kind = (unsigned)word % TA_DRIVER_STEP;
     input.step = (uint32_t)(word / (double)TA_DRIVER_STEP);

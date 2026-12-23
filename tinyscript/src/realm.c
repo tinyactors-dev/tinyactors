@@ -533,10 +533,10 @@ bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char
     const ta_frame *below = NULL;
     for (uint32_t depth = state->session.frame_count; depth >= 2 && below == NULL; --depth) {
         const ta_frame *candidate = ta_frame_at(state, depth - 2);
-        if (candidate->function != &ta_driver_function) below = candidate;
+        if (candidate->function->continuation != TA_CONTINUATION_DRIVER) below = candidate;
     }
     uint32_t running = state->session.guest_realm;
-    if (!below || below->function != &ta_bridge_function || below->guest_realm == running)
+    if (!below || below->function->continuation != TA_CONTINUATION_BRIDGE || below->guest_realm == running)
         return ta_language_error(state, kind, message);
     ta_binary64 value;
     if (!ta_guest_realm_switch(state, below->guest_realm)) return false;

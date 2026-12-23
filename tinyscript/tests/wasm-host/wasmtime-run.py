@@ -10,6 +10,7 @@ import os
 import random
 import struct
 import sys
+import threading
 import time
 
 import wasmtime
@@ -89,7 +90,9 @@ def encode_cbor(value):
                     return
 
     def item(v):
-        if v is None:
+        if v is Undefined:
+            out.append(0xf7)
+        elif v is None:
             out.append(0xf6)
         elif v is True or v is False:
             out.append(0xf5 if v else 0xf4)
@@ -205,6 +208,8 @@ def host_reply(directory, method, name):
 class Host:
     def __init__(self, runtime_path, replies=None):
         self.replies = replies
+        self.timers = {}
+        self.atomic_waiters = []
         config = wasmtime.Config()
         config.wasm_exceptions = True
         config.wasm_bulk_memory = True
@@ -307,11 +312,101 @@ class Host:
             return entry(self.store, window)
         return instance.exports(self.store)['tinyscript.call'](self.store, slot, window)
 
+    def shared_block(self, shared):
+        # Resolve each request afresh; waiters retain identities, never memory views.
+        identity = int(shared[0])
+        address = identity & 0xffffffff
+        memory_length = self.memory.data_len(self.store)
+        if not address or address % 8 or address + 28 > memory_length:
+            raise RuntimeError('invalid shared descriptor')
+        data, maximum, length, _, actual_identity, growable = struct.unpack('<4IQI', self.read(address, 28))
+        if actual_identity != identity or not data or data % 8 or length > maximum or \
+                data + maximum > memory_length or growable > 1:
+            raise RuntimeError('invalid shared block')
+        return identity, data, length
+
+    def atomics(self, method, args):
+        identity, data, length = self.shared_block(args[0])
+        index, now = args[1], time.monotonic()
+        if method == 'atomics.notify':
+            woken = 0
+            for waiter in self.atomic_waiters:
+                if woken >= args[2]:
+                    break
+                if waiter['block'] != identity or waiter['index'] != index or \
+                        waiter['woken'] or waiter['deadline'] <= now:
+                    continue
+                waiter['woken'] = True
+                waiter['deadline'] = now
+                woken += 1
+            return woken
+        if method not in ('atomics.wait', 'atomics.waitAsync'):
+            raise RuntimeError(f'unknown method {method}')
+        size, expected, timeout = args[2:5]
+        if size not in (4, 8) or not isinstance(index, int) or index < 0 or index % size or index + size > length:
+            raise RuntimeError('invalid atomic element')
+        value = int.from_bytes(self.read(data + index, size), 'little', signed=True)
+        sign = 1 << (size * 8 - 1)
+        expected = (int(expected) + sign) % (sign * 2) - sign
+        if value != expected:
+            return 'not-equal'
+        if timeout == 0:
+            return 'timed-out'
+        deadline = now + timeout / 1000
+        if method == 'atomics.wait':
+            self.sleep_until(deadline)
+            return 'timed-out'
+        self.atomic_waiters.append({'block': identity, 'index': index, 'id': args[5],
+                                    'deadline': deadline, 'woken': False})
+        return 'async'
+
+    def sleep_until(self, deadline):
+        if math.isinf(deadline):
+            threading.Event().wait()
+        while True:
+            wait = deadline - time.monotonic()
+            if wait <= 0:
+                return
+            time.sleep(wait)
+
+    def next_reply(self):
+        # Deliver one reply, then let the caller drain jobs before selecting another. A timer
+        # can notify an infinite waiter; a lone infinite waiter does not keep the host alive.
+        identifier = min(self.timers, key=self.timers.get) if self.timers else None
+        deadline = self.timers[identifier] if identifier is not None else math.inf
+        selected = None
+        for index, waiter in enumerate(self.atomic_waiters):
+            if math.isfinite(waiter['deadline']) and waiter['deadline'] <= deadline:
+                if selected is not None and waiter['deadline'] == deadline:
+                    continue
+                selected, deadline = index, waiter['deadline']
+        if not math.isfinite(deadline):
+            return None
+        self.sleep_until(deadline)
+        if selected is not None:
+            waiter = self.atomic_waiters.pop(selected)
+            return encode_cbor([2, waiter['id'], 'ok' if waiter['woken'] else 'timed-out'])
+        del self.timers[identifier]
+        return encode_cbor([2, identifier, Undefined])
+
     def service(self, at):
         fields = struct.unpack('<5I', self.read(at, 20))
+        if not fields[1]:
+            reply = self.next_reply()
+            if reply is not None:
+                if len(reply) > fields[3]:
+                    raise RuntimeError('reply too large')
+                self.memory.write(self.store, reply, fields[2])
+                self.memory.write(self.store, struct.pack('<I', len(reply)), at + 16)
+            return
         frame = decode_cbor(self.read(fields[0], fields[1]))
         kind, rest = frame[0], frame[1:]
         identifier, method, args = (0, *rest) if kind == 4 else rest
+        if kind == 1 and method == 'timer.set':
+            self.timers[identifier] = time.monotonic() + args[0] / 1000
+            return
+        if kind == 4 and method == 'timer.cancel':
+            self.timers.pop(args[0], None)
         if method == 'console.write':
             value = args[0]
             if isinstance(value, bytes):
@@ -321,7 +416,9 @@ class Host:
             sys.stdout.write(f'{value}\n')
         if kind == 4:
             return
-        if method == 'clock.now':
+        if method.startswith('atomics.'):
+            reply_value = self.atomics(method, args)
+        elif method == 'clock.now':
             reply_value = time.time_ns() // 1000000
         elif method == 'random.next':
             reply_value = random.random()
@@ -392,6 +489,16 @@ class Host:
             if result is not None and self.types[name].results[0] == wasmtime.ValType.i64():
                 self.call_runtime('ta_wasm_host_keep', result)
             self.call_runtime('ta_wasm_host_drain')
+            while True:
+                reply = self.next_reply()
+                if reply is None:
+                    break
+                at = self.call_runtime('ta_wasm_host_allocate', len(reply))
+                self.memory.write(self.store, reply, at)
+                status = self.call_runtime('ta_wasm_host_reply', at, len(reply))
+                if status:
+                    raise RuntimeError(f'reply: {STATUS[status]}')
+                self.call_runtime('ta_wasm_host_drain')
         except wasmtime.Trap as trap:
             status = self.call_runtime('ta_wasm_host_status')
             length = self.call_runtime('ta_wasm_host_reason_length')
@@ -401,6 +508,17 @@ class Host:
             return Undefined
         bits = result if self.types[name].results[0] == wasmtime.ValType.i64() else \
             self.call_runtime('ta_wasm_host_box', self.export_result(name), float(result))
+        settlement = self.call_runtime('ta_wasm_host_settled', bits)
+        if settlement == 0:
+            raise RuntimeError(f"{name}'s promise is still pending")
+        if settlement in (1, 2):
+            bits = self.call_runtime('ta_wasm_host_settled_value')
+        if settlement == 2:
+            if self.call_runtime('ta_wasm_host_describe', bits) == 0:
+                text = decode_cbor(self.read(self.call_runtime('ta_wasm_host_result_bytes'),
+                                             self.call_runtime('ta_wasm_host_result_length')))
+                raise RuntimeError(f'uncaught exception: {text}')
+            raise RuntimeError(f"{name}'s promise was rejected")
         status = self.call_runtime('ta_wasm_host_result', bits)
         if status:
             raise RuntimeError(f'result: {STATUS[status]}')
@@ -411,6 +529,9 @@ class Host:
 def main():
     arguments = sys.argv[1:]
     replies = None
+    expect_timers = arguments[:1] == ['--expect-timers']
+    if expect_timers:
+        arguments = arguments[1:]
     expect_dynamic = arguments[:1] == ['--expect-dynamic']
     if expect_dynamic:
         arguments = arguments[1:]
@@ -433,6 +554,20 @@ def main():
             text = result_text(host.call('main'))
             if text:
                 print(text)
+        if expect_timers:
+            for name, message in (('rejected', 'uncaught exception: Error: payment declined after its deadline'),
+                                  ('pending', 'promise is still pending')):
+                try:
+                    host.call(name)
+                except RuntimeError as error:
+                    if message not in str(error):
+                        raise
+                else:
+                    raise RuntimeError(f'{name} did not refuse')
+                if host.call('receipt') != 'order settled' or host.timers:
+                    raise RuntimeError('timer settlement left the host unusable')
+            if host.call('quoted') is not None:
+                raise RuntimeError('immediate asynchronous reply did not settle')
         if expect_dynamic and (not host.dynamic_links or not host.dynamic_calls):
             raise RuntimeError('dynamic WASM callbacks were not invoked')
     except (RuntimeError, wasmtime.WasmtimeError) as error:

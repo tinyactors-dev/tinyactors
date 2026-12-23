@@ -1,0 +1,24 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm-mixed">
+  <case id="wasm-cli-mixed-deadlines">
+    <description>Timer and atomic replies share deadline ordering in top-level service polls and between-call drains, including overdue events and cross-cancellation.</description>
+    <command args="run tests/wasm-mixed-deadlines.js">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --no-link -o mixed-full-split.wasm tests/wasm-mixed-deadlines.js"/>
+    <command args="run --target wasm --runtime full mixed-full-split.wasm">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime full -o mixed-full-merged.wasm tests/wasm-mixed-deadlines.js"/>
+    <command args="run --target wasm --runtime full mixed-full-merged.wasm">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --no-link -o mixed-core-split.wasm tests/wasm-mixed-deadlines.js"/>
+    <command args="run --target wasm --runtime core mixed-core-split.wasm">
+      <stdout>0</stdout>
+    </command>
+    <command args="build --target wasm --runtime core -o mixed-core-merged.wasm tests/wasm-mixed-deadlines.js"/>
+    <command args="run --target wasm --runtime core mixed-core-merged.wasm">
+      <stdout>0</stdout>
+    </command>
+  </case>
+</cases>

@@ -1046,9 +1046,9 @@
     <module path="src/image.c" layer="runtime" needs="src/runtime.h src/heap.h src/heap.c src/builtin-function.c src/collection.c src/common.c">The image heap: the intrinsics every realm of a module shares, built once at prepare and compacted into the module's workspace; the dereference of an image handle through the realm's sparse overrides, and the copy a realm makes of an image record or array before it changes one.</module>
     <module path="src/scalar.h" layer="runtime" needs="src/internal.h">IEEE scalar lane operations.</module>
     <module path="src/scalar.c" layer="runtime" needs="src/scalar.h build/instructions.inc">Binary32 lane arithmetic and freestanding floating-point rounding.</module>
-    <module path="src/image-read.c" layer="runtime" needs="src/runtime.h src/common.c src/string.c">Bounded image fields and shared Tinyscript metadata records, independent of either target body decoder. Register bytecode and its positions require a native image; hybrid WebAssembly containers are refused.</module><module path="src/load-bc.c" layer="runtime" needs="src/runtime.h src/image-read.c src/common.c src/prepare.c">Native bytecode declarations, signatures, references and explicit dispatch policy; register operand validation, constant folding and prepared function loading. No WebAssembly decoding.</module><module path="src/wasm.c" layer="runtime" needs="src/runtime.h src/common.c src/prepare.c src/image-read.c">WebAssembly declarations and validation: engine metadata without executable decoding, or decoded instructions for listing-only images. No register bytecode or common program preparation.</module><module path="src/wasm-host.c" layer="runtime" needs="src/runtime.h src/common.c src/wasm.c">The image a runtime prepares for a module compiled for an external WebAssembly host (docs/wasm-host.md): the imported memory, tag and literals made its own, its variable-width import names made plain.</module><module path="src/wasm-merge.c" layer="runtime" needs="src/runtime.h src/common.c src/wasm.c">The merger of a --target wasm-host module and tinyscript-runtime.wasm into one module (docs/wasm-host.md, one module): sections unified, function, type, table, global, tag and element indices moved through every instruction stream, the module's imports resolved to the runtime's exports, and the runtime's functions nothing reaches left out. It reads no tool's output but the two modules.</module><module path="build/wasm-runtime-exports.inc" layer="generated" needs="tools/wasm-runtime/generate.c">tinyscript-runtime.wasm's intrinsic exports, written by tools/wasm-runtime/generate.c (under the build's wasm32/).</module><module path="tools/wasm-runtime/runtime.c" layer="runtime" needs="src/runtime.h src/builtin.h src/interpreter.c src/realm.c src/wasm-host.c build/wasm-runtime-exports.inc tools/wasm-runtime/throw.s src/suspend.h tools/wasm-runtime/memory.h">The compiled guest runtime's glue (docs/wasm-host.md): the realm a --target wasm module runs against, each intrinsic exported under the name the module imports, compiled built-ins, host requests through tinyscript_host.service, and results as CBOR. It exports no suites interpreter entry points.</module><module path="tools/wasm-runtime/memory.h" layer="runtime">Shared freestanding memory copies, fills and allocator support for the compiled guest runtime and the suites interpreter, included once in each runtime.</module><module path="tools/suites/interpreter.c" layer="tool" needs="src/runtime.h tools/wasm-runtime/memory.h">The suites' separate WebAssembly interpreter (tinyscript-interpreter.wasm): ta_wasm_run_* drives register-code programs and bytecode built-ins through the session API and host protocol. It links src/builtins-bc.c, not the compiled built-ins image, and has no compiled guest imports. Each instance belongs to one program run.</module><module path="tools/wasm-runtime/builtins.c" layer="runtime" needs="src/runtime.h build/builtins-wasm.inc">The compiled guest runtime's ahead-of-time built-ins image and preparation metadata. Native libraries and the suites' separate interpreter retain their bytecode image.</module><module path="tools/wasm-runtime/generate.c" layer="tool" needs="src/internal.h build/instructions.inc">Writes wasm-runtime-exports.inc: one export per intrinsic with the WebAssembly type a --target wasm-host module imports it with, and one per width of a frame call or a shape literal.</module><module path="tools/wasm-runtime/throw.s" layer="runtime">tinyscript-runtime.wasm's exception tag, exported as exception, and the function that throws it, which C cannot write.</module><module path="tools/wasm-runtime/typescript-vm.c" layer="runtime" uses="tinyparse">The TypeScript parser's entries in tinyscript-runtime.wasm, on tinyparse's VM: the generated parser does not compile to wasm32 within a build machine's memory, so at its first use the runtime compiles the grammar from the schemes the build embeds (generate-parser --schemes), freezes it, and parses with tinyparse_finish.</module><module path="tools/wasm-runtime/no-compiler.c" layer="runtime" needs="src/internal.h">The compile at run time of tinyscript-runtime-core.wasm and libtinyscript-runtime.a, linked in place of src/compiler.c: refused, so eval, new Function and tinyscript:compiler end with UNSUPPORTED and the compiler and parsers leave the runtime.</module>
+    <module path="src/image-read.c" layer="runtime" needs="src/runtime.h src/common.c src/string.c">Bounded image fields and shared Tinyscript metadata records, independent of either target body decoder. Register bytecode and its positions require a native image; hybrid WebAssembly containers are refused.</module><module path="src/load-bc.c" layer="runtime" needs="src/runtime.h src/image-read.c src/common.c src/prepare.c">Native bytecode declarations, signatures, references and explicit dispatch policy; register operand validation, constant folding and prepared function loading. No WebAssembly decoding.</module><module path="src/wasm.c" layer="runtime" needs="src/runtime.h src/common.c src/prepare.c src/image-read.c">WebAssembly declarations and validation: engine metadata without executable decoding, or decoded instructions for listing-only images. No register bytecode or common program preparation.</module><module path="src/wasm-host.c" layer="runtime" needs="src/runtime.h src/common.c src/wasm.c">The image a runtime prepares for a module compiled for an external WebAssembly host (docs/wasm-host.md): the imported memory, tag and literals made its own, its variable-width import names made plain.</module><module path="src/wasm-merge.c" layer="runtime" needs="src/runtime.h src/common.c src/wasm.c">The merger of a --target wasm-host module and tinyscript-runtime.wasm into one module (docs/wasm-host.md, one module): sections unified, function, type, table, global, tag and element indices moved through every instruction stream, the module's imports resolved to the runtime's exports, and the runtime's functions nothing reaches left out. It reads no tool's output but the two modules.</module><module path="build/wasm-runtime-exports.inc" layer="generated" needs="tools/wasm-runtime/generate.c">tinyscript-runtime.wasm's intrinsic exports, written by tools/wasm-runtime/generate.c (under the build's wasm32/).</module><module path="tools/wasm-runtime/runtime.c" layer="runtime" needs="src/runtime.h src/builtin.h src/interpreter.c src/realm.c src/wasm-host.c build/wasm-runtime-exports.inc tools/wasm-runtime/throw.s src/suspend.h tools/wasm-runtime/memory.h">The compiled guest runtime's glue (docs/wasm-host.md): the realm a --target wasm module runs against, each intrinsic exported under the name the module imports, compiled built-ins, host requests through tinyscript_host.service, and results as CBOR. Explicit host continuations bound nested runs and forward caught exceptions to the external engine. It exports no suites interpreter entry points.</module><module path="tools/wasm-runtime/memory.h" layer="runtime">Shared freestanding memory copies, fills and allocator support for the compiled guest runtime and the suites interpreter, included once in each runtime.</module><module path="tools/suites/interpreter.c" layer="tool" needs="src/runtime.h tools/wasm-runtime/memory.h">The suites' separate WebAssembly interpreter (tinyscript-interpreter.wasm): ta_wasm_run_* drives register-code programs and bytecode built-ins through the session API and host protocol. It links src/builtins-bc.c, not the compiled built-ins image, and has no compiled guest imports. Each instance belongs to one program run.</module><module path="tools/wasm-runtime/builtins.c" layer="runtime" needs="src/runtime.h build/builtins-wasm.inc">The compiled guest runtime's ahead-of-time built-ins image and preparation metadata. Native libraries and the suites' separate interpreter retain their bytecode image.</module><module path="tools/wasm-runtime/generate.c" layer="tool" needs="src/internal.h build/instructions.inc">Writes wasm-runtime-exports.inc: one export per intrinsic with the WebAssembly type a --target wasm-host module imports it with, and one per width of a frame call or a shape literal.</module><module path="tools/wasm-runtime/throw.s" layer="runtime">tinyscript-runtime.wasm's exception tag, exported as exception, and the function that throws it, which C cannot write.</module><module path="tools/wasm-runtime/typescript-vm.c" layer="runtime" uses="tinyparse">The TypeScript parser's entries in tinyscript-runtime.wasm, on tinyparse's VM: the generated parser does not compile to wasm32 within a build machine's memory, so at its first use the runtime compiles the grammar from the schemes the build embeds (generate-parser --schemes), freezes it, and parses with tinyparse_finish.</module><module path="tools/wasm-runtime/no-compiler.c" layer="runtime" needs="src/internal.h">The compile at run time of tinyscript-runtime-core.wasm and libtinyscript-runtime.a, linked in place of src/compiler.c: refused, so eval, new Function and tinyscript:compiler end with UNSUPPORTED and the compiler and parsers leave the runtime.</module>
     <module path="src/runtime.h" layer="runtime" needs="src/builtin.h src/heap.h build/builtins-bc.h src/sha256.h">Private runtime interface: prepared modules, the invocation's layout and frames, and the functions only the run loop and the heap share. Built-ins never include it.</module>
-    <module path="src/interpreter.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-array.c src/builtin-bigint.c src/builtin-collection.c src/builtin-error.c src/builtin-function.c src/builtin-global.c src/builtin-iterator.c src/builtin-json.c src/builtin-number.c src/builtin-object.c src/builtin-regexp.c src/builtin-string.c src/builtin-symbol.c src/collection.c src/common.c src/native.c src/number.c src/object.c src/own-property.c src/math.c src/property.c src/realm.c src/scalar.c src/string.c src/value.c src/wire.c build/bc-handlers.inc">The run loop: frames and the value stack, instructions and register code, calls and returns, exceptions and unwinding, linear memory, integer and floating-point operations, effects and resumption.</module>
+    <module path="src/interpreter.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-array.c src/builtin-bigint.c src/builtin-collection.c src/builtin-error.c src/builtin-function.c src/builtin-global.c src/builtin-iterator.c src/builtin-json.c src/builtin-number.c src/builtin-object.c src/builtin-regexp.c src/builtin-string.c src/builtin-symbol.c src/collection.c src/common.c src/native.c src/number.c src/object.c src/own-property.c src/math.c src/property.c src/realm.c src/scalar.c src/string.c src/value.c src/wire.c build/bc-handlers.inc">The run loop: frames and the value stack, register code and explicit runtime continuations, calls and returns, exceptions and unwinding, linear memory, integer and floating-point operations, effects and resumption. Driver and bridge continuations catch only outstanding requests; an external host continuation preserves the nested run boundary without manufacturing a trap.</module>
     <module path="src/prepare.c" layer="runtime" needs="src/runtime.h src/common.c src/object.c src/wasm.c src/load-bc.c src/image-read.c src/image.c src/regexp.h src/regexp-vm.c src/offload.c src/suspend.h build/bc-names.inc">Shared program preparation and ownership, ABI and callable records, literal layouts, regexp and namespace indexing, and disassembly of either target.</module>
     <module path="src/realm.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-array.c src/builtin-collection.c src/builtin-global.c src/collection.c src/common.c src/heap.c src/interpreter.c src/number.c src/object.c src/own-property.c src/scalar.c src/string.c src/value.c src/wire.c src/builtin-date.c">Realms and the host API: opening realms and invocations, slots and calls, values crossing the host boundary, CBOR exchange, results, host replies and collection.</module>
     <module path="src/object.c" layer="runtime" needs="src/runtime.h src/builtin-function.c src/builtin-iterator.c src/builtin-symbol.c src/collection.c src/common.c src/property.c src/string.c">The heap's object model: object references, records, shapes and layouts, property tables, keys, strings as objects, array storage and object literals.</module>
@@ -1089,7 +1089,7 @@
     <module path="src/wire.h" layer="runtime" needs="src/internal.h src/host-protocol.inc">Internal typed records for the host message codec.</module><module path="src/host-protocol.inc" layer="generated">The host protocol's frame kinds, frame validation rules, built-in methods and status values, written from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run protocol-generate) and checked in; make spec fails when it is stale.</module>
     <module path="src/common.c" layer="runtime" needs="src/internal.h">Supplied memory and byte handling.</module>
     <module path="src/internal.h" layer="runtime" needs="include/tinyscript.h build/bc.inc">Private compiler and runtime declarations.</module>
-    <module path="apps/cli/main.c" layer="host" needs="include/tinyscript.h src/wire.h src/bigint.h src/number.h src/compiler.c src/wasm.c src/common.c src/bigint.c src/number.c src/string.c src/wire.c src/interpreter.c src/realm.c src/json.h src/json.c build/cli.inc apps/cli/agents.h apps/cli/runtimes.h apps/cli/shell.h apps/cli/wasmtime.h">The tool's host shell: the command line (spec/cli.xml's tables), compiling, running a program and answering its host requests, printing results, and the answers to intl.localeData, intl.timeZone and --host-replies from their directories.</module><module path="apps/cli/agents.h" layer="host" needs="include/tinyscript.h src/wire.h">The tool's agents and the memory they share: SharedArrayBuffer's blocks, Atomics' waiter list and test262's $262.agent.</module><module path="apps/cli/agents.c" layer="host" needs="apps/cli/agents.h apps/cli/platform.h">SharedArrayBuffer's blocks for every executor of the process, Atomics' waiter list (wait, waitAsync, notify), and test262's agents, each a Script on a thread of its own: the only code of the project that starts a thread.</module><module path="apps/cli/platform.h" layer="host">What the tool needs of the operating system that differs between them, one file per platform: the clock its waits and timers read, and a condition whose timed waits read it.</module><module path="apps/cli/platform_linux.c" layer="host" needs="apps/cli/platform.h">The platform on Linux: the monotonic clock.</module><module path="apps/cli/platform_macos.c" layer="host" needs="apps/cli/platform.h">The platform on macOS: the realtime clock, the only one a condition's timed waits read there.</module><module path="apps/cli/runtimes.h" layer="host" needs="include/tinyscript.h">The two runtimes build --target wasm-host links with, built into the tool.</module><module path="apps/cli/runtimes-embedded.c" layer="host" needs="apps/cli/runtimes.h">The runtimes embedded when the tool is linked (C23's #embed), for a build that made them.</module><module path="apps/cli/runtimes-none.c" layer="host" needs="apps/cli/runtimes.h">Empty runtimes, for a build that did not make them: build --target wasm-host links only with --runtime PATH.</module><module path="apps/cli/wasmtime.h" layer="host" needs="include/tinyscript.h">The CLI's WebAssembly executor request and host-service callbacks, without exposing Wasmtime types.</module><module path="apps/cli/wasmtime.c" layer="host" needs="apps/cli/wasmtime.h">Executes split and merged WebAssembly modules on embedded Wasmtime, binds compiled continuations and bridges the CLI's host services and CBOR results.</module><module path="apps/cli/shell.h" layer="host" needs="include/tinyscript.h">The host shell the tool's TypeScript layer runs in: one run of cli.ts's main(args), its arguments and what answers its cli.table request.</module><module path="apps/cli/shell.c" layer="host" needs="apps/cli/shell.h build/cli-app.inc">Opens cli.ts's image on an engine and a session of its own, calls main(args) and answers its cli.table request and its stdout.write and stderr.write notifications, through the public API and host protocol version 2 alone.</module><module path="apps/cli/cli.ts" layer="host">The tool's TypeScript layer: its help and a command's, its version, the completion scripts, and the nearest command to a word that names none.</module><module path="build/cli-app.inc" layer="generated" needs="tools/compile-app.c apps/cli/cli.ts">apps/cli/cli.ts's bytecode image as a static const byte array, for apps/cli/shell.c.</module><module path="tools/compile-app.c" layer="tool" needs="include/tinyscript.h">Compiles an application's TypeScript (apps/cli/cli.ts) with the library into a bytecode image and writes it as a static const byte array, at build time.</module>
+    <module path="apps/cli/main.c" layer="host" needs="include/tinyscript.h src/wire.h src/bigint.h src/number.h src/compiler.c src/wasm.c src/common.c src/bigint.c src/number.c src/string.c src/wire.c src/interpreter.c src/realm.c src/json.h src/json.c build/cli.inc apps/cli/agents.h apps/cli/runtimes.h apps/cli/shell.h apps/cli/wasmtime.h">The tool's host shell: the command line (spec/cli.xml's tables), compiling, running a program and answering its host requests, printing results, and the answers to intl.localeData, intl.timeZone and --host-replies from their directories.</module><module path="apps/cli/agents.h" layer="host" needs="include/tinyscript.h src/wire.h">The tool's agents and the memory they share: SharedArrayBuffer's blocks, Atomics' waiter list and test262's $262.agent.</module><module path="apps/cli/agents.c" layer="host" needs="apps/cli/agents.h apps/cli/platform.h">SharedArrayBuffer's blocks for every executor of the process, Atomics' waiter list (wait, waitAsync, notify), and test262's agents, each a Script on a thread of its own: the only code of the project that starts a thread.</module><module path="apps/cli/platform.h" layer="host">What the tool needs of the operating system that differs between them, one file per platform: the clock its waits and timers read, and a condition whose timed waits read it.</module><module path="apps/cli/platform_linux.c" layer="host" needs="apps/cli/platform.h">The platform on Linux: the monotonic clock.</module><module path="apps/cli/platform_macos.c" layer="host" needs="apps/cli/platform.h">The platform on macOS: the realtime clock, the only one a condition's timed waits read there.</module><module path="apps/cli/runtimes.h" layer="host" needs="include/tinyscript.h">The two runtimes build --target wasm-host links with, built into the tool.</module><module path="apps/cli/runtimes-embedded.c" layer="host" needs="apps/cli/runtimes.h">The runtimes embedded when the tool is linked (C23's #embed), for a build that made them.</module><module path="apps/cli/runtimes-none.c" layer="host" needs="apps/cli/runtimes.h">Empty runtimes, for a build that did not make them: build --target wasm-host links only with --runtime PATH.</module><module path="apps/cli/wasmtime.h" layer="host" needs="include/tinyscript.h">The CLI's WebAssembly executor request and host-service callbacks, without exposing Wasmtime types.</module><module path="apps/cli/wasmtime.c" layer="host" needs="apps/cli/wasmtime.h apps/cli/agents.h">Executes split and merged WebAssembly modules on embedded Wasmtime, binds compiled continuations and bridges the CLI's host services and CBOR results.</module><module path="apps/cli/shell.h" layer="host" needs="include/tinyscript.h">The host shell the tool's TypeScript layer runs in: one run of cli.ts's main(args), its arguments and what answers its cli.table request.</module><module path="apps/cli/shell.c" layer="host" needs="apps/cli/shell.h build/cli-app.inc">Opens cli.ts's image on an engine and a session of its own, calls main(args) and answers its cli.table request and its stdout.write and stderr.write notifications, through the public API and host protocol version 2 alone.</module><module path="apps/cli/cli.ts" layer="host">The tool's TypeScript layer: its help and a command's, its version, the completion scripts, and the nearest command to a word that names none.</module><module path="build/cli-app.inc" layer="generated" needs="tools/compile-app.c apps/cli/cli.ts">apps/cli/cli.ts's bytecode image as a static const byte array, for apps/cli/shell.c.</module><module path="tools/compile-app.c" layer="tool" needs="include/tinyscript.h">Compiles an application's TypeScript (apps/cli/cli.ts) with the library into a bytecode image and writes it as a static const byte array, at build time.</module>
     <module path="include/tinyscript.h" layer="public">Standalone C functions and caller-owned buffers.</module>
     <module path="datamodel/datamodel.h" layer="datamodel">The SCXML datamodel's public interface: tinyactors-core's datamodel vtable over Tinyscript realms, made and freed through the allocator its configuration gives.</module>
     <module path="datamodel/dom.ts" layer="datamodel">The guest side of XML content: DOM views of a document's element rows, and their packing into payloads.</module>
@@ -1971,134 +1971,134 @@
     <instruction code="66" name="i64.const" operand="signed64"/>
     <instruction code="67" name="f32.const" operand="single"/>
     <instruction code="68" name="f64.const" operand="double"/>
-    <instruction code="69" name="i32.eqz" operand="none" inline="true"/>
-    <instruction code="70" name="i32.eq" operand="none" inline="true"/>
-    <instruction code="71" name="i32.ne" operand="none" inline="true"/>
-    <instruction code="72" name="i32.lt_s" operand="none"/>
-    <instruction code="73" name="i32.lt_u" operand="none"/>
-    <instruction code="74" name="i32.gt_s" operand="none"/>
-    <instruction code="75" name="i32.gt_u" operand="none"/>
-    <instruction code="76" name="i32.le_s" operand="none"/>
-    <instruction code="77" name="i32.le_u" operand="none"/>
-    <instruction code="78" name="i32.ge_s" operand="none"/>
-    <instruction code="79" name="i32.ge_u" operand="none"/>
-    <instruction code="80" name="i64.eqz" operand="none"/>
-    <instruction code="81" name="i64.eq" operand="none"/>
-    <instruction code="82" name="i64.ne" operand="none"/>
-    <instruction code="83" name="i64.lt_s" operand="none"/>
-    <instruction code="84" name="i64.lt_u" operand="none"/>
-    <instruction code="85" name="i64.gt_s" operand="none"/>
-    <instruction code="86" name="i64.gt_u" operand="none"/>
-    <instruction code="87" name="i64.le_s" operand="none"/>
-    <instruction code="88" name="i64.le_u" operand="none"/>
-    <instruction code="89" name="i64.ge_s" operand="none"/>
-    <instruction code="90" name="i64.ge_u" operand="none"/>
-    <instruction code="91" name="f32.eq" operand="none"/>
-    <instruction code="92" name="f32.ne" operand="none"/>
-    <instruction code="93" name="f32.lt" operand="none"/>
-    <instruction code="94" name="f32.gt" operand="none"/>
-    <instruction code="95" name="f32.le" operand="none"/>
-    <instruction code="96" name="f32.ge" operand="none"/>
-    <instruction code="97" name="f64.eq" operand="none" inline="true"/>
-    <instruction code="98" name="f64.ne" operand="none" inline="true"/>
-    <instruction code="99" name="f64.lt" operand="none" inline="true"/>
-    <instruction code="100" name="f64.gt" operand="none" inline="true"/>
-    <instruction code="101" name="f64.le" operand="none" inline="true"/>
-    <instruction code="102" name="f64.ge" operand="none" inline="true"/>
-    <instruction code="103" name="i32.clz" operand="none"/>
-    <instruction code="104" name="i32.ctz" operand="none"/>
-    <instruction code="105" name="i32.popcnt" operand="none"/>
-    <instruction code="106" name="i32.add" operand="none"/>
-    <instruction code="107" name="i32.sub" operand="none"/>
-    <instruction code="108" name="i32.mul" operand="none"/>
-    <instruction code="109" name="i32.div_s" operand="none"/>
-    <instruction code="110" name="i32.div_u" operand="none"/>
-    <instruction code="111" name="i32.rem_s" operand="none"/>
-    <instruction code="112" name="i32.rem_u" operand="none"/>
-    <instruction code="113" name="i32.and" operand="none"/>
-    <instruction code="114" name="i32.or" operand="none"/>
-    <instruction code="115" name="i32.xor" operand="none"/>
-    <instruction code="116" name="i32.shl" operand="none"/>
-    <instruction code="117" name="i32.shr_s" operand="none"/>
-    <instruction code="118" name="i32.shr_u" operand="none"/>
-    <instruction code="119" name="i32.rotl" operand="none"/>
-    <instruction code="120" name="i32.rotr" operand="none"/>
-    <instruction code="121" name="i64.clz" operand="none"/>
-    <instruction code="122" name="i64.ctz" operand="none"/>
-    <instruction code="123" name="i64.popcnt" operand="none"/>
-    <instruction code="124" name="i64.add" operand="none"/>
-    <instruction code="125" name="i64.sub" operand="none"/>
-    <instruction code="126" name="i64.mul" operand="none"/>
-    <instruction code="127" name="i64.div_s" operand="none"/>
-    <instruction code="128" name="i64.div_u" operand="none"/>
-    <instruction code="129" name="i64.rem_s" operand="none"/>
-    <instruction code="130" name="i64.rem_u" operand="none"/>
-    <instruction code="131" name="i64.and" operand="none"/>
-    <instruction code="132" name="i64.or" operand="none"/>
-    <instruction code="133" name="i64.xor" operand="none"/>
-    <instruction code="134" name="i64.shl" operand="none"/>
-    <instruction code="135" name="i64.shr_s" operand="none"/>
-    <instruction code="136" name="i64.shr_u" operand="none"/>
-    <instruction code="137" name="i64.rotl" operand="none"/>
-    <instruction code="138" name="i64.rotr" operand="none"/>
-    <instruction code="139" name="f32.abs" operand="none"/>
-    <instruction code="140" name="f32.neg" operand="none"/>
-    <instruction code="141" name="f32.ceil" operand="none"/>
-    <instruction code="142" name="f32.floor" operand="none"/>
-    <instruction code="143" name="f32.trunc" operand="none"/>
-    <instruction code="144" name="f32.nearest" operand="none"/>
-    <instruction code="145" name="f32.sqrt" operand="none"/>
-    <instruction code="146" name="f32.add" operand="none"/>
-    <instruction code="147" name="f32.sub" operand="none"/>
-    <instruction code="148" name="f32.mul" operand="none"/>
-    <instruction code="149" name="f32.div" operand="none"/>
-    <instruction code="150" name="f32.min" operand="none"/>
-    <instruction code="151" name="f32.max" operand="none"/>
-    <instruction code="152" name="f32.copysign" operand="none"/>
-    <instruction code="153" name="f64.abs" operand="none"/>
-    <instruction code="154" name="f64.neg" operand="none" inline="true"/>
-    <instruction code="155" name="f64.ceil" operand="none"/>
-    <instruction code="156" name="f64.floor" operand="none"/>
-    <instruction code="157" name="f64.trunc" operand="none"/>
-    <instruction code="158" name="f64.nearest" operand="none"/>
-    <instruction code="159" name="f64.sqrt" operand="none"/>
-    <instruction code="160" name="f64.add" operand="none" inline="true"/>
-    <instruction code="161" name="f64.sub" operand="none" inline="true"/>
-    <instruction code="162" name="f64.mul" operand="none" inline="true"/>
-    <instruction code="163" name="f64.div" operand="none" inline="true"/>
-    <instruction code="164" name="f64.min" operand="none"/>
-    <instruction code="165" name="f64.max" operand="none"/>
-    <instruction code="166" name="f64.copysign" operand="none"/>
-    <instruction code="167" name="i32.wrap_i64" operand="none"/>
-    <instruction code="168" name="i32.trunc_f32_s" operand="none"/>
-    <instruction code="169" name="i32.trunc_f32_u" operand="none"/>
-    <instruction code="170" name="i32.trunc_f64_s" operand="none"/>
-    <instruction code="171" name="i32.trunc_f64_u" operand="none"/>
-    <instruction code="172" name="i64.extend_i32_s" operand="none"/>
-    <instruction code="173" name="i64.extend_i32_u" operand="none"/>
-    <instruction code="174" name="i64.trunc_f32_s" operand="none"/>
-    <instruction code="175" name="i64.trunc_f32_u" operand="none"/>
-    <instruction code="176" name="i64.trunc_f64_s" operand="none"/>
-    <instruction code="177" name="i64.trunc_f64_u" operand="none"/>
-    <instruction code="178" name="f32.convert_i32_s" operand="none"/>
-    <instruction code="179" name="f32.convert_i32_u" operand="none"/>
-    <instruction code="180" name="f32.convert_i64_s" operand="none"/>
-    <instruction code="181" name="f32.convert_i64_u" operand="none"/>
-    <instruction code="182" name="f32.demote_f64" operand="none"/>
-    <instruction code="183" name="f64.convert_i32_s" operand="none"/>
-    <instruction code="184" name="f64.convert_i32_u" operand="none"/>
-    <instruction code="185" name="f64.convert_i64_s" operand="none"/>
-    <instruction code="186" name="f64.convert_i64_u" operand="none"/>
-    <instruction code="187" name="f64.promote_f32" operand="none"/>
-    <instruction code="188" name="i32.reinterpret_f32" operand="none"/>
-    <instruction code="189" name="i64.reinterpret_f64" operand="none"/>
-    <instruction code="190" name="f32.reinterpret_i32" operand="none"/>
-    <instruction code="191" name="f64.reinterpret_i64" operand="none"/>
-    <instruction code="192" name="i32.extend8_s" operand="none"/>
-    <instruction code="193" name="i32.extend16_s" operand="none"/>
-    <instruction code="194" name="i64.extend8_s" operand="none"/>
-    <instruction code="195" name="i64.extend16_s" operand="none"/>
-    <instruction code="196" name="i64.extend32_s" operand="none"/><pseudo-instruction code="246" name="assign_and">The opcode an &amp;&amp;= assignment carries in the lowering; never written into an image.</pseudo-instruction><pseudo-instruction code="247" name="assign_nullish">The opcode a ??= assignment carries in the lowering; never written into an image.</pseudo-instruction><pseudo-instruction code="248" name="assign_or">The opcode a ||= assignment carries in the lowering; never written into an image.</pseudo-instruction><pseudo-instruction code="249" name="instanceof">The instanceof operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="250" name="numeric_power">ECMAScript exponentiation (WebAssembly has no instruction for it). Images pass it to value_arithmetic as an i32 constant, and the runtime reads it there: its code is part of the image format.</pseudo-instruction><pseudo-instruction code="251" name="bitwise_not">ECMAScript's unary complement; the runtime's ta_value_bits takes it for ~ on a BigInt or a dynamic value.</pseudo-instruction><pseudo-instruction code="252" name="abstract_eq">The == operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="253" name="abstract_ne">The != operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="254" name="in_array">The in operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="255" name="numeric_remainder">ECMAScript's % on numbers (WebAssembly has no floating-point remainder instruction). Images pass it to value_arithmetic as an i32 constant, and the runtime reads it there: its code is part of the image format.</pseudo-instruction>
+    <instruction code="69" name="i32.eqz" operand="none" inline="true" arity="1"/>
+    <instruction code="70" name="i32.eq" operand="none" inline="true" arity="2"/>
+    <instruction code="71" name="i32.ne" operand="none" inline="true" arity="2"/>
+    <instruction code="72" name="i32.lt_s" operand="none" arity="2"/>
+    <instruction code="73" name="i32.lt_u" operand="none" arity="2"/>
+    <instruction code="74" name="i32.gt_s" operand="none" arity="2"/>
+    <instruction code="75" name="i32.gt_u" operand="none" arity="2"/>
+    <instruction code="76" name="i32.le_s" operand="none" arity="2"/>
+    <instruction code="77" name="i32.le_u" operand="none" arity="2"/>
+    <instruction code="78" name="i32.ge_s" operand="none" arity="2"/>
+    <instruction code="79" name="i32.ge_u" operand="none" arity="2"/>
+    <instruction code="80" name="i64.eqz" operand="none" arity="1"/>
+    <instruction code="81" name="i64.eq" operand="none" arity="2"/>
+    <instruction code="82" name="i64.ne" operand="none" arity="2"/>
+    <instruction code="83" name="i64.lt_s" operand="none" arity="2"/>
+    <instruction code="84" name="i64.lt_u" operand="none" arity="2"/>
+    <instruction code="85" name="i64.gt_s" operand="none" arity="2"/>
+    <instruction code="86" name="i64.gt_u" operand="none" arity="2"/>
+    <instruction code="87" name="i64.le_s" operand="none" arity="2"/>
+    <instruction code="88" name="i64.le_u" operand="none" arity="2"/>
+    <instruction code="89" name="i64.ge_s" operand="none" arity="2"/>
+    <instruction code="90" name="i64.ge_u" operand="none" arity="2"/>
+    <instruction code="91" name="f32.eq" operand="none" arity="2"/>
+    <instruction code="92" name="f32.ne" operand="none" arity="2"/>
+    <instruction code="93" name="f32.lt" operand="none" arity="2"/>
+    <instruction code="94" name="f32.gt" operand="none" arity="2"/>
+    <instruction code="95" name="f32.le" operand="none" arity="2"/>
+    <instruction code="96" name="f32.ge" operand="none" arity="2"/>
+    <instruction code="97" name="f64.eq" operand="none" inline="true" arity="2"/>
+    <instruction code="98" name="f64.ne" operand="none" inline="true" arity="2"/>
+    <instruction code="99" name="f64.lt" operand="none" inline="true" arity="2"/>
+    <instruction code="100" name="f64.gt" operand="none" inline="true" arity="2"/>
+    <instruction code="101" name="f64.le" operand="none" inline="true" arity="2"/>
+    <instruction code="102" name="f64.ge" operand="none" inline="true" arity="2"/>
+    <instruction code="103" name="i32.clz" operand="none" arity="1"/>
+    <instruction code="104" name="i32.ctz" operand="none" arity="1"/>
+    <instruction code="105" name="i32.popcnt" operand="none" arity="1"/>
+    <instruction code="106" name="i32.add" operand="none" arity="2"/>
+    <instruction code="107" name="i32.sub" operand="none" arity="2"/>
+    <instruction code="108" name="i32.mul" operand="none" arity="2"/>
+    <instruction code="109" name="i32.div_s" operand="none" arity="2"/>
+    <instruction code="110" name="i32.div_u" operand="none" arity="2"/>
+    <instruction code="111" name="i32.rem_s" operand="none" arity="2"/>
+    <instruction code="112" name="i32.rem_u" operand="none" arity="2"/>
+    <instruction code="113" name="i32.and" operand="none" arity="2"/>
+    <instruction code="114" name="i32.or" operand="none" arity="2"/>
+    <instruction code="115" name="i32.xor" operand="none" arity="2"/>
+    <instruction code="116" name="i32.shl" operand="none" arity="2"/>
+    <instruction code="117" name="i32.shr_s" operand="none" arity="2"/>
+    <instruction code="118" name="i32.shr_u" operand="none" arity="2"/>
+    <instruction code="119" name="i32.rotl" operand="none" arity="2"/>
+    <instruction code="120" name="i32.rotr" operand="none" arity="2"/>
+    <instruction code="121" name="i64.clz" operand="none" arity="1"/>
+    <instruction code="122" name="i64.ctz" operand="none" arity="1"/>
+    <instruction code="123" name="i64.popcnt" operand="none" arity="1"/>
+    <instruction code="124" name="i64.add" operand="none" arity="2"/>
+    <instruction code="125" name="i64.sub" operand="none" arity="2"/>
+    <instruction code="126" name="i64.mul" operand="none" arity="2"/>
+    <instruction code="127" name="i64.div_s" operand="none" arity="2"/>
+    <instruction code="128" name="i64.div_u" operand="none" arity="2"/>
+    <instruction code="129" name="i64.rem_s" operand="none" arity="2"/>
+    <instruction code="130" name="i64.rem_u" operand="none" arity="2"/>
+    <instruction code="131" name="i64.and" operand="none" arity="2"/>
+    <instruction code="132" name="i64.or" operand="none" arity="2"/>
+    <instruction code="133" name="i64.xor" operand="none" arity="2"/>
+    <instruction code="134" name="i64.shl" operand="none" arity="2"/>
+    <instruction code="135" name="i64.shr_s" operand="none" arity="2"/>
+    <instruction code="136" name="i64.shr_u" operand="none" arity="2"/>
+    <instruction code="137" name="i64.rotl" operand="none" arity="2"/>
+    <instruction code="138" name="i64.rotr" operand="none" arity="2"/>
+    <instruction code="139" name="f32.abs" operand="none" arity="1"/>
+    <instruction code="140" name="f32.neg" operand="none" arity="1"/>
+    <instruction code="141" name="f32.ceil" operand="none" arity="1"/>
+    <instruction code="142" name="f32.floor" operand="none" arity="1"/>
+    <instruction code="143" name="f32.trunc" operand="none" arity="1"/>
+    <instruction code="144" name="f32.nearest" operand="none" arity="1"/>
+    <instruction code="145" name="f32.sqrt" operand="none" arity="1"/>
+    <instruction code="146" name="f32.add" operand="none" arity="2"/>
+    <instruction code="147" name="f32.sub" operand="none" arity="2"/>
+    <instruction code="148" name="f32.mul" operand="none" arity="2"/>
+    <instruction code="149" name="f32.div" operand="none" arity="2"/>
+    <instruction code="150" name="f32.min" operand="none" arity="2"/>
+    <instruction code="151" name="f32.max" operand="none" arity="2"/>
+    <instruction code="152" name="f32.copysign" operand="none" arity="2"/>
+    <instruction code="153" name="f64.abs" operand="none" arity="1"/>
+    <instruction code="154" name="f64.neg" operand="none" inline="true" arity="1"/>
+    <instruction code="155" name="f64.ceil" operand="none" arity="1"/>
+    <instruction code="156" name="f64.floor" operand="none" arity="1"/>
+    <instruction code="157" name="f64.trunc" operand="none" arity="1"/>
+    <instruction code="158" name="f64.nearest" operand="none" arity="1"/>
+    <instruction code="159" name="f64.sqrt" operand="none" arity="1"/>
+    <instruction code="160" name="f64.add" operand="none" inline="true" arity="2"/>
+    <instruction code="161" name="f64.sub" operand="none" inline="true" arity="2"/>
+    <instruction code="162" name="f64.mul" operand="none" inline="true" arity="2"/>
+    <instruction code="163" name="f64.div" operand="none" inline="true" arity="2"/>
+    <instruction code="164" name="f64.min" operand="none" arity="2"/>
+    <instruction code="165" name="f64.max" operand="none" arity="2"/>
+    <instruction code="166" name="f64.copysign" operand="none" arity="2"/>
+    <instruction code="167" name="i32.wrap_i64" operand="none" arity="1"/>
+    <instruction code="168" name="i32.trunc_f32_s" operand="none" arity="1"/>
+    <instruction code="169" name="i32.trunc_f32_u" operand="none" arity="1"/>
+    <instruction code="170" name="i32.trunc_f64_s" operand="none" arity="1"/>
+    <instruction code="171" name="i32.trunc_f64_u" operand="none" arity="1"/>
+    <instruction code="172" name="i64.extend_i32_s" operand="none" arity="1"/>
+    <instruction code="173" name="i64.extend_i32_u" operand="none" arity="1"/>
+    <instruction code="174" name="i64.trunc_f32_s" operand="none" arity="1"/>
+    <instruction code="175" name="i64.trunc_f32_u" operand="none" arity="1"/>
+    <instruction code="176" name="i64.trunc_f64_s" operand="none" arity="1"/>
+    <instruction code="177" name="i64.trunc_f64_u" operand="none" arity="1"/>
+    <instruction code="178" name="f32.convert_i32_s" operand="none" arity="1"/>
+    <instruction code="179" name="f32.convert_i32_u" operand="none" arity="1"/>
+    <instruction code="180" name="f32.convert_i64_s" operand="none" arity="1"/>
+    <instruction code="181" name="f32.convert_i64_u" operand="none" arity="1"/>
+    <instruction code="182" name="f32.demote_f64" operand="none" arity="1"/>
+    <instruction code="183" name="f64.convert_i32_s" operand="none" arity="1"/>
+    <instruction code="184" name="f64.convert_i32_u" operand="none" arity="1"/>
+    <instruction code="185" name="f64.convert_i64_s" operand="none" arity="1"/>
+    <instruction code="186" name="f64.convert_i64_u" operand="none" arity="1"/>
+    <instruction code="187" name="f64.promote_f32" operand="none" arity="1"/>
+    <instruction code="188" name="i32.reinterpret_f32" operand="none" arity="1"/>
+    <instruction code="189" name="i64.reinterpret_f64" operand="none" arity="1"/>
+    <instruction code="190" name="f32.reinterpret_i32" operand="none" arity="1"/>
+    <instruction code="191" name="f64.reinterpret_i64" operand="none" arity="1"/>
+    <instruction code="192" name="i32.extend8_s" operand="none" arity="1"/>
+    <instruction code="193" name="i32.extend16_s" operand="none" arity="1"/>
+    <instruction code="194" name="i64.extend8_s" operand="none" arity="1"/>
+    <instruction code="195" name="i64.extend16_s" operand="none" arity="1"/>
+    <instruction code="196" name="i64.extend32_s" operand="none" arity="1"/><pseudo-instruction code="246" name="assign_and">The opcode an &amp;&amp;= assignment carries in the lowering; never written into an image.</pseudo-instruction><pseudo-instruction code="247" name="assign_nullish">The opcode a ??= assignment carries in the lowering; never written into an image.</pseudo-instruction><pseudo-instruction code="248" name="assign_or">The opcode a ||= assignment carries in the lowering; never written into an image.</pseudo-instruction><pseudo-instruction code="249" name="instanceof">The instanceof operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="250" name="numeric_power">ECMAScript exponentiation (WebAssembly has no instruction for it). Images pass it to value_arithmetic as an i32 constant, and the runtime reads it there: its code is part of the image format.</pseudo-instruction><pseudo-instruction code="251" name="bitwise_not">ECMAScript's unary complement; the runtime's ta_value_bits takes it for ~ on a BigInt or a dynamic value.</pseudo-instruction><pseudo-instruction code="252" name="abstract_eq">The == operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="253" name="abstract_ne">The != operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="254" name="in_array">The in operator, lowered to an intrinsic call; never written into an image.</pseudo-instruction><pseudo-instruction code="255" name="numeric_remainder">ECMAScript's % on numbers (WebAssembly has no floating-point remainder instruction). Images pass it to value_arithmetic as an i32 constant, and the runtime reads it there: its code is part of the image format.</pseudo-instruction>
   </instructions>
   <bytecode>
     <op code="0" name="nop"/>

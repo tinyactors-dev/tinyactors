@@ -1,4 +1,4 @@
-<group name="runs">
+<group name="runs"><test function="host_continuation_boundary"/><test function="continuation_frames"/>
   <test function="next_driven_generators"/>
   <test function="paused_matches"/>
   <test function="paced_jobs"/>

@@ -1495,7 +1495,7 @@ static bool ta_realm_native_bridge(ta_tinyscript_executor *state, uint32_t below
 {
     if (state->session.frame_count <= below) return false;
     const ta_frame *top = ta_frame_top(state);
-    return top->function == &ta_bridge_function && ta_tag_kind(top->locals[1].bits) == TA_NATIVE;
+    return top->function->continuation == TA_CONTINUATION_BRIDGE && ta_tag_kind(top->locals[1].bits) == TA_NATIVE;
 }
 
 typedef struct { ta_native_invocation call; uint32_t base; bool truth_result; } ta_proxy_proto_call;

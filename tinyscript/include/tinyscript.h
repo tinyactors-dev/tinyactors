@@ -267,9 +267,13 @@ typedef struct {
      * program_close gives back. */
     ta_tinyscript_buffer workspace;
     ta_tinyscript_allocator allocator;
+    /* Zero: engine WebAssembly images open as metadata only. Nonzero: also validate and decode
+     * their original function bodies for disassembly. Native image loading is unchanged. */
+    uint32_t inspection;
 } ta_tinyscript_program_request;
 
-/* Open a compiled image as a program: decoded, validated and its intrinsics built. A program is
+/* Open a compiled image as a program: its metadata validated and its intrinsics built; native
+ * code is always validated and decoded, engine WebAssembly bodies only with inspection. A program is
  * immutable: sessions on any engine, on any thread, may run it at once. diagnostic (optional)
  * says why an image is refused. */
 ta_tinyscript_status ta_tinyscript_program_open(const ta_tinyscript_program_request *request,

@@ -198,26 +198,16 @@ static uint32_t ta_dynamic_native(uint32_t kind)
         kind == TA_LINKED_KIND_ASYNC_GENERATOR ? TA_NATIVE_ASYNC_GENERATOR_FUNCTION : TA_NATIVE_GLOBAL_FUNCTION;
 }
 
-/* The bridge frame's function, the same for every executor (as ta_driver_function): it restores the
- * module in its local 0 on return (instruction 2) or rethrows there (3, its catch-all's target). */
-enum { TA_BRIDGE_RETURNED = 2, TA_BRIDGE_THREW = 3, TA_BRIDGE_CODE = 4, TA_BRIDGE_SLOTS = 2 };
+/* The bridge frame's function, the same for every executor (as ta_driver_function): its
+ * continuation restores the module in local 0 on return or rethrows there after unwinding. */
+enum { TA_BRIDGE_SLOTS = 2 };
 static const ta_type ta_bridge_type = {.count = 0, .result = TA_DYNAMIC};
-static const ta_instruction ta_bridge_code[TA_BRIDGE_CODE] = {
-    {.opcode = TA_OP_TRY_TABLE, .block_end = TA_BRIDGE_THREW},
-    {.opcode = TA_OP_UNREACHABLE}, {.opcode = TA_OP_UNREACHABLE}, {.opcode = TA_OP_UNREACHABLE},
-};
-static const ta_handler ta_bridge_handler = {.opening = 0, .tag = UINT32_MAX, .target = TA_BRIDGE_THREW, .base = 0};
-static const uint8_t ta_bridge_locals[TA_BRIDGE_SLOTS] = {TA_I64, TA_I64};
 const ta_prepared_function ta_bridge_function = {
     .type = &ta_bridge_type,
-    .handlers = (ta_handler *)(uintptr_t)&ta_bridge_handler,
-    .handler_count = 1,
-    .instructions = (ta_instruction *)(uintptr_t)ta_bridge_code,
-    .count = TA_BRIDGE_CODE,
+    .continuation = TA_CONTINUATION_BRIDGE,
     .local_count = TA_BRIDGE_SLOTS,
     .root_count = TA_BRIDGE_SLOTS,
     .frame_width = TA_BRIDGE_SLOTS,
-    .local_types = (uint8_t *)(uintptr_t)ta_bridge_locals,
 };
 
 /* A bridge frame under the frame a call is about to start: it keeps the module to go back to. */
@@ -226,7 +216,7 @@ static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta
     ta_frame *frame = ta_push_frame(state, TA_BRIDGE_SLOTS);
     if (frame == NULL) return NULL;
     frame->function = &ta_bridge_function;
-    frame->position = 2;
+    frame->position = TA_CONTINUATION_RETURNED;
     frame->generator = 0;
     frame->value_base = base;
     frame->truth_result = false;
@@ -456,20 +446,26 @@ bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_r
     return true;
 }
 
-bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
+bool ta_continuation_resume(ta_tinyscript_executor *state)
 {
-    if (ta_driver_code_at(op)) return ta_driver_resume(state, op);
-    if (op != &ta_bridge_code[TA_BRIDGE_RETURNED] && op != &ta_bridge_code[TA_BRIDGE_THREW]) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_frame *frame = ta_frame_top(state);
+    if (frame->function->continuation == TA_CONTINUATION_DRIVER) return ta_driver_resume(state);
+    if (frame->function->continuation != TA_CONTINUATION_BRIDGE ||
+        (frame->position != TA_CONTINUATION_RETURNED && frame->position != TA_CONTINUATION_THREW))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool threw = frame->position == TA_CONTINUATION_THREW;
+    frame->position = TA_CONTINUATION_CONTINUE; /* Restoring the realm is outside the request's catch. */
     state->session.module = (const ta_tinyscript_module *)(uintptr_t)frame->locals[0].bits;
     if (__builtin_expect(frame->guest_realm != state->session.guest_realm, 0) && !ta_guest_realm_switch(state, frame->guest_realm)) return false;
     uint32_t base = frame->value_base;
     bool truth_result = frame->truth_result;
     uint8_t mode = frame->return_mode; /* A listing intrinsic's (TA_RETURN_HANDLE) or an own test's (TA_RETURN_OWNED ...). */
     ta_pop_frame(state);
-    if (op == &ta_bridge_code[TA_BRIDGE_THREW]) {
+    if (threw) {
+        ta_binary64 payload = state->hot.value_count > base ? state->hot.values[state->hot.value_count - 1] :
+            (ta_binary64){.bits = state->thrown.bits};
         state->hot.value_count = base;
-        return ta_throw_value(state, (ta_binary64){.bits = state->thrown.bits});
+        return ta_throw_value(state, payload);
     }
     ta_binary64 value = frame->locals[1].bits == TA_LINKED_BOX_SCRIPT ? ta_pack_value(TA_VOID, 0) :
         state->hot.values[state->hot.value_count - 1];
@@ -1310,7 +1306,7 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->segments = program->segments;
         module->segment_count = program->segment_count;
         module->dispatch = code->dispatch;
-        module->plain_dispatch = code->plain_dispatch;
+        module->dispatch_bypass = code->dispatch_bypass;
         module->definition_driver = code->definition_driver;
         module->own_value_driver = code->own_value_driver;
         module->iterable_driver = code->iterable_driver;
@@ -1801,7 +1797,7 @@ void ta_linked_collected(ta_tinyscript_executor *state)
     }
     ta_linked_mark_module(state->session.module, &unseen);
     for (uint32_t i = 0; unseen && i < state->session.frame_count; ++i)
-        if (ta_frame_at(state, i)->function == &ta_bridge_function)
+        if (ta_frame_at(state, i)->function->continuation == TA_CONTINUATION_BRIDGE)
             ta_linked_mark_module((const ta_tinyscript_module *)(uintptr_t)ta_frame_at(state, i)->locals[0].bits, &unseen);
     for (uint32_t id = 1; unseen && id <= state->hot.object_count; ++id) {
         const ta_object *object = &state->hot.objects[-(ptrdiff_t)id];

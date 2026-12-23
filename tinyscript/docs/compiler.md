@@ -732,8 +732,14 @@ The compiler's job ends with the image. The native target runs in two steps:
    - For a native image, it validates declarations, metadata, dispatch policy
      and every function's register stream (`ta_bc_op`) directly. It neither
      decodes WebAssembly nor recognizes dispatcher instruction sequences.
-   - A WebAssembly listing is validated and decoded for inspection. It is
-     not a second executable representation in a native image.
+   - For WebAssembly, the engine opens the module's declarations and
+     metadata. Set `ta_tinyscript_program_request.inspection` to a nonzero
+     value to also validate and decode the original function bodies for
+     `ta_tinyscript_disassemble`; zero leaves engine images metadata-only.
+     Native image loading is unchanged by this field. The CLI uses this
+     public call and keeps the module's dispatch policy
+     and function indices throughout, including when it extracts the
+     guest program from a merged module.
    - It builds the shared heap of built-in objects.
    - A prepared image can be kept and shared by every session that runs
      the same program.
@@ -741,12 +747,13 @@ The compiler's job ends with the image. The native target runs in two steps:
    in that session's *realm*: its globals and heap.
    - A function with register code runs in the register loop
      (`ta_run_bc`), or as a transactional fast call
-     (`ta_run_fast_function`) when it is small and loop-free. The
-     built-ins in bytecode (`ta_builtins_module`), the scheduler's native
-     drivers and linked bridges run and resume in the same loop.
-   - A function without register code (a native driver's or a linked
-     bridge's frame at its resume) is resumed in the same loop; any other
-     is refused as `TA_TINYSCRIPT_UNSUPPORTED`.
+     (`ta_run_fast_function`) when it is small and loop-free. Scalar
+     operations read their operands from registers and write the result
+     directly to the destination register. Calls use the value stack to
+     pass arguments and results across frames.
+   - A runtime frame names its continuation. The loop resumes a native
+     driver or a linked bridge, or stops at a WebAssembly host boundary.
+     A guest function without register code cannot run on the native VM.
    - It handles frames, exceptions, generators and promises.
    - It counts *fuel*, so that an application can bound how long a call
      may run.

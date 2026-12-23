@@ -112,6 +112,8 @@ the program alone.
 `--core` runs it on the core runtime, split, merged (`--merged`) and on
 Wasmtime (`--wasmtime`). It also runs `tests/wasm-host/dynamic/`,
 programs that compile code their host gives them at run time.
+`tests/wasm-timer-settlement.js` runs the timer and AbortSignal assertions
+after a real top-level timer, and checks host-facing promise settlement.
 `order-pricing.ts` is an order pricing engine built ahead of time. It
 loads each version of a tenant's pricing rules as source text, through
 a `tinyscript:host` request of `rules.load`. It then compiles the
@@ -127,9 +129,10 @@ On the full runtime it prints what `tinyscript run` prints. On the core
 runtime it must end with the refusal above.
 
 `--all` also reports the broader corpus separately from the required
-ladder and dynamic programs. The Node.js test host lacks shared memory
-and some timer and asynchronous services. Engine stack limits also affect
-`call-depth.js`. The core runtime additionally refuses programs that
+ladder and dynamic programs. The Node.js test host supports SharedArrayBuffer
+and Atomics within one runtime instance, including wait, waitAsync and notify;
+it does not implement test262's worker agents or every asynchronous service.
+Engine stack limits also affect `call-depth.js`. The core runtime additionally refuses programs that
 compile at run time. Neither runtime is
 chosen for a program automatically: a computed name can reach `eval`, so
 the program's code cannot prove that it never compiles at run time.
@@ -137,8 +140,59 @@ the program's code cannot prove that it never compiles at run time.
 It imports `tinyscript_host.service`, which answers a host
 request or notification (`console.write`, `clock.now`, `random.next`, a
 `tinyscript:host` request) synchronously with the reply frame.
+Its argument addresses five little-endian `u32` fields: input address and
+byte length, reply address and capacity, and reply byte length (initially
+zero). A notification needs no reply. An asynchronous request can leave
+the reply length zero and deliver its reply later through
+`ta_wasm_host_reply`, followed by `ta_wasm_host_drain`. Hosts queue
+`timer.set` by monotonic deadline and remove cancelled timers on
+`timer.cancel`; each expired timer answers `[2, id, undefined]`. Drain
+promise jobs before taking the next timer, and drain again after each
+reply so a handler can cancel another timer or start one.
+
+When top-level await reaches `WAITING` inside the compiled start call,
+the runtime calls `service` with an empty input (address and length
+zero). The host waits for its next asynchronous reply and writes that
+frame in the same reply area, without re-entering WebAssembly. No next
+event leaves the reply length zero and reports `WAITING` rather than
+spinning or inventing a result. These are transport controls, not new
+host-protocol frames. The Node and Python test hosts preserve synchronous
+`call` methods: they wait for timer replies, drain jobs and unwrap a
+fulfilled returned promise, or report its rejection or unresolved state.
+
 Two further synchronous callbacks, `tinyscript_host.link` and
 `tinyscript_host.execute`, link and enter code compiled at run time.
+
+### Shared memory
+
+Both runtimes lend their executors shared blocks through the existing shared-memory
+provider interface. Blocks live outside the collected session heap, are zero-filled to their
+maximum length, and are released after their last reference. Cloning a
+SharedArrayBuffer opens the same block; growing it keeps its address stable.
+
+The Node.js host and the CLI's embedded Wasmtime host answer the normal
+`atomics.wait`, `atomics.waitAsync` and `atomics.notify` protocol frames through
+`tinyscript_host.service`. No additional WebAssembly import is needed. A block id
+contains a wasm32 descriptor address in its low 32 bits and an allocation
+generation in its high 32 bits. The descriptor is the wasm32 layout of
+`ta_tinyscript_shared_block`: data address at byte 0, maximum length at 4,
+current length at 8, id at 16, and growable at 24. Hosts resolve and validate it
+for each request, never retaining a native pointer or JavaScript view across
+linear-memory growth. Waiter keys include the instance and block id, so reused
+addresses and separate instances cannot wake each other's waiters.
+
+Waits compare before joining the host's FIFO waiter list. The Node.js and CLI
+hosts select the next timer or atomic settlement by its monotonic deadline or
+notify time, including when several events are already overdue. Both an empty-input
+service poll during top-level await and the between-call drain use that same selector.
+Each delivered reply is followed by promise jobs before selecting again, so a
+handler can cancel a timer or notify another waiter. The service callback never
+re-enters the runtime. An unbounded waitAsync alone
+does not keep the host loop alive. The CLI reuses its native agent waiter list,
+lock, clock and condition variable. Shared blocks are local to the runtime's
+linear memory; sharing them between independent stores or worker agents is not
+implemented. The separate Python Wasmtime test adapter does not answer Atomics
+requests.
 
 ### Code compiled at run time
 
@@ -308,11 +362,11 @@ when an export's frame ends; a job's uncaught throw is the call's.
 
 ## How an intrinsic runs
 
-Each exported intrinsic pushes a host frame (a synthetic frame like the
-linked bridge's: a catch-all around an instruction that ends a run), its
-operands, and runs the intrinsic with `ta_step_intrinsic`, as the run
-loop does. Most return at once; the result is popped and returned to the
-engine.
+Each exported intrinsic pushes a host frame, an explicit runtime
+continuation that catches an outstanding request's exception and stops
+a nested run without a trap. It then pushes its operands and runs the
+intrinsic with `ta_step_intrinsic`, as the run loop does. Most return at
+once; the result is popped and returned to the engine.
 
 - **A thrown value** (from the intrinsic, or a pending error it left,
   thrown as the run loop throws one) is caught by the host frame and
@@ -515,9 +569,11 @@ to `ta_wasm_host_keep`, whose slot roots one value until the next.
 
 ## What does not run yet
 
-`mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-325 of the 329 that `tinyscript run` runs give the same output on
-Node.js, and the same with `--stress 50`. The rest:
+`mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`.
+The targeted SharedArrayBuffer and Atomics programs run on Node.js, split
+and merged, and on the CLI's embedded Wasmtime host. A complete corpus
+count has not been remeasured since adding shared memory. Known remaining
+limitations include:
 
 - regular expressions matched by a load table are refused at compile
   time;
@@ -582,11 +638,10 @@ divergences is empty. Three tests pass only on the engine:
 `Instant.prototype.since` and `Instant.prototype.until`, which also fail
 under `mise run t262`.
 
-The list has two categories. The tests of SharedArrayBuffer, Atomics and
-`$262.agent` are `shared-memory`: `tinyscript-runtime.wasm` lends its executors
-no shared memory, so `new SharedArrayBuffer` is UNSUPPORTED on the
-engine, and `tests/wasm-host/host.mjs` answers no `atomics.*` or
-`agent.*` request. The `tco` tests are `tail-calls`: `tinyscript run`'s
+The list has two categories. Its `shared-memory` entries cover SharedArrayBuffer,
+Atomics and `$262.agent`. Those recorded entries have not been remeasured since
+shared blocks and single-instance Atomics became available; worker-agent requests
+remain unsupported. The `tco` tests are `tail-calls`: `tinyscript run`'s
 register bytecode gives a tail call's frame the caller's place, while a
 wasm-host module calls with `call`, not `return_call`, so a recursion
 100,000 calls deep overflows the engine's stack.

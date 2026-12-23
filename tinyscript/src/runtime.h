@@ -10,7 +10,6 @@
 #include "sha256.h"
 
 enum {
-    TA_CONTROL_DEPTH = 256,
     /* Guest frames: the first ones inline in the executor; deeper ones in chunks from its allocator,
      * up to its frame limit (a guest call takes two frames: its generic entry's and its body's). */
     TA_FRAME_INLINE = 128,
@@ -54,16 +53,15 @@ typedef struct {
 
 /* Register bytecode opcodes and ta_bc_op live in internal.h (shared with Backend A in emit-bc.c). */
 
-/* A prepared instruction's opcode no image has: a call of the plain dispatch (ta_plain_dispatch),
- * set once at preparation, so a guest callee's frame starts without the dispatch's and no other
- * call tests for it. It is disassembled as the call it was. */
-enum { TA_OP_DISPATCH_CALL = 199 };
-
 /* Protected ranges and branch destinations are resolved at image preparation. */
 typedef struct { uint32_t opening, tag, target, base; } ta_handler;
 /* A register-code function's catch: a throw of tag at a register PC in [start, end) goes on at target
  * with its payload in register destination. Innermost first. */
 typedef struct { uint32_t start, end, target; uint8_t destination, tag; } ta_bc_handler;
+/* Runtime frames have no guest instructions. Their resume states retain the values used by
+ * session offloads, but are interpreted only by the continuation, never as instruction offsets. */
+typedef enum { TA_CONTINUATION_NONE, TA_CONTINUATION_DRIVER, TA_CONTINUATION_BRIDGE, TA_CONTINUATION_HOST } ta_continuation_kind;
+enum { TA_CONTINUATION_RETURNED = 2, TA_CONTINUATION_THREW = 3, TA_CONTINUATION_CONTINUE = 4 };
 typedef struct {
     const ta_type *type;
     const ta_handler *handlers;
@@ -77,6 +75,7 @@ typedef struct {
      * names arguments, has a rest parameter or is an implicit derived constructor). A spread call
      * wider than the frame drops the rest (d-wide-spread). */
     uint8_t argument_reach;
+    uint8_t continuation; /* ta_continuation_kind; zero for every image function. */
     /* The adapter's arguments start coercion_depth values below the top: bit 0 of coercion_mask that
      * value, bit 1 the next. */
     uint8_t coercion_depth, coercion_mask;
@@ -102,7 +101,7 @@ typedef struct {
     /* Its register code runs as a transactional fast call (ta_run_fast_function): loop-free, few
      * registers, at most cell writes (ta_bc_fast_shape). */
     bool fast_entry;
-    bool dispatch_match; /* Signature matches module->plain_dispatch's expected call_indirect type. */
+    bool dispatch_match; /* Signature matches the generic dispatch type (module->types[0]). */
     /* A generic entry's frame is its receiver, its parameter lanes, the callee, new.target and the
      * argument count. Its register code keeps only the lanes it reads: the last dropped_lanes of its
      * type's are not in its frame, which has the callee right after the lanes it keeps (emit-bc.c).
@@ -214,12 +213,11 @@ struct ta_tinyscript_program {
     bool families_known; /* It had a tinyscript.intrinsics section. */
     const ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
-    /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
-     * dispatch then starts a guest callee's frame itself, without the dispatch's. */
-    const ta_instruction *plain_dispatch;
-    ta_instruction dispatch_policy; /* Native image's validated indirect-call descriptor. */
+    /* Validated image metadata permits starting a guest callee's frame through table 0 without
+     * the dispatch's frame. Its signature is types[0]. */
+    bool dispatch_bypass;
     bool native_image;
-    bool engine_image; /* External WebAssembly: declarations and metadata only; no interpreter body. */
+    bool engine_image; /* External WebAssembly: metadata-only unless explicitly opened for inspection. */
     uint32_t dispatch_hook_natives[4];
     uint8_t dispatch_hook_count;
     bool plain_native_dispatch;
@@ -295,10 +293,6 @@ static inline ta_bytes *ta_preparing_bodies(ta_tinyscript_module *module) { retu
 static inline ta_bytes *ta_preparing_source_text(ta_tinyscript_module *module)
 {
     return (ta_bytes *)(uintptr_t)module->source_text;
-}
-static inline ta_instruction *ta_preparing_instructions(ta_prepared_function *function)
-{
-    return (ta_instruction *)(uintptr_t)function->instructions;
 }
 
 /* Code compiled at run time (linked.c, d-linked-images). An entry is one compiled source, prepared
@@ -879,8 +873,14 @@ bool ta_custom_section(ta_input *section, ta_tinyscript_module *module);
 bool ta_decode_native(ta_input *input, ta_tinyscript_module *module, ta_arena *arena);
 ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, uint32_t dispatch_arity);
 
-/* wasm.c: WebAssembly metadata, or decoded bodies for a listing-only image. */
-bool ta_decode_wasm(ta_input *input, ta_tinyscript_module *module, ta_arena *arena);
+/* wasm.c: WebAssembly metadata, with original bodies decoded only for inspection. */
+typedef struct {
+    ta_input *input;
+    ta_tinyscript_module *module;
+    ta_arena *arena;
+    bool inspection;
+} ta_wasm_decode;
+bool ta_decode_wasm(const ta_wasm_decode *call);
 
 /* prepare.c: a linked prepare builds no image heap, and reports the workspace it used. */
 typedef struct {
@@ -888,6 +888,8 @@ typedef struct {
     ta_tinyscript_prepare_result *result;
     bool linked;
     bool builtins; /* The built-ins' image (tools/compile-builtins.c): it may import privileged intrinsics. */
+    bool inspection; /* Decode engine bodies before publishing the immutable program. */
+    bool owned_workspace; /* Failed preparation releases this workspace; diagnostics must be static. */
     size_t used;
 } ta_prepare_call;
 ta_tinyscript_status ta_prepare_module(ta_prepare_call *call);
@@ -954,8 +956,6 @@ bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on
  * the stack: compile_source's; it compiles now, whatever the run's fuel. */
 bool ta_linked_resume(ta_tinyscript_executor *state);
-/* An unreachable instruction: the bridge's markers, else a trap. */
-bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op);
 /* Where a function of code compiled at run time threw (ta_tinyscript_read_exception): position's
  * instruction is set; false when no live entry holds the function or its image has no position. */
 bool ta_linked_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position);
@@ -1186,10 +1186,10 @@ typedef struct { uint8_t kind; const ta_binary64 *operands; uint32_t count; bool
 typedef struct { ta_binary64 callee, receiver; const ta_binary64 *arguments; uint32_t count, step; } ta_driver_call_spec;
 /* Pushes a driver's frame; the run loop's next step starts it. */
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec);
-/* Whether op is one of the driver function's instructions (ta_unreachable resumes it there). */
-bool ta_driver_code_at(const ta_instruction *op);
-/* Resumes the top driver at op, its resume instruction. */
-bool ta_driver_resume(ta_tinyscript_executor *state, const ta_instruction *op);
+/* Resumes a driver or bridge; its caller charges one step, as for a guest instruction. */
+bool ta_continuation_resume(ta_tinyscript_executor *state);
+/* Resumes the top driver at its explicit continuation state. */
+bool ta_driver_resume(ta_tinyscript_executor *state);
 /* A step's end: a request outstanding, whose outcome step takes. ta_driver_await marks it for a
  * request the kind starts itself (a frame, or a pending error the run loop answers on the stack). */
 void ta_driver_await(ta_frame *driver, uint32_t step);

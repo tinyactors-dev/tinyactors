@@ -38,11 +38,12 @@ typedef struct agent_block {
     uint32_t references;
 } agent_block;
 
-/* A waiter: its thread (owner), the async request a waitAsync answers (async), and when it times
- * out. notify sets woken and leaves it listed, for its own thread to take it off. */
+/* A waiter: its thread (owner), the async request a waitAsync answers (async), and its deadline.
+ * notify sets woken and replaces the deadline with the wake time, leaving removal to its owner. */
 typedef struct waiter {
     struct waiter *next;
     const void *owner;
+    const void *scope;
     uint64_t block, index, async;
     double deadline;
     int woken;
@@ -88,6 +89,7 @@ static pthread_once_t world_once = PTHREAD_ONCE_INIT;
 static _Thread_local char self;
 static _Thread_local agent *current;
 static _Thread_local struct { int pending; uint64_t id; } receiving;
+static _Thread_local const agents_wasm_request *wasm_request;
 
 static void world_start(void)
 {
@@ -207,8 +209,13 @@ static void reply_start(reply_frame *frame, uint64_t kind, uint64_t id)
 
 static int reply_send(ta_tinyscript_session *invocation, reply_frame *frame)
 {
-    return !frame->writer.failed &&
-        ta_tinyscript_reply(invocation, (ta_bytes){frame->output.data, frame->output.length}) == TA_TINYSCRIPT_OK;
+    if (frame->writer.failed) return 0;
+    if (invocation)
+        return ta_tinyscript_reply(invocation, (ta_bytes){frame->output.data, frame->output.length}) == TA_TINYSCRIPT_OK;
+    if (!wasm_request || frame->output.length > wasm_request->reply->capacity) return 0;
+    memcpy(wasm_request->reply->data, frame->output.data, frame->output.length);
+    wasm_request->reply->length = frame->output.length;
+    return 1;
 }
 
 /* [2, id, value]; undefined for a NULL value. */
@@ -315,9 +322,12 @@ static int atomics_notify(ta_tinyscript_session *invocation, uint64_t id, const 
     if (read->count != 2 || read->values[1].kind != TA_WIRE_NUMBER) return 0;
     double wake = read->values[1].number, woken = 0;
     world_lock();
+    double now = agents_now();
     for (waiter *each = world.waiters; each && woken < wake; each = each->next) {
-        if (each->woken || each->block != read->block || (double)each->index != read->values[0].number) continue;
+        if (each->scope != (wasm_request ? wasm_request->scope : NULL) || each->woken ||
+            each->deadline <= now || each->block != read->block || (double)each->index != read->values[0].number) continue;
         each->woken = 1;
+        each->deadline = now;
         ++woken;
     }
     pthread_cond_broadcast(&world.changed);
@@ -327,13 +337,15 @@ static int atomics_notify(ta_tinyscript_session *invocation, uint64_t id, const 
 
 /* The element at the waiter's index equals the value it expects: a sequentially consistent load of
  * 4 or 8 bytes, under the lock. */
-static int element_equals(const agent_block *block, const atomics_arguments *read)
+static int element_equals(const ta_tinyscript_shared_block *block, const atomics_arguments *read)
 {
     double at = read->values[0].number, size = read->values[1].number;
     uint64_t expected, seen;
     if (!wire_bits(&read->values[2], &expected) || (size != 4 && size != 8) || !(at >= 0) ||
-        at + size > (double)block->block.max_length) return -1;
-    const void *element = block->block.data + (size_t)at;
+        at + size > (double)atomic_load_explicit((const _Atomic size_t *)&block->length, memory_order_seq_cst) ||
+        at != (double)(uint64_t)at || (uint64_t)at % (uint64_t)size != 0 ||
+        !block->data) return -1;
+    const void *element = block->data + (size_t)at;
     seen = size == 8 ? atomic_load_explicit((const _Atomic uint64_t *)element, memory_order_seq_cst) :
         atomic_load_explicit((const _Atomic uint32_t *)element, memory_order_seq_cst);
     if (size == 4) expected &= UINT32_MAX;
@@ -349,10 +361,12 @@ static int atomics_wait(ta_tinyscript_session *invocation, const ta_wire_frame *
     if (read->count != (queued ? 5u : 4u) || read->values[3].kind != TA_WIRE_NUMBER) return 0;
     if (!queued && world.cannot_block && !current) return reply_cannot_suspend(invocation, frame->id);
     double timeout = read->values[3].number, deadline = timeout < INFINITY ? agents_now() + timeout : INFINITY;
-    waiter parked = {.owner = &self, .block = read->block, .index = (uint64_t)read->values[0].number, .deadline = deadline};
+    waiter parked = {.owner = &self, .scope = wasm_request ? wasm_request->scope : NULL,
+        .block = read->block, .index = (uint64_t)read->values[0].number, .deadline = deadline};
     world_lock();
     agent_block *block = block_named(read->block);
-    int equal = block ? element_equals(block, read) : -1;
+    const ta_tinyscript_shared_block *shared = wasm_request ? wasm_request->block : block ? &block->block : NULL;
+    int equal = shared && shared->id == read->block ? element_equals(shared, read) : -1;
     if (equal <= 0) {
         world_unlock();
         return equal < 0 ? 0 : reply_text(invocation, frame->id, "not-equal");
@@ -544,7 +558,7 @@ typedef struct {
     int timed, pending;
 } due_answer;
 
-static int answer_due(due_answer *due)
+static int answer_due(due_answer *due, double deadline)
 {
     double now = agents_now();
     due->next = INFINITY;
@@ -556,15 +570,18 @@ static int answer_due(due_answer *due)
         return 1;
     }
     for (waiter *each = world.waiters; each; each = each->next) {
-        if (each->owner != &self) continue;
-        if (each->woken || each->deadline <= now) {
-            waiter_remove(each);
+        if (each->owner != &self || each->scope != (wasm_request ? wasm_request->scope : NULL)) continue;
+        if (each->deadline <= now && each->deadline <= deadline &&
+            (!due->answer || each->deadline < due->answer->deadline)) {
             due->answer = each;
-            due->timed = !each->woken;
-            return 1;
         }
         due->pending = 1;
         if (each->deadline < due->next) due->next = each->deadline;
+    }
+    if (due->answer) {
+        waiter_remove(due->answer);
+        due->timed = !due->answer->woken;
+        return 1;
     }
     return 0;
 }
@@ -574,8 +591,9 @@ int agents_next(ta_tinyscript_session *invocation, double deadline)
     due_answer due = {0};
     world_lock();
     for (;;) {
-        if (answer_due(&due)) break;
-        if (!due.pending || agents_now() >= deadline) {
+        if (answer_due(&due, deadline)) break;
+        /* An unbounded waitAsync alone does not keep a WASM instance's host loop alive. */
+        if (!due.pending || agents_now() >= deadline || (wasm_request && due.next == INFINITY && deadline == INFINITY)) {
             world_unlock();
             return 0;
         }
@@ -590,4 +608,39 @@ int agents_next(ta_tinyscript_session *invocation, double deadline)
     int timed = due.timed;
     free(due.answer);
     return reply_text(invocation, id, timed ? "timed-out" : "ok") ? 1 : -1;
+}
+
+int agents_wasm_frame(const agents_wasm_request *request)
+{
+    if (!request || !request->scope || !request->reply || !request->frame || wasm_request ||
+        !(ta_equal(request->frame->method, ta_text("atomics.wait")) ||
+          ta_equal(request->frame->method, ta_text("atomics.waitAsync")) ||
+          ta_equal(request->frame->method, ta_text("atomics.notify")))) return 0;
+    wasm_request = request;
+    int good = agents_frame(NULL, request->frame);
+    wasm_request = NULL;
+    return good;
+}
+
+int agents_wasm_next(const void *scope, double deadline, ta_tinyscript_buffer *reply)
+{
+    if (!scope || !reply || wasm_request) return -1;
+    agents_wasm_request request = {.scope = scope, .reply = reply};
+    wasm_request = &request;
+    int next = agents_next(NULL, deadline);
+    wasm_request = NULL;
+    return next;
+}
+
+void agents_wasm_close(const void *scope)
+{
+    world_lock();
+    waiter **at = &world.waiters;
+    while (*at) {
+        waiter *each = *at;
+        if (each->scope != scope) { at = &each->next; continue; }
+        *at = each->next;
+        free(each);
+    }
+    world_unlock();
 }

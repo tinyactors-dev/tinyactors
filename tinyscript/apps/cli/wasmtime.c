@@ -1,7 +1,9 @@
 #include "wasmtime.h"
+#include "agents.h"
 
 #include <wasmtime.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,6 +115,29 @@ static void ta_cli_wasm_write_word(uint8_t *bytes, uint32_t value)
     for (uint32_t index = 0; index < 4; ++index) bytes[index] = (uint8_t)(value >> (index * 8));
 }
 
+/* Resolve the wasm32 shared descriptor named by the protocol's shared value. Only offsets and
+ * ids survive this callback: memory.grow can move the native view before the next service. */
+static int ta_cli_wasm_atomics(ta_cli_wasmtime *host, const ta_wire_frame *frame, ta_tinyscript_buffer *reply)
+{
+    ta_bytes arguments = frame->arguments;
+    uint64_t count, tag, items, id;
+    if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count) || count < 3 ||
+        !ta_cbor_read_head(&arguments, TA_CBOR_TAG, &tag) || tag != TA_CBOR_TAG_SHARED ||
+        !ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &items) || items != 1 ||
+        !ta_cbor_read_head(&arguments, TA_CBOR_UNSIGNED, &id)) return 0;
+    uint32_t descriptor = (uint32_t)id;
+    if (!descriptor || descriptor % 8) return 0;
+    const uint8_t *bytes = ta_cli_wasm_memory(host, (ta_cli_wasm_range){descriptor, 28});
+    if (!bytes) return 0;
+    uint64_t named = (uint64_t)ta_cli_wasm_read_word(bytes + 16) | (uint64_t)ta_cli_wasm_read_word(bytes + 20) << 32;
+    uint32_t data = ta_cli_wasm_read_word(bytes), maximum = ta_cli_wasm_read_word(bytes + 4);
+    uint32_t length = ta_cli_wasm_read_word(bytes + 8), growable = ta_cli_wasm_read_word(bytes + 24);
+    if (named != id || !data || data % 8 || length > maximum || growable > 1) return 0;
+    ta_tinyscript_shared_block block = {ta_cli_wasm_memory(host, (ta_cli_wasm_range){data, maximum}),
+        maximum, length, id, growable};
+    return block.data && agents_wasm_frame(&(agents_wasm_request){host, &block, frame, reply});
+}
+
 /* Wasmtime fixes this callback's signature. It never enters WASM; the runtime owns the reply area. */
 static wasm_trap_t *ta_cli_wasm_service(void *environment, wasmtime_caller_t *caller,
     const wasmtime_val_t *arguments, size_t count, wasmtime_val_t *results, size_t result_count)
@@ -139,8 +164,15 @@ static wasm_trap_t *ta_cli_wasm_service(void *environment, wasmtime_caller_t *ca
     uint8_t *frame = ta_cli_wasm_memory(host, (ta_cli_wasm_range){input, length});
     uint8_t *reply = ta_cli_wasm_memory(host, (ta_cli_wasm_range){output, capacity});
     ta_tinyscript_buffer buffer = {reply, capacity, 0};
-    if (!frame || !reply || !host->request->service(host->request->context,
-            (ta_tinyscript_bytes){frame, length}, &buffer) || buffer.length > capacity) {
+    ta_wire_frame parsed;
+    int atomics = length && frame && ta_wire_read_frame((ta_bytes){frame, length}, &parsed) &&
+        parsed.method.length > 8 && ta_equal((ta_bytes){parsed.method.data, 8}, ta_text("atomics."));
+    /* A top-level await keeps its engine call live. An empty input asks for one asynchronous
+     * reply using the same non-reentrant next callback as the between-export drain. */
+    int answered = length ? (frame && reply ? (atomics ? ta_cli_wasm_atomics(host, &parsed, &buffer) :
+        host->request->service(host->request->context, (ta_tinyscript_bytes){frame, length}, &buffer)) : 0) :
+        (reply && host->request->next ? host->request->next(host->request->context, host, &buffer) : 0);
+    if (!reply || answered < 0 || (length && !answered) || buffer.length > capacity) {
         ta_cli_wasm_fail(host, "host service failed or reply exceeded its capacity");
         return wasmtime_trap_new(host->failure, strlen(host->failure));
     }
@@ -667,12 +699,11 @@ static int ta_cli_wasm_result_bytes(ta_cli_wasmtime *host, ta_tinyscript_bytes *
 static int ta_cli_wasm_drain(ta_cli_wasmtime *host)
 {
     if (!ta_cli_wasm_call(host, &(ta_cli_wasm_call_request){.name = "ta_wasm_host_drain"})) return 0;
-    if (!host->request->next) return 1;
-    /* Timer replies are scalar protocol frames, at most one uint64 id and undefined. */
+    /* Scalar replies: an id and undefined (timer), or "ok"/"timed-out" (waitAsync). */
     uint8_t storage[32];
     for (;;) {
         ta_tinyscript_buffer reply = {storage, sizeof storage, 0};
-        int next = host->request->next(host->request->context, &reply);
+        int next = host->request->next ? host->request->next(host->request->context, host, &reply) : 0;
         if (!next) return 1;
         if (next < 0 || reply.length > reply.capacity) return ta_cli_wasm_fail(host, "asynchronous host reply failed");
         uint32_t offset;
@@ -863,6 +894,7 @@ int ta_cli_wasmtime_run(const ta_cli_wasmtime_request *request)
             ta_cli_wasm_status(&host, &(ta_cli_wasm_call_request){.name = "ta_wasm_host_bind_global"});
     if (good) good = ta_cli_wasm_run_export(&host, "main", 1);
     if (!good && !host.reported) ta_cli_wasm_report(&host);
+    agents_wasm_close(&host);
     if (host.error) wasmtime_error_delete(host.error);
     if (host.trap) wasm_trap_delete(host.trap);
     if (host.program_module) wasmtime_module_delete(host.program_module);

@@ -1,0 +1,69 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm-timers">
+  <case id="wasm-cli-timer-settlement">
+    <description>Timers and AbortSignal assertions run unchanged after top-level await, with split and merged full and core runtimes.</description>
+    <command args="build --target wasm --no-link -o timer-full-split.wasm tests/wasm-timer-settlement.js"/>
+    <command args="run --target wasm --runtime full timer-full-split.wasm">
+      <stdout>{"timers":0,"abort":0}</stdout>
+    </command>
+    <command args="build --target wasm --runtime full -o timer-full-merged.wasm tests/wasm-timer-settlement.js"/>
+    <command args="run --target wasm --runtime full timer-full-merged.wasm">
+      <stdout>{"timers":0,"abort":0}</stdout>
+    </command>
+    <command args="build --target wasm --no-link -o timer-core-split.wasm tests/wasm-timer-settlement.js"/>
+    <command args="run --target wasm --runtime core timer-core-split.wasm">
+      <stdout>{"timers":0,"abort":0}</stdout>
+    </command>
+    <command args="build --target wasm --runtime core -o timer-core-merged.wasm tests/wasm-timer-settlement.js"/>
+    <command args="run --target wasm --runtime core timer-core-merged.wasm">
+      <stdout>{"timers":0,"abort":0}</stdout>
+    </command>
+  </case>
+  <case id="wasm-cli-catalog-timer">
+    <description>The original catalog finishes its real 250 ms top-level wait before the imported price can be read; elapsed time is checked semantically.</description>
+    <file name="catalog-main.ts">import { price } from './tests/order-catalog.ts'; export function main() { return price(); }</file>
+    <command args="build --target wasm --no-link -o catalog-full-split.wasm catalog-main.ts"/>
+    <command args="run --target wasm --runtime full catalog-full-split.wasm">
+      <matches pattern="\Aloading catalog\ncatalog ready after (?:2[5-9][0-9]|[3-9][0-9][0-9]|[1-9][0-9]{3,}) ms\n54\n\z"/>
+    </command>
+    <command args="build --target wasm --runtime full -o catalog-full-merged.wasm catalog-main.ts"/>
+    <command args="run --target wasm --runtime full catalog-full-merged.wasm">
+      <matches pattern="\Aloading catalog\ncatalog ready after (?:2[5-9][0-9]|[3-9][0-9][0-9]|[1-9][0-9]{3,}) ms\n54\n\z"/>
+    </command>
+    <command args="build --target wasm --no-link -o catalog-core-split.wasm catalog-main.ts"/>
+    <command args="run --target wasm --runtime core catalog-core-split.wasm">
+      <matches pattern="\Aloading catalog\ncatalog ready after (?:2[5-9][0-9]|[3-9][0-9][0-9]|[1-9][0-9]{3,}) ms\n54\n\z"/>
+    </command>
+    <command args="build --target wasm --runtime core -o catalog-core-merged.wasm catalog-main.ts"/>
+    <command args="run --target wasm --runtime core catalog-core-merged.wasm">
+      <matches pattern="\Aloading catalog\ncatalog ready after (?:2[5-9][0-9]|[3-9][0-9][0-9]|[1-9][0-9]{3,}) ms\n54\n\z"/>
+    </command>
+  </case>
+  <case id="wasm-cli-timer-rejection">
+    <description>An async main rejected after a timer reports its actual Error, never a promise serialization failure or a string handle.</description>
+    <file name="declined.js">export async function main() { await new Promise((resolve) =&gt; setTimeout(resolve, 1)); throw new Error('payment deadline'); }</file>
+    <command args="build --target wasm --no-link -o declined-full-split.wasm declined.js"/>
+    <command args="run --target wasm --runtime full declined-full-split.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">uncaught exception: Error: payment deadline</contains>
+    </command>
+    <command args="build --target wasm --runtime full -o declined-full-merged.wasm declined.js"/>
+    <command args="run --target wasm --runtime full declined-full-merged.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">uncaught exception: Error: payment deadline</contains>
+    </command>
+    <command args="build --target wasm --no-link -o declined-core-split.wasm declined.js"/>
+    <command args="run --target wasm --runtime core declined-core-split.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">uncaught exception: Error: payment deadline</contains>
+    </command>
+    <command args="build --target wasm --runtime core -o declined-core-merged.wasm declined.js"/>
+    <command args="run --target wasm --runtime core declined-core-merged.wasm">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">uncaught exception: Error: payment deadline</contains>
+    </command>
+  </case>
+</cases>

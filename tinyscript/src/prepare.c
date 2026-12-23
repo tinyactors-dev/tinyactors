@@ -103,121 +103,12 @@ bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
     }
     return !entries.failed;
 }
-typedef struct {
-    const ta_instruction *instructions;
-    uint32_t position, limit;
-} ta_dispatch_scan;
-
-/* Matches ta_value_is_native(id): local.get 1; i64.const (TA_NATIVE | id); i64.eq. */
-static bool ta_match_native_guard(ta_dispatch_scan *scan, uint32_t *native_id)
-{
-    if (scan->limit - scan->position < 3) return false;
-    const ta_instruction *op = scan->instructions + scan->position;
-    if (op[0].opcode != TA_OP_LOCAL_GET || op[0].argument != 1) return false;
-    if (op[1].opcode != TA_OP_I64_CONST || ta_tag_kind(op[1].bits) != TA_NATIVE) return false;
-    if (op[2].opcode != TA_OP_I64_EQ) return false;
-    *native_id = (uint32_t)op[1].bits;
-    scan->position += 3;
-    return true;
-}
-
-/* Verifies that table slot 1 is the plain native entry (ta_driver_native_entry or the
- * new.target == undefined branch of ta_driver_native_construct_entry) calling
- * TA_INTRINSIC_CALL_NATIVE_FRAME directly with the dispatch's operand layout. */
-static bool ta_plain_native_entry(const ta_tinyscript_module *module, const ta_instruction *call, uint32_t arity)
-{
-    const ta_funcref_table *table = &module->tables[call->table_index];
-    if (table->length <= 1 || !table->slots[1]) return false;
-    uint32_t entry = table->slots[1] - 1;
-    if (entry < module->import_count || entry >= module->function_count) return false;
-    const ta_prepared_function *fn = &module->functions[entry];
-    const ta_instruction *op = fn->instructions;
-    if (!op || fn->count < arity + 5) return false;
-    uint32_t at = 0;
-    bool construct_branch = false;
-    if (fn->count > arity + 5) {
-        if (op[0].opcode != TA_OP_LOCAL_GET || op[0].argument != arity + 2) return false;
-        if (op[1].opcode != TA_OP_I64_CONST || op[1].bits != ta_tag_prefix(TA_VOID)) return false;
-        if (op[2].opcode != TA_OP_I64_EQ || op[3].opcode != TA_OP_IF) return false;
-        at = 4;
-        construct_branch = true;
-    }
-    if (at + arity + 5 > fn->count) return false;
-    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 0) return false;
-    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != arity + 1) return false;
-    for (uint32_t k = 0; k < arity; ++k)
-        if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 1 + k) return false;
-    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != arity + 3) return false;
-    if (op[at].opcode != TA_OP_CALL || op[at].argument >= module->import_count ||
-        module->imports[op[at].argument] != TA_INTRINSIC_CALL_NATIVE_FRAME ||
-        module->functions[op[at].argument].type->count != arity + 3)
-        return false;
-    ++at;
-    if (!construct_branch) return op[at].opcode == TA_OP_END && at + 1 == fn->count;
-    if (op[at].opcode != TA_OP_ELSE) return false;
-    uint32_t after_if = op[at].target;
-    return after_if < fn->count && op[after_if].opcode == TA_OP_END && after_if + 1 == fn->count;
-}
-
-/* The dispatch's indirect call when the dispatch ends with the plain ta_driver_dispatch_body
- * sequence, optionally preceded by top-level native-only search-protocol guards
- * (`if (callee == TA_NATIVE_X [|| callee == TA_NATIVE_Y]) { ... }`). Guest callees and any
- * non-guarded TA_NATIVE callee can then bypass the dispatch frame directly. NULL for any other
- * body (a linked image's table-less form, or an unrecognized hook). */
-static const ta_instruction *ta_plain_dispatch(ta_tinyscript_module *module)
-{
-    const ta_prepared_function *fn = &module->functions[module->dispatch - 1];
-    const ta_instruction *op = fn->instructions;
-    uint32_t arity = fn->type->count - 3;
-    if (!op || fn->count < arity + 8) return NULL;
-    uint32_t tail = fn->count - (arity + 8);
-    ta_dispatch_scan scan = {op, 0, tail};
-    module->dispatch_hook_count = 0;
-    while (scan.position < tail) {
-        uint32_t first_native = 0, second_native = 0;
-        bool has_second = false;
-        if (!ta_match_native_guard(&scan, &first_native)) return NULL;
-        if (scan.limit - scan.position >= 4 && op[scan.position].opcode == TA_OP_LOCAL_GET &&
-            ta_match_native_guard(&scan, &second_native)) {
-            if (scan.position >= tail || op[scan.position++].opcode != TA_OP_I32_OR) return NULL;
-            has_second = true;
-        }
-        if (scan.position >= tail || op[scan.position].opcode != TA_OP_IF) return NULL;
-        uint32_t next = op[scan.position].target;
-        if (next <= scan.position + 1 || next > tail || op[next - 1].opcode != TA_OP_END) return NULL;
-        if (module->dispatch_hook_count + (has_second ? 2u : 1u) >
-            sizeof module->dispatch_hook_natives / sizeof module->dispatch_hook_natives[0])
-            return NULL;
-        module->dispatch_hook_natives[module->dispatch_hook_count++] = first_native;
-        if (has_second) module->dispatch_hook_natives[module->dispatch_hook_count++] = second_native;
-        scan.position = next;
-    }
-    uint32_t at = tail;
-    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 0) return NULL;
-    for (uint32_t k = 0; k < arity; ++k)
-        if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 2 + k) return NULL;
-    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 1) return NULL;
-    if (op[at].opcode != TA_OP_I64_CONST || op[at++].bits != ta_tag_prefix(TA_VOID)) return NULL;
-    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != arity + 2) return NULL;
-    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 1) return NULL;
-    if (op[at].opcode != TA_OP_CALL || op[at].argument >= module->import_count ||
-        module->imports[op[at++].argument] != TA_INTRINSIC_DISPATCH_SLOT) return NULL;
-    const ta_instruction *call = &op[at++];
-    if (call->opcode != TA_OP_CALL_INDIRECT || call->table_index >= module->table_count ||
-        call->argument >= module->type_count) return NULL;
-    const ta_type *expected = &module->types[call->argument];
-    if (expected->count != arity + 4 || expected->result != fn->type->result) return NULL;
-    if (op[at].opcode != TA_OP_END) return NULL;
-    module->plain_native_dispatch = ta_plain_native_entry(module, call, arity);
-    return call;
-}
-
 
 bool ta_finish_abi(ta_tinyscript_module *module)
 {
     if (!ta_bind_callables(module)) return false;
-    module->plain_dispatch = NULL;
     if (!module->native_image && !module->engine_image) {
+        module->dispatch_bypass = false;
         module->plain_native_dispatch = false;
         module->dispatch_hook_count = 0;
     }
@@ -227,7 +118,7 @@ bool ta_finish_abi(ta_tinyscript_module *module)
         if (type->result != TA_I64 || type->count < 3 || type->count > TA_SOURCE_PARAMETERS + 3 ||
             type->arguments[type->count - 1] != TA_BOOLEAN) return false;
         for (unsigned i = 0; i + 1 < type->count; ++i) if (type->arguments[i] != TA_I64) return false;
-        if (module->engine_image && module->dispatch_policy.opcode == TA_OP_CALL_INDIRECT) {
+        if (module->engine_image && module->dispatch_bypass) {
             if (!module->table_count || !module->type_count || module->tables[0].length < 2) return false;
             const ta_type *generic = &module->types[0];
             if (generic->result != TA_I64 || generic->count != type->count + 1u ||
@@ -241,8 +132,7 @@ bool ta_finish_abi(ta_tinyscript_module *module)
                 if (native->result != generic->result || !ta_equal((ta_bytes){native->arguments, native->count},
                     (ta_bytes){generic->arguments, generic->count})) return false;
             }
-            module->plain_dispatch = &module->dispatch_policy;
-        } else if (!module->native_image && !module->engine_image) module->plain_dispatch = ta_plain_dispatch(module);
+        }
     }
     if (module->definition_driver) {
         if (module->definition_driver <= module->import_count || module->definition_driver > module->function_count) return false;
@@ -518,13 +408,15 @@ ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binar
         module->source_text ? module->source_text[slot] : (ta_bytes){0}, fn->argument_reach};
 }
 
-/* Why the image was refused: a section this runtime does not know, named, in the workspace. */
-static const char *ta_refusal(const ta_tinyscript_module *module, ta_arena *arena)
+/* Name the refused section only in caller storage: an owned workspace is released on failure. */
+static const char *ta_refusal(const ta_tinyscript_module *module, ta_arena *arena, bool owned_workspace)
 {
     static const char generic[] = "invalid or unsupported program image";
     static const char unknown[] = "unknown image section ";
+    static const char unknown_owned[] = "unknown image section";
     ta_bytes name = module->refused_section;
     if (!name.data) return generic;
+    if (owned_workspace) return unknown_owned;
     char *message = ta_allocate(arena, sizeof unknown + name.length, 1);
     if (!message) return generic;
     ta_copy(message, unknown, sizeof unknown - 1);
@@ -634,7 +526,7 @@ static ta_tinyscript_status ta_prepare_owned(const ta_tinyscript_program_request
         uint8_t *block = allocator.allocate(allocator.context, bytes, 8);
         if (!block) return TA_TINYSCRIPT_LIMIT;
         status = ta_prepare_module(&(ta_prepare_call){.request = &(ta_tinyscript_prepare_request){request->image, {block, bytes, 0}},
-            .result = result});
+            .result = result, .inspection = request->inspection != 0, .owned_workspace = true});
         if (status == TA_TINYSCRIPT_OK) {
             result->module->owner = allocator;
             result->module->owned_bytes = bytes;
@@ -657,7 +549,7 @@ ta_tinyscript_status ta_tinyscript_program_open(const ta_tinyscript_program_requ
     ta_tinyscript_prepare_result result = {0};
     ta_tinyscript_status status = request->workspace.data ?
         ta_prepare_module(&(ta_prepare_call){.request = &(ta_tinyscript_prepare_request){request->image, request->workspace},
-            .result = &result}) :
+            .result = &result, .inspection = request->inspection != 0}) :
         ta_prepare_owned(request, &result);
     if (diagnostic) *diagnostic = result.diagnostic;
     if (status == TA_TINYSCRIPT_OK) ta_program_fingerprint(result.module, request->image);
@@ -685,7 +577,8 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     ta_input image = {request->image, 0, false};
     bool native = request->image.length >= 4 && request->image.data[0] == 'T' && request->image.data[1] == 'S' &&
         request->image.data[2] == 'B' && request->image.data[3] == 0;
-    if (!(native ? ta_decode_native(&image, module, &arena) : ta_decode_wasm(&image, module, &arena))) {
+    if (!(native ? ta_decode_native(&image, module, &arena) :
+          ta_decode_wasm(&(ta_wasm_decode){&image, module, &arena, call->inspection}))) {
         /* With less room left than the failing step may take, the workspace ran out, and a larger
          * one prepares the image. */
         if (!module->refused_section.data &&
@@ -694,7 +587,8 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
                 "the prepare workspace is too small for this image", 0, (uint32_t)image.position, {0}};
             return TA_TINYSCRIPT_LIMIT;
         }
-        result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena), 0, (uint32_t)image.position, {0}};
+        result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena, call->owned_workspace),
+            0, (uint32_t)image.position, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
     /* A privileged intrinsic is the built-ins' own (d-bc-builtins): no other image imports one. */
@@ -712,7 +606,7 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         result->diagnostic = (ta_tinyscript_diagnostic){"invalid module namespace descriptor in the image", 0, 0, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
-    uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
+    uint32_t dispatch_arity = module->dispatch_bypass ? module->functions[module->dispatch - 1].type->count - 3u : 0;
     ta_tinyscript_status loaded = module->bc_records.length ? ta_load_bc_section(module, &arena, dispatch_arity) : TA_TINYSCRIPT_OK;
     if (loaded != TA_TINYSCRIPT_OK) {
         result->diagnostic = (ta_tinyscript_diagnostic){loaded == TA_TINYSCRIPT_LIMIT ?
@@ -735,17 +629,12 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         if (module->engine_image && fn->frame_width < TA_SUSPEND_HEADER)
             fn->root_count = fn->frame_width = TA_SUSPEND_HEADER;
     }
-    /* The plain dispatch's calls get their opcode. */
-    for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
+    /* Cache target signature checks for the validated dispatch bypass. */
+    for (uint32_t i = module->import_count; module->dispatch_bypass && i < module->function_count; ++i) {
         ta_prepared_function *fn = &ta_preparing_functions(module)[i];
-        const ta_type *actual = fn->type, *expected = &module->types[module->plain_dispatch->argument];
+        const ta_type *actual = fn->type, *expected = &module->types[0];
         fn->dispatch_match = actual == expected || (actual->result == expected->result &&
             ta_equal((ta_bytes){actual->arguments, actual->count}, (ta_bytes){expected->arguments, expected->count}));
-        for (uint32_t j = 0; j < fn->count; ++j) {
-            ta_instruction *op = &ta_preparing_instructions(fn)[j];
-            if (op->opcode != TA_OP_CALL || op->argument + 1 != module->dispatch) continue;
-            op->opcode = TA_OP_DISPATCH_CALL;
-        }
     }
     if (!call->linked && !ta_build_image(module, &arena)) {
         result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
@@ -825,11 +714,16 @@ static void ta_disassemble_register_code(ta_writer *writer, const ta_prepared_fu
 }
 
 /* A function that runs on register code shows it; any other its stack instructions. */
-static void ta_disassemble_function(ta_writer *writer, const ta_prepared_function *function, uint32_t index)
+static void ta_disassemble_function(ta_writer *writer, const ta_tinyscript_module *module, uint32_t index)
 {
+    const ta_prepared_function *function = &module->functions[index];
     ta_write_text(writer, "func ");
     ta_write_decimal(writer, index);
-    if (function->name.length != 0) {
+    /* The engine's start export becomes an unnamed start section in the public listing
+     * converter. Keep that listing without removing the original export from metadata. */
+    bool start = module->engine_image && function->instructions && module->start_function == index + 1 &&
+        ta_equal(function->name, ta_text("tinyscript.start"));
+    if (function->name.length != 0 && !start) {
         ta_write_text(writer, " ");
         ta_write(writer, function->name);
     }
@@ -843,7 +737,7 @@ static void ta_disassemble_function(ta_writer *writer, const ta_prepared_functio
         ta_write_text(writer, "  ");
         ta_write_decimal(writer, offset);
         ta_write_text(writer, "  ");
-        uint8_t opcode = instruction->opcode == TA_OP_DISPATCH_CALL ? (uint8_t)TA_OP_CALL : instruction->opcode;
+        uint8_t opcode = instruction->opcode;
         ta_write_text(writer, ta_instructions[opcode].name);
         uint8_t operand = ta_instructions[opcode].operand;
         if (operand == TA_LABELS) {
@@ -894,13 +788,13 @@ ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *modul
     output->length = 0;
     ta_writer writer = {output, false};
     for (uint32_t index = 0; index < module->function_count; ++index)
-        ta_disassemble_function(&writer, &module->functions[index], index);
+        ta_disassemble_function(&writer, module, index);
     if (!writer.failed) return TA_TINYSCRIPT_OK;
     /* Short: the listing counted, its length the capacity it needs. */
     ta_buffer counted = ta_counting_buffer();
     writer = (ta_writer){&counted, false};
     for (uint32_t index = 0; index < module->function_count; ++index)
-        ta_disassemble_function(&writer, &module->functions[index], index);
+        ta_disassemble_function(&writer, module, index);
     output->length = ta_counted(&counted);
     return TA_TINYSCRIPT_LIMIT;
 }

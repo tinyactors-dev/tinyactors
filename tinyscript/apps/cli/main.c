@@ -1634,13 +1634,14 @@ static int wasm_result(void *context, ta_tinyscript_bytes value)
     return print_cbor_result(context, value);
 }
 
-/* WASM's timer queue uses the same deadlines and frames as native execution, but replies are
- * delivered between export calls rather than by entering WASM from a service callback. */
-static int wasm_next(void *context, ta_tinyscript_buffer *reply)
+/* One selector for in-call polls and between-export drains: let atomic waiters answer up to the
+ * next timer's deadline, then answer that timer. Neither path re-enters the guest. */
+static int wasm_next(void *context, const void *scope, ta_tinyscript_buffer *reply)
 {
     (void)context;
     size_t next = timer_next();
-    if (next == timers.count) return 0;
+    int answered = agents_wasm_next(scope, next < timers.count ? timers.items[next].deadline : INFINITY, reply);
+    if (answered || next == timers.count) return answered;
     double wait = timers.items[next].deadline - agents_now();
     if (wait > 0) {
         struct timespec pause = {(time_t)(wait / 1000), (long)((wait - (double)(time_t)(wait / 1000) * 1000) * 1e6)};
@@ -1894,27 +1895,6 @@ static int execute(const command *options, const ta_tinyscript_program *module)
     return code;
 }
 
-/* A module compiled for an external WebAssembly host runs here as the runtime prepares it, or is
- * listed as the engine runs it. Its image differs from the module by a few sections; NULL for any
- * other image. */
-static uint8_t *runtime_image(ta_tinyscript_bytes *image, bool listing)
-{
-    static const uint8_t wasm_magic[] = {0, 'a', 's', 'm'};
-    if (image->length < 8 || memcmp(image->data, wasm_magic, sizeof wasm_magic) != 0) return NULL;
-    size_t size = image->length + 4096;
-    uint8_t *converted = malloc(size), *scratch = malloc(size);
-    ta_tinyscript_buffer output = {converted, size, 0};
-    ta_tinyscript_runtime_image_request request = {*image, {scratch, size, 0}, listing};
-    int ok = converted && scratch && ta_tinyscript_runtime_image(&request, &output) == TA_TINYSCRIPT_OK;
-    free(scratch);
-    if (!ok) {
-        free(converted);
-        return NULL;
-    }
-    *image = (ta_tinyscript_bytes){converted, output.length};
-    return converted;
-}
-
 /* An unsigned LEB128 at *at, before end; 0 when it is cut short or too wide. */
 static int read_leb(const uint8_t **at, const uint8_t *end, size_t *value)
 {
@@ -2034,11 +2014,11 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
 {
     if (!disassemble && image.length >= 8 && memcmp(image.data, "\0asm", 4) == 0)
         return execute_wasm(options, image);
-    uint8_t *converted = runtime_image(&image, disassemble);
     ta_tinyscript_program *program = NULL;
     ta_tinyscript_diagnostic diagnostic = {0};
     ta_tinyscript_status status = ta_tinyscript_program_open(&(ta_tinyscript_program_request){
-        .image = image, .allocator = {NULL, cli_allocate, cli_release}}, &program, &diagnostic);
+        .image = image, .allocator = {NULL, cli_allocate, cli_release}, .inspection = disassemble != 0},
+        &program, &diagnostic);
     if (status != TA_TINYSCRIPT_OK) {
         if (status == TA_TINYSCRIPT_LIMIT) fputs("tinyscript: out of memory preparing the image\n", stderr);
         if (diagnostic.message && strcmp(diagnostic.message, "invalid or unsupported program image") == 0 &&
@@ -2053,7 +2033,6 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
             custom_section(image, (section_query){"tinyscript.", true}).data == NULL)
             fputs("tinyscript: this WebAssembly module is not a tinyscript image: run it with Node.js, Wasmtime "
                   "or another WebAssembly host\n", stderr);
-        free(converted);
         return 1;
     }
     int code;
@@ -2073,7 +2052,6 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
         code = execute(options, program);
     }
     ta_tinyscript_program_close(program);
-    free(converted);
     return code;
 }
 

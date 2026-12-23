@@ -346,9 +346,9 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
     if ((call->trap & TA_TRAP_CHECKED) && (!ta_push_slot(state, arguments[0]) || !ta_push_slot(state, arguments[1]))) return false;
     if (trap == TA_TRAP_SET && !ta_push_slot(state, arguments[2])) return false; /* The assignment's value, returned. */
     const ta_prepared_function *direct = NULL;
-    if (module->plain_dispatch && ta_tag_kind(call->target.bits) == TA_FUNCTION) {
+    if (module->dispatch_bypass && ta_tag_kind(call->target.bits) == TA_FUNCTION) {
         uint32_t slot = ta_function_target(state, ta_unpack_scalar(call->target));
-        const ta_funcref_table *table = &module->tables[module->plain_dispatch->table_index];
+        const ta_funcref_table *table = &module->tables[0];
         if (slot >= TA_FIRST_GUEST_SLOT && slot < table->length && table->slots[slot]) {
             uint32_t target = table->slots[slot] - 1;
             if (target >= module->import_count && module->functions[target].dispatch_match)

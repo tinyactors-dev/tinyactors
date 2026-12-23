@@ -699,11 +699,294 @@ static int dual_backend_targets(regions memory)
     listing = (ta_tinyscript_buffer){memory.other_frames, needed, 0};
     if (!check(ta_tinyscript_disassemble(prepared.module, &listing) == TA_TINYSCRIPT_OK && listing.length == needed,
                "the listing fits in the length LIMIT reported")) return 0;
-    return check(image_pattern(listing, ta_text("  f64.add")) < listing.length &&
+    if (!check(image_pattern(listing, ta_text("  f64.add")) < listing.length &&
                  image_pattern(listing, ta_text("  local.get ")) < listing.length &&
                  image_pattern(listing, ta_text("  call ")) < listing.length &&
                  image_pattern(listing, ta_text("  registers=")) == listing.length,
-                 "the wasm listing contains arithmetic, local reads and calls, not just function names");
+                 "the wasm listing contains arithmetic, local reads and calls, not just function names")) return 0;
+
+    prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+               "reopen the original metadata beside its inspection")) return 0;
+    const ta_tinyscript_program *metadata = prepared.module;
+    ta_tinyscript_program_request inspect = {.image = prepare.image,
+        .workspace = {halves + COMPILE_BYTES / 2, COMPILE_BYTES / 2, 0}, .inspection = 7};
+    ta_tinyscript_program *inspected = NULL;
+    ta_tinyscript_diagnostic diagnostic = {0};
+    if (!check(ta_tinyscript_program_open(&inspect, &inspected, &diagnostic) == TA_TINYSCRIPT_OK && inspected->engine_image &&
+               inspected->dispatch_bypass == metadata->dispatch_bypass &&
+               inspected->dispatch_hook_count == metadata->dispatch_hook_count &&
+               inspected->plain_native_dispatch == metadata->plain_native_dispatch,
+               "direct inspection retains validated engine dispatch metadata")) return 0;
+    uint32_t original_calls = 0;
+    for (uint32_t i = inspected->import_count; i < inspected->function_count; ++i) {
+        const ta_prepared_function *function = &inspected->functions[i];
+        if (!check(function->instructions && function->count && !metadata->functions[i].instructions &&
+                   !metadata->functions[i].count, "inspection never mutates an already opened metadata program")) return 0;
+        for (uint32_t j = 0; j < function->count; ++j)
+            if (function->instructions[j].opcode == TA_OP_CALL) {
+                if (!check(function->instructions[j].argument < inspected->function_count,
+                           "inspection keeps original call targets")) return 0;
+                ++original_calls;
+            }
+    }
+    if (!check(original_calls > 0, "inspection retains the program's original calls")) return 0;
+    ta_tinyscript_buffer direct = {memory.frames, RUN_BYTES, 0};
+    if (!check(ta_tinyscript_disassemble(inspected, &direct) == TA_TINYSCRIPT_OK &&
+               ta_equal((ta_bytes){listing.data, listing.length}, (ta_bytes){direct.data, direct.length}),
+               "original-body inspection matches the public listing converter byte for byte")) return 0;
+    if (!check(ta_tinyscript_disassemble(inspected, &direct) == TA_TINYSCRIPT_OK &&
+               ta_equal((ta_bytes){listing.data, listing.length}, (ta_bytes){direct.data, direct.length}),
+               "repeated disassembly leaves the immutable inspection unchanged")) return 0;
+
+    heap_count count = {0};
+    ta_tinyscript_program_request owned = {.image = prepare.image,
+        .allocator = {&count, counted_allocate, counted_release}};
+    for (uint32_t mode = 0; mode < 2; ++mode) {
+        owned.inspection = mode ? UINT32_MAX : 0;
+        ta_tinyscript_program *program = NULL;
+        ta_tinyscript_status status = ta_tinyscript_program_open(&owned, &program, &diagnostic);
+        bool good = status == TA_TINYSCRIPT_OK && count.blocks == 1 && program->engine_image &&
+            program->dispatch_bypass == metadata->dispatch_bypass &&
+            program->dispatch_hook_count == metadata->dispatch_hook_count &&
+            program->plain_native_dispatch == metadata->plain_native_dispatch;
+        for (uint32_t i = metadata->import_count; good && i < metadata->function_count; ++i)
+            good = mode ? program->functions[i].instructions && program->functions[i].count :
+                !program->functions[i].instructions && !program->functions[i].count;
+        if (good && mode)
+            good = ta_tinyscript_disassemble(program, &direct) == TA_TINYSCRIPT_OK &&
+                ta_equal((ta_bytes){listing.data, listing.length}, (ta_bytes){direct.data, direct.length});
+        ta_tinyscript_program_close(program);
+        if (!check(good && !count.blocks && !count.bytes,
+                   "allocator loading honors metadata or inspection and close releases its storage")) return 0;
+    }
+
+    ta_tinyscript_program_request cramped = inspect;
+    cramped.workspace.capacity = sizeof(ta_tinyscript_module);
+    if (!check(ta_tinyscript_program_open(&cramped, &inspected, &diagnostic) == TA_TINYSCRIPT_LIMIT && !inspected,
+               "direct inspection refuses a short workspace without publishing a program")) return 0;
+    uint8_t *opcode = compiled.image.data + (metadata->bodies[0].data - compiled.image.data);
+    uint8_t saved = *opcode;
+    *opcode = 0xff;
+    ta_tinyscript_status invalid = ta_tinyscript_program_open(&inspect, &inspected, &diagnostic);
+    bool refused = invalid == TA_TINYSCRIPT_INVALID && !inspected && diagnostic.message;
+    bool metadata_only = ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_program *program = NULL;
+    invalid = ta_tinyscript_program_open(&owned, &program, &diagnostic);
+    bool owned_refused = invalid == TA_TINYSCRIPT_INVALID && !program && !count.blocks && !count.bytes;
+    owned.inspection = 0;
+    bool owned_metadata = ta_tinyscript_program_open(&owned, &program, NULL) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_program_close(program);
+    *opcode = saved;
+    return check(refused && metadata_only && owned_refused && owned_metadata && !count.blocks && !count.bytes,
+                 "both storage modes validate malformed bodies only for inspection and release failed allocations");
+}
+
+typedef struct {
+    uint8_t code, arity;
+    ta_binary64 left, right, result;
+    bool trap, check_result;
+} native_scalar_test;
+
+/* Load an actual scalar record rather than relying on the JS compiler's smaller scalar subset.
+ * The module supplies an exported numeric entry; its replacement body goes through the loader. */
+static int native_scalar_case(regions memory, ta_tinyscript_module *module, const native_scalar_test *test)
+{
+    ta_prepared_function *function = &ta_preparing_functions(module)[ta_find_export(module, ta_text("main")) - module->functions];
+    uint32_t index = (uint32_t)(function - module->functions) - module->import_count;
+    uint32_t roots = function->local_count + 1u;
+    ta_buffer bytes = {memory.compilation, 4096, 0};
+    ta_writer writer = {&bytes, false};
+    const uint32_t header[] = {1, index, roots, 2, 2, 0, 0, 0, roots, 0};
+    for (size_t k = 0; k < sizeof header / sizeof *header; ++k) ta_write_unsigned(&writer, header[k]);
+    ta_write_double(&writer, test->left.number);
+    ta_write_double(&writer, test->right.number);
+    ta_bc_op ops[] = {
+        {.opcode = TA_BC_SCALAR, .cost = 3, .dst = (uint8_t)roots, .a = (uint8_t)roots,
+         .b = (uint8_t)(roots + 1u), .c = test->code, .aux = test->arity},
+        {.opcode = TA_BC_RETURN, .cost = 1, .dst = (uint8_t)roots, .a = 1}
+    };
+    for (size_t k = 0; k < sizeof ops / sizeof *ops; ++k) {
+        const ta_bc_op *op = &ops[k];
+        ta_write_byte(&writer, op->opcode); ta_write_byte(&writer, op->cost);
+        ta_write_byte(&writer, op->dst); ta_write_byte(&writer, op->a);
+        ta_write_byte(&writer, op->b); ta_write_byte(&writer, op->c);
+        ta_write_byte(&writer, (uint8_t)op->aux); ta_write_byte(&writer, 0);
+    }
+    function->bc = NULL;
+    module->bc_records = (ta_bytes){bytes.data, bytes.length};
+    ta_arena arena = {.data = (uint8_t *)memory.compilation + 4096, .capacity = COMPILE_BYTES - 4096};
+    ta_tinyscript_status loaded = ta_load_bc_section(module, &arena, 0);
+    if (!test->arity) return check(loaded == TA_TINYSCRIPT_INVALID, "non-scalar opcode refused");
+    if (!check(!writer.failed && loaded == TA_TINYSCRIPT_OK, "full native scalar set loads")) return 0;
+    const uint64_t budgets[] = {1, 3, 64};
+    for (size_t k = 0; k < sizeof budgets / sizeof *budgets; ++k) {
+        /* Both source registers may also be the destination, including raw f32/i64 lanes. */
+        ta_bc_op *loaded_ops = (ta_bc_op *)(void *)function->bc;
+        loaded_ops[0].dst = loaded_ops[1].dst = (uint8_t)(roots + (k & 1u));
+        ta_tinyscript_session *session = NULL;
+        call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+        if (!check(open_call(module, &call, &session) == TA_TINYSCRIPT_OK, "open scalar call")) return 0;
+        session->executor->session.input = ta_text("order-7");
+        if (module->memory_writable) session->executor->session.workspace_end[-TA_PAGE_BYTES] = 0x42;
+        ta_tinyscript_step out = {0};
+        ta_tinyscript_status status;
+        uint64_t spent = 0;
+        do {
+            status = ta_tinyscript_run(session, budgets[k], &out);
+            if (!check(out.instructions <= budgets[k], "scalar fuel stays bounded")) return 0;
+            spent += out.instructions;
+        } while (status == TA_TINYSCRIPT_YIELD);
+        bool ok = status == (test->trap ? TA_TINYSCRIPT_TRAP : TA_TINYSCRIPT_DONE) &&
+            (!test->check_result || test->trap || session->executor->session.result_bits == test->result.bits) &&
+            spent == (test->trap ? 3u : 4u);
+        if (!ok) fprintf(stderr, "scalar opcode %u, fuel %llu, status %u, bits %llx expected %llx, spent %llu\n",
+            test->code, (unsigned long long)budgets[k], status,
+            (unsigned long long)session->executor->session.result_bits, (unsigned long long)test->result.bits,
+            (unsigned long long)spent);
+        ta_tinyscript_session_close(session);
+        if (!check(ok, "native scalar result, trap and fuel")) return 0;
+    }
+    return 1;
+}
+
+static int native_register_scalars(regions memory)
+{
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("scalar.ts"),
+        ta_text("export function main(): number { return 0; }")});
+    if (!program) return 0;
+    ta_tinyscript_module *module = (ta_tinyscript_module *)(void *)program;
+    module->pages = 1;
+    /* Preserve the complete loader-accepted set, not just operations emitted for JS today. */
+    for (unsigned code = 0; code < 256; ++code) {
+        uint8_t arity = 0;
+        if (code >= TA_OP_I32_LOAD && code <= TA_OP_I64_LOAD32_U) arity = 1;
+        else if (code >= TA_OP_I32_EQZ && code <= TA_OP_I64_EXTEND32_S) {
+            arity = code == TA_OP_I32_EQZ || code == TA_OP_I64_EQZ ||
+                (code >= TA_OP_I32_CLZ && code <= TA_OP_I32_POPCNT) ||
+                (code >= TA_OP_I64_CLZ && code <= TA_OP_I64_POPCNT) ||
+                (code >= TA_OP_F32_ABS && code <= TA_OP_F32_SQRT) ||
+                (code >= TA_OP_F64_ABS && code <= TA_OP_F64_SQRT) || code >= TA_OP_I32_WRAP_I64 ? 1 : 2;
+        }
+        native_scalar_test test = {.code = (uint8_t)code, .arity = arity, .left.number = 1, .right.number = 1};
+        if (!native_scalar_case(memory, module, &test)) return 0;
+    }
+    static const native_scalar_test cases[] = {
+        {TA_OP_I32_DIV_S, 2, {.number = -2147483648.0}, {.number = -1}, {0}, true, true},
+        {TA_OP_I32_REM_S, 2, {.number = -2147483648.0}, {.number = -1}, {.number = 0}, false, true},
+        {TA_OP_I64_DIV_S, 2, {.bits = UINT64_C(0x8000000000000000)}, {.bits = UINT64_MAX}, {0}, true, true},
+        {TA_OP_I64_REM_S, 2, {.bits = UINT64_C(0x8000000000000000)}, {.bits = UINT64_MAX}, {.bits = 0}, false, true},
+        {TA_OP_I64_DIV_U, 2, {.bits = UINT64_MAX}, {.bits = 3}, {.bits = UINT64_C(0x5555555555555555)}, false, true},
+        {TA_OP_I64_DIV_U, 2, {.bits = 1}, {.bits = 0}, {0}, true, true},
+        {TA_OP_I64_SHR_S, 2, {.bits = UINT64_C(0x8000000000000000)}, {.bits = 63}, {.bits = UINT64_MAX}, false, true},
+        {TA_OP_I64_EXTEND8_S, 1, {.bits = 128}, {0}, {.bits = UINT64_C(0xffffffffffffff80)}, false, true},
+        {TA_OP_F32_ADD, 2, {.bits = UINT32_C(0x3fc00000)}, {.bits = UINT32_C(0x40200000)}, {.bits = UINT32_C(0x40800000)}, false, true},
+        {TA_OP_F32_SQRT, 1, {.bits = UINT32_C(0x40800000)}, {0}, {.bits = UINT32_C(0x40000000)}, false, true},
+        {TA_OP_F32_COPYSIGN, 2, {.bits = 0}, {.bits = UINT32_C(0x80000000)}, {.bits = UINT32_C(0x80000000)}, false, true},
+        {TA_OP_I32_TRUNC_F32_S, 1, {.bits = UINT32_C(0x7fc00000)}, {0}, {0}, true, true},
+        {TA_OP_I64_TRUNC_F64_U, 1, {.number = 0x1p64}, {0}, {0}, true, true},
+        {TA_OP_F64_COPYSIGN, 2, {.number = 0}, {.number = -1}, {.bits = UINT64_C(0x8000000000000000)}, false, true},
+        {TA_OP_I32_LOAD, 1, {.number = 65536}, {0}, {0}, true, true}
+    };
+    for (size_t k = 0; k < sizeof cases / sizeof *cases; ++k)
+        if (!native_scalar_case(memory, module, &cases[k])) return 0;
+    static const uint8_t data[] = {0x80, 0xff, 0xff, 0xff, 0, 0, 0, 0};
+    module->data = (ta_bytes){data, sizeof data};
+    native_scalar_test load = {.code = TA_OP_I32_LOAD8_S, .arity = 1, .check_result = true, .result.number = -128};
+    if (!native_scalar_case(memory, module, &load)) return 0;
+    load.code = TA_OP_I64_LOAD32_S;
+    load.result.bits = UINT64_C(0xffffffffffffff80);
+    if (!native_scalar_case(memory, module, &load)) return 0;
+    load.code = TA_OP_I64_LOAD;
+    load.result.bits = UINT64_C(0xffffff80);
+    if (!native_scalar_case(memory, module, &load)) return 0;
+    load.code = TA_OP_I32_LOAD8_U;
+    load.left.number = 32;
+    load.result.number = 0;
+    if (!native_scalar_case(memory, module, &load)) return 0; /* Zero fill past contiguous data. */
+    static const ta_data_segment segments[] = {{.offset = 32, .bytes = {data, sizeof data}},
+                                              {.offset = 32, .bytes = {data + 1, 1}}};
+    module->data = (ta_bytes){0};
+    module->segments = segments;
+    module->segment_count = 2;
+    load.result.number = 255;
+    if (!native_scalar_case(memory, module, &load)) return 0; /* Last segment wins. */
+    module->input_memory = true;
+    module->pages = 2;
+    load.left.number = TA_INPUT_ADDRESS;
+    load.code = TA_OP_I32_LOAD;
+    load.result.number = 7;
+    if (!native_scalar_case(memory, module, &load)) return 0;
+    load.left.number = TA_INPUT_ADDRESS + 4;
+    load.code = TA_OP_I32_LOAD8_U;
+    load.result.number = 'o';
+    if (!native_scalar_case(memory, module, &load)) return 0;
+    module->memory_writable = true;
+    module->data = (ta_bytes){data, sizeof data};
+    load.left.number = 0;
+    load.result.number = 0x42;
+    if (!native_scalar_case(memory, module, &load)) return 0; /* Runtime pages, not image bytes. */
+    return 1;
+}
+
+/* A checked table call must reload the guest frame, keep it across an effect, and write its
+ * returned register. Empty, out-of-range and differently typed slots trap before starting it. */
+static int native_register_indirect(regions memory)
+{
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("indirect.ts"),
+        ta_text("export function main(): number { return 0; }\n"
+                "export function target(n: number): number { console.log(n); return n + 1; }\n"
+                "export function mismatch(): number { return 2; }\n")});
+    if (!program) return 0;
+    ta_tinyscript_module *module = (ta_tinyscript_module *)(void *)program;
+    ta_prepared_function *main = &ta_preparing_functions(module)[ta_find_export(module, ta_text("main")) - module->functions];
+    const ta_prepared_function *target = ta_find_export(module, ta_text("target"));
+    const ta_prepared_function *mismatch = ta_find_export(module, ta_text("mismatch"));
+    if (!check(target && mismatch && target->type->count == 1, "numeric indirect target signature")) return 0;
+    uint32_t slots[] = {(uint32_t)(target - module->functions) + 1u, 0, (uint32_t)(mismatch - module->functions) + 1u};
+    ta_funcref_table table = {slots, 3};
+    module->tables = &table;
+    module->table_count = 1;
+    double constants[] = {41, 0};
+    ta_bc_op ops[] = {
+        {.opcode = TA_BC_CALL_INDIRECT, .cost = 3, .dst = 0, .a = 2, .b = 3, .c = 0x82,
+         .aux = (uint16_t)(target->type - module->types)},
+        {.opcode = TA_BC_RETURN, .cost = 1, .dst = 0, .a = 1}
+    };
+    main->bc = ops;
+    main->bc_count = 2;
+    main->root_count = main->suspended_width = 2;
+    main->frame_width = 4;
+    main->constants = constants;
+    main->constant_count = 2;
+    main->const_base = 2;
+    main->fast_entry = false;
+    const double selections[] = {0, 1, 2, 3, -1};
+    const uint64_t budgets[] = {1, 3, 10000};
+    for (size_t i = 0; i < sizeof selections / sizeof *selections; ++i) {
+        constants[1] = selections[i];
+        for (size_t k = 0; k < sizeof budgets / sizeof *budgets; ++k) {
+            ta_tinyscript_session *session = NULL;
+            call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+            if (!check(open_call(module, &call, &session) == TA_TINYSCRIPT_OK, "open checked indirect call")) return 0;
+            ta_tinyscript_step out = {0};
+            ta_tinyscript_status status;
+            unsigned notifications = 0;
+            do {
+                status = ta_tinyscript_run(session, budgets[k], &out);
+                if (!check(out.instructions <= budgets[k], "indirect call fuel stays bounded")) return 0;
+                if (effect_status(status)) {
+                    if (!check(take_log(&out), "indirect callee's log survives reload")) return 0;
+                    ++notifications;
+                }
+            } while (status == TA_TINYSCRIPT_YIELD || effect_status(status));
+            bool ok = i == 0 ? status == TA_TINYSCRIPT_DONE && out.number == 42 && notifications == 1 :
+                status == TA_TINYSCRIPT_TRAP && notifications == 0;
+            ta_tinyscript_session_close(session);
+            if (!check(ok, "indirect call result or checked table trap")) return 0;
+        }
+    }
+    return 1;
 }
 
 static int native_backend_target(regions memory)
@@ -728,6 +1011,25 @@ static int native_backend_target(regions memory)
     for (uint32_t i = prepared.module->import_count; i < prepared.module->function_count; ++i)
         if (!check(prepared.module->functions[i].bc && !prepared.module->functions[i].instructions,
                    "every native definition has bytecode and no decoded WebAssembly")) return 0;
+    ta_tinyscript_buffer listing = {memory.frames, RUN_BYTES, 0};
+    if (!check(ta_tinyscript_disassemble(prepared.module, &listing) == TA_TINYSCRIPT_OK,
+               "list native code before inspection")) return 0;
+    heap_count count = {0};
+    for (uint32_t storage = 0; storage < 2; ++storage) {
+        ta_tinyscript_program_request inspection = prepare;
+        inspection.inspection = UINT32_MAX;
+        inspection.allocator = (ta_tinyscript_allocator){&count, counted_allocate, counted_release};
+        if (storage) inspection.workspace = (ta_tinyscript_buffer){0};
+        ta_tinyscript_program *program = NULL;
+        ta_tinyscript_status status = ta_tinyscript_program_open(&inspection, &program, NULL);
+        ta_tinyscript_buffer direct = {memory.other_frames, RUN_BYTES, 0};
+        bool good = status == TA_TINYSCRIPT_OK && program->native_image && !program->bodies &&
+            count.blocks == storage && ta_tinyscript_disassemble(program, &direct) == TA_TINYSCRIPT_OK &&
+            ta_equal((ta_bytes){listing.data, listing.length}, (ta_bytes){direct.data, direct.length});
+        ta_tinyscript_program_close(program);
+        if (!check(good && !count.blocks && !count.bytes,
+                   "inspection leaves native loading unchanged in workspace and allocator modes")) return 0;
+    }
     size_t policy = (size_t)(prepared.module->data.data + prepared.module->data.length - compiled.image.data);
     ta_input declarations = {.bytes = prepare.image, .position = sizeof native_header};
     (void)ta_unsigned(&declarations);

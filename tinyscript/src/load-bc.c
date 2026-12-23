@@ -198,8 +198,7 @@ bool ta_decode_native(ta_input *input, ta_tinyscript_module *module, ta_arena *a
             const ta_type *type = module->functions[ref - 1u].type;
             if (type->result != TA_I64 || !ta_equal((ta_bytes){type->arguments, type->count}, (ta_bytes){lanes, width})) return false;
         }
-        module->dispatch_policy = (ta_instruction){.opcode = TA_OP_CALL_INDIRECT, .argument = 0, .table_index = 0};
-        module->plain_dispatch = &module->dispatch_policy;
+        module->dispatch_bypass = true;
     }
     return true;
 }
@@ -239,12 +238,7 @@ static uint64_t ta_read_u64_le(ta_input *input)
  * unary operator, 2 for a binary one, 0 for anything else. */
 static uint32_t ta_bc_scalar_arity(uint8_t opcode)
 {
-    if (opcode >= TA_OP_I32_LOAD && opcode <= TA_OP_I64_LOAD32_U) return 1;
-    if (opcode < TA_OP_I32_EQZ || opcode > TA_OP_I64_EXTEND32_S) return 0;
-    if (opcode == TA_OP_I32_EQZ || opcode == TA_OP_I64_EQZ || (opcode >= TA_OP_I32_CLZ && opcode <= TA_OP_I32_POPCNT) ||
-        (opcode >= TA_OP_I64_CLZ && opcode <= TA_OP_I64_POPCNT) || (opcode >= TA_OP_F32_ABS && opcode <= TA_OP_F32_SQRT) ||
-        (opcode >= TA_OP_F64_ABS && opcode <= TA_OP_F64_SQRT) || opcode >= TA_OP_I32_WRAP_I64) return 1;
-    return 2;
+    return ta_instructions[opcode].scalar_arity;
 }
 
 /* A call's operand list: count registers at its offset, inside the function's list. */

@@ -12,8 +12,9 @@
 // shadow stack of roots (slow: each collection walks the whole heap).
 //
 // The default programs are tests/wasm-host/ladder/ and tests/wasm-host/dynamic/ (code compiled at run
-// time; with --core, which names the core runtime, each must end with its UNSUPPORTED refusal); --all adds every tests/*.js and tests/*.ts, whose
-// failures are reported but do not fail the run.
+// time; with --core, which names the core runtime, each must end with its UNSUPPORTED refusal),
+// plus the host service checks. --all adds every tests/*.js and tests/*.ts, whose failures
+// are reported but do not fail the run.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,6 +22,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Runtime, resultText } from './host.mjs';
 import { checkBuiltins } from './builtins-check.mjs';
+import { checkTimers } from './timers-check.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const options = { files: [], all: false };
@@ -44,13 +46,18 @@ const ladder = readdirSync(join(here, 'ladder')).sort().map((name) => join(here,
 // Programs that compile code their host gives them at run time, each answered from the replies/
 // beside it (tinyscript run --host-replies).
 const dynamic = readdirSync(join(here, 'dynamic')).filter((name) => /\.(js|ts)$/.test(name)).sort().map((name) => join(here, 'dynamic', name));
-const required = options.files.length ? options.files : [...ladder, ...dynamic];
+const services = ['wasm-timer-settlement.js', 'wasm-mixed-deadlines.js', 'abort.js', 'timers.js', 'order-catalog.ts',
+    'atomics.js', 'atomics-requests.js', 'sharedarraybuffer.js', 'shared-memory-host.js'];
+if (!options.core) services.push('realm-constructors.js');
+const required = options.files.length ? options.files : [...ladder, ...dynamic, ...services.map(name => join(here, '..', name))];
 // The directory that answers a program's tinyscript:host requests, when it has one.
 function repliesOf(file) {
     const directory = join(dirname(file), 'replies');
     return existsSync(directory) ? directory : null;
 }
 const tests = join(here, '..');
+const scripts = new Set(['await-script.js', 'direct-eval.js', 'linked-generators.js'].map(name => join(tests, name)));
+const sourceMode = file => scripts.has(resolve(file)) ? ['--script'] : [];
 const reported = options.all ? readdirSync(tests).filter((name) => /\.(js|ts)$/.test(name)).sort().map((name) => join(tests, name)) : [];
 const expected = new Map(readFileSync(join(here, 'expected-failures.txt'), 'utf8').split('\n')
     .filter((line) => line.trim() && !line.startsWith('#')).map((line) => {
@@ -65,7 +72,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'wasm-host-'));
 async function hosted(file) {
     const image = join(scratch, `${basename(file)}.wasm`);
     const link = options.merged ? ['--link', options.runtime] : [];
-    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm', ...link, '--out', image, file], { encoding: 'utf8' });
+    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm', ...sourceMode(file), ...link, '--out', image, file], { encoding: 'utf8' });
     if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
     try {
         const engineModule = await WebAssembly.compile(readFileSync(image));
@@ -81,6 +88,7 @@ async function hosted(file) {
     if (options.wasmtime) {
         const replies = repliesOf(file);
         const run = spawnSync('uv', ['run', '--quiet', '--with', 'wasmtime==51.0.0', join(here, 'wasmtime-run.py'),
+                                     ...(basename(file) === 'wasm-timer-settlement.js' ? ['--expect-timers'] : []),
                                      ...(!options.core && dirname(resolve(file)) === join(here, 'dynamic') ? ['--expect-dynamic'] : []),
                                      ...(options.stress ? ['--stress', String(options.stress)] : []),
                                      ...(replies ? ['--host-replies', replies] : []),
@@ -115,6 +123,7 @@ async function hosted(file) {
             if (text) output += `${text}\n`;
         }
         if (basename(file) === '22-engine-builtins.js') await checkBuiltins(runtime);
+        if (basename(file) === 'wasm-timer-settlement.js') checkTimers(runtime);
         if (!options.core && dirname(resolve(file)) === join(here, 'dynamic') &&
             (!runtime.dynamicLinks || !runtime.dynamicCalls)) throw new Error('dynamic WASM callbacks were not invoked');
         return { output };
@@ -125,7 +134,7 @@ async function hosted(file) {
 
 function native(file) {
     const replies = repliesOf(file);
-    const run = spawnSync(options.tinyscript, ['run', ...(replies ? ['--host-replies', replies] : []), file], { encoding: 'utf8' });
+    const run = spawnSync(options.tinyscript, ['run', ...sourceMode(file), ...(replies ? ['--host-replies', replies] : []), file], { encoding: 'utf8' });
     return run.status === 0 ? { output: run.stdout } : { error: run.stderr.trim() || `exit ${run.status}` };
 }
 
@@ -136,6 +145,10 @@ for (const file of [...required, ...reported.filter((file) => !required.includes
     const name = counts ? basename(file) : `tests/${basename(file)}`;
     const want = native(file);
     if (want.error) {
+        if (counts) {
+            console.log(`FAIL ${name}: native reference: ${want.error}`);
+            failed++;
+        }
         summary.skipped++;
         continue;
     }
@@ -147,7 +160,14 @@ for (const file of [...required, ...reported.filter((file) => !required.includes
         if (refused) summary.passed++; else { summary.failed++; failed++; }
         continue;
     }
-    const passed = !got.error && got.output === want.output;
+    // The catalog reports real elapsed milliseconds. Require its complete output and its real
+    // minimum wait on both engines, not equality between two different wall-clock samples.
+    const catalogOutput = (output) => {
+        const match = /^loading catalog\ncatalog ready after (\d+) ms\n$/.exec(output ?? '');
+        return match !== null && Number(match[1]) >= 250;
+    };
+    const passed = !got.error && (basename(file) === 'order-catalog.ts' ?
+        catalogOutput(want.output) && catalogOutput(got.output) : got.output === want.output);
     const reason = expected.get(basename(file));
     if (passed) summary.passed++;
     else summary.failed++;
