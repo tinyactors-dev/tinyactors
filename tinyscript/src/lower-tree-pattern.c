@@ -350,13 +350,15 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         if (kind == TA_BIND_CONST && local != NULL) return ta_pattern_const_write(walk, bind->value);
         /* An import is an immutable binding, always initialized (16.2.1.6.3, CreateImportBinding). */
         if (kind == TA_BIND_IMPORT) return ta_pattern_const_write(walk, bind->value);
-        if (kind == TA_BIND_CONST || kind == TA_BIND_IMPORT || kind == TA_BIND_SELF || kind == TA_BIND_FUNCTION) return 0;
-        if (local != NULL && local->cell)
-            return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot, 0}, bind->value);
-        if (local == NULL) return 0;
+        if (kind == TA_BIND_CONST || kind == TA_BIND_SELF) return 0;
+        /* Resolve assignments as ordinary writes do, including an enclosing function's captured
+         * cell. A function declaration is mutable, unlike a named function expression's SELF. */
+        ta_tree_name name = ta_tree_resolve(walk->lowering, &bind->name);
+        if (name.kind == TA_TREE_NAME_CELL) return ta_tree_name_write(walk->lowering, &name, bind->value);
+        if (name.kind != TA_TREE_NAME_LOCAL) return 0;
         /* A value of another type than the local's: the function again, the binding dynamic. */
-        if (local->type != TA_DYNAMIC && local->type != type) return (void)ta_tree_widen(walk->lowering, binding), 0;
-        return ta_pattern_set(walk, (ta_pattern_store){local->slot, local->type, bind->value});
+        if (name.type != TA_DYNAMIC && name.type != type) return (void)ta_tree_widen_name(walk->lowering, &name), 0;
+        return ta_tree_name_write(walk->lowering, &name, bind->value);
     }
     if (walk->kind == TA_TREE_BIND_VAR) {
         uint32_t binding = ta_pattern_binding(walk, &bind->name, true);

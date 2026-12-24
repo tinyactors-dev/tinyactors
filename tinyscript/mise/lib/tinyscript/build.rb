@@ -526,6 +526,7 @@ module Tinyscript
       run!("./#{programs[2]}", 'tests/regexp-vectors.txt')
       run!("./#{programs[3]}")
       run!(Toolchain::Tool[:node].path, 'tests/resume-delivery.mjs', programs[3])
+      run!(Toolchain::Tool[:node].path, 'tests/resume-dispatch.mjs', programs[3])
       estree_run
       spec_scripts
     end

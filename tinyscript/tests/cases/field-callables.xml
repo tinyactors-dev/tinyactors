@@ -1,0 +1,81 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="field-callables">
+  <case id="field-callables-runtime">
+    <description>Retained field identities preserve closures, receivers and actual reads; mutation, alias escape, eval, computed/spread/accessor/prototype and duplicate-key controls stay correct.</description>
+    <command args="run tests/field-callables.js"><stdout>[9,13,17,91,91,96,91,91,91,1,91,91,91,9,9,10,true,900,91,91]</stdout></command>
+    <command args="build --target wasm --no-link -o fields.wasm tests/field-callables.js"/>
+    <command args="fields.wasm"><stdout>[9,13,17,91,91,96,91,91,91,1,91,91,91,9,9,10,true,900,91,91]</stdout></command>
+  </case>
+  <case id="field-callable-identity">
+    <description>A fresh data-field read retains its actual initializer's identity: a native callback calling the extracted function is acyclic, without removing the runtime shape read.</description>
+    <file name="field-proof.js">function charge() { return 7; }
+export function price() {
+    const calculate = ({ quote: charge }).quote;
+    return calculate();
+}
+export function main() { return [1].map(price)[0]; }</file>
+    <command args="run field-proof.js"><stdout>7</stdout></command>
+    <command args="build -g --target wasm --no-link -o proof.wasm field-proof.js"/>
+    <command args="proof.wasm"><stdout>7</stdout></command>
+    <command args="disassemble proof.wasm">
+      <calls in="price" to="shape_read" count="1"/>
+      <matches pattern="memory.copy" absent="true"/>
+    </command>
+  </case>
+  <case id="field-callable-cell-initializer">
+    <description>A field initializer keeps the callable identity already retained on a captured cell read, without replacing the closure or property access.</description>
+    <file name="field-cell.js">export function main() {
+    const base = 7;
+    function charge() { return base; }
+    function price() {
+        const calculate = ({ quote: charge }).quote;
+        return calculate();
+    }
+    return [1].map(price)[0];
+}</file>
+    <command args="run field-cell.js"><stdout>7</stdout></command>
+    <command args="build -g --target wasm --no-link -o cell.wasm field-cell.js"/>
+    <command args="cell.wasm"><stdout>7</stdout></command>
+    <command args="disassemble cell.wasm">
+      <matches pattern="memory.copy" absent="true"/>
+    </command>
+  </case>
+  <case id="field-callable-stable-binding">
+    <description>Resolver reference facts preserve a private constant object's field contents without a lowering-time source scan.</description>
+    <file name="field-stable.js">function charge() { return 7; }
+export function price() {
+    const pricing = { quote: charge };
+    const calculate = pricing.quote;
+    return calculate();
+}
+export function main() { return [1].map(price)[0]; }</file>
+    <command args="run field-stable.js"><stdout>7</stdout></command>
+    <command args="build -g --target wasm --no-link -o stable.wasm field-stable.js"/>
+    <command args="stable.wasm"><stdout>7</stdout></command>
+    <command args="disassemble stable.wasm">
+      <calls in="price" to="shape_read" count="1"/>
+      <matches pattern="memory.copy" absent="true"/>
+    </command>
+  </case>
+  <case id="field-callable-fallback-getter">
+    <description>A field listed only by a type fallback can invoke an inherited getter and mutate another field; it does not preserve the literal's contents.</description>
+    <file name="field-fallback.ts">function charge(value: number) { return value + 7; }
+function replacement() { return 91; }
+export function main() {
+    Object.defineProperty(Object.prototype, 'adjust', {
+        configurable: true,
+        get() { this.quote = replacement; return 0; }
+    });
+    try {
+        const pricing: { quote: (value: number) => number; adjust: number } = { quote: charge };
+        const ignored = pricing.adjust;
+        const calculate = pricing.quote;
+        return calculate(ignored);
+    } finally {
+        delete Object.prototype.adjust;
+    }
+}</file>
+    <command args="run field-fallback.ts"><stdout>91</stdout></command>
+    <command args="build --target wasm --no-link -o fallback.wasm field-fallback.ts"/>
+    <command args="fallback.wasm"><stdout>91</stdout></command>
+  </case>
+</cases>

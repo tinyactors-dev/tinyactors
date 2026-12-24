@@ -1203,6 +1203,9 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
         }
     }
     ta_lexical fn = {.owner = ta_owner_at(walk, found.start), .site = found.start + 1, .arrow = found.form == TA_FORM_ARROW,
+        /* A Script with a separate declaration entry inventories two sets of closures for the
+         * same resolved bindings. Neither set supplies one source-wide table-slot identity. */
+        .callable_binding = scan->owner_count == 1 ? found.callable_binding : 0,
         .method = found.form == TA_FORM_METHOD, .declaration = found.form == TA_FORM_DECLARATION};
     fn.source.callable_kind = fn.arrow || fn.method ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
     fn.source.text_start = found.start;
@@ -2289,6 +2292,13 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
         ta_lexical *fn = program->closures[i];
         if (fn->owner == TA_OWNER_MODULE) fn->owner = ta_module_steps(program) - 1;
         else if (fn->owner & TA_OWNER_CLOSURE) fn->owner = program->definitions + (fn->owner & ~TA_OWNER_CLOSURE);
+        /* Exactly the slot closure_new uses: definitions are zero-based, followed by closures in
+         * inventory order. Do this before lowering any body, so siblings and recursive captures
+         * know the identity even if their producer has not been lowered yet. */
+        if (fn->callable_binding && !program->linked) {
+            ta_resolved_source *resolved = &program->sources[fn->source.source]->tree_facts->resolved;
+            resolved->bindings[fn->callable_binding - 1].callable_slot = TA_FIRST_GUEST_SLOT + program->definitions + i;
+        }
         fn->home = fn->method && (fn->frame_uses & TA_FRAME_SUPER_PROPERTY);
         if (fn->home && program->arity < 4) program->arity = 4;
         if (fn->source.parameter_count > program->arity) program->arity = fn->source.parameter_count;

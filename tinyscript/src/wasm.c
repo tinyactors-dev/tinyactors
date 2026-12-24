@@ -9,8 +9,21 @@ typedef struct {
     bool unreachable;
 } ta_control;
 
+typedef struct { uint32_t merged, original; } ta_wasm_inverse;
+
+/* Borrowed inverse facts live only for this prepare call. Metadata loading never
+ * retains executable bodies; inspection reads them from the outer code section. */
+typedef struct {
+    uint32_t kept, imports, types, globals, tables, elements;
+    ta_bytes functions, tags;
+    uint32_t function_count, tag_count;
+    ta_wasm_inverse *inverse;
+    uint32_t inverse_count;
+} ta_wasm_relocations;
+
 typedef struct {
     const ta_tinyscript_module *module;
+    const ta_wasm_relocations *relocations;
     ta_prepared_function *function;
     ta_instruction *instructions;
     uint8_t *jump_top; /* Temporary destinations grow down in the reserved instruction space. */
@@ -22,6 +35,47 @@ typedef struct {
     uint32_t count;
     bool writes_memory; /* The body stores to linear memory. */
 } ta_validation;
+
+static bool ta_inverse_offset(uint32_t *index, uint32_t base, uint32_t count)
+{
+    if (*index < base || *index - base >= count) return false;
+    *index -= base;
+    return true;
+}
+
+static bool ta_inverse_map(uint32_t *index, ta_bytes bytes, uint32_t count)
+{
+    ta_input map = {bytes, 0, false};
+    /* Compatible aliases use the first original index. A merged call cannot
+     * distinguish two imports linked to exactly the same runtime function. */
+    for (uint32_t i = 0; i < count; ++i)
+        if (ta_unsigned(&map) == *index && !map.failed) {
+            *index = i;
+            return true;
+        }
+    return false;
+}
+
+static bool ta_inverse_function(uint32_t *index, const ta_validation *state)
+{
+    const ta_wasm_relocations *facts = state->relocations;
+    if (!facts) return true;
+    uint32_t base = facts->imports + facts->kept;
+    if (*index >= base) {
+        if (!ta_inverse_offset(index, base, state->module->function_count - state->module->import_count)) return false;
+        *index += state->module->import_count;
+        return true;
+    }
+    uint32_t first = 0, end = facts->inverse_count;
+    while (first < end) {
+        uint32_t middle = first + (end - first) / 2;
+        if (facts->inverse[middle].merged < *index) first = middle + 1;
+        else end = middle;
+    }
+    if (first == facts->inverse_count || facts->inverse[first].merged != *index) return false;
+    *index = facts->inverse[first].original;
+    return true;
+}
 
 static int32_t ta_signed(ta_input *input)
 {
@@ -224,8 +278,15 @@ static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module, t
     module->function_count = count + module->import_count;
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t type = ta_unsigned(input);
-        if (type >= module->type_count || module->types[type].count > TA_MAX_PARAMETERS) return false;
-        ta_preparing_functions(module)[index].type = &module->types[type];
+        if (type >= module->type_count) return false;
+        const ta_type *signature = &module->types[type];
+        /* Private engine dispatch helpers append an i32 selector. Converted
+         * listings omit the engine marker but keep those same definitions.
+         * Native-image and intrinsic import calling conventions stay unchanged. */
+        if (signature->count > TA_MAX_PARAMETERS && (module->native_image ||
+            signature->count != TA_MAX_PARAMETERS + 1u || signature->arguments[signature->count - 1u] != TA_BOOLEAN))
+            return false;
+        ta_preparing_functions(module)[index].type = signature;
     }
     return true;
 }
@@ -565,6 +626,8 @@ static bool ta_decode_handlers(ta_input *input, ta_validation *state, ta_arena *
         uint8_t payload = TA_VOID;
         if (kind == 0) {
             tag = ta_unsigned(input);
+            if (state->relocations && !ta_inverse_map(&tag, state->relocations->tags, state->relocations->tag_count))
+                return false;
             if (tag >= state->module->tag_count) return false;
             const ta_type *type = state->module->tags[tag];
             if (type->count > 1) return false; /* Multi-value block labels are not yet decoded. */
@@ -648,6 +711,17 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state, ta_aren
         }
         default: break;
     }
+    if (state->relocations) {
+        const ta_wasm_relocations *facts = state->relocations;
+        if ((opcode == TA_OP_CALL || opcode == TA_OP_RETURN_CALL) && !ta_inverse_function(&instruction.argument, state))
+            return false;
+        if (operand == TA_INDIRECT &&
+            (!ta_inverse_offset(&instruction.argument, facts->types, state->module->type_count) ||
+             !ta_inverse_offset(&instruction.table_index, facts->tables, state->module->table_count))) return false;
+        if ((opcode == TA_OP_GLOBAL_GET || opcode == TA_OP_GLOBAL_SET) &&
+            !ta_inverse_offset(&instruction.argument, facts->globals, state->module->global_count)) return false;
+        if (opcode == TA_OP_THROW && !ta_inverse_map(&instruction.argument, facts->tags, facts->tag_count)) return false;
+    }
     if (input->failed || (uint8_t *)(state->instructions + state->count + 1) > state->jump_top ||
         !ta_validate_instruction(state, &instruction)) return false;
     state->instructions[state->count++] = instruction;
@@ -661,10 +735,18 @@ static uint32_t ta_label_destination(const ta_validation *state, uint32_t openin
     return label->opcode == TA_OP_LOOP ? opening + 1 : label->block_end;
 }
 
-/* A function body's locals: their types, exactly as many as it declares; the runs are read once to
- * count them. */
-static bool ta_decode_locals(ta_input *input, ta_prepared_function *function, ta_arena *arena)
+typedef struct {
+    ta_prepared_function *function;
+    ta_arena *arena;
+    bool expand;
+} ta_wasm_locals;
+
+/* Engine metadata needs the frame width, not one byte per local. Only a listing
+ * expands the validated runs for instruction validation; engine frames never run
+ * in the C executor, and compiled saved frames use their continuation metadata. */
+static bool ta_decode_locals(ta_input *input, const ta_wasm_locals *call)
 {
+    ta_prepared_function *function = call->function;
     size_t start = input->position;
     uint32_t runs = ta_unsigned(input), total = function->type->count;
     if (runs > TA_MAX_LOCALS) return false;
@@ -673,7 +755,10 @@ static bool ta_decode_locals(ta_input *input, ta_prepared_function *function, ta
         if (!ta_value_type(ta_byte(input)) || count > TA_MAX_LOCALS - total) return false;
         total += count;
     }
-    uint8_t *types = input->failed ? NULL : ta_allocate(arena, total ? total : 1, 1);
+    if (input->failed) return false;
+    function->local_count = function->root_count = function->frame_width = total;
+    if (!call->expand) return true;
+    uint8_t *types = ta_allocate(call->arena, total ? total : 1, 1);
     if (types == NULL) return false;
     input->position = start;
     function->local_types = types;
@@ -739,32 +824,50 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
     return input->position == input->bytes.length;
 }
 
-static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
+typedef struct {
+    ta_tinyscript_module *module;
+    ta_arena *arena;
+    bool metadata, inspection;
+    const ta_wasm_relocations *relocations;
+} ta_wasm_content;
+
+static bool ta_decode_code(ta_input *input, const ta_wasm_content *content)
 {
+    ta_tinyscript_module *module = content->module;
+    ta_arena *arena = content->arena;
     uint32_t count = ta_unsigned(input);
     if (module->function_count < module->import_count || count != module->function_count - module->import_count)
         return false;
-    module->bodies = ta_allocate(arena, (count ? count : 1) * sizeof *module->bodies, _Alignof(ta_bytes));
-    if (module->bodies == NULL) return false;
+    if (!content->metadata) {
+        module->bodies = ta_allocate(arena, (count ? count : 1) * sizeof *module->bodies, _Alignof(ta_bytes));
+        if (module->bodies == NULL) return false;
+    }
     /* Read locals now; validate listing bodies after all declarations and metadata are known.
      * Ordinary engine loading leaves executable bodies to its WebAssembly host. */
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t length = ta_unsigned(input);
         ta_input body = {ta_slice(input, length), 0, false};
-        module->decoding_need = (size_t)length + TA_MAX_LOCALS; /* A run's count can name thousands in a few bytes. */
-        if (input->failed || !ta_decode_locals(&body, &ta_preparing_functions(module)[index], arena)) return false;
-        ta_preparing_bodies(module)[index - module->import_count] = (ta_bytes){body.bytes.data + body.position, length - body.position};
+        bool expand = !module->engine_image || content->inspection;
+        module->decoding_need = expand ? TA_MAX_LOCALS : 0;
+        if (input->failed || !ta_decode_locals(&body, &(ta_wasm_locals){
+            &ta_preparing_functions(module)[index], arena, expand})) return false;
+        if (content->metadata && body.position != body.bytes.length) return false;
+        if (module->bodies)
+            ta_preparing_bodies(module)[index - module->import_count] = (ta_bytes){body.bytes.data + body.position, length - body.position};
     }
     return true;
 }
 
 /* Listing-only WebAssembly: validate and decode every defined function exactly once. */
-static bool ta_decode_bodies(ta_tinyscript_module *module, ta_arena *arena)
+static bool ta_decode_bodies(const ta_wasm_content *content)
 {
+    ta_tinyscript_module *module = content->module;
+    ta_arena *arena = content->arena;
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         ta_bytes *pending = &ta_preparing_bodies(module)[index - module->import_count];
         ta_input body = {*pending, 0, false};
-        ta_validation state = {.module = module, .function = &ta_preparing_functions(module)[index]};
+        ta_validation state = {.module = module, .relocations = content->relocations,
+            .function = &ta_preparing_functions(module)[index]};
         /* Every nested control needs at least an opcode and a block type. Its temporary
          * stack lives at the workspace's far end, outside the retained instruction arena.
          * Async state dispatches can legitimately nest hundreds of blocks. */
@@ -899,13 +1002,14 @@ static bool ta_engine_references(ta_bytes bytes, ta_tinyscript_module *module)
     return !input.failed;
 }
 
-bool ta_decode_wasm(const ta_wasm_decode *call)
+static bool ta_decode_wasm_sections(ta_input *input, const ta_wasm_content *content)
 {
-    ta_input *input = call->input;
-    ta_tinyscript_module *module = call->module;
-    ta_arena *arena = call->arena;
+    ta_tinyscript_module *module = content->module;
+    ta_arena *arena = content->arena;
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
-    if (!ta_equal(ta_slice(input, sizeof header), (ta_bytes){header, sizeof header})) return false;
+    static const uint8_t metadata_header[] = {'T', 'S', 'M', 0, 1, 0, 0, 0};
+    if (!ta_equal(ta_slice(input, sizeof header),
+        (ta_bytes){content->metadata ? metadata_header : header, sizeof header})) return false;
     uint8_t last_section = 0;
     bool code = false;
     while (input->position < input->bytes.length) {
@@ -919,7 +1023,7 @@ bool ta_decode_wasm(const ta_wasm_decode *call)
             continue;
         }
         /* The standard places exception tags between the memory and global sections. */
-        unsigned order = kind == 13 ? 6u : kind >= 6 ? (unsigned)kind + 1 : kind;
+        unsigned order = kind == 14 && content->metadata ? 11u : kind == 13 ? 6u : kind >= 6 ? (unsigned)kind + 1 : kind;
         if (order <= last_section) return false;
         last_section = (uint8_t)order;
         switch (kind) {
@@ -966,8 +1070,8 @@ bool ta_decode_wasm(const ta_wasm_decode *call)
                 break;
             }
             case 9: if (!ta_decode_elements(&section, module)) return false; break;
-            case 10:
-                if (!ta_decode_code(&section, module, arena)) return false;
+            case 10: case 14:
+                if ((kind == 14) != content->metadata || !ta_decode_code(&section, content)) return false;
                 code = true;
                 break;
             case 11: if (!ta_decode_data(&section, module, arena)) return false; break;
@@ -983,6 +1087,260 @@ bool ta_decode_wasm(const ta_wasm_decode *call)
         if (!ta_engine_references(input->bytes, module)) return false;
     }
     return (code || module->function_count == module->import_count) && !input->failed &&
-        (!code || (module->engine_image && !call->inspection) || ta_decode_bodies(module, arena)) && ta_finish_abi(module) &&
-        ta_bind_source_text(module, arena) && ta_prepare_layouts(module, arena);
+        (!content->metadata || module->engine_image);
+}
+
+enum { TA_WASM_SECTION_COUNT = 15 };
+
+typedef struct {
+    ta_bytes sections[TA_WASM_SECTION_COUNT];
+    ta_bytes metadata, relocations;
+} ta_wasm_container;
+
+/* Section views only: neither scan copies a module or allocates body storage. */
+static bool ta_wasm_container_read(ta_bytes bytes, ta_wasm_container *container)
+{
+    ta_input input = {bytes, 8, false};
+    unsigned previous = 0;
+    if (bytes.length < 8) return false;
+    while (!input.failed && input.position < bytes.length) {
+        uint8_t kind = ta_byte(&input);
+        uint32_t length = ta_unsigned(&input);
+        ta_bytes bytes_section = ta_slice(&input, length);
+        if (input.failed || kind >= TA_WASM_SECTION_COUNT) return false;
+        if (!kind) {
+            ta_input custom = {bytes_section, 0, false};
+            ta_bytes name = ta_read_name(&custom);
+            ta_bytes *payload = NULL;
+            if (ta_equal(name, ta_text("tinyscript.metadata"))) payload = &container->metadata;
+            if (ta_equal(name, ta_text("tinyscript.relocations"))) payload = &container->relocations;
+            if (custom.failed || (payload && payload->data)) return false;
+            if (payload) *payload = ta_slice(&custom, custom.bytes.length - custom.position);
+        } else {
+            unsigned order = kind == 13 ? 12u : kind == 12 ? 21u : kind == 14 ? 22u :
+                kind >= 6 ? 2u * ((unsigned)kind + 1u) : 2u * kind;
+            if (order <= previous || container->sections[kind].data) return false;
+            previous = order;
+            container->sections[kind] = bytes_section;
+        }
+    }
+    return !input.failed;
+}
+
+static uint32_t ta_wasm_section_count(ta_bytes bytes)
+{
+    if (!bytes.data) return 0;
+    ta_input input = {bytes, 0, false};
+    uint32_t count = ta_unsigned(&input);
+    return input.failed ? UINT32_MAX : count;
+}
+
+static bool ta_wasm_read_relocations(ta_bytes bytes, ta_wasm_relocations *facts)
+{
+    ta_input input = {bytes, 0, false};
+    if (ta_unsigned(&input) != 1) return false;
+    facts->kept = ta_unsigned(&input);
+    facts->imports = ta_unsigned(&input);
+    facts->types = ta_unsigned(&input);
+    facts->globals = ta_unsigned(&input);
+    facts->tables = ta_unsigned(&input);
+    facts->elements = ta_unsigned(&input);
+    facts->function_count = ta_unsigned(&input);
+    if (input.failed || facts->function_count > input.bytes.length - input.position) return false;
+    size_t start = input.position;
+    for (uint32_t i = 0; i < facts->function_count; ++i) (void)ta_unsigned(&input);
+    facts->functions = (ta_bytes){bytes.data + start, input.position - start};
+    facts->tag_count = ta_unsigned(&input);
+    if (input.failed || facts->tag_count > input.bytes.length - input.position) return false;
+    start = input.position;
+    for (uint32_t i = 0; i < facts->tag_count; ++i) (void)ta_unsigned(&input);
+    facts->tags = (ta_bytes){bytes.data + start, input.position - start};
+    return !input.failed && input.position == bytes.length && facts->kept <= UINT32_MAX - facts->imports;
+}
+
+/* The merger permits no runtime table, global or tag imports. Count the actual
+ * runtime function imports rather than trusting the relocation header. */
+static bool ta_wasm_outer_imports(ta_bytes bytes, uint32_t expected)
+{
+    if (!bytes.data) return expected == 0;
+    ta_input input = {bytes, 0, false};
+    uint32_t count = ta_unsigned(&input), functions = 0;
+    if (count > bytes.length) return false;
+    for (uint32_t i = 0; i < count && !input.failed; ++i) {
+        (void)ta_read_name(&input);
+        (void)ta_read_name(&input);
+        uint8_t kind = ta_byte(&input);
+        if (kind == 0) {
+            ++functions;
+            (void)ta_unsigned(&input);
+        } else if (kind == 2) {
+            uint32_t flags = ta_unsigned(&input);
+            uint32_t minimum = ta_unsigned(&input);
+            if (flags > 1 || minimum > 65536 || (flags && ta_unsigned(&input) < minimum)) return false;
+        } else return false;
+    }
+    return !input.failed && input.position == bytes.length && functions == expected;
+}
+
+static bool ta_wasm_type_equal(const ta_type *left, const ta_type *right)
+{
+    return left->count == right->count && left->result == right->result &&
+        ta_equal((ta_bytes){left->arguments, left->count}, (ta_bytes){right->arguments, right->count});
+}
+
+static bool ta_wasm_outer_types(ta_bytes bytes, const ta_wasm_content *content)
+{
+    ta_input input = {bytes, 0, false};
+    uint32_t count = ta_unsigned(&input);
+    if (input.failed || count > bytes.length / 3) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (ta_byte(&input) != 0x60) return false;
+        uint32_t parameters = ta_unsigned(&input);
+        ta_bytes arguments = ta_slice(&input, parameters);
+        uint32_t results = ta_unsigned(&input);
+        ta_bytes result = ta_slice(&input, results);
+        if (input.failed) return false;
+        if (i >= content->relocations->types) {
+            const ta_type *type = &content->module->types[i - content->relocations->types];
+            if (parameters != type->count || results != (uint32_t)(type->result != TA_VOID) ||
+                !ta_equal(arguments, (ta_bytes){type->arguments, type->count}) || (results && result.data[0] != type->result))
+                return false;
+        }
+    }
+    return input.position == input.bytes.length;
+}
+
+static bool ta_wasm_check_aliases(ta_wasm_relocations *facts, const ta_wasm_content *content)
+{
+    const ta_tinyscript_module *module = content->module;
+    size_t bytes = (size_t)facts->function_count * sizeof *facts->inverse;
+    content->module->decoding_need = bytes;
+    facts->inverse = ta_allocate(content->arena, bytes, _Alignof(ta_wasm_inverse));
+    if (bytes && !facts->inverse) return false;
+    ta_input functions = {facts->functions, 0, false};
+    uint32_t base = facts->imports + facts->kept;
+    for (uint32_t i = 0; i < facts->function_count; ++i) {
+        uint32_t index = ta_unsigned(&functions);
+        if (index >= base) return false;
+        uint32_t slot = 0;
+        while (slot < facts->inverse_count && facts->inverse[slot].merged < index) ++slot;
+        if (slot < facts->inverse_count && facts->inverse[slot].merged == index) {
+            uint32_t previous = facts->inverse[slot].original;
+            if (module->imports[i] != module->imports[previous] ||
+                !ta_wasm_type_equal(module->functions[i].type, module->functions[previous].type)) return false;
+            continue;
+        }
+        for (uint32_t j = facts->inverse_count; j > slot; --j) facts->inverse[j] = facts->inverse[j - 1];
+        facts->inverse[slot] = (ta_wasm_inverse){index, i};
+        ++facts->inverse_count;
+    }
+    ta_input tags = {facts->tags, 0, false};
+    for (uint32_t i = 0; i < facts->tag_count; ++i) {
+        uint32_t index = ta_unsigned(&tags);
+        ta_input previous = {facts->tags, 0, false};
+        for (uint32_t j = 0; j < i; ++j)
+            if (ta_unsigned(&previous) == index && !ta_wasm_type_equal(module->tags[i], module->tags[j])) return false;
+    }
+    return !functions.failed && !tags.failed;
+}
+
+static bool ta_wasm_check_outer(const ta_wasm_container *outer, const ta_wasm_container *guest,
+    const ta_wasm_content *content)
+{
+    const ta_tinyscript_module *module = content->module;
+    const ta_wasm_relocations *facts = content->relocations;
+    uint32_t defined = module->function_count - module->import_count;
+    if (facts->function_count != module->import_count || facts->tag_count != module->tag_count ||
+        !ta_wasm_outer_imports(outer->sections[2], facts->imports) ||
+        (uint64_t)facts->kept + defined != ta_wasm_section_count(outer->sections[3]) ||
+        (uint64_t)facts->kept + defined != ta_wasm_section_count(outer->sections[10]) ||
+        (uint64_t)facts->types + module->type_count != ta_wasm_section_count(outer->sections[1]) ||
+        (uint64_t)facts->globals + module->global_count != ta_wasm_section_count(outer->sections[6]) ||
+        (uint64_t)facts->tables + module->table_count != ta_wasm_section_count(outer->sections[4]) ||
+        (uint64_t)facts->elements + ta_wasm_section_count(guest->sections[9]) != ta_wasm_section_count(outer->sections[9]) ||
+        (uint64_t)facts->imports + facts->kept + defined > UINT32_MAX ||
+        !ta_wasm_outer_types(outer->sections[1], content)) return false;
+    uint32_t tags = ta_wasm_section_count(outer->sections[13]);
+    ta_input tag_map = {facts->tags, 0, false};
+    for (uint32_t i = 0; i < facts->tag_count; ++i)
+        if (ta_unsigned(&tag_map) >= tags) return false;
+    ta_input declarations = {outer->sections[3], 0, false};
+    (void)ta_unsigned(&declarations);
+    if (facts->kept > declarations.bytes.length - declarations.position) return false;
+    for (uint32_t i = 0; i < facts->kept; ++i) (void)ta_unsigned(&declarations);
+    for (uint32_t i = module->import_count; i < module->function_count; ++i) {
+        uint32_t type = ta_unsigned(&declarations);
+        if (!ta_inverse_offset(&type, facts->types, module->type_count) ||
+            module->functions[i].type != &module->types[type]) return false;
+    }
+    return !declarations.failed && declarations.position == declarations.bytes.length;
+}
+
+static bool ta_wasm_outer_bodies(const ta_wasm_container *outer, const ta_wasm_container *guest,
+    const ta_wasm_content *content)
+{
+    ta_tinyscript_module *module = content->module;
+    ta_arena *arena = content->arena;
+    uint32_t count = module->function_count - module->import_count;
+    module->bodies = ta_allocate(arena, ((size_t)count + 1) * sizeof *module->bodies, _Alignof(ta_bytes));
+    if (!module->bodies) return false;
+    ta_input code = {outer->sections[10], 0, false};
+    ta_input locals = {guest->sections[14], 0, false};
+    (void)ta_unsigned(&code);
+    if (ta_unsigned(&locals) != count) return false;
+    for (uint32_t i = 0; i < content->relocations->kept; ++i) {
+        uint32_t length = ta_unsigned(&code);
+        (void)ta_slice(&code, length);
+        if (code.failed) return false;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t length = ta_unsigned(&code);
+        ta_input body = {ta_slice(&code, length), 0, false};
+        uint32_t local_length = ta_unsigned(&locals);
+        ta_bytes declaration = ta_slice(&locals, local_length);
+        if (code.failed || locals.failed || !ta_equal(ta_slice(&body, declaration.length), declaration) || body.failed)
+            return false;
+        ta_preparing_bodies(module)[i] = (ta_bytes){body.bytes.data + body.position, body.bytes.length - body.position};
+    }
+    return !code.failed && !locals.failed && code.position == code.bytes.length && locals.position == locals.bytes.length;
+}
+
+bool ta_decode_wasm(const ta_wasm_decode *call)
+{
+    static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+    static const uint8_t metadata_header[] = {'T', 'S', 'M', 0, 1, 0, 0, 0};
+    ta_wasm_content content = {.module = call->module, .arena = call->arena, .inspection = call->inspection};
+    ta_bytes bytes = call->input->bytes;
+    if (bytes.length < 8) return false;
+    content.metadata = ta_equal((ta_bytes){bytes.data, 8}, (ta_bytes){metadata_header, sizeof metadata_header});
+    if (content.metadata) {
+        if (call->inspection || !ta_decode_wasm_sections(call->input, &content)) return false;
+    } else {
+        if (!ta_equal((ta_bytes){bytes.data, 8}, (ta_bytes){header, sizeof header})) return false;
+        ta_wasm_container outer = {0};
+        if (!ta_wasm_container_read(bytes, &outer)) return false;
+        if (outer.metadata.data || outer.relocations.data) {
+            ta_wasm_relocations facts = {0};
+            ta_wasm_container guest = {0};
+            if (!outer.metadata.data || !outer.relocations.data || outer.sections[14].data ||
+                !ta_wasm_read_relocations(outer.relocations, &facts) ||
+                !ta_wasm_container_read(outer.metadata, &guest) || guest.metadata.data || guest.relocations.data) return false;
+            content.metadata = true;
+            content.relocations = &facts;
+            ta_input metadata = {outer.metadata, 0, false};
+            if (!ta_decode_wasm_sections(&metadata, &content) || facts.function_count != call->module->import_count ||
+                facts.tag_count != call->module->tag_count) return false;
+            size_t inverse_mark = call->arena->used;
+            if (!ta_wasm_check_aliases(&facts, &content) || !ta_wasm_check_outer(&outer, &guest, &content)) return false;
+            if (!call->inspection) call->arena->used = inverse_mark;
+            if (call->inspection && (!ta_wasm_outer_bodies(&outer, &guest, &content) || !ta_decode_bodies(&content))) return false;
+            call->input->position = bytes.length;
+        } else {
+            if (!ta_decode_wasm_sections(call->input, &content) ||
+                (call->module->bodies && (!call->module->engine_image || call->inspection) && !ta_decode_bodies(&content)))
+                return false;
+        }
+    }
+    return ta_finish_abi(call->module) && ta_bind_source_text(call->module, call->arena) &&
+        ta_prepare_layouts(call->module, call->arena);
 }

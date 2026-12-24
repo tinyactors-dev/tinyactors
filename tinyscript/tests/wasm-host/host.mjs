@@ -130,16 +130,19 @@ export function encodeCBOR(value) {
 
 // An unsigned LEB128 number at input.at, which moves past it.
 function leb(input) {
-    let value = 0, shift = 0, byte;
-    do {
-        byte = input.bytes[input.at++];
+    let value = 0;
+    for (let shift = 0; shift < 35; shift += 7) {
+        if (input.at >= input.bytes.length) throw new Error('truncated unsigned LEB128');
+        const byte = input.bytes[input.at++];
+        if (shift === 28 && (byte & 240)) throw new Error('unsigned LEB128 overflow');
         value += (byte & 127) * 2 ** shift;
-        shift += 7;
-    } while (byte & 128);
-    return value;
+        if (!(byte & 128)) return value;
+    }
+    throw new Error('unsigned LEB128 overflow');
 }
 
 function continuationSlots(sections) {
+    if (sections.length > 1) throw new Error('duplicate continuation metadata');
     return sections.map((section) => {
         const bytes = new Uint8Array(section);
         if (bytes[0] !== 2)
@@ -148,15 +151,25 @@ function continuationSlots(sections) {
     });
 }
 
-// The contents of a module's custom sections of that name, after the name, as WebAssembly.Module
-// gives them, from its bytes.
-function customSections(bytes, name) {
+// Custom payloads from executable WASM or non-executable TSM metadata. Never compile metadata
+// just to inspect its sections: it deliberately has locals declarations instead of code.
+export function customSections(bytes, name) {
+    const wasm = [0, 97, 115, 109, 1, 0, 0, 0], metadata = [84, 83, 77, 0, 1, 0, 0, 0];
+    const matches = header => bytes.length >= 8 && header.every((byte, index) => bytes[index] === byte);
+    const declarations = matches(metadata);
+    if (!declarations && !matches(wasm)) throw new Error('invalid WebAssembly or tinyscript.metadata header');
     const found = [], input = { bytes, at: 8 }, wanted = new TextEncoder().encode(name);
     while (input.at < bytes.length) {
         const kind = bytes[input.at++], size = leb(input), end = input.at + size;
+        if (end > bytes.length) throw new Error('truncated WebAssembly or metadata section');
+        if (declarations && kind === 10) throw new Error('tinyscript.metadata contains executable code');
         if (kind === 0) {
-            const length = leb(input), named = bytes.subarray(input.at, input.at + length);
-            if (named.length === wanted.length && named.every((b, i) => b === wanted[i])) found.push(bytes.slice(input.at + length, end).buffer);
+            const section = { bytes: bytes.subarray(input.at, end), at: 0 };
+            const length = leb(section);
+            if (length > section.bytes.length - section.at) throw new Error('truncated custom section name');
+            const named = section.bytes.subarray(section.at, section.at + length);
+            if (named.length === wanted.length && named.every((b, i) => b === wanted[i]))
+                found.push(Uint8Array.from(section.bytes.subarray(section.at + length)).buffer);
         }
         input.at = end;
     }
@@ -208,11 +221,14 @@ export class Runtime {
     }
 
     // A merged module (tinyscript compile --link): the runtime and the program are one instance, and
-    // the program's own bytes, which the runtime prepares, are its custom section tinyscript.module.
+    // non-executable guest declarations are in its custom section tinyscript.metadata.
     async openMerged() {
-        const [embedded] = WebAssembly.Module.customSections(this.module, 'tinyscript.module');
-        if (!embedded) throw new Error('not a merged module: no tinyscript.module section');
+        const metadata = WebAssembly.Module.customSections(this.module, 'tinyscript.metadata');
+        if (metadata.length !== 1) throw new Error('expected one tinyscript.metadata section');
+        const [embedded] = metadata;
         const bytes = new Uint8Array(embedded);
+        if (bytes.length < 8 || ![84, 83, 77, 0, 1, 0, 0, 0].every((byte, index) => bytes[index] === byte))
+            throw new Error('invalid tinyscript.metadata header');
         const continuations = customSections(bytes, 'tinyscript.continuations');
         continuationSlots(continuations);
         const runtime = await this.start();

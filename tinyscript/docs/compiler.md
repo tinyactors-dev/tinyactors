@@ -620,6 +620,12 @@ Three steps turn a function into bytes:
      iterator, calls `next`, and closes the iterator when the loop is
      left early, by `break`, `return` or a throw.
    - A `switch` over dense integer cases becomes a `br_table`.
+     A large all-literal string switch with a compact range of distinct
+     UTF-16 lengths uses a length `br_table`, then exact comparisons within
+     that bucket in source order. The discriminant is evaluated once;
+     dynamic non-strings miss without coercion. Duplicate priority, default
+     and fallthrough are unchanged. Small, single-length, sparse-length or
+     nonliteral cases retain ordered comparisons.
 2. **Prepare the machine tree.** `ta_ir_prepare` (`src/ir-check.c`) runs
    optional analysis and generated rewrites, places required conversions,
    optionally cleans up and shares expressions, then verifies the tree.
@@ -733,13 +739,15 @@ The compiler's job ends with the image. The native target runs in two steps:
      and every function's register stream (`ta_bc_op`) directly. It neither
      decodes WebAssembly nor recognizes dispatcher instruction sequences.
    - For WebAssembly, the engine opens the module's declarations and
-     metadata. Set `ta_tinyscript_program_request.inspection` to a nonzero
-     value to also validate and decode the original function bodies for
-     `ta_tinyscript_disassemble`; zero leaves engine images metadata-only.
-     Native image loading is unchanged by this field. The CLI uses this
-     public call and keeps the module's dispatch policy
-     and function indices throughout, including when it extracts the
-     guest program from a merged module.
+     metadata. For a merged module, runtime preparation receives only the
+     instruction-free `tinyscript.metadata` payload, not an embedded guest
+     module. Set `ta_tinyscript_program_request.inspection` to 1 and pass the
+     full merged binary to validate and decode its actual relocated guest
+     bodies for `ta_tinyscript_disassemble`; `tinyscript.relocations` maps
+     them to guest function indices. Zero leaves engine images metadata-only.
+     Split modules still supply their own bodies for inspection. Native image
+     loading is unchanged by this field. See the [merged format](wasm-host.md#runtime-metadata-and-inspection)
+     for the metadata header and locals declarations.
    - It builds the shared heap of built-in objects.
    - A prepared image can be kept and shared by every session that runs
      the same program.

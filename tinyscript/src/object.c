@@ -12,6 +12,10 @@ bool ta_managed_store(ta_tinyscript_executor *invocation, const ta_bigint *value
  * references encode one code point or address an invocation-owned prefix. */
 bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view)
 {
+    if (ta_program_literal_ref(reference)) {
+        *view = (ta_string_view){0};
+        return ta_literal_utf16_at(invocation->session.program->data, (uint32_t)reference, &view->units);
+    }
     if (reference <= (double)INT32_MIN + 0x110000) {
         uint32_t encoded = (uint32_t)(reference - (double)INT32_MIN);
         uint32_t unit = encoded == 0 ? 0 : encoded - 1;
@@ -85,7 +89,6 @@ bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double refe
         return true;
     }
     *view = (ta_string_view){0};
-    if (ta_program_literal_ref(reference)) return ta_literal_utf16_at(invocation->session.program->data, (uint32_t)reference, &view->units);
     if (ta_linked_literal_ref(reference)) return ta_linked_literal(invocation, (uint32_t)reference, &view->units);
     return ta_builtins_literal_ref(reference) && ta_builtins_literal((uint32_t)reference, &view->units);
 }

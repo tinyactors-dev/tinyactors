@@ -567,12 +567,180 @@ static int literal_images(regions memory)
                  ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED, "a listing does not run");
 }
 
-/* Merge's LIMIT: a short output reports the length the merged module needs, and that length is
- * enough; a short scratch reports 0, since no output helps. The smallest pair it merges: a runtime
- * that exports its memory and a module that imports it, merged into one that carries the module's
- * bytes in tinyscript.module. */
+/* Both WASM and TSM sections start after their eight-byte header. Return a custom section's
+ * payload after its name, so the checks below cannot accidentally find a name in executable data. */
+static ta_bytes merge_section(ta_bytes image, uint8_t kind, ta_bytes name)
+{
+    ta_input input = {image, 8, false};
+    while (!input.failed && input.position < image.length) {
+        uint8_t found = ta_byte(&input);
+        uint32_t length = ta_unsigned(&input);
+        ta_input section = {ta_slice(&input, length), 0, false};
+        if (input.failed) break;
+        if (found != kind || (!kind && !ta_equal(ta_read_name(&section), name))) continue;
+        return ta_slice(&section, section.bytes.length - section.position);
+    }
+    return (ta_bytes){0};
+}
+
+static int merge_inspection(regions memory)
+{
+    /* The runtime has a dead function before a retained one, plus its own type, table and global
+     * indices. The guest's indirect call, direct call and global read must all be unrelocated for
+     * inspection. Its first body has two local groups; the second encodes zero with a padded LEB. */
+    static const uint8_t runtime[] = {0, 'a', 's', 'm', 1, 0, 0, 0,
+        1, 9, 2, 0x60, 0, 1, 0x7c, 0x60, 1, 0x7e, 0,
+        3, 3, 2, 0, 0,
+        4, 4, 1, 0x70, 0, 1,
+        5, 3, 1, 0, 1,
+        13, 3, 1, 0, 1,
+        6, 6, 1, 0x7f, 0, 0x41, 7, 0x0b,
+        7, 29, 3, 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0,
+        9, 'e', 'x', 'c', 'e', 'p', 't', 'i', 'o', 'n', 4, 0,
+        4, 'h', 'o', 's', 't', 0, 1,
+        10, 25, 2, 11, 0, 0x44, 0, 0, 0, 0, 0, 0, 0x22, 0x40, 0x0b,
+        11, 0, 0x44, 0, 0, 0, 0, 0, 0, 0x14, 0x40, 0x0b};
+    static const uint8_t guest[] = {0, 'a', 's', 'm', 1, 0, 0, 0,
+        0, 22, 17, 't', 'i', 'n', 'y', 's', 'c', 'r', 'i', 'p', 't', '.', 'e', 'n', 'g', 'i', 'n', 'e', 1, 0, 0, 0,
+        1, 9, 2, 0x60, 0, 1, 0x7c, 0x60, 1, 0x7e, 0,
+        2, 46, 2, 10, 't', 'i', 'n', 'y', 's', 'c', 'r', 'i', 'p', 't', 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0, 1,
+        10, 't', 'i', 'n', 'y', 's', 'c', 'r', 'i', 'p', 't', 9, 'e', 'x', 'c', 'e', 'p', 't', 'i', 'o', 'n', 4, 0, 1,
+        3, 3, 2, 0, 0,
+        4, 4, 1, 0x70, 0, 1,
+        6, 13, 1, 0x7c, 0, 0x44, 0, 0, 0, 0, 0, 0, 0xf0, 0x3f, 0x0b,
+        7, 8, 1, 4, 'm', 'a', 'i', 'n', 0, 1,
+        9, 7, 1, 0, 0x41, 0, 0x0b, 1, 0,
+        10, 32, 2, 15, 2, 1, 0x7c, 2, 0x7f, 0x44, 0, 0, 0, 0, 0, 0x80, 0x44, 0x40, 0x0b,
+        14, 0x80, 0, 0x41, 0, 0x11, 0, 0, 0x23, 0, 0xa0, 0x10, 0, 0xa0, 0x0b,
+        0, 18, 15, 't', 'i', 'n', 'y', 's', 'c', 'r', 'i', 'p', 't', '.', 'd', 'a', 't', 'a', 1, 0};
+    ta_tinyscript_program_request request = {.image = {guest, sizeof guest},
+        .workspace = {memory.module, MODULE_BYTES, 0}, .inspection = 1};
+    ta_tinyscript_program *original = NULL, *program = NULL;
+    ta_buffer expected = {memory.frames, RUN_BYTES, 0}, listing = {memory.other_frames, RUN_BYTES, 0};
+    if (!check(ta_tinyscript_program_open(&request, &original, NULL) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_disassemble(original, &expected) == TA_TINYSCRIPT_OK,
+               "the relocation fixture is independently valid guest WebAssembly")) return 0;
+    ta_tinyscript_merge_request merge = {{runtime, sizeof runtime}, {guest, sizeof guest},
+        {memory.compilation, COMPILE_BYTES, 0}};
+    ta_buffer counted = {0};
+    if (!check(ta_tinyscript_merge(&merge, &counted) == TA_TINYSCRIPT_LIMIT && counted.length <= IMAGE_BYTES,
+               "count merged metadata, relocations and executable bodies without output storage")) return 0;
+    ta_buffer output = {memory.image, counted.length, 0};
+    if (!check(ta_tinyscript_merge(&merge, &output) == TA_TINYSCRIPT_OK && output.length == counted.length,
+               "the exact counted capacity holds a guest whose index spaces move past the runtime")) return 0;
+    ta_bytes binary = {output.data, output.length};
+    ta_bytes metadata = merge_section(binary, 0, ta_text("tinyscript.metadata"));
+    ta_bytes relocations = merge_section(binary, 0, ta_text("tinyscript.relocations"));
+    static const uint8_t header[] = {'T', 'S', 'M', 0, 1, 0, 0, 0};
+    if (!check(metadata.length >= sizeof header && relocations.length &&
+               ta_equal((ta_bytes){metadata.data, sizeof header}, (ta_bytes){header, sizeof header}) &&
+               !merge_section(binary, 0, ta_text("tinyscript.module")).data &&
+               !merge_section(metadata, 10, (ta_bytes){0}).data,
+               "merge retains versioned metadata and outer relocations, never a second executable")) return 0;
+    static const uint8_t locals[] = {2, 5, 2, 1, 0x7c, 2, 0x7f, 2, 0x80, 0};
+    ta_bytes declarations = merge_section(metadata, 14, (ta_bytes){0});
+    if (!check(ta_equal(declarations, (ta_bytes){locals, sizeof locals}),
+               "kind 14 is a ULEB body count and length-prefixed locals, including zero groups")) return 0;
+    ta_input before = {{guest, sizeof guest}, 8, false}, after = {metadata, 8, false};
+    while (!before.failed && before.position < before.bytes.length) {
+        uint8_t kind = ta_byte(&before), retained = ta_byte(&after);
+        uint32_t length = ta_unsigned(&before), kept = ta_unsigned(&after);
+        ta_bytes bytes = ta_slice(&before, length), copy = ta_slice(&after, kept);
+        if (!check(!before.failed && !after.failed && retained == (kind == 10 ? 14 : kind) &&
+                   (kind == 10 || ta_equal(bytes, copy)),
+                   "metadata preserves guest declarations and TinyScript custom sections in order")) return 0;
+    }
+    if (!check(after.position == metadata.length, "metadata contains no extra sections")) return 0;
+    heap_count count = {0};
+    for (uint32_t storage = 0; storage < 2; ++storage) {
+        request = (ta_tinyscript_program_request){.image = metadata,
+            .workspace = storage ? (ta_buffer){0} : (ta_buffer){memory.compiler, COMPILE_BYTES, 0},
+            .allocator = {&count, counted_allocate, counted_release}};
+        bool good = ta_tinyscript_program_open(&request, &program, NULL) == TA_TINYSCRIPT_OK &&
+            program->engine_image && program->function_count == original->function_count &&
+            program->import_count == original->import_count && program->functions[0].local_count == 3 &&
+            !program->functions[1].local_count;
+        for (uint32_t index = 0; good && index < program->function_count; ++index)
+            good = !program->functions[index].instructions && !program->functions[index].count;
+        ta_tinyscript_program_close(program);
+        request.inspection = 1;
+        good = good && ta_tinyscript_program_open(&request, &program, NULL) == TA_TINYSCRIPT_INVALID && !program &&
+            !count.blocks && !count.bytes;
+        if (!check(good, "runtime opens bare metadata, but inspection refuses it in both storage modes")) return 0;
+        request.image = binary;
+        listing.length = 0;
+        good = ta_tinyscript_program_open(&request, &program, NULL) == TA_TINYSCRIPT_OK &&
+            program->function_count == original->function_count && program->type_count == original->type_count &&
+            program->global_count == original->global_count && program->table_count == original->table_count &&
+            ta_find_export(program, ta_text("main")) == &program->functions[1] &&
+            ta_tinyscript_disassemble(program, &listing) == TA_TINYSCRIPT_OK &&
+            ta_equal((ta_bytes){expected.data, expected.length}, (ta_bytes){listing.data, listing.length});
+        ta_tinyscript_program_close(program);
+        if (!check(good && !count.blocks && !count.bytes,
+                   "full merged inspection restores guest bodies and function, type, table and global indices")) return 0;
+    }
+    request = (ta_tinyscript_program_request){.image = binary,
+        .workspace = {memory.compiler, COMPILE_BYTES, 0}, .inspection = 1};
+    ta_tinyscript_program_request short_request = request;
+    short_request.workspace.capacity = sizeof(ta_tinyscript_module);
+    if (!check(ta_tinyscript_program_open(&short_request, &program, NULL) == TA_TINYSCRIPT_LIMIT && !program,
+               "merged inspection refuses a short workspace without publishing a program")) return 0;
+    ta_input code = {merge_section(binary, 10, (ta_bytes){0}), 0, false};
+    if (!check(ta_unsigned(&code) == 3, "merge removes the dead runtime body and retains two guest bodies")) return 0;
+    uint32_t length = ta_unsigned(&code);
+    (void)ta_slice(&code, length); /* The retained runtime function. */
+    length = ta_unsigned(&code);
+    ta_bytes body = ta_slice(&code, length);
+    if (!check(!code.failed && body.length == 15 && body.data[5] == TA_OP_F64_CONST,
+               "locate the real executable guest body outside metadata")) return 0;
+    uint8_t *constant = output.data + (body.data - output.data) + 11;
+    *constant = 0; constant[1] = 0x45; /* f64.const 41 becomes f64.const 42. */
+    bool changed = ta_tinyscript_program_open(&request, &program, NULL) == TA_TINYSCRIPT_OK &&
+        program->functions[0].instructions[0].opcode == TA_OP_F64_CONST &&
+        program->functions[0].instructions[0].number == 42;
+    ta_tinyscript_program_close(program);
+    *constant = 0x80; constant[1] = 0x44;
+    if (!check(changed, "a valid executable-only constant mutation changes merged inspection")) return 0;
+    struct { const uint8_t *byte; uint8_t value; bool bare; } damage[] = {
+        {metadata.data, 'X', true}, {metadata.data + 4, 2, true},
+        {metadata.data - ta_text("tinyscript.metadata").length, 'x', false},
+        {declarations.data, 1, true}, {declarations.data + 1, 4, true}, {declarations.data + 2, 127, true},
+        {relocations.data, 255, false},
+        {relocations.data - ta_text("tinyscript.relocations").length, 'x', false},
+        {code.bytes.data, 2, false}, {body.data + 5, 255, false}
+    };
+    for (uint32_t storage = 0; storage < 2; ++storage) {
+        request.workspace = storage ? (ta_buffer){0} : (ta_buffer){memory.compiler, COMPILE_BYTES, 0};
+        request.allocator = (ta_tinyscript_allocator){&count, counted_allocate, counted_release};
+        for (size_t index = 0; index < sizeof damage / sizeof damage[0]; ++index) {
+            uint8_t *byte = output.data + (damage[index].byte - output.data);
+            uint8_t saved = *byte;
+            *byte = damage[index].value;
+            ta_tinyscript_diagnostic diagnostic = {0};
+            ta_tinyscript_status status = ta_tinyscript_program_open(&request, &program, &diagnostic);
+            bool refused = status == TA_TINYSCRIPT_INVALID && !program && diagnostic.message && !count.blocks && !count.bytes;
+            ta_tinyscript_program_close(program);
+            if (refused && damage[index].bare) {
+                request.image = metadata;
+                request.inspection = 0;
+                status = ta_tinyscript_program_open(&request, &program, &diagnostic);
+                refused = status == TA_TINYSCRIPT_INVALID && !program && diagnostic.message && !count.blocks && !count.bytes;
+                ta_tinyscript_program_close(program);
+                request.image = binary;
+                request.inspection = 1;
+            }
+            *byte = saved;
+            if (!refused) fprintf(stderr, "embedding: merged damage %zu, storage %u: status %u\n", index, storage, status);
+            if (!check(refused, "damaged or missing metadata, locals, relocations and executable bodies fail inspection cleanly")) return 0;
+        }
+    }
+    return 1;
+}
+
+/* A short output reports the exact merged length; short scratch reports 0, since no output helps. */
 static int merge_limits(regions memory)
 {
+    if (!merge_inspection(memory)) return 0;
     static const uint8_t runtime[] = {0, 'a', 's', 'm', 1, 0, 0, 0,
         5, 3, 1, 0, 1,                                  /* memory: one, of one page */
         7, 10, 1, 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0}; /* export "memory", memory 0 */
@@ -586,8 +754,12 @@ static int merge_limits(regions memory)
                "a short merge output reports the length it needs")) return 0;
     ta_tinyscript_buffer output = {merged, short_output.length, 0};
     if (!check(ta_tinyscript_merge(&request, &output) == TA_TINYSCRIPT_OK && output.length == short_output.length &&
-                   image_pattern((ta_buffer){merged, output.length, output.length}, ta_text("tinyscript.module")) < output.length,
+                   merge_section((ta_bytes){merged, output.length}, 0, ta_text("tinyscript.metadata")).data &&
+                   !merge_section((ta_bytes){merged, output.length}, 0, ta_text("tinyscript.module")).data,
                "the merged module fits in the length LIMIT reported")) return 0;
+    output = (ta_buffer){NULL, 0, 7};
+    if (!check(ta_tinyscript_merge(&request, &output) == TA_TINYSCRIPT_LIMIT && output.length == short_output.length,
+               "a merge count-only call reports the same exact output length")) return 0;
     request.scratch.capacity = 16;
     output = (ta_tinyscript_buffer){merged, IMAGE_BYTES, 7};
     return check(ta_tinyscript_merge(&request, &output) == TA_TINYSCRIPT_LIMIT && output.length == 0,
@@ -1411,6 +1583,69 @@ static int typed_exports(regions memory)
                  ta_tinyscript_run(state, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                  ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_OK &&
                  value.kind == TA_TINYSCRIPT_NULL_VALUE, "null round trip");
+}
+
+/* The scheduler's compact window uses the existing dispatcher without either synthetic frame.
+ * Exercise that internal entry natively; engine execution of the same fixture is a ladder test. */
+static int synthetic_dispatch(regions memory)
+{
+    const ta_tinyscript_program *program = prepare_fixture(memory, "tests/wasm-host/ladder/29-synthetic-dispatch.js");
+    ta_tinyscript_session *realm = NULL;
+    if (!check(program && program->dispatch_bypass &&
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = program,
+                .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK,
+            "open the synthetic dispatch fixture")) return 0;
+    ta_tinyscript_step out;
+    bool good = run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+    static const struct { const char *factory; double result; } calls[] = {
+        {"guest", 43}, {"native", 2}, {"bound", 55}, {"proxy", 102}, {"hooked", -1}
+    };
+    for (uint32_t index = 0; good && index < sizeof calls / sizeof calls[0]; ++index) {
+        good = run_export(realm, (export_call){.name = calls[index].factory}, &out) == TA_TINYSCRIPT_DONE;
+        ta_tinyscript_engine *state = ta_enter(realm);
+        if (!good || !state || state->session.frame_count || state->hot.value_count) { good = false; break; }
+        ta_binary64 target = ta_terminal_value(state);
+        state->session.result_type = TA_DYNAMIC;
+        state->hot.status = TA_TINYSCRIPT_YIELD;
+        good = ta_push(state, 40) && ta_push_slot(state, target) && ta_push(state, 2) && ta_push(state, 999) &&
+            ta_call_dispatch(state, program->dispatch - 1u, 4);
+        if (!good) break;
+        if (index == 1) {
+            good = !state->session.frame_count && state->hot.value_count == 1 && ta_pop(state) == calls[index].result;
+            state->hot.status = TA_TINYSCRIPT_DONE;
+        } else {
+            const ta_frame *frame = ta_frame_top(state);
+            good = state->session.frame_count == 1 &&
+                ((frame->function == &program->functions[program->dispatch - 1u]) == (index >= 2));
+            ta_tinyscript_collection collected;
+            good = good && ta_tinyscript_collect(realm, &collected) == TA_TINYSCRIPT_OK &&
+                ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE && out.number == calls[index].result;
+        }
+    }
+    good = ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK && good;
+    if (!check(good, "compact scheduler calls retain real guest frames, native width, guarded fallbacks and roots")) return 0;
+
+    ta_tinyscript_source input = {ta_text("invoice-dispatch.js"), ta_text(
+        "export function wide(next){return next(1,2,3,4);}"
+        "export function invoice(next,n){return n?1+next(next,n-1):0;}"
+        "export function main(){return invoice(invoice,3);}")};
+    ta_tinyscript_compile_request request = {.sources = &input, .source_count = 1,
+        .workspace = {memory.compilation, COMPILE_BYTES, 0}, .target = TA_TINYSCRIPT_TARGET_WASM};
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    ta_tinyscript_program *inspected = NULL;
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_program_open(&(ta_tinyscript_program_request){
+                .image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0},
+                .inspection = 1}, &inspected, NULL) == TA_TINYSCRIPT_OK,
+            "inspect a saved call through a synthetic adapter")) return 0;
+    bool dispatched = false;
+    for (uint32_t function = inspected->import_count; function < inspected->function_count; ++function) {
+        const ta_prepared_function *body = &inspected->functions[function];
+        for (uint32_t operation = 0; operation < body->count; ++operation)
+            dispatched |= body->instructions[operation].opcode == TA_OP_I32_CONST &&
+                body->instructions[operation].number == (double)TA_SUSPEND_DISPATCH;
+    }
+    return check(dispatched, "selected compact targets become scheduler dispatch requests, not adapter activations");
 }
 
 #include "embedding/compiler.inc"

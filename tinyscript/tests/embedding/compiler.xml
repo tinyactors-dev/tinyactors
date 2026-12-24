@@ -13,4 +13,4 @@
   <test function="export_parameter_widening"/>
   <test function="typed_exports"/>
   <test function="merge_limits"/><test function="dual_backend_targets"/>
-</group>
+<test function="synthetic_dispatch"/></group>

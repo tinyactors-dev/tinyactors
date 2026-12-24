@@ -1378,14 +1378,61 @@ static bool ta_tree_switch_table(const ta_tree_lowering *lowering, ta_tree_claus
     return true;
 }
 
+/* Literal strings are stored as UTF-16, exactly the units string_length counts, not source
+ * bytes or Unicode scalar values. Anything other than a literal keeps the ordered tests. */
+static bool ta_tree_case_length(const ta_tree_lowering *lowering, uint32_t test, int32_t *length)
+{
+    const ta_ir_node *node = &lowering->ir.nodes[test];
+    if (node->kind != TA_IR_I32_CONST || node->type != TA_STRING) return false;
+    const ta_program *program = lowering->program;
+    uint32_t reference = (uint32_t)node->bits;
+    ta_bytes units;
+    if (reference < program->literal_base || !ta_literal_utf16_at(
+        (ta_bytes){program->data.data, program->data.length}, reference - program->literal_base, &units) ||
+        units.length / 2 > INT32_MAX) return false;
+    *length = (int32_t)(units.length / 2);
+    return true;
+}
+
+/* Large all-literal string switches: partition comparisons by length. A small switch or one
+ * length gains nothing; a sparse range must not buy a huge branch table for a few comparisons. */
+static bool ta_tree_switch_strings(const ta_tree_lowering *lowering, ta_tree_clauses cases, ta_tree_table *table)
+{
+    uint8_t type = lowering->ir.nodes[cases.values.nodes[0]].type;
+    if (type != TA_STRING && type != TA_DYNAMIC) return false;
+    int32_t low = INT32_MAX, high = 0, length;
+    uint32_t tests = 0;
+    while (ta_tree_clauses_next(lowering, &cases)) {
+        if (cases.test == 0) continue;
+        if (!ta_tree_case_length(lowering, cases.test, &length)) return false;
+        if (length < low) low = length;
+        if (length > high) high = length;
+        ++tests;
+    }
+    if (cases.failed || tests < 8 || low == high || (int64_t)high - low >= 2 * (int64_t)tests) return false;
+    *table = (ta_tree_table){.low = low, .count = (uint32_t)(high - low) + 1};
+    return true;
+}
+
+/* Only used after the string tag guard, or for a statically typed string. No ToString. */
+static uint32_t ta_tree_switch_string(ta_ir *ir, uint32_t slot, uint8_t type)
+{
+    uint32_t value = ta_tree_get(ir, slot, type);
+    return type == TA_STRING ? value : ta_ir_unary(ir, (ta_ir_unary_fields){
+        .opcode = TA_IR_OP_I32_WRAP_I64, .type = TA_STRING, .operand = value});
+}
+
 /* The table's br_table: its index, then a case per key and the default's, each leaving to the
- * exit until a case's block is known. Its first key's case is the node after the br_table. */
+ * exit until a case's block is known. Its first key's case is the node after the br_table.
+ * A string length is already an i32; numeric discriminants need number_case_index's checks. */
 static uint32_t ta_tree_table_dispatch(ta_ir *ir, const ta_tree_table *table)
 {
     uint32_t value = table->value, exit = table->exit;
     uint8_t type = ir->nodes[value].type;
     if (type == TA_DYNAMIC) value = ta_ir_unbox_number(ir, (ta_ir_unbox_number_parameters){.value = value});
-    uint32_t index = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NUMBER_CASE_INDEX,
+    uint32_t index = type == TA_BOOLEAN ? ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_SUB,
+        .type = TA_BOOLEAN, .left = value, .right = ta_tree_integer(ir, table->low)}) :
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NUMBER_CASE_INDEX,
         .type = TA_BOOLEAN, .arguments = {(uint32_t[]){value, ta_tree_integer(ir, table->low)}, 2}});
     uint32_t branch = ta_ir_br_table(ir, (ta_ir_br_table_fields){.count = table->count, .index = index});
     for (uint32_t i = 0; i <= table->count; ++i)
@@ -1405,8 +1452,9 @@ static bool ta_tree_switch(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (type == TA_VOID || type == TA_IR_NEVER) return false;
     uint32_t exit = frame->state[0], dispatch = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
     ta_tree_table table;
+    bool strings = ta_tree_switch_strings(lowering, cases, &table);
     uint32_t branch = 0, slot = UINT32_MAX;
-    if (ta_tree_switch_table(lowering, cases, &table)) {
+    if (!strings && ta_tree_switch_table(lowering, cases, &table)) {
         /* The tests are constants, so the discriminant is read once, where the table branches. */
         table.value = discriminant;
         table.exit = exit;
@@ -1416,6 +1464,13 @@ static bool ta_tree_switch(ta_tree_lowering *lowering, ta_tree_frame *frame)
         slot = ta_tree_temporary(lowering, type);
         if (slot == UINT32_MAX) return false;
         ta_ir_attach(ir, exit, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = discriminant}));
+        if (strings) {
+            table.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_LENGTH,
+                .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_tree_switch_string(ir, slot, type)}, 1}});
+            table.exit = exit;
+            branch = ta_tree_table_dispatch(ir, &table);
+            if (branch == 0) return false;
+        }
     }
     /* The cases, in order: each block before a case's statements wraps the cases before it, so a
      * branch to it starts them and they run on into the next. */
@@ -1424,7 +1479,21 @@ static bool ta_tree_switch(ta_tree_lowering *lowering, ta_tree_frame *frame)
         uint32_t block = ordinal == 0 ? dispatch : ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID, .body = {(uint32_t[]){inner, statements}, 2}});
         int32_t key;
         if (cases.test == 0) fallback = block;
-        else if (branch == 0) ta_ir_attach(ir, dispatch, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = block,
+        else if (strings) {
+            if (!ta_tree_case_length(lowering, cases.test, &key)) return false;
+            uint32_t entry = branch + 1 + (uint32_t)(key - table.low);
+            uint32_t bucket = ir->nodes[entry].target;
+            if (bucket == exit) {
+                bucket = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+                /* The bucket's comparisons immediately follow its label, like the table's cases. */
+                if (ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}) != bucket + 1) return false;
+                ir->nodes[entry].target = bucket;
+            }
+            ta_ir_attach(ir, bucket + 1, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = block,
+                .condition = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_EQUAL,
+                    .type = TA_BOOLEAN, .site = site,
+                    .arguments = {(uint32_t[]){ta_tree_switch_string(ir, slot, type), cases.test}, 2}})}));
+        } else if (branch == 0) ta_ir_attach(ir, dispatch, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = block,
             .condition = ta_tree_strict_equal(ir, (ta_tree_comparison){ta_tree_get(ir, slot, type), cases.test, site})}));
         else if (ta_tree_case_key(ir, cases.test, &key)) {
             /* An earlier case of the same key wins. */
@@ -1438,9 +1507,31 @@ static bool ta_tree_switch(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (cases.failed) return false;
     uint32_t miss = fallback ? fallback : exit;
     if (branch != 0) {
+        uint32_t selected = branch;
+        if (strings) {
+            /* Branch out of a length's block into only its comparisons. Every bucket misses to
+             * default, never into another bucket. Exact tests retain source order, duplicates too. */
+            for (uint32_t i = 0; i < table.count; ++i) {
+                uint32_t bucket = ir->nodes[branch + 1 + i].target;
+                if (bucket == exit) continue;
+                ta_ir_attach(ir, bucket, selected);
+                ta_ir_attach(ir, bucket + 1, ta_ir_br(ir, (ta_ir_br_fields){.label = miss}));
+                selected = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID,
+                    .body = {(uint32_t[]){bucket, bucket + 1}, 2}});
+            }
+            if (type == TA_DYNAMIC) {
+                uint32_t tag = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_AND, .type = TA_DYNAMIC,
+                    .left = ta_tree_get(ir, slot, type), .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){
+                        .i64 = UINT64_C(0xffffffff00000000), .type = TA_DYNAMIC})});
+                ta_ir_attach(ir, dispatch, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = miss,
+                    .condition = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_NE, .type = TA_BOOLEAN,
+                        .left = tag, .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){
+                            .i64 = ta_tag_prefix(TA_STRING), .type = TA_DYNAMIC})})}));
+            }
+        }
         for (uint32_t i = 0; i <= table.count; ++i)
             if (ir->nodes[branch + 1 + i].target == exit) ir->nodes[branch + 1 + i].target = miss;
-        ta_ir_attach(ir, dispatch, branch);
+        ta_ir_attach(ir, dispatch, selected);
     } else ta_ir_attach(ir, dispatch, ta_ir_br(ir, (ta_ir_br_fields){.label = miss}));
     if (ordinal) {
         ta_ir_attach(ir, exit, inner);

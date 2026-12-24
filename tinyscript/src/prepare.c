@@ -521,21 +521,28 @@ static bool ta_index_namespaces(ta_tinyscript_module *module, ta_arena *arena)
 static bool ta_prepare_metadata_only(const ta_tinyscript_program_request *request)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+    static const uint8_t metadata_header[] = {'T', 'S', 'M', 0, 1, 0, 0, 0};
     if (request->inspection) return false;
     ta_input image = {request->image, 0, false};
-    if (!ta_equal(ta_slice(&image, sizeof header), (ta_bytes){header, sizeof header})) return false;
+    ta_bytes prefix = ta_slice(&image, sizeof header);
+    if (ta_equal(prefix, (ta_bytes){metadata_header, sizeof metadata_header})) return true;
+    if (!ta_equal(prefix, (ta_bytes){header, sizeof header})) return false;
     while (!image.failed && image.position < image.bytes.length) {
         uint8_t kind = ta_byte(&image);
         uint32_t length = ta_unsigned(&image);
         ta_input section = {ta_slice(&image, length), 0, false};
         if (image.failed) return false;
-        if (kind == 0 && ta_equal(ta_read_name(&section), ta_text("tinyscript.engine"))) return true;
+        if (kind == 0) {
+            ta_bytes name = ta_read_name(&section);
+            if (ta_equal(name, ta_text("tinyscript.engine")) || ta_equal(name, ta_text("tinyscript.metadata"))) return true;
+        }
     }
     return false;
 }
 
-/* A program in one allocator block, grown at most twice when its tables need more room.
- * Check only the allocation being attempted, not hypothetical later growth. */
+/* A program in one allocator block, grown geometrically when compact declarations
+ * need more room. The caller's allocator, not an image-size ratio or retry count,
+ * sets the limit. Caller-provided workspaces remain fixed and are never grown. */
 static ta_tinyscript_status ta_prepare_owned(const ta_tinyscript_program_request *request, ta_tinyscript_prepare_result *result)
 {
     ta_tinyscript_allocator allocator = request->allocator;
@@ -543,7 +550,7 @@ static ta_tinyscript_status ta_prepare_owned(const ta_tinyscript_program_request
     ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
     if (request->image.length > (SIZE_MAX - 262144) / scale) return status;
     size_t bytes = request->image.length * scale + 262144;
-    for (unsigned attempt = 0; attempt < 3 && status == TA_TINYSCRIPT_LIMIT; ++attempt) {
+    while (status == TA_TINYSCRIPT_LIMIT) {
         uint8_t *block = allocator.allocate(allocator.context, bytes, 8);
         if (!block) return TA_TINYSCRIPT_LIMIT;
         status = ta_prepare_module(&(ta_prepare_call){.request = &(ta_tinyscript_prepare_request){request->image, {block, bytes, 0}},
@@ -554,7 +561,7 @@ static ta_tinyscript_status ta_prepare_owned(const ta_tinyscript_program_request
             return status;
         }
         allocator.release(allocator.context, block, bytes);
-        if (status != TA_TINYSCRIPT_LIMIT || attempt == 2) break;
+        if (status != TA_TINYSCRIPT_LIMIT) break;
         if (bytes > SIZE_MAX / 4) return TA_TINYSCRIPT_LIMIT;
         bytes *= 4;
     }

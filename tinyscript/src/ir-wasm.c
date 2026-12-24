@@ -428,11 +428,21 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
 static bool ta_ir_primitive(const ta_ir *ir, uint32_t at)
 {
     const ta_ir_node *node = &ir->nodes[at];
-    while (node->kind == TA_IR_SEQUENCE && node->last) node = &ir->nodes[node->last];
+    while ((node->kind == TA_IR_SEQUENCE || node->kind == TA_IR_LOCAL_TEE) && node->last)
+        node = &ir->nodes[node->last];
     uint8_t type = node->type;
     if (node->kind == TA_IR_I64_CONST) type = ta_tag_kind(node->bits);
-    else if (node->kind == TA_IR_CALL_INTRINSIC && node->index == TA_INTRINSIC_VALUE_NUMBER) type = TA_NUMBER;
-    else if (node->kind == TA_IR_BINARY && node->opcode == TA_IR_OP_I64_OR) {
+    else if (node->kind == TA_IR_CALL_INTRINSIC) {
+        /* These return a primitive on every normal completion, even when the
+         * result's machine lane is i64. Their own operands may still require
+         * guest conversion: this proves only a consumer's coercion edge. */
+        switch (node->index) {
+            case TA_INTRINSIC_VALUE_NUMBER: case TA_INTRINSIC_VALUE_ADD:
+            case TA_INTRINSIC_VALUE_ARITHMETIC: case TA_INTRINSIC_VALUE_BIT_NOT:
+            case TA_INTRINSIC_VALUE_NEGATE: case TA_INTRINSIC_VALUE_UPDATE: return true;
+            default: break;
+        }
+    } else if (node->kind == TA_IR_BINARY && node->opcode == TA_IR_OP_I64_OR) {
         const ta_ir_node *first = &ir->nodes[node->first], *last = &ir->nodes[node->last];
         const ta_ir_node *tag = first->kind == TA_IR_I64_CONST ? first : last;
         const ta_ir_node *value = tag == first ? last : first;
@@ -444,11 +454,65 @@ static bool ta_ir_primitive(const ta_ir *ir, uint32_t at)
         type == TA_BIGINT || type == TA_SYMBOL || type == TA_NULL || type == TA_VOID;
 }
 
+/* Follow only a value's representation, never a local or a tee that exposes
+ * it. The tag must be the expected one, not merely an arbitrary boxed handle.
+ * A sequence's earlier operations finish before its final allocation. */
+static const ta_ir_node *ta_ir_data_handle(const ta_ir *ir, uint32_t at, uint8_t type)
+{
+    const ta_ir_node *node = &ir->nodes[at];
+    for (;;) {
+        if (node->kind == TA_IR_SEQUENCE && node->last) node = &ir->nodes[node->last];
+        else if (node->kind == TA_IR_BINARY && node->opcode == TA_IR_OP_I64_OR) {
+            const ta_ir_node *first = &ir->nodes[node->first], *last = &ir->nodes[node->last];
+            const ta_ir_node *tag = first->kind == TA_IR_I64_CONST ? first : last;
+            const ta_ir_node *value = tag == first ? last : first;
+            if (tag->kind != TA_IR_I64_CONST || tag->bits != ta_tag_prefix(type) ||
+                value->kind != TA_IR_UNARY || value->opcode != TA_IR_OP_I64_EXTEND_I32_U) return node;
+            node = &ir->nodes[value->first];
+        } else return node;
+    }
+}
+
+/* shape_read's slot is a prediction, not a proof: its fallback can run a
+ * getter or proxy trap. Prove instead that the receiver is the fresh result
+ * of shape_literal/N and the constant string names one of its own data slots.
+ * Allocation follows all field evaluations; no alias exists before the read.
+ * Do not follow stores, globals, parameters, prototype/descriptor operations
+ * or shape hints. A missing own field can reach a hostile prototype.
+ * Calls evaluating either operand retain their own independent call edges. */
+static bool ta_ir_data_read(const ta_ir *ir, const ta_ir_node *node)
+{
+    if (ir->program == NULL || ir->program->linked || !node->first) return false;
+    uint32_t key = ir->nodes[node->first].next;
+    if (!key) return false;
+    const ta_ir_node *name = ta_ir_data_handle(ir, key, TA_STRING);
+    if (!((name->kind == TA_IR_I32_CONST && name->type == TA_STRING) ||
+        (name->kind == TA_IR_I64_CONST && ta_tag_kind(name->bits) == TA_STRING))) return false;
+    const ta_ir_node *receiver = ta_ir_data_handle(ir, node->first, TA_RECORD);
+    if (receiver->kind != TA_IR_CALL_INTRINSIC || receiver->index < TA_ALL_INTRINSICS ||
+        receiver->index >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS || !receiver->first) return false;
+    const ta_ir_node *descriptor = &ir->nodes[receiver->first];
+    if (descriptor->kind != TA_IR_I32_CONST) return false;
+    const ta_image_layout *layout = ir->program->layouts;
+    while (layout && layout->index != (uint32_t)descriptor->bits) layout = layout->previous;
+    if (layout == NULL || layout->count != receiver->index - TA_ALL_INTRINSICS + 1u) return false;
+    ta_bytes data = {ir->program->data.data, ir->program->data.length}, wanted;
+    if (!ta_literal_utf16_at(data, (uint32_t)name->bits, &wanted)) return false;
+    for (uint32_t slot = 0; slot < layout->count; ++slot) {
+        ta_bytes field;
+        if (ta_literal_utf16_at(data, layout->names[slot], &field) && ta_equal(field, wanted)) return true;
+    }
+    return false;
+}
+
 static bool ta_ir_nonreentrant(const ta_ir *ir, const ta_ir_node *node)
 {
     if (node->kind != TA_IR_CALL_INTRINSIC) return false;
     uint32_t mask;
     switch (node->index) {
+        case TA_INTRINSIC_VALUE_READ_FIELD: case TA_INTRINSIC_OBJECT_READ_FIELD:
+        case TA_INTRINSIC_PROPERTY_READ: case TA_INTRINSIC_SHAPE_READ:
+            return ta_ir_data_read(ir, node);
         case TA_INTRINSIC_VALUE_TO_NUMBER: case TA_INTRINSIC_VALUE_NUMERIC_PLUS:
         case TA_INTRINSIC_VALUE_TO_BIGINT: case TA_INTRINSIC_VALUE_TO_STRING:
         case TA_INTRINSIC_VALUE_ADD: case TA_INTRINSIC_VALUE_ARITHMETIC:
@@ -548,20 +612,6 @@ static bool ta_ir_closed_constructor(const ta_ir *ir, const ta_ir_node *node)
         (native->bits == TA_NATIVE_GLOBAL_NUMBER || native->bits == TA_NATIVE_GLOBAL_ERROR);
 }
 
-/* A dispatch ABI does not make a constant guest reference an unknown callee.
- * Keep the slot until all generic bodies have been assigned their definitions.
- * Linked code's references belong to its running module, not this local table. */
-static uint32_t ta_ir_guest_slot(const ta_ir *ir, const ta_ir_node *node)
-{
-    if (ir->program == NULL || ir->program->linked || node->kind != TA_IR_CALL_DEFINITION ||
-        node->index != TA_CALL_DISPATCH || !node->first || !ir->nodes[node->first].next) return 0;
-    const ta_ir_node *callee = ta_ir_unboxed(ir, ir->nodes[node->first].next);
-    if (callee->kind == TA_IR_I64_CONST && ta_tag_kind(callee->bits) == TA_FUNCTION)
-        return (uint32_t)callee->bits;
-    if (callee->kind == TA_IR_I32_CONST && callee->type == TA_FUNCTION) return (uint32_t)callee->bits;
-    return 0;
-}
-
 static bool ta_ir_closed_operation(const ta_ir *ir, const ta_ir_node *node)
 {
     if ((node->kind == TA_IR_I64_CONST && ta_tag_kind(node->bits) == TA_NATIVE) ||
@@ -632,6 +682,52 @@ static void ta_ir_closed_source(const ta_ir *ir, ta_body *body)
                 (uint32_t)key->bits, &units)) continue;
         if (!ta_wasm_interned(body->program, units)) body->program->closed_native_calls = false;
     }
+}
+
+/* A table identity used only as an immediate dispatch callee is not a
+ * callback capability. Anything stored, returned, captured, passed as an
+ * argument, or otherwise unclassified stays exposed. Closure allocation is
+ * deliberately conservative, including closures immediately called. Retain
+ * these facts with the selected piece so failed speculative emission cannot
+ * publish an incomplete module-wide inventory. */
+static uint32_t ta_ir_callback_slot(const ta_ir *ir, uint32_t at)
+{
+    const ta_ir_node *node = &ir->nodes[at];
+    if (node->kind == TA_IR_CALL_INTRINSIC && node->index == TA_INTRINSIC_CLOSURE_NEW) {
+        if (!node->first) return UINT32_MAX;
+        const ta_ir_node *slot = &ir->nodes[node->first];
+        return slot->kind == TA_IR_I32_CONST ? (uint32_t)slot->bits : UINT32_MAX;
+    }
+    uint32_t slot;
+    if (node->kind == TA_IR_BINARY && node->opcode == TA_IR_OP_I64_OR) {
+        const ta_ir_node *first = &ir->nodes[node->first], *last = &ir->nodes[node->last];
+        const ta_ir_node *tag = first->kind == TA_IR_I64_CONST ? first : last;
+        const ta_ir_node *value = tag == first ? last : first;
+        if (tag->kind != TA_IR_I64_CONST || tag->bits != ta_tag_prefix(TA_FUNCTION) ||
+            value->kind != TA_IR_UNARY || value->opcode != TA_IR_OP_I64_EXTEND_I32_U) return 0;
+        const ta_ir_node *payload = &ir->nodes[value->first];
+        /* Typed function values already originate at inventoried producers.
+         * An untyped word acquires its callable capability at this box instead;
+         * an unknown raw payload cannot leave a closed inventory behind. */
+        if (payload->type == TA_FUNCTION) return 0;
+        if (payload->kind != TA_IR_I32_CONST) return UINT32_MAX;
+        slot = (uint32_t)payload->bits;
+    } else {
+        if (!((node->kind == TA_IR_I32_CONST && node->type == TA_FUNCTION) ||
+            (node->kind == TA_IR_I64_CONST && ta_tag_kind(node->bits) == TA_FUNCTION))) return 0;
+        slot = (uint32_t)node->bits;
+    }
+    if (slot < TA_FIRST_GUEST_SLOT) return 0; /* Includes the boxing tag's zero payload. */
+    for (uint32_t child = at, parent = node->parent; parent; child = parent, parent = ir->nodes[parent].parent) {
+        const ta_ir_node *use = &ir->nodes[parent];
+        if (use->kind == TA_IR_CALL_DEFINITION && use->index == TA_CALL_DISPATCH &&
+            use->first && ir->nodes[use->first].next == child && use->callable_slot == slot) return 0;
+        if (use->kind == TA_IR_SEQUENCE && use->last == child) continue;
+        if (use->kind == TA_IR_UNARY && use->opcode == TA_IR_OP_I64_EXTEND_I32_U) continue;
+        if (use->kind == TA_IR_BINARY && use->opcode == TA_IR_OP_I64_OR && ta_ir_unboxed(ir, parent) == node) continue;
+        break;
+    }
+    return slot;
 }
 
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
@@ -707,7 +803,8 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
             selection->tail = frame->tail || (node->kind == TA_IR_CALL_INTRINSIC && ta_ir_tail_call(ir, body, at));
             selection->nonreentrant = ta_ir_nonreentrant(ir, node);
             selection->closed_native_construct = ta_ir_closed_constructor(ir, node);
-            selection->guest_slot = ta_ir_guest_slot(ir, node);
+            if (node->kind == TA_IR_CALL_DEFINITION) selection->guest_slot = node->callable_slot;
+            else selection->callback_slot = ta_ir_callback_slot(ir, at);
             if (action == TA_IR_STEP_CALL_DEFINITION) selection->resolved = &body->program->calls->resolved;
             if (action == TA_IR_STEP_CALL_INTRINSIC) {
                 uint32_t intrinsic = node->index;
@@ -773,7 +870,8 @@ bool ta_ir_select_continuation(ta_ir *ir, ta_body *body, ta_continuation_piece *
         if (operation->kind != node->kind) return ir->failed = true, false;
         piece->selected[at].nonreentrant = ta_ir_nonreentrant(ir, node);
         piece->selected[at].closed_native_construct = ta_ir_closed_constructor(ir, node);
-        piece->selected[at].guest_slot = ta_ir_guest_slot(ir, node);
+        if (node->kind == TA_IR_CALL_DEFINITION) piece->selected[at].guest_slot = node->callable_slot;
+        else piece->selected[at].callback_slot = ta_ir_callback_slot(ir, operation->node);
         size_t start = output->length;
         /* Some recipes (indirect calls and unreachable) have no explicit mark action. Their
          * selected leaf is still a source site when the machine node carries one. */
@@ -808,6 +906,7 @@ bool ta_ir_select_continuation(ta_ir *ir, ta_body *body, ta_continuation_piece *
         piece->selected[at].code = (ta_bytes){output->data + start, output->length - start};
         ++body->wasm_ordinal; /* One selected leaf, not its plan index or encoded opcodes. */
     }
+    piece->callback_inventory = true;
     return true;
 }
 
@@ -841,7 +940,7 @@ bool ta_wasm_body_finish(ta_body *body)
         (size_t)(body->function->code.data - body->writer.output->data);
     if (!body->writer.failed && roots != NULL) {
         *roots = (ta_root_body){.previous = body->program->root_bodies, .code = body->function->code,
-            .selection = *body->roots, .owner = owner};
+            .selection = *body->roots, .pieces = body->pieces, .owner = owner};
         body->program->root_bodies = roots;
         body->roots = NULL;
     }
@@ -891,6 +990,40 @@ bool ta_intrinsic_reenters(uint32_t intrinsic)
 
 typedef struct { uint32_t target, next, owner, dispatch; bool tail; } ta_recursion_edge;
 typedef struct { uint32_t first, cursor, index, low, component; bool stacked; } ta_recursion_node;
+
+typedef struct {
+    ta_recursion_node *nodes;
+    const ta_recursion_edge *edges;
+    const uint32_t *reverse;
+    uint32_t *stack;
+} ta_recursion_paths;
+
+/* Raw tail chains with a pending non-tail call into saved code cannot reuse
+ * an engine-tail marker. Compute this both before closing scheduler entries
+ * and afterwards, when those new saved entries stop the raw tail chains. */
+static void ta_wasm_pending_paths(const ta_program *program, ta_recursion_paths paths)
+{
+    const ta_function *module_body = program->module_body ? &program->functions[program->module_body - 1] : NULL;
+    uint32_t queued = 0;
+    for (uint32_t owner = 0; owner <= program->function_count; ++owner) paths.nodes[owner].low = 0;
+    for (uint32_t owner = 0; owner < program->function_count; ++owner) {
+        if (ta_function_suspends(&program->functions[owner], module_body)) continue;
+        for (uint32_t edge = paths.nodes[owner].first; edge; edge = paths.edges[edge].next) {
+            if (paths.edges[edge].tail || !paths.nodes[paths.edges[edge].target].index) continue;
+            paths.nodes[owner].low = 1;
+            paths.stack[queued++] = owner;
+            break;
+        }
+    }
+    for (uint32_t cursor = 0; cursor < queued; ++cursor)
+        for (uint32_t edge = paths.nodes[paths.stack[cursor]].cursor; edge; edge = paths.reverse[edge]) {
+            uint32_t owner = paths.edges[edge].owner;
+            if (!paths.edges[edge].tail || paths.nodes[owner].low ||
+                (owner < program->function_count && ta_function_suspends(&program->functions[owner], module_body))) continue;
+            paths.nodes[owner].low = 1;
+            paths.stack[queued++] = owner;
+        }
+}
 
 static bool ta_wasm_closed_import(const ta_program *program, uint32_t intrinsic)
 {
@@ -947,6 +1080,11 @@ static ta_wasm_link_outcome ta_wasm_recursive_activations(ta_program *program)
         for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous) {
             if (piece->plan.count > UINT32_MAX - capacity) return TA_WASM_LINK_GRAPH_LIMIT;
             capacity += piece->plan.count;
+            for (uint32_t index = 0; index < piece->plan.count; ++index)
+                if (piece->plan.steps[index].kind == TA_IR_CALL_DEFINITION && piece->selected[index].guest_slot) {
+                    if (capacity == UINT32_MAX) return TA_WASM_LINK_GRAPH_LIMIT;
+                    ++capacity; /* The physical adapter's known-target reachability edge. */
+                }
         }
     if (capacity >= SIZE_MAX / sizeof(ta_recursion_edge)) return TA_WASM_LINK_GRAPH_LIMIT;
     uint32_t count = program->function_count + 1, unknown = program->function_count, used = 0;
@@ -955,18 +1093,48 @@ static ta_wasm_link_outcome ta_wasm_recursive_activations(ta_program *program)
     uint32_t *path = ta_allocate(arena, (size_t)count * sizeof *path, _Alignof(uint32_t));
     uint32_t *stack = ta_allocate(arena, (size_t)count * sizeof *stack, _Alignof(uint32_t));
     uint32_t *reverse = ta_allocate(arena, (capacity + 1) * sizeof *reverse, _Alignof(uint32_t));
-    if (!edges || !nodes || !path || !stack || !reverse) { arena->used = mark; return TA_WASM_LINK_FULL; }
+    bool *callbacks = ta_allocate(arena, program->table_count, _Alignof(bool));
+    if (!edges || !nodes || !path || !stack || !reverse || (program->table_count && !callbacks)) {
+        arena->used = mark;
+        return TA_WASM_LINK_FULL;
+    }
     ta_zero(nodes, (size_t)count * sizeof *nodes);
+    ta_zero(callbacks, program->table_count);
+    /* Foreign/runtime modules and caller-supplied exported arguments do not
+     * have a closed inventory of guest capabilities. Missing prepared bodies
+     * or reference facts likewise retain the original all-table fallback. */
+    bool callback_inventory = !program->linked && !program->builtins;
+    /* Namespace descriptors manufacture function values without a selected
+     * constant. Include their actual definition slots, not just host exports. */
+    for (const ta_namespace_plan *plan = program->namespaces; plan != NULL; plan = plan->next) {
+        if (plan->count && plan->exports == NULL) { callback_inventory = false; continue; }
+        for (uint32_t index = 0; index < plan->count; ++index) {
+            uint32_t definition = plan->exports[index].function;
+            if (definition == UINT32_MAX) continue;
+            if (definition >= program->definitions || definition >= program->table_count ||
+                program->table_count - definition <= TA_FIRST_GUEST_SLOT) callback_inventory = false;
+            else callbacks[TA_FIRST_GUEST_SLOT + definition] = true;
+        }
+    }
     for (uint32_t owner = 0; owner < program->function_count; ++owner) {
         const ta_function *function = &program->functions[owner];
+        if (function->exported && function->parameter_count) callback_inventory = false;
         const ta_frame_live *live = program->frame_liveness;
         while (live != NULL && (live->code.data != function->code.data || live->code.length != function->code.length))
             live = live->previous;
-        if (live == NULL) continue; /* Exported synchronous host generators keep their old path. */
+        if (live == NULL) {
+            if (function->code.length) callback_inventory = false;
+            continue; /* Exported synchronous host generators keep their old path. */
+        }
+        if (live->pieces == NULL) callback_inventory = false;
         for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous) {
+            if (!piece->callback_inventory) callback_inventory = false;
             for (uint32_t index = 0; index < piece->plan.count; ++index) {
                 const ta_continuation_step *step = &piece->plan.steps[index];
                 const ta_continuation_selection *selection = &piece->selected[index];
+                uint32_t slot = step->kind == TA_IR_CALL_DEFINITION ? 0u : selection->callback_slot;
+                if (slot == UINT32_MAX || (slot && slot >= program->table_count)) callback_inventory = false;
+                else if (slot) callbacks[slot] = true;
                 if (selection->nonreentrant) continue;
                 if (program->closed_coercions && selection->closed_native_construct) continue;
                 uint32_t target, intrinsic = UINT32_MAX, dispatch = UINT32_MAX;
@@ -1009,6 +1177,9 @@ static ta_wasm_link_outcome ta_wasm_recursive_activations(ta_program *program)
         uint32_t function = program->table_functions[slot];
         if (!function) continue;
         if (function > program->function_count || used == capacity) { arena->used = mark; return TA_WASM_LINK_INVALID; }
+        uint32_t definition = slot - TA_FIRST_GUEST_SLOT;
+        bool exported = definition < program->definitions && program->functions[definition].exported;
+        if (callback_inventory && !callbacks[slot] && !exported) continue;
         edges[++used] = (ta_recursion_edge){.target = function - 1, .next = nodes[unknown].first,
             .owner = unknown, .dispatch = UINT32_MAX, .tail = true};
         nodes[unknown].first = used;
@@ -1057,9 +1228,19 @@ static ta_wasm_link_outcome ta_wasm_recursive_activations(ta_program *program)
     /* Cycle classification uses the proven callee, but scheduler reachability
      * must retain the physical dispatch adapter. A saved non-tail caller needs
      * that adapter saved too, or entering its guest target nests a raw settle.
-     * Restoring these edges cannot create saved bodies in a tail-only module. */
-    for (uint32_t edge = 1; edge <= used; ++edge)
-        if (edges[edge].dispatch != UINT32_MAX) edges[edge].target = edges[edge].dispatch;
+     * A private target has no unknown-callback edge: retain its actual adapter
+     * handoff explicitly. These edges are added only after cycle classification
+     * and cannot create saved bodies in a tail-only module. */
+    uint32_t classified = used;
+    for (uint32_t edge = 1; edge <= classified; ++edge) {
+        uint32_t adapter = edges[edge].dispatch;
+        if (adapter == UINT32_MAX) continue;
+        if (adapter >= program->function_count || used == capacity) { arena->used = mark; return TA_WASM_LINK_INVALID; }
+        edges[++used] = (ta_recursion_edge){.target = edges[edge].target, .next = nodes[adapter].first,
+            .owner = adapter, .dispatch = UINT32_MAX, .tail = true};
+        nodes[adapter].first = used;
+        edges[edge].target = adapter;
+    }
     /* A tail-only bridge need not retain an activation: the explicit engine
      * handoff survives any number of raw tail transfers. First find every path
      * into saved code. Addressed entries can also be scheduler-started callback
@@ -1114,9 +1295,12 @@ static ta_wasm_link_outcome ta_wasm_recursive_activations(ta_program *program)
         for (uint32_t owner = 0; owner < program->function_count; ++owner)
             if (program->functions[owner].exported && nodes[owner].index)
                 program->functions[owner].recursive_activation = true;
-    /* A scheduler-started raw body cannot hand its activation to a saved tail
-     * target. Retain recursive non-tail callees of saved owners too; tail-only
-     * bridges still transfer on the engine under the owner's explicit marker. */
+    ta_recursion_paths paths = {nodes, edges, reverse, stack};
+    ta_wasm_pending_paths(program, paths);
+    /* Saved callers schedule both non-tail callees and raw tail callees with
+     * pending non-tail paths. Those actual scheduler entries need a reusable
+     * record, including when a different branch tail-calls saved code. Pure
+     * tail bridges still transfer on the engine under the owner's marker. */
     queued = 0;
     for (uint32_t owner = 0; owner < program->function_count; ++owner)
         if (ta_function_suspends(&program->functions[owner], module_body)) stack[queued++] = owner;
@@ -1124,30 +1308,14 @@ static ta_wasm_link_outcome ta_wasm_recursive_activations(ta_program *program)
         uint32_t owner = stack[cursor];
         for (uint32_t edge = nodes[owner].first; edge; edge = edges[edge].next) {
             uint32_t target = edges[edge].target;
-            if (edges[edge].tail || target >= program->function_count || !nodes[target].index ||
+            if (target >= program->function_count || !nodes[target].index ||
+                (edges[edge].tail && !nodes[target].low) ||
                 ta_function_suspends(&program->functions[target], module_body)) continue;
             program->functions[target].recursive_activation = true;
             stack[queued++] = target;
         }
     }
-    queued = 0;
-    for (uint32_t owner = 0; owner < program->function_count; ++owner) {
-        if (ta_function_suspends(&program->functions[owner], module_body)) continue;
-        for (uint32_t edge = nodes[owner].first; edge; edge = edges[edge].next) {
-            if (edges[edge].tail || !nodes[edges[edge].target].index) continue;
-            nodes[owner].low = 1;
-            stack[queued++] = owner;
-            break;
-        }
-    }
-    for (uint32_t cursor = 0; cursor < queued; ++cursor)
-        for (uint32_t edge = nodes[stack[cursor]].cursor; edge; edge = reverse[edge]) {
-            uint32_t owner = edges[edge].owner;
-            if (!edges[edge].tail || nodes[owner].low ||
-                (owner < program->function_count && ta_function_suspends(&program->functions[owner], module_body))) continue;
-            nodes[owner].low = 1;
-            stack[queued++] = owner;
-        }
+    ta_wasm_pending_paths(program, paths);
     for (uint32_t owner = 0; owner < program->function_count; ++owner) {
         program->functions[owner].suspending_path = nodes[owner].index != 0;
         program->functions[owner].pending_suspending_path = nodes[owner].low != 0;

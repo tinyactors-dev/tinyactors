@@ -292,8 +292,47 @@ itself from the two modules' bytes, with no linker:
   program does not call: a dynamically compiled module can import them;
   those exports, the imports and every function in its table are roots
   when removing unreachable runtime functions;
-- the program's bytes stay in custom section `tinyscript.module`, which
-  the host hands to `ta_wasm_host_open`.
+- custom section `tinyscript.metadata` carries the guest declarations,
+  locals and TinyScript custom metadata without guest instructions. The
+  host hands that section's payload alone to `ta_wasm_host_open`, which
+  prepares it with `ta_tinyscript_program_open`;
+- a separate custom section, `tinyscript.relocations`, records the mapping
+  needed to inspect the actual relocated guest bodies in the merged module.
+
+### Runtime metadata and inspection
+
+The `tinyscript.metadata` payload starts with the eight bytes
+`{'T','S','M',0,1,0,0,0}`: a private metadata format, not a WebAssembly
+module. The guest declaration sections and TinyScript custom metadata
+follow. Section kind 14 replaces the code section and contains:
+
+1. the number of defined guest functions, as an unsigned LEB128 integer;
+2. for each defined function, in declaration order, an unsigned LEB128 byte
+   length followed by that function's locals declaration bytes. Those bytes
+   include the unsigned LEB128 local group count and each group's count and
+   value type, but no instruction bytes or function-ending `end` opcode.
+
+Runtime preparation passes this payload alone as
+`ta_tinyscript_program_request.image`, with `inspection = 0`. There is no
+complete embedded guest module or duplicate instruction stream to extract.
+The WebAssembly engine validates and executes the merged module's code.
+
+For disassembly, pass the **full merged binary** to
+`ta_tinyscript_program_open` with `inspection = 1`, then call
+`ta_tinyscript_disassemble`. The loader uses `tinyscript.relocations` to
+map the actual relocated guest bodies to guest function indices; the listing
+does not come from an unrelocated copy of the program. The instruction-free
+metadata payload alone cannot supply those bodies.
+
+The linker records the runtime prefixes for functions, types, globals,
+tables and element segments, plus the linked function and tag indices of
+the guest's imports. If identical guest imports resolve to one function,
+the executable cannot distinguish them. Inspection names the first matching
+import and rejects aliases with different intrinsic identities or signatures.
+
+This format replaces the embedded-module format; there is no compatibility
+path for it. Split WebAssembly modules and native bytecode images are
+unchanged.
 
 The merged module imports `tinyscript_host.service`, `link` and `execute`. A host
 instantiates it once and treats its exports as both the runtime's and
@@ -317,32 +356,85 @@ callbacks.js is 2,951,975 bytes (893,065 gzipped), its program alone
 ## Compiled activations and suspension
 
 Guest functions, including generators, async functions and module
-initializers, run on the WebAssembly engine. Ordinary calls stay on the
-engine stack. The compiler checks the call graph for cycles that can leave
-work pending in a caller. It includes indirect calls and runtime operations
-that can call guest code, such as a property read that invokes a getter.
-An entirely tail-recursive cycle needs no saved caller.
+initializers, run on the WebAssembly engine. The compiler checks the call
+graph for cycles that can leave work pending in a caller, including indirect
+calls and runtime operations that can call guest code, such as a getter.
+It retains compiled saved continuations for those cycles and the scheduler
+entries that can reach them. An entirely tail-recursive cycle needs no saved
+caller.
 
-For a body that can suspend or needs a saved activation, the emitter
-generates a dispatcher over machine-plan basic blocks. Only block leaders have
-dense state IDs: entry, branch targets, catch landings and resume
-successors. The plan marks structural boundaries. Once call targets and
+Eligible synchronous functions also have a bounded ordinary path: a fresh
+call can keep its activation on the engine stack while ordinary engine fuel
+covers its charge. The charge accounts for parameters, locals of every lane
+and the machine plan's maximum operand height, with fixed headroom. This is
+a conservative software budget, not an exact engine-stack measurement or a
+portable stack-limit guarantee. Generators, async functions and the module
+initializer use saved execution instead.
+
+The runtime seeds this fuel at an unwound engine entry. Generated code keeps
+it in the reserved high half of the shadow-pointer slot, separate from roots.
+Ordinary framed calls, including acyclic bridges and zero-root bodies, deduct
+their charge with saturation, restore the incoming fuel on return or tail
+transfer, and reinstate their own charged budget at a catch landing. Insufficient
+or absent fuel selects saved execution before that invocation's body runs;
+it does not restart work already performed. Resume and scheduler-invoke entries
+always select saved execution. Saved execution clears the fuel, and nested
+runtime or cross-module entries do not replenish it while engine callers remain
+live. A new budget is available after unwinding to a fresh engine boundary.
+
+Both WebAssembly selectors use the target recorded on a dispatch during
+[IR preparation](ir.md). A captured function can keep its identity even
+when every invocation creates a different closure. A property read needs
+proof of the field's contents: knowing its position in the object is
+insufficient. For an unknown call the compiler considers which functions can reach the
+caller as values. A function used only as the immediate target of a known
+call need not be a callback. A function stored in an object, passed as an
+argument or returned to the host can be one. If the compiler cannot account
+for every reference, it considers the whole guest table. This analysis
+changes the call graph only. The runtime still uses the actual closure and
+its captured values.
+
+For saved execution, the emitter generates a dispatcher over machine-plan
+basic blocks. Only block leaders have dense state IDs: entry, branch targets,
+catch landings and resume successors. The plan marks structural boundaries.
+Once call targets and
 tail transfers are known, the emitter adds resume entries only for actual
-suspensions and calls that return through the scheduler. Straight-line operations fall through without redispatch,
+suspensions and calls that return through the scheduler. Straight-line
+operations fall through without redispatch,
 including across prepared body pieces. Intermediate results stay on the
 WebAssembly operand stack until an operation needs a value below them,
 a call can collect, or control reaches a branch, handler boundary or
 resume point. The emitter writes those values to their shadow-frame slots
 before crossing the boundary. A call that can reenter the cycle
 saves its successor, arguments and active exception handler, calls the
-runtime's `continuation` helper
-through the module's table, and returns from the engine stack. Only then
-does the runtime start the callee. Return values and thrown completions
-re-enter the compiled caller at that saved point. Recursive calls therefore
-consume runtime-owned frames, not nested engine or runtime C activations.
+runtime's `continuation` helper through the module's table, and returns
+from the engine stack if the operation needs a callee. Only then does the
+runtime start the callee. Return values and thrown completions
+re-enter the compiled caller at that saved point. Beyond the bounded ordinary
+path, recursive pending work consumes runtime-owned frames rather than an
+unbounded chain of engine or runtime C activations. Both paths execute compiled
+guest code; the fallback is not a bytecode interpreter.
 The executor's existing frame and value-stack limits still apply; exceeding
 one raises the guest RangeError while the caller's catch and finally states
 are still available.
+
+The helper can finish a data property read before copying the frame.
+It uses raw lookup so a getter, trap or key conversion still goes through
+the scheduler. A plain record assignment can finish after the copy, when
+the operands are rooted and the write needs neither collection nor guest
+code. Both paths return the result directly to the running body.
+
+Some operations need no scheduler call at all. The compiler can prove
+that a read of a fresh literal's own data property cannot invoke a getter.
+When it lacks a proof, generated code can check the operands first. For
+example, adding two primitives can allocate a string or throw, but it cannot
+call `valueOf`. An object operand takes the saved path before conversion.
+Own-key queries likewise keep the saved path for proxies.
+
+For dynamic calls the compiler identifies its compact adapters by their
+resolved function index. The scheduler can start a guest function or call
+an unhooked native directly from the saved arguments. Bound functions,
+proxies and hooked calls still use the full dispatcher.
 
 The typed machine plan supplies operand heights, argument and result
 types, value-join slots, suspension points and exception edges before
@@ -363,8 +455,11 @@ collect and values needed by exception handlers as well as resume
 successors. Other locals stay in engine locals, with no shadow store or
 resume restore. The selected locals live directly in dense frame slots.
 Reads and writes use those slots, so resume never has to rebuild a second
-copy in engine locals. Operand-stack
-slots keep their original depths after that compact local region.
+copy in engine locals. In a single body piece with at most 256 locals,
+two non-parameter locals can share a slot if their live intervals on the
+final control-flow graph do not overlap. Without interval information,
+each selected local gets its own slot. Operand-stack slots keep their
+original depths after that compact local region.
 Parameters also have slots, since an initial entry returns to the dispatcher
 before executing the body. Entry, resume, branches and exception landings
 use the same layout.
@@ -430,12 +525,23 @@ once; the result is popped and returned to the engine.
 - **A guest frame the intrinsic starts** (a getter, a coercion, a
   constructor or a Proxy trap) re-enters compiled code through
   `tinyscript.resume`. The entry selector's high bit requests an ordinary
-  call rather than a saved continuation. It loads the declared arguments
-  from the runtime frame and initializes that activation's saved state;
-  the iterative dispatcher then runs its compiled blocks. The runtime's
-  shared completion handling applies the
-  constructor or trap's return rules. There is no interpreter copy of
-  the guest function.
+  call rather than a saved continuation. The adapter checks the remaining
+  bits against the module's original defined functions, excluding imports
+  and private helpers. One page dispatch serves both modes. Each page of
+  at most 128 functions routes the selector to a shared signature wrapper;
+  the wrapper handles argument and result conversion and the saved-frame
+  convention. Bounded typed dispatch helpers make direct calls to the
+  selected guest function, with at most 32 targets per leaf. These helpers
+  are appended after the module's existing functions and never enter its
+  guest table. Imports, out-of-range indices and attempts to resume an
+  ordinary body trap. For an ordinary call the wrapper loads the declared
+  arguments from the runtime frame and initializes saved state when the
+  target uses it; the iterative dispatcher then runs its compiled blocks.
+  The outer adapter catches exceptions once. When saved frames are present,
+  it resolves the retained frame before writing an exception, as a saved
+  wrapper does for a result after a tail chain. The runtime's shared
+  completion handling applies the constructor or trap's return rules.
+  There is no interpreter copy of the guest function.
 - **A host request** stops the run with `EFFECT` or `NOTIFY`; the runtime
   calls `tinyscript_host.service`, gives the reply to the realm, and runs
   on.
@@ -480,8 +586,10 @@ array callback can start another array operation without retaining a
 synchronous engine-to-runtime-to-engine call chain.
 
 Each engine entry borrows a temporary host frame and restores its module,
-shadow pointer and runtime boundary before the next dispatch. A callback's
-values remain rooted in its saved runtime frame while a native driver runs.
+shadow pointer, ordinary engine fuel and runtime boundary before the next
+dispatch. A nested entry starts with no ordinary fuel rather than resetting
+the caller's allowance. A callback's values remain rooted in its saved runtime
+frame while a native driver runs.
 The driver's existing completion handling receives its result or throw;
 constructors and Proxy traps retain their own return rules. Dynamically
 linked functions use the same frames behind their module/realm bridge.
@@ -498,6 +606,7 @@ the realm's globals (`state->globals`), the slots the run loop reads
 and writes for the same module's register code, eight bytes each in the
 run loop's lanes: an `i64` as its bits, an `f64` as itself, an `i32` as a
 number; the shadow pointer, an `i32`, in its slot's low four bytes.
+That slot's high four bytes hold ordinary engine fuel, not a traced value.
 `ta_wasm_host_bind` gives their address to the module's
 `tinyscript.globals(address)`, which keeps it in a global, and Backend
 B's pass (`src/shadow.c`) writes each `global.get` and `global.set` of a
@@ -554,12 +663,12 @@ before the function returns. A throw out of the function skips that
 step: the function that catches it moves the pointer to its own frame's
 end after the catch's landing, and the runtime calls the module only
 through exports (which start the pointer at the region's base) and
-`tinyscript.call`, which catches every throw. A function with nothing
-to keep and no catch is left as it is, so code that stays in the module
-(numbers, calls of functions that never reach the runtime) pays nothing.
-The roots are conservative: the collector skips a slot that names no
-live handle, and a slot an earlier frame left keeps at most what that
-frame held.
+`tinyscript.call`, which catches every throw. Fuel accounting is independent
+of root count: a zero-root body can still need a charge to bound ordinary
+recursion. A body needing neither roots, fuel accounting nor mutable-global
+rewrites is left unchanged. The roots are conservative: the collector skips
+a slot that names no live handle, and a slot an earlier frame left keeps at
+most what that frame held.
 
 The runtime finds the module's shadow section when it opens the module,
 reserves a 16 MiB region for the frames, and roots the slots from its

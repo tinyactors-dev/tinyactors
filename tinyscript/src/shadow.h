@@ -9,7 +9,8 @@
 /* What the pass reads of the module: the image; the global that holds the address of the realm's
  * globals (globals_global), where each mutable global lives at global_offsets[index] (UINT32_MAX for
  * one that stays a WebAssembly global; global_count of them) and the shadow pointer at
- * pointer_offset, an i32; which functions may reach a collection (may_collect, by image index). */
+ * pointer_offset, an i32; its reserved high i32 carries ordinary engine fuel, not GC roots;
+ * which functions may reach a collection (may_collect, by image index). */
 typedef struct ta_shadow_module ta_shadow_module;
 struct ta_shadow_module {
     const ta_image *image;
@@ -26,11 +27,17 @@ bool ta_shadow_call_collects(const ta_shadow_module *module, const ta_root_call 
 
 /* The function's code with its shadow frame and its mutable globals read and written in the realm's
  * globals, written to output; or nothing written when it needs neither (rewritten false). When
- * rewritten it has TA_SHADOW_EXTRA_LOCALS more locals after its own: an i32, an i64, an i32, an f64. */
-typedef struct { ta_writer *output; ta_arena *arena; bool rewritten; } ta_shadow_output;
+ * rewritten it has TA_SHADOW_EXTRA_LOCALS more locals after its own: i32, i64, i32, f64, i32. */
+typedef struct {
+    ta_writer *output;
+    ta_arena *arena;
+    bool rewritten;
+    bool fast; /* Guarded ordinary prefix; the caller supplies its cold tail transfer. */
+    uint32_t resume_global;
+} ta_shadow_output;
 bool ta_shadow_rewrite(const ta_shadow_module *module, uint32_t owner, ta_shadow_output *output);
 
-enum { TA_SHADOW_EXTRA_LOCALS = 4 };
+enum { TA_SHADOW_EXTRA_LOCALS = 5 };
 
 /* A suspending definition compiled into explicit states. The body retains its original signature;
  * resume_global supplies a saved frame for re-entry (zero for an ordinary call). The helper is a

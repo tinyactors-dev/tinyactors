@@ -6,7 +6,7 @@
 
 typedef struct {
     /* Borrowed for the run. In a merged image runtime is the complete image and module is its
-     * tinyscript.module section; otherwise these are two separate WebAssembly binaries. */
+     * non-executable tinyscript.metadata section; otherwise these are separate WASM binaries. */
     ta_tinyscript_bytes runtime, module;
     /* CBOR setup values, borrowed for the run. An empty global_export skips global binding. */
     ta_tinyscript_bytes arguments, global_name;

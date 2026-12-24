@@ -113,6 +113,7 @@ typedef struct {
     ta_function source;
     ta_class_field *fields;
     uint32_t site; /* One past the start byte of the node that makes it (ta_closure_at), 0 for none. */
+    uint32_t callable_binding; /* One-based resolved binding initialized only with this closure; 0 unknown. */
     uint32_t owner, after, capture_count, capture_capacity, named_class;
     ta_capture *captures;
     bool arrow, expression, declaration, implicit_derived, method, home, initializer, static_block;

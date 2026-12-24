@@ -165,30 +165,47 @@ def result_text(value):
 
 def leb(data, position):
     """An unsigned LEB128 number at position[0], which moves past it."""
-    value, shift = 0, 0
-    while True:
+    value = 0
+    for shift in range(0, 35, 7):
+        if position[0] >= len(data):
+            raise RuntimeError('truncated unsigned LEB128')
         byte = data[position[0]]
         position[0] += 1
+        if shift == 28 and byte & 0xf0:
+            raise RuntimeError('unsigned LEB128 overflow')
         value |= (byte & 127) << shift
-        shift += 7
         if not byte & 128:
             return value
+    raise RuntimeError('unsigned LEB128 overflow')
 
 
 def custom_section(module, name):
-    """The contents of the module's custom section of that name, after the name; or None."""
+    """A WASM or non-executable TSM custom payload, after its name; or None."""
+    declarations = module[:8] == b'TSM\0\1\0\0\0'
+    if not declarations and module[:8] != b'\0asm\1\0\0\0':
+        raise RuntimeError('invalid WebAssembly or tinyscript.metadata header')
     position = [8]
+    found = None
     while position[0] < len(module):
         kind = module[position[0]]
         position[0] += 1
         size = leb(module, position)
         end = position[0] + size
+        if end > len(module):
+            raise RuntimeError('truncated WebAssembly or metadata section')
+        if declarations and kind == 10:
+            raise RuntimeError('tinyscript.metadata contains executable code')
         if kind == 0:
-            length = leb(module, position)
-            if module[position[0]:position[0] + length] == name:
-                return module[position[0] + length:end]
+            section, start = module[position[0]:end], [0]
+            length = leb(section, start)
+            if length > len(section) - start[0]:
+                raise RuntimeError('truncated custom section name')
+            if section[start[0]:start[0] + length] == name:
+                if found is not None:
+                    raise RuntimeError(f'duplicate custom section {name!r}')
+                found = section[start[0] + length:]
         position[0] = end
-    return None
+    return found
 
 
 def host_reply(directory, method, name):
@@ -452,9 +469,11 @@ class Host:
 
     def open_merged(self):
         """A module tinyscript compile --link wrote: runtime and program in one instance."""
-        module_bytes = custom_section(self.runtime_bytes, b'tinyscript.module')
+        module_bytes = custom_section(self.runtime_bytes, b'tinyscript.metadata')
         if module_bytes is None:
-            raise RuntimeError('not a merged module: no tinyscript.module section')
+            raise RuntimeError('not a merged module: no tinyscript.metadata section')
+        if module_bytes[:8] != b'TSM\0\1\0\0\0':
+            raise RuntimeError('invalid tinyscript.metadata header')
         self.open_realm(module_bytes)
         self.program = self.runtime
         self.types = self.runtime_types

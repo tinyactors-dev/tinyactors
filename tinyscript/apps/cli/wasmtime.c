@@ -253,12 +253,16 @@ typedef struct {
     bool present;
 } ta_cli_wasm_continuation;
 
-/* Read continuation metadata from the original module, never a runtime-image conversion. */
+/* Read continuation metadata from split WASM or merged TSM declarations, never compile TSM. */
 static int ta_cli_wasm_read_continuation(ta_cli_wasmtime *host, ta_cli_wasm_continuation *continuation)
 {
     *continuation = (ta_cli_wasm_continuation){0};
     ta_tinyscript_bytes bytes = host->request->module;
-    if (bytes.length < 8) return ta_cli_wasm_fail(host, "module header is missing");
+    static const uint8_t wasm_header[8] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+    static const uint8_t metadata_header[8] = {'T', 'S', 'M', 0, 1, 0, 0, 0};
+    const uint8_t *header = host->request->merged ? metadata_header : wasm_header;
+    if (bytes.length < 8 || memcmp(bytes.data, header, 8) != 0)
+        return ta_cli_wasm_fail(host, "invalid module or metadata header");
     bytes.data += 8;
     bytes.length -= 8;
     while (bytes.length) {
@@ -270,6 +274,8 @@ static int ta_cli_wasm_read_continuation(ta_cli_wasmtime *host, ta_cli_wasm_cont
         ta_tinyscript_bytes section = {bytes.data, length};
         bytes.data += length;
         bytes.length -= length;
+        if (host->request->merged && kind == 10)
+            return ta_cli_wasm_fail(host, "tinyscript.metadata contains executable code");
         if (kind != 0) continue;
         uint32_t name;
         if (!ta_cli_wasm_leb(&section, &name) || name > section.length)
@@ -395,6 +401,7 @@ static int ta_cli_wasm_link_instance(ta_cli_wasmtime *host, const uint32_t *fiel
     nested.failure = NULL;
     ta_cli_wasmtime_request request = *host->request;
     request.module = (ta_tinyscript_bytes){bytes, fields[1]};
+    request.merged = 0;
     nested.request = &request;
     wasmtime_module_t *module = NULL;
     wasmtime_linker_t *linker = wasmtime_linker_new(host->engine);
@@ -595,6 +602,7 @@ static int ta_cli_wasm_builtins(ta_cli_wasmtime *host)
     ta_cli_wasmtime trusted = *host;
     ta_cli_wasmtime_request request = *host->request;
     request.module = (ta_tinyscript_bytes){bytes, length};
+    request.merged = 0;
     trusted.request = &request;
     wasmtime_module_t *module = NULL;
     wasmtime_linker_t *linker = wasmtime_linker_new(host->engine);

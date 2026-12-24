@@ -954,6 +954,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         .coercions = program->coercions,
         .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
+        .compact_dispatch = program->compact_dispatch,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .frame_liveness = program->frame_liveness,

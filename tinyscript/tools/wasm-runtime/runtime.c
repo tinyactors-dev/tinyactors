@@ -34,6 +34,9 @@ enum {
     /* The shadow stack's region: frames hold a function's live locals and the values below its
      * calls, a fraction of what the engine's own stack (under 1 MiB in Node.js) holds for them. */
     TA_HOST_SHADOW_BYTES = 16 * 1024 * 1024,
+    /* Weighted ordinary engine frames between scheduler boundaries. Deliberately below
+     * the 256 KiB engine-stack test, leaving room for the runtime and host callback. */
+    TA_HOST_ENGINE_BUDGET = 128 * 1024,
 };
 
 typedef struct ta_host_code {
@@ -63,6 +66,7 @@ static struct {
     ta_bytes reason; /* An unsupported operation's reason, UTF-8 (ta_wasm_host_reason). */
     uint32_t (*resume)(uint32_t function, ta_binary64 *saved);
     uint32_t active_continuation; /* One-based depth of the compiled frame currently on the engine. */
+    uint32_t fresh_continuation; /* An initial dispatcher entry may claim its frame exactly once. */
     /* The host frame of the innermost call from the engine: its depth on the frame stack, and the
      * value stack's height beneath its operands. 0 and 0 for an export's call; a native's call of a
      * module function pushes another above the native's frame (ta_host_external_call). */
@@ -232,10 +236,9 @@ static void ta_host_enter(ta_tinyscript_engine *state)
     ta_host.stack = ta_wasm_stack_top();
 }
 
-/* Prepares the module's bytes (a --target wasm module) and opens its realm, ready for the
- * engine to instantiate the module against this instance. */
-/* The shadow pointer's global plus one, from the module's custom section tinyscript.shadow (version
- * 2, the global's index); 0 when it has none. */
+/* The shadow pointer's global plus one, from split WASM or merged TSM declarations. Both have
+ * eight-byte headers and section framing; neither requires engine compilation to read metadata.
+ * tinyscript.shadow version 2 stores the global's index; 0 when it has none. */
 static uint32_t ta_host_shadow_global(ta_bytes module)
 {
     ta_input input = {module, 8, false};
@@ -245,10 +248,11 @@ static uint32_t ta_host_shadow_global(ta_bytes module)
         if (input.failed || size > module.length - input.position) return 0;
         size_t end = input.position + size;
         if (id == 0) {
-            ta_bytes name = ta_read_name(&input);
-            if (!input.failed && ta_equal(name, ta_text("tinyscript.shadow")) && ta_byte(&input) == 2) {
-                uint32_t global = ta_unsigned(&input);
-                return input.failed || input.position > end ? 0 : global + 1;
+            ta_input section = {{module.data + input.position, size}, 0, false};
+            ta_bytes name = ta_read_name(&section);
+            if (!section.failed && ta_equal(name, ta_text("tinyscript.shadow")) && ta_byte(&section) == 2) {
+                uint32_t global = ta_unsigned(&section);
+                return section.failed || global == UINT32_MAX ? 0 : global + 1;
             }
         }
         input.position = end;
@@ -258,7 +262,8 @@ static uint32_t ta_host_shadow_global(ta_bytes module)
 
 __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(const uint8_t *module, uint32_t length)
 {
-    /* Prepare declarations and metadata directly. Engine code is never converted to another target. */
+    /* Split hosts pass WASM; merged hosts pass non-executable TSM metadata. The library validates
+     * and prepares declarations directly. These bytes are never compiled by an engine here. */
     ta_tinyscript_status status = ta_tinyscript_program_open(&(ta_tinyscript_program_request){.image = {module, length},
         .allocator = ta_host_allocator}, &ta_host.module, NULL);
     if (status != TA_TINYSCRIPT_OK) return status;
@@ -449,7 +454,10 @@ static uint32_t *ta_host_shadow_slot(void)
 static void ta_host_shadow_reset(ta_tinyscript_engine *state)
 {
     uint32_t *slot = ta_host_shadow_slot();
-    if (slot) *slot = (uint32_t)(uintptr_t)ta_host.shadow_base;
+    if (slot) {
+        *slot = (uint32_t)(uintptr_t)ta_host.shadow_base;
+        slot[1] = TA_HOST_ENGINE_BUDGET;
+    }
     state->host_roots = NULL;
     state->host_root_count = 0;
 }
@@ -783,7 +791,7 @@ typedef struct {
     const ta_tinyscript_module *module;
     ta_host_code *code;
     uint32_t *shadow_slot;
-    uint32_t shadow, depth, home, base, stack, values, continuation;
+    uint32_t shadow, limit, depth, home, base, stack, values, continuation, fresh;
 } ta_host_entry;
 
 static bool ta_host_code_enter(ta_tinyscript_engine *state, ta_host_code *code, ta_host_entry *entry)
@@ -791,7 +799,7 @@ static bool ta_host_code_enter(ta_tinyscript_engine *state, ta_host_code *code, 
     *entry = (ta_host_entry){.module = state->session.module,
         .code = ta_host.active, .depth = state->session.frame_count, .home = ta_host.home,
         .base = ta_host.base, .stack = ta_host.stack, .values = state->hot.value_count,
-        .continuation = ta_host.active_continuation};
+        .continuation = ta_host.active_continuation, .fresh = ta_host.fresh_continuation};
     ta_frame *frame = ta_push_frame(state, ta_host.frame.frame_width);
     if (!frame) return false;
     *frame = (ta_frame){.function = &ta_host.frame, .position = TA_CONTINUATION_RETURNED, .value_base = entry->values,
@@ -803,7 +811,11 @@ static bool ta_host_code_enter(ta_tinyscript_engine *state, ta_host_code *code, 
     state->session.module = code ? code->module : ta_host.module;
     entry->shadow_slot = ta_host_shadow_slot();
     entry->shadow = entry->shadow_slot ? *entry->shadow_slot : 0;
-    if (entry->shadow_slot) *entry->shadow_slot = shadow;
+    entry->limit = entry->shadow_slot ? entry->shadow_slot[1] : 0;
+    if (entry->shadow_slot) {
+        *entry->shadow_slot = shadow;
+        entry->shadow_slot[1] = ta_host.draining && !ta_host.external_depth ? TA_HOST_ENGINE_BUDGET : 0;
+    }
     ta_host.home = entry->depth;
     ta_host.base = entry->values;
     ta_host.stack = ta_wasm_stack_pointer();
@@ -816,13 +828,17 @@ static void ta_host_code_leave(ta_tinyscript_engine *state, const ta_host_entry 
     --ta_host.external_depth;
     ta_cut_frames(state, entry->depth);
     state->hot.value_count = entry->values;
-    if (entry->shadow_slot) *entry->shadow_slot = entry->shadow;
+    if (entry->shadow_slot) {
+        *entry->shadow_slot = entry->shadow;
+        entry->shadow_slot[1] = entry->limit;
+    }
     ta_host.active = entry->code;
     state->session.module = entry->module;
     ta_host.home = entry->home;
     ta_host.base = entry->base;
     ta_host.stack = entry->stack;
     ta_host.active_continuation = entry->continuation;
+    ta_host.fresh_continuation = entry->fresh;
     state->hot.status = TA_TINYSCRIPT_YIELD;
 }
 
@@ -856,42 +872,106 @@ static bool ta_host_continuation_step(ta_tinyscript_engine *state, ta_frame *fra
 
 typedef struct { uint32_t intrinsic; const ta_binary64 *arguments; ta_binary64 result; } ta_host_fast_read;
 
-/* The direct intrinsic exports use the same data-property guards. A miss has
- * made no guest call or mutation: the ordinary continuation can run its getter,
- * Proxy or coercion only after the engine caller has returned to the driver. */
+/* This probe runs with the shadow range temporarily withdrawn, before saving
+ * scheduler locals. It must not allocate, collect, throw or call guest code,
+ * even on a miss. In particular ta_read_field can resolve a built-in getter;
+ * raw lookup instead leaves both built-in and guest accessors to the driver. */
 static bool ta_host_continuation_read(ta_tinyscript_engine *state, ta_host_fast_read *call)
 {
     const ta_binary64 *arguments = call->arguments;
-    uint32_t reference;
-    int32_t name;
+    ta_binary64 receiver, name;
     switch (call->intrinsic) {
         case TA_INTRINSIC_SHAPE_READ: case TA_INTRINSIC_VALUE_READ_FIELD:
-            if (ta_tag_kind(arguments[0].bits) != TA_RECORD) return false;
-            reference = (uint32_t)arguments[0].bits;
-            name = (int32_t)arguments[1].number;
+            receiver = arguments[0];
+            name = ta_pack_value(TA_STRING, (int32_t)arguments[1].number);
             break;
         case TA_INTRINSIC_OBJECT_READ_FIELD:
-            reference = (uint32_t)(int32_t)arguments[0].number;
-            name = (int32_t)arguments[1].number;
+            receiver = ta_pack_value(TA_RECORD, (int32_t)arguments[0].number);
+            name = ta_pack_value(TA_STRING, (int32_t)arguments[1].number);
             break;
-        case TA_INTRINSIC_ARRAY_READ: {
-            const ta_array *array = state->hot.has_guest_accessors ? NULL :
-                ta_array_at(state, arguments[0].number);
-            if (!array) return false;
-            call->result.bits = ta_array_element(state, array, arguments[1].number);
-            return true;
-        }
+        case TA_INTRINSIC_ARRAY_READ:
+            receiver = ta_pack_value(TA_ARRAY, arguments[0].number);
+            name = ta_pack_value(TA_NUMBER, arguments[1].number);
+            break;
+        case TA_INTRINSIC_PROPERTY_READ: receiver = arguments[0]; name = arguments[1]; break;
         default: return false;
     }
-    if (call->intrinsic == TA_INTRINSIC_SHAPE_READ) {
-        const ta_record *record = ta_record_at(state, reference);
-        const uint64_t *field = record ? ta_guarded_own_slot(record, (uint32_t)(int32_t)arguments[2].number, name) : NULL;
+    uint8_t kind = ta_tag_kind(receiver.bits), key_kind = ta_tag_kind(name.bits);
+    if (kind != TA_RECORD && kind != TA_ARRAY) return false;
+    if (key_kind != TA_NUMBER && key_kind != TA_STRING) return false;
+    /* Valid strings and numbers need no ToPropertyKey conversion or allocation.
+     * Validate before ta_property_key, whose invalid-reference path sets errors. */
+    ta_string_view text;
+    if (key_kind == TA_STRING && !ta_string_view_at(state, ta_unpack_scalar(name), &text)) return false;
+    ta_key key;
+    if (!ta_property_key(state, name, &key)) return false;
+    uint64_t value = ta_tag_prefix(TA_VOID);
+    if (kind == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
+        if (!array) return false;
+        if (key.type == TA_STRING && !array->sparse && !array->prototype.bits) {
+            int32_t field = (int32_t)name.bits;
+            uint32_t slot = ta_array_cache_index(field);
+            const ta_hot_state *hot = ta_hot_view(state);
+            if ((field >= 0 || field < TA_ERROR_NAME_REFERENCE) &&
+                hot->array_fields[slot].epoch == hot->field_epoch && hot->array_fields[slot].name == field &&
+                ta_tag_kind(hot->array_fields[slot].value) == TA_NATIVE) {
+                call->result.bits = hot->array_fields[slot].value;
+                return true;
+            }
+        }
+        /* Own length, dense indices, holes and sparse data share the ordinary
+         * lookup; a Proxy/namespace/typed exotic on the chain returns ACCESSOR. */
+        (void)ta_array_lookup(state, (ta_array_key){array, &key}, &value);
+    } else {
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(receiver));
+        if (!record || (ta_typed_indices(record) && ta_numeric_key(&key))) return false;
+        const uint64_t *field = call->intrinsic == TA_INTRINSIC_SHAPE_READ ?
+            ta_guarded_own_slot(record, (uint32_t)(int32_t)arguments[2].number, (int32_t)name.bits) : NULL;
         if (field) { call->result.bits = *field; return true; }
+        (void)ta_record_lookup(state, (ta_record_key){record, &key}, &value);
     }
-    ta_field_read read = {.name = name, .object = reference};
-    if (!ta_read_field(state, &read) || ta_tag_kind(read.value) == TA_ACCESSOR || read.value == ta_proxy_on_chain()) return false;
-    call->result.bits = read.value;
+    if (ta_tag_kind(value) == 0 || ta_tag_kind(value) == TA_ACCESSOR) return false;
+    call->result.bits = value;
     return true;
+}
+
+/* Saved bodies only, after their live lanes have been copied into the scheduler frame. A miss
+ * leaves the write to the driver. Never collect here: its poll must run with the operands rooted
+ * and the engine activation returned. The fixed heap has no allocator callback, and ordinary
+ * record helpers neither collect nor call guest code (builtin.h's allocation contract).
+ *
+ * Check the chain explicitly as well as using ta_record_write_plain: Proxy [[Set]] and native
+ * accessors such as Iterator.prototype.constructor must not be bypassed by its plain arm.
+ * Extensible, unbranded session records exclude exotic writes and the language-error branch of
+ * ta_put_data_field. A failed allocation is terminal LIMIT, not a miss: layout/table construction
+ * may already have started, so replaying the operation would be wrong. */
+static bool ta_host_continuation_write(ta_tinyscript_engine *state, ta_record_write *write)
+{
+    if (state->hot.status != TA_TINYSCRIPT_YIELD || state->hot.pending_error || state->hot.importing_data ||
+        state->hot.managed.spill || ta_host.stress || state->hot.managed.used >= ta_host.collect_at ||
+        state->hot.managed.capacity - state->hot.managed.used < state->session.collect_below ||
+        ta_tag_kind(write->receiver.bits) != TA_RECORD || ta_tag_kind(write->name.bits) != TA_STRING) return false;
+    uint32_t reference = (uint32_t)write->receiver.bits;
+    if (!reference || reference > state->hot.object_count) return false;
+    const ta_object *object = ta_object_at(state, reference, TA_OBJECT_RECORD);
+    if (!object || object->value.ordinary.brand) return false;
+    const ta_record *record = object->value.ordinary.record;
+    if (record->indices || record->nonextensible || record->builtin_namespace) return false;
+    ta_key key;
+    if (!ta_property_key(state, write->name, &key)) ta_host_stopped(state);
+    uint64_t raw;
+    if (ta_chain_lookup(state, (ta_key_query){write->receiver, &key}, &raw) &&
+        (ta_tag_kind(raw) == TA_ACCESSOR || raw == ta_proxy_on_chain())) return false;
+    if (!ta_record_write_plain(state, write)) ta_host_stopped(state);
+    return write->done;
+}
+
+static bool ta_host_compiled_waiting(uint32_t operation)
+{
+    return operation == TA_SUSPEND_CALL || operation == TA_SUSPEND_INDIRECT ||
+        operation == TA_SUSPEND_TAIL_CALL || operation == TA_SUSPEND_TAIL_INDIRECT ||
+        operation == TA_SUSPEND_DISPATCH || operation == TA_SUSPEND_TAIL_DISPATCH;
 }
 
 __attribute__((export_name("continuation"))) int64_t ta_wasm_host_continuation(uint32_t operation, ta_binary64 *saved, int64_t bits)
@@ -909,7 +989,10 @@ __attribute__((export_name("continuation"))) int64_t ta_wasm_host_continuation(u
         ta_host_trap(TA_TINYSCRIPT_INVALID);
     /* An acyclic ordinary engine caller may enter a saved callee synchronously.
      * It owns a fresh frame above its host boundary, not the caller's locals. */
-    bool enter = operation == TA_SUSPEND_ENTER && (!active || active->function != function);
+    bool initial = operation == TA_SUSPEND_ENTER && active && active->function == function &&
+        ta_host.fresh_continuation == ta_host.active_continuation;
+    if (initial) ta_host.fresh_continuation = 0;
+    bool enter = operation == TA_SUSPEND_ENTER && !initial;
     /* The explicit tail marker survives an ordinary engine tail chain. Replace
      * its scheduler record beneath the zero-width engine boundary, preserving
      * completion wrappers but never retaining the caller's guest activation. */
@@ -922,6 +1005,8 @@ __attribute__((export_name("continuation"))) int64_t ta_wasm_host_continuation(u
          * target's shadow roots before any intrinsic can collect; copying the
          * abandoned caller's operands into the scheduler serves no reader. */
         active->locals[TA_SUSPEND_OPERATION].bits = operation;
+        uint32_t *slot = ta_host_shadow_slot();
+        if (slot) slot[1] = 0; /* A raw tail chain must not mistake this owner's frame for a fresh entry. */
         return 0;
     }
     if (tail_enter && active->function->frame_width == width) {
@@ -963,10 +1048,7 @@ __attribute__((export_name("continuation"))) int64_t ta_wasm_host_continuation(u
             .locals = frame->locals, .segment_end = frame->segment_end};
     }
     if (frame->function != function || frame->function->frame_width != width) ta_host_trap(TA_TINYSCRIPT_INVALID);
-    __builtin_memmove(frame->locals, saved, width * sizeof *saved);
-    frame->position = operation >= TA_SUSPEND_ENTER ? TA_CONTINUATION_RETURNED : (uint32_t)saved[TA_SUSPEND_POSITION].bits;
-    frame->locals[TA_SUSPEND_OPERATION].bits = operation;
-    frame->locals[TA_SUSPEND_VALUE].bits = (uint64_t)bits;
+    const ta_binary64 *assignment = NULL;
     if (operation == TA_SUSPEND_CALL || operation == TA_SUSPEND_TAIL_CALL) {
         uint32_t target = (uint32_t)saved[TA_SUSPEND_TARGET].bits;
         uint32_t count = (uint32_t)saved[TA_SUSPEND_COUNT].bits;
@@ -976,15 +1058,40 @@ __attribute__((export_name("continuation"))) int64_t ta_wasm_host_continuation(u
         if (target < module->import_count) {
             ta_host_fast_read read = {.intrinsic = module->imports[target], .arguments = saved + arguments};
             if (ta_host_continuation_read(state, &read)) {
+                /* The body continues in its shadow frame, not from scheduler
+                 * locals. Retire any old ENGINE_TAIL marker nevertheless: the
+                 * resume adapter must not mistake this hit for a tail return.
+                 * The next miss, suspend, return or engine tail installs its own
+                 * state. Neither allocation nor exception dispatch occurs here. */
+                frame->position = TA_CONTINUATION_RETURNED;
+                frame->locals[TA_SUSPEND_OPERATION].bits = operation;
                 saved[TA_SUSPEND_COMPLETION].bits = TA_SUSPEND_NORMAL;
                 return (int64_t)read.result.bits;
             }
+            if (module->imports[target] == TA_INTRINSIC_PROPERTY_WRITE && count == 3 &&
+                state->session.module == module && state->session.frame_count == ta_host.active_continuation + 1 &&
+                ta_frame_top(state)->function == &ta_host.frame) assignment = frame->locals + arguments;
+        }
+    }
+    __builtin_memmove(frame->locals, saved, width * sizeof *saved);
+    frame->position = operation >= TA_SUSPEND_ENTER ? TA_CONTINUATION_RETURNED : (uint32_t)saved[TA_SUSPEND_POSITION].bits;
+    frame->locals[TA_SUSPEND_OPERATION].bits = operation;
+    frame->locals[TA_SUSPEND_VALUE].bits = (uint64_t)bits;
+    if (assignment) {
+        ta_record_write write = {.receiver = assignment[0], .name = assignment[1], .value = assignment[2]};
+        if (ta_host_continuation_write(state, &write)) {
+            saved[TA_SUSPEND_COMPLETION].bits = TA_SUSPEND_NORMAL;
+            return (int64_t)write.value.bits;
         }
     }
     if (tail_enter) saved[TA_SUSPEND_COMPLETION].bits = TA_SUSPEND_TAIL_ENTERED;
     /* Even generator/async creation returns to the driver before starting another activation. */
     if (!enter) return 0;
+    uint32_t *slot = ta_host_shadow_slot();
+    uint32_t limit = slot ? slot[1] : 0;
+    if (slot) slot[1] = 0;
     ta_binary64 result = ta_host_settle(&(ta_host_call){.returns = function->type->result != TA_VOID}, true);
+    if (slot) slot[1] = limit;
     return (int64_t)result.bits;
 }
 
@@ -994,7 +1101,9 @@ static bool ta_host_compiled_call(ta_tinyscript_engine *state, ta_frame *frame)
 {
     const ta_tinyscript_module *module = state->session.module;
     uint32_t operation = (uint32_t)frame->locals[TA_SUSPEND_OPERATION].bits;
-    bool tail = operation == TA_SUSPEND_TAIL_CALL || operation == TA_SUSPEND_TAIL_INDIRECT;
+    bool tail = operation == TA_SUSPEND_TAIL_CALL || operation == TA_SUSPEND_TAIL_INDIRECT ||
+        operation == TA_SUSPEND_TAIL_DISPATCH;
+    bool compact = operation == TA_SUSPEND_DISPATCH || operation == TA_SUSPEND_TAIL_DISPATCH;
     uint32_t target = (uint32_t)frame->locals[TA_SUSPEND_TARGET].bits;
     uint32_t count = (uint32_t)frame->locals[TA_SUSPEND_COUNT].bits;
     uint32_t arguments = (uint32_t)frame->locals[TA_SUSPEND_ARGUMENTS].bits;
@@ -1010,7 +1119,13 @@ static bool ta_host_compiled_call(ta_tinyscript_engine *state, ta_frame *frame)
             !ta_equal((ta_bytes){actual->arguments, actual->count}, (ta_bytes){expected->arguments, expected->count}))
             return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
-    if (target >= module->function_count || count != module->functions[target].type->count)
+    if (target >= module->function_count)
+        return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
+    if (compact) {
+        if (!module->dispatch_bypass || target + 1u != module->dispatch || count < 3u ||
+            count >= module->functions[target].type->count)
+            return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
+    } else if (count != module->functions[target].type->count)
         return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
     for (uint32_t argument = 0; argument < count; ++argument)
         if (!ta_push_slot(state, frame->locals[arguments + argument])) return false;
@@ -1020,6 +1135,11 @@ static bool ta_host_compiled_call(ta_tinyscript_engine *state, ta_frame *frame)
      * are already rooted on the value stack, independent of that storage. */
     if (tail && !frame->generator && frame->return_mode == TA_RETURN_PLAIN && !frame->truth_result &&
         state->session.frame_count != state->session.initializing) (void)ta_pop_frame(state);
+    /* Reuse the validated native/guest dispatcher only after leaving the engine.
+     * A real guest still gets its normal recursion-limited frame. Bound values,
+     * proxies and hooked natives retain the generated dispatcher's fallback. */
+    if (module->dispatch_bypass && target + 1u == module->dispatch)
+        return ta_call_dispatch(state, target, count);
     if (target >= module->import_count) return ta_start_frame(state, &module->functions[target]);
     uint32_t intrinsic = module->imports[target];
     /* Match the engine import's RegExp ABI: descriptors enter regexp_new unsigned, and a
@@ -1047,8 +1167,7 @@ static bool ta_host_external_resume(ta_tinyscript_engine *state)
     bool suspended = compiled && frame->generator != 0;
     if (!compiled && !module->engine_image) return false;
     uint32_t operation = compiled && frame->position ? (uint32_t)frame->locals[TA_SUSPEND_OPERATION].bits : 0;
-    bool waiting = operation == TA_SUSPEND_CALL || operation == TA_SUSPEND_INDIRECT ||
-        operation == TA_SUSPEND_TAIL_CALL || operation == TA_SUSPEND_TAIL_INDIRECT;
+    bool waiting = ta_host_compiled_waiting(operation);
     if (waiting) {
         bool threw = frame->position == TA_CONTINUATION_THREW;
         frame->locals[TA_SUSPEND_INPUT] = threw || frame->locals[TA_SUSPEND_RESULT].bits ? ta_pop_slot(state) : (ta_binary64){0};
@@ -1064,6 +1183,7 @@ static bool ta_host_external_resume(ta_tinyscript_engine *state)
     ta_host_entry entry;
     if (!ta_host_code_enter(state, code, &entry)) return true;
     ta_host.active_continuation = compiled ? entry.depth : 0;
+    ta_host.fresh_continuation = compiled && frame->position == 0 ? entry.depth : 0;
     uint32_t thrown;
     if (code == &ta_host.builtins) {
         uint32_t (*volatile resume)(uint32_t, ta_binary64 *) = ta_host_builtins_resume_placeholder;
@@ -1085,8 +1205,7 @@ static bool ta_host_external_resume(ta_tinyscript_engine *state)
         (void)ta_throw_value(state, value);
     } else if (compiled) {
         operation = (uint32_t)frame->locals[TA_SUSPEND_OPERATION].bits;
-        if (operation == TA_SUSPEND_CALL || operation == TA_SUSPEND_INDIRECT ||
-            operation == TA_SUSPEND_TAIL_CALL || operation == TA_SUSPEND_TAIL_INDIRECT) (void)ta_host_compiled_call(state, frame);
+        if (ta_host_compiled_waiting(operation)) (void)ta_host_compiled_call(state, frame);
         else if (operation == TA_SUSPEND_RETURN || operation == TA_SUSPEND_ENGINE_TAIL) {
             if (frame->function->type->result == TA_VOID || ta_push_slot(state, frame->locals[TA_SUSPEND_VALUE]))
                 (void)ta_leave_frame(state);
@@ -1448,6 +1567,16 @@ __attribute__((export_name("value_equal"))) int32_t ta_direct_value_equal(int64_
         if (kind == TA_BOOLEAN ? (x == 0 || x == 1) && (y == 0 || y == 1) : x == 0 && y == 0) return x == y;
     }
     if (kind == TA_STRING) {
+        /* Program literals need only their checked UTF-16 views, not the heap and shared-name
+         * reference dispatch. Keep both bounds checks even when the references are identical. */
+        uint32_t first_reference = (uint32_t)a.bits, second_reference = (uint32_t)b.bits;
+        if (first_reference < TA_LINKED_BASE && second_reference < TA_LINKED_BASE) {
+            ta_bytes first, second;
+            ta_bytes data = ta_host.executor->session.program->data;
+            if (ta_literal_utf16_at(data, first_reference, &first) && ta_literal_utf16_at(data, second_reference, &second))
+                return ta_equal(first, second);
+            return ta_general_value_equal(left, right);
+        }
         ta_string_view x, y;
         if (ta_string_view_at(ta_host.executor, ta_unpack_scalar(a), &x) && ta_string_view_at(ta_host.executor, ta_unpack_scalar(b), &y))
             return ta_equal(x.units, y.units);

@@ -86,6 +86,14 @@ The distinct named-initializer form carries a hidden naming key after the
 receiver and callee: the key occupies a runtime lane but the supplied argument
 count is zero. These forms do not require lowering to choose a backend.
 
+`callable_slot` on a read identifies the guest function body, not a closure
+instance. Zero means unknown. After optimization and representation selection,
+preparation follows the callee through boxing, closure creation and copies
+from a single preceding store. It records the resulting slot on the dispatch
+itself. A second preparation clears the dispatch facts and computes them
+again from the surviving producers. A linked module cannot use another
+module's slot as a local identity.
+
 Preparation's verification walk, `ta_ir_check` in `src/ir-check.c`, derives
 symbolic dispatch and construction needs from the validated tree. Common
 emission (`ta_ir_emit_code`) publishes those facts to the program only when
@@ -150,6 +158,13 @@ scratch and reclaims it when each analysis finishes:
   (constants, local reads, non-trapping scalar ops, pure box/pack) from
   effectful ops (calls, writes, throws, branches) so rewrites never drop or
   reorder observable side effects.
+- **Capture sinking:** delays an entry lookup of a constant-index closure
+  cell handle until the first statement that needs it, inside an arm when
+  all uses are there, but outside every enclosing loop. Unused lookups are
+  removed. The callee parameter roots the closure and its cells; only the
+  immutable handle lookup moves, never a mutable cell read or write, an
+  allocation or a TDZ check. Reassigned handle locals or callee parameters
+  prevent the move, and forwarding a cell to a nested closure counts as a use.
 - **Constant propagation:** tracks known local constants so reads can use
   those constants directly. Types and shape predictions supplied by lowering
   also enable local rewrite rules; this is not a general interprocedural
@@ -432,6 +447,12 @@ memory and exception tag; Tinyscript can merge it with the runtime into a
 standalone module. It carries declarations and runtime metadata, but no
 bytecode payload or interpreter entry for its guest bodies.
 
+The merged module carries an instruction-free `tinyscript.metadata` payload
+for runtime preparation and a separate `tinyscript.relocations` section for
+inspection. It does not embed a complete guest module. Inspection opens the
+full merged binary and lists the actual relocated guest bodies under guest
+function indices. See the [merged format](wasm-host.md#runtime-metadata-and-inspection).
+
 [`Collection`](wasm-host.md#collection) describes ordinary selection's root
 facts and their late use by the shadow pass.
 
@@ -440,6 +461,16 @@ pending handler or cleanup. Once definition targets are resolved, the
 compiler checks the call graph for recursive paths that need a saved
 caller. Tail transfers use `return_call` or `return_call_indirect` and
 can reuse the caller's activation.
+
+Eligible synchronous recursive entries also retain an ordinary engine path,
+guarded by weighted software fuel. Its charge includes all local lanes and
+the machine plan's maximum operand height, not just GC roots. Insufficient
+or absent fuel chooses compiled saved execution before the invocation's body
+runs; resume and scheduler-invoke entries always use saved execution.
+Saved entry clears ordinary fuel, and nested runtime entries do not replenish
+it. This budget is neither an exact engine-stack limit nor instruction fuel;
+[`Compiled activations and suspension`](wasm-host.md#compiled-activations-and-suspension)
+describes charging, restoration and engine boundaries.
 
 `src/shadow.c` exposes live references to collection and lowers bodies that
 need a saved activation with `ta_suspend_rewrite`. Continuation control flow, operand effects

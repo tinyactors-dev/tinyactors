@@ -13,7 +13,13 @@ typedef struct {
     uint64_t bits; /* An i32, i64 or f64 constant. */
     uint32_t parent, first, last, next;
     uint32_t index; /* A local, global, intrinsic, definition or tag. */
-    uint32_t target; /* The node a branch leaves. */
+    union {
+        uint32_t target; /* The node a branch leaves. Never used by calls. */
+        /* A guest table slot, not a closure handle; 0 is unknown. Lowering supplies
+         * intrinsic producer facts. Preparation recomputes semantic dispatch facts
+         * after all rewrites; backends consume them without proving the callee again. */
+        uint32_t callable_slot;
+    };
     uint32_t site; /* One-based token of a throw site, or 0. */
     uint8_t kind, type, opcode, variable;
 } ta_ir_node;
@@ -118,6 +124,8 @@ typedef struct {
  * The same final graph computes the optional union of locals live across reachable calls and
  * exceptional successors, before compaction. Supply a zeroed live record with the function's
  * parameter_count + local_count bytes; unavailable facts return outputs->live == NULL.
+ * Small functions may also retain conservative point intervals for sharing saved-local slots;
+ * missing intervals preserve the distinct-slot layout without discarding the live-local union.
  * Restores all temporary scratch; failure leaves the arena and outputs unchanged. */
 bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *outputs);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
@@ -128,7 +136,8 @@ uint8_t ta_ir_representation(uint8_t type);
 /* Checks the reachable tree, operand types, child shapes and symbolic label references. */
 bool ta_ir_verify(const ta_ir *ir, uint32_t root);
 /* One preparation path for source functions, module pieces and generated adapters. Optimization
- * is optional: representation and verification still run when optimize is false. */
+ * is optional: representation, verification and callable proofs still run when optimize is false.
+ * Callers must prepare again after mutating a tree, before planning or selecting it. */
 bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize);
 /* Dominator-scoped value numbering after the representation pass (src/ir-opt.c): a small pure
  * expression over locals (a box, an unbox, scalar arithmetic) evaluated again before any local it

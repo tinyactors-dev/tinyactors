@@ -402,7 +402,11 @@ typedef struct {
 typedef struct {
     ta_bytes code;
     const uint32_t *resolved;
-    uint32_t target, prefix, guest_slot;
+    uint32_t target, prefix;
+    union {
+        uint32_t guest_slot; /* Definition calls only. */
+        uint32_t callback_slot; /* Other operations: exposed reference, UINT32_MAX if unknown. */
+    };
     bool tail, nonreentrant, closed_native_construct;
 } ta_continuation_selection;
 
@@ -412,6 +416,7 @@ typedef struct ta_continuation_piece {
     const struct ta_continuation_piece *previous;
     ta_continuation_plan plan;
     ta_continuation_selection *selected;
+    bool callback_inventory; /* Every selected operation has its reference-exposure fact. */
 } ta_continuation_piece;
 
 /* Ordinary WebAssembly roots retain selection facts, not instructions. Values share immutable
@@ -466,8 +471,14 @@ typedef struct ta_root_body {
     const struct ta_root_body *previous;
     ta_bytes code;
     ta_root_selection selection;
+    const ta_continuation_piece *pieces; /* Exact machine facts already present at completion. */
     uint32_t owner; /* Physical function-table index, not the body's source-definition owner. */
 } ta_root_body;
+
+enum { TA_FRAME_LOCAL_INTERVALS = 256 };
+typedef struct {
+    uint32_t first, last;
+} ta_frame_interval;
 
 /* Compilation-only facts for one complete prepared WebAssembly body. The bytes live in the
  * compilation arena through final emission; a missing or mismatched fact means all locals.
@@ -476,6 +487,7 @@ typedef struct ta_frame_live {
     const struct ta_frame_live *previous;
     ta_bytes code;
     const ta_continuation_piece *pieces;
+    const ta_frame_interval *intervals; /* Optional final-graph point ranges, one per local. */
     uint32_t count; /* UINT32_MAX: conservative locals, but code identity and pieces still apply. */
     uint8_t locals[];
 } ta_frame_live;
@@ -583,6 +595,7 @@ typedef struct {
     uint32_t call_arity;
     const uint16_t *coercions; /* Optional adapter definition + 1, indexed by intrinsic. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver; /* One-based WASM function indices of property call entries. */
+    const uint32_t *compact_dispatch; /* Compilation-only definition indices, indexed by supplied count; 0 is absent. */
     ta_bytes data;
     const ta_tinyscript_source *sources;
     uint32_t source_count;

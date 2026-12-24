@@ -79,8 +79,13 @@ uint32_t ta_tree_name_read(ta_tree_lowering *lowering, const ta_tree_name *name)
     ta_ir *ir = &lowering->ir;
     if (name->kind == TA_TREE_NAME_LOCAL && lowering->arguments_lazy && name->index == lowering->arguments - 1)
         return ta_tree_arguments_value(lowering);
-    if (name->kind == TA_TREE_NAME_LOCAL)
-        return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = name->index, .type = name->type});
+    if (name->kind == TA_TREE_NAME_LOCAL) {
+        uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = name->index, .type = name->type});
+        for (uint32_t index = 0; index < lowering->local_count; ++index)
+            if (lowering->locals[index].slot == name->index && !lowering->locals[index].cell)
+                return ta_tree_keep_callable(lowering, value, lowering->locals[index].callable_slot);
+        return value;
+    }
     if (name->kind == TA_TREE_NAME_MODULE) return ta_tree_module_value(lowering, name);
     if (name->kind == TA_TREE_NAME_SESSION) return ta_tree_session_read(lowering, name);
     if (name->kind == TA_TREE_NAME_GLOBAL) return ta_tree_global_value(lowering, name);
@@ -168,6 +173,8 @@ uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding
     /* The local may be wider than the value: a widened binding, a name declared again. */
     if (ta_tree_declare_binding(lowering, binding, lowering->ir.nodes[value].type) == UINT32_MAX) return 0;
     local = ta_tree_local_of(lowering, binding);
+    if (entry->kind == TA_BIND_CONST && !entry->assigned)
+        local->callable_slot = ta_tree_callable_slot(lowering, value);
     return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot, 0}, value);
 }
 
@@ -421,7 +428,7 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
     }
     /* closure_new takes the number of cells the closure holds, known once they are counted. */
     if (closure != 0) ir->nodes[count].bits = fn->capture_count + (fn->home ? 1u : 0u);
-    return closure;
+    return ta_tree_keep_callable(lowering, closure, TA_FIRST_GUEST_SLOT + definition);
 }
 
 /* A function expression or an arrow: its closure. */
@@ -1566,7 +1573,8 @@ uint32_t ta_tree_definition_function(ta_tree_lowering *lowering, uint32_t defini
 {
     ta_ir *ir = &lowering->ir;
     int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
-    if (!lowering->program->linked) return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION});
+    if (!lowering->program->linked) return ta_tree_keep_callable(lowering,
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION}), (uint32_t)slot);
     uint32_t arguments[2] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_BOOLEAN}), ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN})};
     return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION,
         .site = site, .arguments = {arguments, 2}});

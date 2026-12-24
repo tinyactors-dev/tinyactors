@@ -48,7 +48,7 @@ typedef struct { size_t at; uint32_t slot; uint8_t kind, lane; uint32_t skip; } 
 
 /* The locals the pass adds after the function's own: the frame's address, then an i64, an i32 and an
  * f64 to hold a value while it is written. */
-typedef struct { uint32_t frame, wide, narrow, real; } ta_shadow_locals;
+typedef struct { uint32_t frame, wide, narrow, real, budget; } ta_shadow_locals;
 
 typedef struct {
     const ta_shadow_module *module;
@@ -57,7 +57,7 @@ typedef struct {
     ta_shadow_insertion *insertions;
     uint32_t *local_slots; /* Each local's slot, UINT32_MAX for one that holds no reference. */
     uint32_t insertion_count, insertion_capacity;
-    uint32_t reference_locals, spilled_depth;
+    uint32_t reference_locals, spilled_depth, charge;
     bool collects, lands, globals, failed;
 } ta_shadow_state;
 
@@ -105,6 +105,27 @@ static void ta_globals_operation(ta_writer *writer, uint8_t opcode, uint32_t off
     ta_write_byte(writer, opcode);
     ta_write_unsigned(writer, opcode == TA_OP_I32_LOAD || opcode == TA_OP_I32_STORE ? 2 : 3);
     ta_write_unsigned(writer, offset);
+}
+
+/* Budget never occupies a root slot. Saturation forbids a narrow unsigned wraparound
+ * from making an over-budget ordinary bridge eligible for another raw activation. */
+static void ta_shadow_budget(ta_writer *writer, const ta_shadow_state *state, bool leave)
+{
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, state->module->globals_global);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->locals.budget);
+    if (!leave) {
+        ta_integer(writer, state->charge);
+        ta_write_byte(writer, TA_OP_I32_GE_U);
+        ta_write_byte(writer, TA_OP_IF);
+        ta_write_byte(writer, TA_BOOLEAN);
+        ta_index_instruction(writer, TA_OP_LOCAL_GET, state->locals.budget);
+        ta_integer(writer, state->charge);
+        ta_write_byte(writer, TA_OP_I32_SUB);
+        ta_write_byte(writer, TA_OP_ELSE);
+        ta_integer(writer, 0);
+        ta_write_byte(writer, TA_OP_END);
+    }
+    ta_globals_operation(writer, TA_OP_I32_STORE, state->module->pointer_offset + 4);
 }
 
 /* A mutable global's read or write of its slot: an i64 lane as bits, an f64 lane as itself, an i32
@@ -159,6 +180,7 @@ static void ta_write_insertion(ta_writer *writer, const ta_shadow_state *state, 
         ta_write_byte(writer, TA_OP_I32_ADD);
     }
     ta_globals_operation(writer, TA_OP_I32_STORE, module->pointer_offset);
+    ta_shadow_budget(writer, state, insertion->kind == TA_SHADOW_LEAVE);
 }
 
 /* Insertions by place; at one place a value's write (after the instruction before) comes before a
@@ -315,8 +337,16 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, uint32_t owner, ta_shadow
         arena->used = mark;
         return false;
     }
-    /* A frame only for a function with a collecting call and something to keep, or a catch. */
-    bool framed = state.collects && (state.reference_locals + state.spilled_depth != 0 || state.lands);
+    /* Every potentially dangerous ordinary path pays a positive engine-stack charge, even
+     * with no GC roots. Locals and the machine plan's maximum include non-reference lanes. */
+    bool framed = output->fast || state.collects || (module->may_collect && module->may_collect[owner]);
+    uint32_t maximum = 0;
+    for (const ta_continuation_piece *piece = body->pieces; piece; piece = piece->previous)
+        if (piece->plan.maximum > maximum) maximum = piece->plan.maximum;
+    uint64_t charge = 512u + 16u * ((uint64_t)locals + maximum + 7u);
+    if (charge > INT32_MAX) { arena->used = mark; return false; }
+    /* Without a machine plan we cannot bound the operand height of this bridge. */
+    state.charge = body->pieces ? (uint32_t)charge : INT32_MAX;
     if (state.failed || (!framed && !state.globals)) {
         arena->used = mark;
         return !state.failed;
@@ -329,13 +359,32 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, uint32_t owner, ta_shadow
         state.insertion_count = kept;
     }
     ta_sort_insertions(state.insertions, scratch, state.insertion_count);
-    state.locals = (ta_shadow_locals){locals, locals + 1, locals + 2, locals + 3};
+    state.locals = (ta_shadow_locals){locals, locals + 1, locals + 2, locals + 3, locals + 4};
+    /* Guarded entries now tail-transfer to a separate saved body: their scratch
+     * lanes have the ordinary layout, independent of the saved machine's locals. */
     ta_writer *writer = output->output;
+    if (output->fast) {
+        /* An absent budget is zero, so old runtimes select saved code. Resume and
+         * scheduler-invoke selectors must never run the ordinary prefix. */
+        ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
+        ta_write_byte(writer, TA_OP_I32_EQZ);
+        ta_write_byte(writer, TA_OP_IF);
+        ta_write_byte(writer, TA_VOID);
+        ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
+        ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset + 4);
+        ta_integer(writer, state.charge);
+        ta_write_byte(writer, TA_OP_I32_GE_U);
+        ta_write_byte(writer, TA_OP_IF);
+        ta_write_byte(writer, TA_VOID);
+    }
     if (framed) {
         /* The frame starts at the pointer on entry, which moves to its end until the function returns. */
         ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
         ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset);
         ta_index_instruction(writer, TA_OP_LOCAL_SET, state.locals.frame);
+        ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
+        ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset + 4);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, state.locals.budget);
         ta_shadow_insertion land = {0, 0, TA_SHADOW_LAND, 0, 0};
         ta_write_insertion(writer, &state, &land);
         for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter) {
@@ -351,7 +400,12 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, uint32_t owner, ta_shadow
         ta_write_insertion(writer, &state, insertion);
         copied = insertion->at + insertion->skip; /* A global's access replaces its instruction. */
     }
-    ta_write(writer, (ta_bytes){code.data + copied, code.length - copied});
+    ta_write(writer, (ta_bytes){code.data + copied, code.length - copied - (output->fast ? 1u : 0u)});
+    if (output->fast) {
+        ta_write_byte(writer, TA_OP_RETURN);
+        ta_write_byte(writer, TA_OP_END);
+        ta_write_byte(writer, TA_OP_END);
+    }
     arena->used = mark;
     output->rewritten = true;
     return !writer->failed;
@@ -378,7 +432,7 @@ typedef struct {
     uint8_t *stack_lanes; /* Plan-typed engine-stack suffix; the prefix remains in frame slots. */
     uint32_t stack_base, stack_count;
     uint32_t active_handler, active_handler_base;
-    bool has_handlers, handler_known, handler_base_known;
+    bool has_handlers, handler_known, handler_base_known, call_out;
 } ta_suspend_state;
 
 static uint32_t ta_suspend_local_slot(const ta_suspend_state *state, uint32_t local)
@@ -397,6 +451,35 @@ static void ta_suspend_local_slots(ta_suspend_state *state, const ta_frame_live 
     for (uint32_t local = 0; local < state->locals; ++local)
         slots[local] = live->locals[local] || local < state->function->parameter_count ?
             TA_SUSPEND_HEADER + state->saved_locals++ : UINT32_MAX;
+    /* Point identities belong to one final graph. Multiple pieces, missing facts, large
+     * functions or a short scratch gap retain the existing distinct-slot layout. Parameters
+     * always keep private slots: entry writes must not destroy another local's default zero. */
+    if (live->intervals == NULL || state->locals > TA_FRAME_LOCAL_INTERVALS ||
+        live->pieces == NULL || live->pieces->previous != NULL) return;
+    ta_arena scratch = *arena;
+    scratch.spill = NULL;
+    ta_frame_interval *occupied = ta_allocate(&scratch, (size_t)state->locals * sizeof *occupied,
+        _Alignof(ta_frame_interval));
+    if (occupied == NULL) return;
+    uint32_t parameters = state->function->parameter_count;
+    state->saved_locals = parameters;
+    /* First fit over interval unions: at most 256 squared comparisons, no graph-sized
+     * work or memory here. Keeping each slot's bounding interval deliberately forgoes holes. */
+    for (uint32_t local = parameters; local < state->locals; ++local) {
+        if (slots[local] == UINT32_MAX) continue;
+        ta_frame_interval interval = live->intervals[local];
+        uint32_t slot = parameters;
+        for (; slot < state->saved_locals; ++slot)
+            if (interval.last < occupied[slot].first || occupied[slot].last < interval.first) break;
+        if (slot == state->saved_locals) {
+            occupied[slot] = interval;
+            ++state->saved_locals;
+        } else {
+            if (interval.first < occupied[slot].first) occupied[slot].first = interval.first;
+            if (interval.last > occupied[slot].last) occupied[slot].last = interval.last;
+        }
+        slots[local] = TA_SUSPEND_HEADER + slot;
+    }
 }
 
 static void ta_suspend_constant(ta_writer *writer, uint32_t value)
@@ -683,10 +766,53 @@ static bool ta_suspend_call(const ta_suspend_state *state, const ta_suspend_bind
             image->module_body ? &image->functions[image->module_body - 1] : NULL));
 }
 
-/* Numeric operands cannot invoke ToPrimitive callbacks. Keep those existing
- * intrinsic fast paths on the engine, while nonnumeric values still leave a
- * saved activation before the runtime can call guest code. */
-static bool ta_suspend_numeric_guard(ta_suspend_state *state, const ta_suspend_binding *binding)
+/* Own queries do not invoke accessors or walk the receiver's prototype.
+ * Even the general runtime paths for indexed/boxed records only inspect their
+ * storage (or materialize an intrinsic prototype). A string key needs no guest
+ * conversion. Exact tags exclude proxies, callable proxies and other objects;
+ * testing only the kind byte would also accept numerical bit patterns. */
+static bool ta_suspend_own_guard(ta_suspend_state *state, const ta_suspend_binding *binding)
+{
+    const ta_continuation_step *step = binding->step;
+    uint32_t count;
+    switch (step->index) {
+        case TA_INTRINSIC_OBJECT_PROTOTYPE: case TA_INTRINSIC_OBJECT_KEYS:
+        case TA_INTRINSIC_OBJECT_NAMES: count = 1; break;
+        case TA_INTRINSIC_OWN_ENUMERABLE: case TA_INTRINSIC_OBJECT_HAS_OWN: count = 2; break;
+        default: return false;
+    }
+    if (step->pops != count) return false;
+    for (uint32_t argument = 0; argument < count; ++argument) {
+        uint8_t expected = argument ? TA_STRING : TA_RECORD;
+        if (step->arguments[argument] != expected && step->arguments[argument] != TA_DYNAMIC &&
+            step->arguments[argument] != TA_I64) return false;
+    }
+    ta_writer *writer = state->output->output.output;
+    uint32_t values = TA_SUSPEND_HEADER + state->saved_locals;
+    bool guarded = false;
+    for (uint32_t argument = 0; argument < count; ++argument) {
+        if (ta_wasm_type(step->arguments[argument]) != TA_I64) continue;
+        uint8_t expected = argument ? TA_STRING : TA_RECORD;
+        ta_suspend_load(state, values + step->height - step->pops + argument, TA_I64);
+        ta_write_byte(writer, TA_OP_I64_CONST);
+        ta_write_signed64(writer, 32);
+        ta_write_byte(writer, TA_OP_I64_SHR_U);
+        ta_write_byte(writer, TA_OP_I64_CONST);
+        ta_write_signed64(writer, ta_tag_prefix(expected) >> 32);
+        ta_write_byte(writer, TA_OP_I64_EQ);
+        if (guarded) ta_write_byte(writer, TA_OP_I32_AND);
+        guarded = true;
+    }
+    if (!guarded) ta_suspend_constant(writer, 1);
+    return true;
+}
+
+/* Numeric operands cannot invoke ToPrimitive callbacks. Addition also accepts
+ * the other primitives: string concatenation may allocate and primitive
+ * errors may throw, but neither can call guest code. Operands are already in
+ * traced frame slots and the step installed its handler before this guard.
+ * Objects still leave a saved activation before any conversion hook runs. */
+static bool ta_suspend_intrinsic_guard(ta_suspend_state *state, const ta_suspend_binding *binding)
 {
     const ta_continuation_step *step = binding->step;
     if (step->kind != TA_IR_CALL_INTRINSIC) return false;
@@ -697,7 +823,7 @@ static bool ta_suspend_numeric_guard(ta_suspend_state *state, const ta_suspend_b
         case TA_INTRINSIC_VALUE_RELATIONAL: case TA_INTRINSIC_VALUE_LOOSE_EQUAL:
         case TA_INTRINSIC_VALUE_BIT_NOT: case TA_INTRINSIC_VALUE_NEGATE:
         case TA_INTRINSIC_VALUE_UPDATE: break;
-        default: return false;
+        default: return ta_suspend_own_guard(state, binding);
     }
     ta_writer *writer = state->output->output.output;
     bool guarded = false;
@@ -711,6 +837,28 @@ static bool ta_suspend_numeric_guard(ta_suspend_state *state, const ta_suspend_b
         ta_write_byte(writer, TA_OP_I64_CONST);
         ta_write_signed64(writer, UINT64_C(0xfff900));
         ta_write_byte(writer, TA_OP_I64_NE);
+        if (step->index == TA_INTRINSIC_VALUE_ADD) {
+            /* Keep the existing Number test first. Only addition widens its
+             * guard; ToNumber and unary plus retain their numeric identity. */
+            static const uint8_t primitives[] = {TA_STRING, TA_BIGINT, TA_BOOLEAN, TA_NULL, TA_VOID, TA_SYMBOL};
+            ta_write_byte(writer, TA_OP_IF);
+            ta_write_byte(writer, TA_BOOLEAN);
+            ta_suspend_constant(writer, 1);
+            ta_write_byte(writer, TA_OP_ELSE);
+            ta_suspend_load(state, values + step->height - step->pops + argument, TA_I64);
+            ta_write_byte(writer, TA_OP_I64_CONST);
+            ta_write_signed64(writer, 32);
+            ta_write_byte(writer, TA_OP_I64_SHR_U);
+            ta_index_instruction(writer, TA_OP_LOCAL_SET, state->temporary);
+            for (size_t primitive = 0; primitive < sizeof primitives / sizeof *primitives; ++primitive) {
+                ta_index_instruction(writer, TA_OP_LOCAL_GET, state->temporary);
+                ta_write_byte(writer, TA_OP_I64_CONST);
+                ta_write_signed64(writer, ta_tag_prefix(primitives[primitive]) >> 32);
+                ta_write_byte(writer, TA_OP_I64_EQ);
+                if (primitive) ta_write_byte(writer, TA_OP_I32_OR);
+            }
+            ta_write_byte(writer, TA_OP_END);
+        }
         if (guarded) ta_write_byte(writer, TA_OP_I32_AND);
         guarded = true;
     }
@@ -767,12 +915,13 @@ static void ta_suspend_deliver(ta_suspend_state *state)
     ta_write_byte(writer, TA_OP_END);
 }
 
-static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index)
+static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index, uint32_t depth)
 {
     const ta_suspend_binding *binding = &state->bindings[index];
     const ta_continuation_step *step = binding->step;
     ta_writer *writer = state->output->output.output;
     uint32_t count = ta_suspend_call_count(state, binding), values = TA_SUSPEND_HEADER + state->saved_locals;
+    bool compact = false;
     if (count == UINT32_MAX || count > state->width - state->arguments || state->bindings[index + 1].state == UINT32_MAX) {
         writer->failed = true;
         return;
@@ -783,6 +932,18 @@ static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index)
     else {
         ta_write(writer, (ta_bytes){binding->selected.code.data, binding->selected.prefix});
         uint32_t target = binding->selected.resolved ? *binding->selected.resolved : binding->selected.target;
+        const ta_image *image = state->module->image;
+        /* Only the builder's actual adapters qualify, never a user function with
+         * the same signature. Keep their narrow window; the driver widens it
+         * only on a nonnative fallback, after the engine caller has returned. */
+        uint32_t supplied = count - 3u;
+        if (step->kind == TA_IR_CALL_DEFINITION && supplied < TA_COMPACT_ARITIES &&
+            image->compact_dispatch && image->compact_dispatch[supplied] &&
+            target == image->import_count + image->compact_dispatch[supplied] && image->dispatch &&
+            image->functions[image->dispatch - image->import_count - 1u].dispatch_bypass) {
+            compact = true;
+            target = image->dispatch - 1u;
+        }
         ta_suspend_header(state, TA_SUSPEND_TARGET, target);
     }
     for (uint32_t argument = count; argument != 0; --argument) {
@@ -792,31 +953,59 @@ static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index)
     ta_suspend_header(state, TA_SUSPEND_COUNT, count);
     ta_suspend_destination(state, step, true);
     ta_suspend_header(state, TA_SUSPEND_POSITION, state->bindings[index + 1].state);
-    /* The step already installed the handler before any operation that can throw. */
-    ta_suspend_header(state, TA_SUSPEND_COMPLETION, TA_SUSPEND_WAITING);
-    ta_write_byte(writer, TA_OP_I64_CONST);
-    ta_write_signed64(writer, 0);
     uint32_t operation = step->kind == TA_IR_CALL_INDIRECT ?
         (binding->selected.tail ? TA_SUSPEND_TAIL_INDIRECT : TA_SUSPEND_INDIRECT) :
         (binding->selected.tail ? TA_SUSPEND_TAIL_CALL : TA_SUSPEND_CALL);
-    ta_suspend_request(state, operation);
+    if (compact) operation = binding->selected.tail ? TA_SUSPEND_TAIL_DISPATCH : TA_SUSPEND_DISPATCH;
+    /* Leave only the operation on the block edge. Arguments, destination, successor and exact
+     * handler are already materialized; every site shares the body's call-out below the states.
+     * depth names the loop: the call-out, try_table and catch block are its three inner labels. */
+    ta_suspend_constant(writer, operation);
+    ta_index_instruction(writer, TA_OP_BR, depth - 3);
+}
+
+/* The operation arrives from a state edge, inside the same try_table as its throwing step.
+ * A synchronous property hit stays in this activation and redispatches to the saved successor;
+ * a miss leaves exactly as before. No saved header or runtime protocol is added. */
+static void ta_suspend_call_out(ta_suspend_state *state)
+{
+    ta_writer *writer = state->output->output.output;
+    ta_suspend_header(state, TA_SUSPEND_COMPLETION, TA_SUSPEND_WAITING);
+    ta_suspend_pointer(state, true);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, 0);
+    ta_suspend_constant(writer, state->output->helper_slot);
+    ta_index_instruction(writer, TA_OP_CALL_INDIRECT, state->output->helper_type);
+    ta_write_unsigned(writer, 0);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state->temporary);
     ta_suspend_load(state, TA_SUSPEND_COMPLETION, TA_BOOLEAN);
     ta_suspend_constant(writer, TA_SUSPEND_NORMAL);
-    ta_write_byte(writer, TA_OP_I32_EQ);
+    ta_write_byte(writer, TA_OP_I32_NE);
     ta_write_byte(writer, TA_OP_IF);
     ta_write_byte(writer, TA_VOID);
-    /* A guarded data read completed without calling guest code or collecting.
-     * Restore the running shadow range and keep executing this activation. */
-    ta_suspend_pointer(state, false);
-    if (step->result != TA_VOID) {
-        ta_index_instruction(writer, TA_OP_LOCAL_GET, state->temporary);
-        ta_suspend_store(state, values + step->height - step->pops, TA_I64);
-    }
-    ta_write_byte(writer, TA_OP_ELSE);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state->temporary);
     ta_suspend_result(state);
     ta_write_byte(writer, TA_OP_END);
+    /* A guarded property operation completed without calling guest code or collecting.
+     * Its result already has the synchronous raw representation: do not resume-deliver it,
+     * which would apply the numeric i32 conversion reserved for scheduler replies. */
+    ta_suspend_pointer(state, false);
+    ta_suspend_load(state, TA_SUSPEND_RESULT, TA_BOOLEAN);
+    ta_index_instruction(writer, TA_OP_LOCAL_TEE, state->position);
+    ta_write_byte(writer, TA_OP_IF);
+    ta_write_byte(writer, TA_VOID);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->position);
+    ta_suspend_constant(writer, ~(uint32_t)TA_SUSPEND_RESULT_NUMERIC_I32);
+    ta_write_byte(writer, TA_OP_I32_AND);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->temporary);
+    ta_globals_operation(writer, TA_OP_I64_STORE, 0);
+    ta_write_byte(writer, TA_OP_END);
+    ta_suspend_load(state, TA_SUSPEND_POSITION, TA_BOOLEAN);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, state->position);
+    ta_index_instruction(writer, TA_OP_BR, 2);
 }
 
 typedef struct {
@@ -981,14 +1170,14 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
         return;
     }
     if (ta_suspend_call(state, binding)) {
-        if (!ta_suspend_numeric_guard(state, binding)) {
-            ta_suspend_dispatch(state, index);
+        if (!ta_suspend_intrinsic_guard(state, binding)) {
+            ta_suspend_dispatch(state, index, depth);
             return;
         }
         ta_write_byte(writer, TA_OP_I32_EQZ);
         ta_write_byte(writer, TA_OP_IF);
         ta_write_byte(writer, TA_VOID);
-        ta_suspend_dispatch(state, index);
+        ta_suspend_dispatch(state, index, depth + 1);
         ta_write_byte(writer, TA_OP_END);
     }
     if (step->kind == TA_IR_CALL_INTRINSIC && step->index == TA_INTRINSIC_RESUME_KIND)
@@ -1071,17 +1260,30 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     for (uint32_t index = 0; index < state.count; ++index) {
         state.has_handlers |= state.bindings[index].step->handler != UINT32_MAX;
         if (!ta_suspend_call(&state, &state.bindings[index])) continue;
+        state.call_out |= !ta_suspend_engine_tail(&state, &state.bindings[index]);
         uint32_t count = ta_suspend_call_count(&state, &state.bindings[index]);
         if (count > arguments) arguments = count;
     }
     if (arguments > TA_MAX_LOCALS - state.width) { arena->used = mark; return false; }
     output->width = state.width += arguments;
     ta_writer *writer = output->output.output;
+    /* A saved entry's wide machine locals and runtime work are not ordinary fuel.
+     * Keep its descendants saved until the next fully unwound engine boundary. */
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
+    ta_suspend_constant(writer, 0);
+    ta_globals_operation(writer, TA_OP_I32_STORE, module->pointer_offset + 4);
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
     ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state.frame);
     ta_suspend_pointer(&state, false);
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
+    ta_write_byte(writer, TA_OP_I32_CONST);
+    ta_write_signed(writer, -1);
+    ta_write_byte(writer, TA_OP_I32_NE);
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
+    ta_write_byte(writer, TA_OP_I32_EQZ);
+    ta_write_byte(writer, TA_OP_I32_EQZ);
+    ta_write_byte(writer, TA_OP_I32_AND);
     ta_write_byte(writer, TA_OP_IF);
     ta_write_byte(writer, TA_VOID);
     /* The selected frame width is known here. memory.copy preserves overlapping
@@ -1099,6 +1301,8 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_suspend_load(&state, TA_SUSPEND_POSITION, TA_BOOLEAN);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state.position);
     ta_write_byte(writer, TA_OP_ELSE);
+    ta_suspend_constant(writer, 0);
+    ta_index_instruction(writer, TA_OP_GLOBAL_SET, output->resume_global);
     /* Fresh entries clear even dead operand slots: the entire shadow frame is
      * conservatively traced. Write headers and live locals only after the fill. */
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state.frame);
@@ -1162,6 +1366,10 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_suspend_load(&state, TA_SUSPEND_INPUT, TA_I64);
     ta_index_instruction(writer, TA_OP_THROW, 0);
     ta_write_byte(writer, TA_OP_END);
+    if (state.call_out) {
+        ta_write_byte(writer, TA_OP_BLOCK);
+        ta_write_byte(writer, TA_BOOLEAN); /* Shared call-out's operation. */
+    }
     for (uint32_t index = 0; index < state.states; ++index) {
         ta_write_byte(writer, TA_OP_BLOCK);
         ta_write_byte(writer, TA_VOID);
@@ -1180,13 +1388,17 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
             ta_suspend_flush(&state);
         if (binding->state != UINT32_MAX) {
             ta_write_byte(writer, TA_OP_END);
-            depth = state.states - binding->state + 1;
+            depth = state.states - binding->state + 1 + state.call_out;
         }
         ta_suspend_step(&state, index, depth);
     }
     ta_suspend_flush(&state);
     ta_write_byte(writer, TA_OP_END); /* The implicit-return state's dispatch label. */
     ta_suspend_return(&state, function->result_type != TA_VOID);
+    if (state.call_out) {
+        ta_write_byte(writer, TA_OP_END); /* Shared call-out's operation. */
+        ta_suspend_call_out(&state);
+    }
     ta_write_byte(writer, TA_OP_END);
     ta_write_byte(writer, TA_OP_UNREACHABLE);
     ta_write_byte(writer, TA_OP_END);

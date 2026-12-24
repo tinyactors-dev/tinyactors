@@ -1,6 +1,6 @@
 /* The compiled WebAssembly continuation frame. Slots are eight bytes, in the shadow region while
  * executing, in traced runtime locals while a call waits, and in a generator's traced heap frame
- * across a yield. No recursive guest activation retains an engine call frame. */
+ * across a yield. Shallow calls can stay on the engine stack until their budget runs out. */
 #ifndef TA_SUSPEND_H
 #define TA_SUSPEND_H
 
@@ -31,7 +31,10 @@ enum { TA_SUSPEND_RESULT_NUMERIC_I32 = 1 };
 /* Internal dispatcher requests, disjoint from the intrinsic IDs. */
 enum {
     TA_SUSPEND_ENTER = 65536, TA_SUSPEND_CALL, TA_SUSPEND_INDIRECT, TA_SUSPEND_RETURN,
-    TA_SUSPEND_TAIL_CALL, TA_SUSPEND_TAIL_INDIRECT, TA_SUSPEND_ENGINE_TAIL, TA_SUSPEND_FRAME
+    TA_SUSPEND_TAIL_CALL, TA_SUSPEND_TAIL_INDIRECT, TA_SUSPEND_ENGINE_TAIL, TA_SUSPEND_FRAME,
+    /* A compact call window targeting the full dispatcher. COUNT - 3 is the supplied arity;
+     * its final lane is ignored, as in the compiler-built compact adapter. */
+    TA_SUSPEND_DISPATCH, TA_SUSPEND_TAIL_DISPATCH
 };
 enum { TA_SUSPEND_NORMAL, TA_SUSPEND_WAITING, TA_SUSPEND_THROWN, TA_SUSPEND_TAIL_ENTERED };
 

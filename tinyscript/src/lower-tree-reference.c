@@ -4,6 +4,94 @@
  * is evaluated to its object and its key, the last property not read (13.15.2, 13.3.2.1). */
 #include "lower-tree.h"
 
+uint32_t ta_tree_callable_slot(const ta_tree_lowering *lowering, uint32_t value)
+{
+    /* Cell reads already retain semantic identity; do not rediscover their producers. */
+    if (value != 0 && lowering->ir.nodes[value].kind == TA_IR_CALL_INTRINSIC && lowering->ir.nodes[value].callable_slot != 0)
+        return lowering->ir.nodes[value].callable_slot;
+    for (uint32_t index = lowering->callable_count; index-- > 0;)
+        if (lowering->callables[index].node == value) return lowering->callables[index].slot;
+    return 0;
+}
+
+uint32_t ta_tree_keep_callable(ta_tree_lowering *lowering, uint32_t value, uint32_t slot)
+{
+    if (value == 0 || slot == 0 || lowering->program->linked) return value;
+    if (lowering->callable_count == lowering->callable_capacity) {
+        ta_tree_callable *grown = ta_tree_grow_table(lowering, (ta_tree_growth){lowering->callables,
+            lowering->callable_count, &lowering->callable_capacity, sizeof *grown});
+        if (grown == NULL) return 0;
+        lowering->callables = grown;
+    }
+    lowering->callables[lowering->callable_count++] = (ta_tree_callable){value, slot};
+    return value;
+}
+
+bool ta_tree_keep_callable_field(ta_tree_lowering *lowering, ta_tree_callable_field field)
+{
+    if (lowering->program->linked) return true;
+    if (lowering->callable_field_count == lowering->callable_field_capacity) {
+        ta_tree_callable_field *grown = ta_tree_grow_table(lowering, (ta_tree_growth){lowering->callable_fields,
+            lowering->callable_field_count, &lowering->callable_field_capacity, sizeof *grown});
+        if (grown == NULL) return false;
+        lowering->callable_fields = grown;
+    }
+    lowering->callable_fields[lowering->callable_field_count++] = field;
+    return true;
+}
+
+/* Shapes alone are hints, not contents. Only an uncaptured function-local const whose every
+ * reference extracts a field can transport its literal's contents. The resolver retains the
+ * disqualifying-use bit during its existing reference visits. */
+static bool ta_tree_field_binding_stable(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+    return entry->kind == TA_BIND_CONST && !entry->assigned && !entry->captured && !entry->pattern && !entry->for_head &&
+        !entry->field_contents_exposed && lowering->function != TA_RESOLVE_NONE &&
+        scope->function == lowering->function && !scope->sees_eval && !resolved->functions[lowering->function].sees_eval;
+}
+
+uint32_t ta_tree_member_callable(ta_tree_lowering *lowering, const ta_tree_frame *chain,
+                                 const tinyparse_tree_cursor_storage *tail)
+{
+    if (lowering->program->linked || lowering->callable_field_count == 0) return 0;
+    tinyparse_tree_cursor_storage head = chain->node, part = chain->node, property = *tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name ||
+        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&part)) return 0;
+    /* Only the first link reads this head, never a later .name on some other value. */
+    do {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_call_tail) break;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&part));
+    if (tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&part) !=
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)tail)) return 0;
+    while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_parenthesized_expression)
+        if (!ta_tree_parenthesized_only(lowering, &head)) return 0;
+    uint32_t object = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&head);
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_identifier) {
+        const ta_resolved_source *resolved = lowering->resolved;
+        uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+            sizeof *resolved->references}, object);
+        if (reference == TA_RESOLVE_NONE || resolved->references[reference].start != object) return 0;
+        uint32_t binding = resolved->references[reference].binding;
+        if (binding == TA_RESOLVE_NONE || !ta_tree_field_binding_stable(lowering, binding)) return 0;
+        uint32_t shape = resolved->bindings[binding].shape;
+        if (shape == 0 || resolved->shapes[shape - 1].kind != TA_SHAPE_LITERAL) return 0;
+        object = resolved->shapes[shape - 1].start;
+    } else if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_object) return 0;
+    uint32_t key;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
+        (ta_literal){.kind = TA_WORD, .text = ta_tree_text(lowering, &property)}}, &key)) return 0;
+    for (uint32_t index = lowering->callable_field_count; index-- > 0;) {
+        const ta_tree_callable_field *field = &lowering->callable_fields[index];
+        if (field->object == object && field->key == key) return field->slot;
+    }
+    return 0;
+}
+
 bool ta_tree_name_is(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_bytes name)
 {
     return ta_resolve_same_name(ta_tree_text(lowering, node), name);

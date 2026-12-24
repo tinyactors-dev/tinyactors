@@ -259,7 +259,9 @@ ta_tinyscript_status ta_tinyscript_engine_open(const ta_tinyscript_engine_reques
 ta_tinyscript_status ta_tinyscript_engine_close(ta_tinyscript_engine *engine);
 
 typedef struct {
-    ta_tinyscript_bytes image; /* Borrowed by the program until it closes. */
+    /* Borrowed until the program closes. For merged WebAssembly runtime preparation, pass only
+     * the tinyscript.metadata payload; for inspection, pass the full merged binary. */
+    ta_tinyscript_bytes image;
     /* The program's storage, retained, which also holds the intrinsics every session of the
      * program shares, built here: about 37 KB kept, about 80 KB while they are built. Too small for
      * the image: LIMIT with a diagnostic; retry with a larger one. No data: a block from allocator,
@@ -267,14 +269,18 @@ typedef struct {
      * program_close gives back. */
     ta_tinyscript_buffer workspace;
     ta_tinyscript_allocator allocator;
-    /* Zero: engine WebAssembly images open as metadata only. Nonzero: also validate and decode
-     * their original function bodies for disassembly. Native image loading is unchanged. */
+    /* Zero: engine WebAssembly images open as metadata only; a merged module's tinyscript.metadata
+     * payload contains declarations and locals, no instructions. Nonzero: validate and decode
+     * WebAssembly bodies for disassembly. A full merged binary uses tinyscript.relocations to map
+     * its actual relocated guest bodies to guest function indices. Native image loading is unchanged. */
     uint32_t inspection;
 } ta_tinyscript_program_request;
 
-/* Open a compiled image as a program: its metadata validated and its intrinsics built; native
- * code is always validated and decoded, engine WebAssembly bodies only with inspection. A program is
- * immutable: sessions on any engine, on any thread, may run it at once. diagnostic (optional)
+/* Open a compiled image or a merged module's tinyscript.metadata payload as a program: its metadata
+ * validated and its intrinsics built; native code is always validated and decoded, engine
+ * WebAssembly bodies only with inspection. Inspect a merged module from its full binary, not its
+ * instruction-free metadata payload. A program is immutable: sessions on any engine, on any thread,
+ * may run it at once. diagnostic (optional)
  * says why an image is refused. */
 ta_tinyscript_status ta_tinyscript_program_open(const ta_tinyscript_program_request *request,
                                                 ta_tinyscript_program **program,
@@ -372,8 +378,13 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
                                                 ta_tinyscript_buffer *image);
 /* One WebAssembly module from a TA_TINYSCRIPT_TARGET_WASM module and tinyscript-runtime.wasm:
  * the runtime's functions that nothing reaches are left out, the module's imports of intrinsics call
- * the runtime's functions directly, and the module's bytes go in custom section tinyscript.module
- * for the runtime to prepare. merged receives it; scratch holds the work (about the runtime's size).
+ * the runtime's functions directly, and tinyscript.metadata carries guest declarations and TinyScript
+ * custom metadata, not a complete embedded module. Its payload starts with {'T','S','M',0,1,0,0,0};
+ * section kind 14 replaces code with an unsigned LEB128 function count and one unsigned LEB128 byte
+ * length and locals declaration per defined function, including its local group count but no
+ * instructions. Hosts pass that payload alone to ta_tinyscript_program_open for runtime preparation.
+ * tinyscript.relocations separately maps the actual relocated guest bodies for inspection of the
+ * full merged binary. merged receives the binary; scratch holds the work (about the runtime's size).
  * LIMIT: merged->length is the capacity the module needs (merge again into one that large), or 0
  * when the scratch is too small (retry with a larger scratch). */
 typedef struct {

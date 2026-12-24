@@ -112,7 +112,7 @@ typedef struct {
      * With register code, lanes is the lanes it keeps: its type's count less four, less those. At
      * most TA_SOURCE_PARAMETERS each, in the padding before local_types. */
     uint8_t dropped_lanes, lanes;
-    const uint8_t *local_types; /* local_count of them, in the module's memory. */
+    const uint8_t *local_types; /* local_count in module memory; NULL for uninspected engine metadata. */
 } ta_prepared_function;
 
 /* Tables in an image contain only immutable function references. A zero slot is null. */
@@ -993,6 +993,10 @@ typedef struct {
 } ta_fast_call;
 bool ta_run_fast_function(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_fast_call *call);
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);
+/* The validated plain dispatch, with width numeric lanes already on the value stack.
+ * A short window is a compact adapter's ABI. Called only off the engine stack;
+ * starts the real guest frame or the ordinary native protocol. */
+bool ta_call_dispatch(ta_tinyscript_executor *invocation, uint32_t callee, uint32_t width);
 /* Throws value from the top frame's current call, as a guest throw there would: a host's thrown
  * reply (d-thrown-reply). False when no handler takes it (the status is then THROWN). */
 bool ta_throw_value(ta_tinyscript_executor *state, ta_binary64 value);
@@ -1083,6 +1087,10 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call);
  * set's saved value; false when the conversion threw. */
 bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value);
 bool ta_call_unary(ta_tinyscript_executor *state);
+static inline bool ta_raw_getter(uint64_t bits)
+{
+    return bits - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS;
+}
 bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits);
 bool ta_read_field_miss(ta_tinyscript_executor *state, ta_field_read *read, const ta_record *record);
 /* Keep a cache hit in the caller, including the WebAssembly field import. */
@@ -1102,6 +1110,16 @@ static inline bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *r
             ta_layout_entry_valid(state, identity, state->layout_fields[i].epoch)) {
             read->value = ta_field_value(record, state->layout_fields[i].slot);
             return true;
+        }
+    } else if (record->field_count < TA_RECORD_TABLE) {
+        /* Like a cache hit, a small record's exact-name data field needs no out-of-line lookup.
+         * Only the private built-in getter markers need ta_read_getter to resolve them. */
+        for (uint32_t i = 0; i < record->field_count; ++i) {
+            const ta_map_pair *field = &ta_record_pairs(record)[i];
+            if (field->key.type == TA_STRING && field->key.value == read->name) {
+                read->value = field->value;
+                return !ta_raw_getter(read->value) || ta_read_getter(state, ta_record_ref(record), &read->value);
+            }
         }
     }
     return ta_read_field_miss(state, read, record);

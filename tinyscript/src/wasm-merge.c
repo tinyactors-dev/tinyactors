@@ -2,14 +2,16 @@
  * (docs/wasm-host.md, one module). The runtime's sections come first and keep their indices, but for
  * the functions nothing reaches, which go; the module's follow, its indices moved past the runtime's.
  * The module's imports of the runtime's intrinsics become calls of the runtime's functions, its
- * memory and exception tag the runtime's, and its own bytes go in custom section tinyscript.module,
- * which the runtime prepares (ta_wasm_host_open). Nothing but the two modules is read: no linker. */
+ * memory and exception tag the runtime's. Its sections, with locals instead of code, go in custom
+ * section tinyscript.metadata, which the runtime prepares (ta_wasm_host_open). Nothing but the two
+ * modules is read: no linker. */
 #include "runtime.h"
 
 enum {
     TA_MERGE_CUSTOM = 0, TA_MERGE_TYPE = 1, TA_MERGE_IMPORT = 2, TA_MERGE_FUNCTION = 3, TA_MERGE_TABLE = 4,
     TA_MERGE_MEMORY = 5, TA_MERGE_GLOBAL = 6, TA_MERGE_EXPORT = 7, TA_MERGE_START = 8, TA_MERGE_ELEMENT = 9,
     TA_MERGE_CODE = 10, TA_MERGE_DATA = 11, TA_MERGE_DATA_COUNT = 12, TA_MERGE_TAG = 13, TA_MERGE_SECTIONS = 14,
+    TA_MERGE_LOCALS = 14,
     TA_MERGE_EXTERNAL_FUNCTION = 0, TA_MERGE_EXTERNAL_TABLE = 1, TA_MERGE_EXTERNAL_MEMORY = 2,
     TA_MERGE_EXTERNAL_GLOBAL = 3, TA_MERGE_EXTERNAL_TAG = 4,
 };
@@ -216,17 +218,23 @@ static bool ta_merge_expression(ta_input *input, ta_writer *output, const ta_mer
     return ok;
 }
 
-/* A function body: its locals as they are, then its instructions. */
-static bool ta_merge_body(ta_bytes body, ta_writer *output, const ta_merge_map *map)
+/* A function body: its locals as they are, then its instructions. When requested, keep the original
+ * locals declaration after linking, so metadata needs neither another decode nor another table. */
+static bool ta_merge_body(ta_merge_code *code, ta_bytes *locals)
 {
-    ta_merge_code code = {{body, 0, false}, output, map};
-    uint32_t groups = ta_unsigned(&code.input);
-    ta_write_unsigned(output, groups);
-    for (uint32_t i = 0; i < groups && !code.input.failed; ++i) {
-        ta_merge_copy_unsigned(&code);
-        ta_merge_copy_bytes(&code, 1);
+    uint32_t groups = ta_unsigned(&code->input);
+    for (uint32_t i = 0; i < groups && !code->input.failed; ++i) {
+        (void)ta_unsigned(&code->input);
+        (void)ta_byte(&code->input);
     }
-    return ta_merge_instructions(&code, false);
+    if (code->input.failed) return false;
+    /* Inspection compares the declaration with the executable prefix. Preserve
+     * even the original width of padded LEB encodings in both places. */
+    ta_bytes declaration = {code->input.bytes.data, code->input.position};
+    ta_write(code->output, declaration);
+    if (!ta_merge_instructions(code, false)) return false;
+    if (locals) *locals = declaration;
+    return true;
 }
 
 /* -- Reading the inputs --------------------------------------------------------------------------- */
@@ -435,7 +443,8 @@ static bool ta_merge_mark(const ta_merge_reach *reach, ta_buffer *sink)
         if (function < runtime->function_imports) continue;
         discard.failed = false;
         sink->length = 0;
-        if (!ta_merge_body(runtime->bodies[function - runtime->function_imports], &discard, map)) return false;
+        ta_merge_code code = {{runtime->bodies[function - runtime->function_imports], 0, false}, &discard, map};
+        if (!ta_merge_body(&code, NULL)) return false;
     }
     return true;
 }
@@ -488,6 +497,66 @@ typedef struct {
     ta_writer *out, *body;
     ta_buffer *function; /* Room for one body. */
 } ta_merge_output;
+
+/* The guest's bodies now hold just their original locals declarations. */
+static void ta_merge_locals(const ta_merge_module *module, ta_writer *out)
+{
+    ta_write_unsigned(out, module->functions);
+    for (uint32_t i = 0; i < module->functions; ++i) {
+        ta_write_unsigned(out, (uint32_t)module->bodies[i].length);
+        ta_write(out, module->bodies[i]);
+    }
+}
+
+/* Preserve the guest's section framing and order, including its names for disassembly. Only code
+ * changes: kind 14 contains the locals captured while linking the guest's functions. */
+static bool ta_merge_metadata(const ta_merge_module *module, ta_writer *out)
+{
+    static const uint8_t header[] = {'T', 'S', 'M', 0, 1, 0, 0, 0};
+    ta_write(out, (ta_bytes){header, sizeof header});
+    ta_input input = {module->bytes, sizeof header, false};
+    while (input.position < input.bytes.length && !input.failed) {
+        size_t start = input.position;
+        uint8_t kind = ta_byte(&input);
+        ta_bytes section = ta_slice(&input, ta_unsigned(&input));
+        if (kind == TA_MERGE_CODE) {
+            ta_buffer counted = ta_counting_buffer();
+            ta_writer count = {&counted, false};
+            ta_merge_locals(module, &count);
+            ta_write_byte(out, TA_MERGE_LOCALS);
+            ta_write_unsigned(out, (uint32_t)ta_counted(&counted));
+            ta_merge_locals(module, out);
+        } else {
+            if (kind == TA_MERGE_CUSTOM) {
+                ta_input custom = {section, 0, false};
+                ta_bytes name = ta_read_name(&custom), prefix = ta_text("tinyscript.");
+                if (custom.failed) return false;
+                if (!ta_equal(name, ta_text("name")) &&
+                    !(name.length >= prefix.length && ta_equal((ta_bytes){name.data, prefix.length}, prefix))) continue;
+            }
+            ta_write(out, (ta_bytes){module->bytes.data + start, input.position - start});
+        }
+    }
+    return !input.failed;
+}
+
+/* Inspection only. The linker remains the authority, including imports that alias one runtime
+ * function or tag: repeated mapped indices are intentional, not a one-to-one correspondence. */
+static void ta_merge_relocations(const ta_merge_output *merge, ta_writer *out)
+{
+    const ta_merge_module *runtime = merge->runtime, *module = merge->module;
+    ta_write_unsigned(out, 1);
+    ta_write_unsigned(out, merge->kept);
+    ta_write_unsigned(out, runtime->function_imports);
+    ta_write_unsigned(out, runtime->types);
+    ta_write_unsigned(out, runtime->globals);
+    ta_write_unsigned(out, runtime->tables);
+    ta_write_unsigned(out, runtime->elements);
+    ta_write_unsigned(out, module->function_imports);
+    for (uint32_t i = 0; i < module->function_imports; ++i) ta_write_unsigned(out, merge->module_map->functions[i]);
+    ta_write_unsigned(out, module->tag_imports + module->tags);
+    for (uint32_t i = 0; i < module->tag_imports + module->tags; ++i) ta_write_unsigned(out, merge->module_map->tags[i]);
+}
 
 static bool ta_merge_sections(const ta_merge_output *merge)
 {
@@ -566,7 +635,8 @@ static bool ta_merge_sections(const ta_merge_output *merge)
             if (maps[m]->functions[inputs[m]->function_imports + i] == TA_MERGE_REMOVED) continue;
             ta_writer one = {function, false};
             function->length = 0;
-            if (!ta_merge_body(inputs[m]->bodies[i], &one, maps[m]) || one.failed) return false;
+            ta_merge_code code = {{inputs[m]->bodies[i], 0, false}, &one, maps[m]};
+            if (!ta_merge_body(&code, m == 1 ? &module->bodies[i] : NULL) || one.failed) return false;
             ta_write_unsigned(body, (uint32_t)function->length);
             ta_write(body, (ta_bytes){function->data, function->length});
         }
@@ -576,11 +646,16 @@ static bool ta_merge_sections(const ta_merge_output *merge)
         ta_write(body, runtime->sections[TA_MERGE_DATA]);
         ta_merge_section(out, TA_MERGE_DATA, body);
     }
-    /* The module itself, for the runtime to prepare. */
-    ta_bytes name = ta_text("tinyscript.module");
+    /* The guest's metadata, without a second copy of its instructions. */
+    ta_bytes name = ta_text("tinyscript.metadata");
     ta_write_unsigned(body, (uint32_t)name.length);
     ta_write(body, name);
-    ta_write(body, module->bytes);
+    if (!ta_merge_metadata(module, body)) return false;
+    ta_merge_section(out, TA_MERGE_CUSTOM, body);
+    name = ta_text("tinyscript.relocations");
+    ta_write_unsigned(body, (uint32_t)name.length);
+    ta_write(body, name);
+    ta_merge_relocations(merge, body);
     ta_merge_section(out, TA_MERGE_CUSTOM, body);
     return !ta_writer_full(out) && !(ta_counting(out->output) && out->output->length == SIZE_MAX);
 }

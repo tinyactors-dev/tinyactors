@@ -361,8 +361,7 @@ bool ta_complete_access(ta_tinyscript_executor *state, const ta_accessor_call *c
 
 bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits)
 {
-    /* Any value but a raw getter (tag 0 and a payload below the last regexp getter's) is itself. */
-    if (*bits - ta_tag_prefix(0) >= (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return true;
+    if (!ta_raw_getter(*bits)) return true;
     if (*bits == ta_tag_prefix(0)) {
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (kind == TA_NULL || kind == TA_VOID)
@@ -408,15 +407,6 @@ bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_
 
 bool ta_read_field_miss(ta_tinyscript_executor *state, ta_field_read *read, const ta_record *record)
 {
-    if (record->field_count < TA_RECORD_TABLE) {
-        for (uint32_t i = 0; i < record->field_count; ++i) {
-            const ta_map_pair *field = &ta_record_pairs(record)[i];
-            if (field->key.type == TA_STRING && field->key.value == read->name) {
-                read->value = field->value;
-                return ta_read_getter(state, ta_record_ref(record), &read->value);
-            }
-        }
-    }
     ta_key key;
     if (!ta_property_key(state, ta_pack_value(TA_STRING, read->name), &key)) return false;
     /* A typed array answers a numeric name ("1", "-0") itself, and its elements change without a named write. */

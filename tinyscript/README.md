@@ -14,6 +14,13 @@ interpreter; Wasmtime's fuel limit is a trap, not an interpreter `YIELD`.
 When `eval` or `new Function` compiles code at run time, the [WebAssembly host](docs/wasm-host.md)
 instantiates the new module against the same runtime.
 
+Merged WebAssembly builds carry instruction-free `tinyscript.metadata` for runtime
+preparation, not a complete embedded guest module. Hosts pass that section's payload
+alone to `ta_tinyscript_program_open`. Inspection instead opens the full merged binary
+with `inspection = 1` and uses `tinyscript.relocations` to list its actual relocated guest
+bodies under guest function indices. See the [merged format](docs/wasm-host.md#runtime-metadata-and-inspection).
+Split WebAssembly modules and native bytecode images are unchanged.
+
 - **Conformant.** It passes all 49,697 non-staging in-scope strict-mode test262 tests at
   the pinned commit; 77 more are skipped by policy (sloppy-mode `eval`/`Function` and
   `document.all`).

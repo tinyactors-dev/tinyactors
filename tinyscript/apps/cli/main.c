@@ -1901,6 +1901,7 @@ static int read_leb(const uint8_t **at, const uint8_t *end, size_t *value)
     *value = 0;
     for (unsigned shift = 0; *at < end && shift < 35; shift += 7) {
         uint8_t byte = *(*at)++;
+        if (shift == 28 && (byte & 0xf0)) return 0;
         *value |= (size_t)(byte & 0x7f) << shift;
         if (!(byte & 0x80)) return 1;
     }
@@ -1913,32 +1914,41 @@ typedef struct {
     bool prefix;
 } section_query;
 
-/* A WebAssembly binary's custom section: its payload, inside binary, or data NULL when there is none
- * (or binary is not WebAssembly). */
+static const uint8_t metadata_header[8] = {'T', 'S', 'M', 0, 1, 0, 0, 0};
+
+/* A WebAssembly binary or metadata record's custom section: its payload inside binary, or data
+ * NULL for an absent or ambiguous name. Prefix queries only test for presence. */
 static ta_tinyscript_bytes custom_section(ta_tinyscript_bytes binary, section_query query)
 {
-    static const uint8_t magic[4] = {0, 'a', 's', 'm'};
-    if (binary.length < 8 || memcmp(binary.data, magic, sizeof magic) != 0) return (ta_tinyscript_bytes){0};
+    static const uint8_t wasm_header[8] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+    if (binary.length < 8 || (memcmp(binary.data, wasm_header, 8) != 0 &&
+        memcmp(binary.data, metadata_header, 8) != 0)) return (ta_tinyscript_bytes){0};
     const uint8_t *at = binary.data + 8, *end = binary.data + binary.length;
     size_t wanted = strlen(query.name), size, length;
+    ta_tinyscript_bytes found = {0};
     while (at < end) {
         uint8_t id = *at++;
-        if (!read_leb(&at, end, &size) || size > (size_t)(end - at)) break;
+        if (!read_leb(&at, end, &size) || size > (size_t)(end - at)) return (ta_tinyscript_bytes){0};
         const uint8_t *next = at + size;
         if (id == 0 && read_leb(&at, next, &length) && length <= (size_t)(next - at) &&
-            (query.prefix ? length >= wanted : length == wanted) && memcmp(at, query.name, wanted) == 0)
-            return (ta_tinyscript_bytes){at + length, (size_t)(next - at) - length};
+            (query.prefix ? length >= wanted : length == wanted) && memcmp(at, query.name, wanted) == 0) {
+            if (found.data) return (ta_tinyscript_bytes){0};
+            found = (ta_tinyscript_bytes){at + length, (size_t)(next - at) - length};
+            if (query.prefix) return found;
+        }
         at = next;
     }
-    return (ta_tinyscript_bytes){0};
+    return found;
 }
 
-/* Execute the original WASM bytes. A merged image is instantiated as a whole, not stripped back
- * to a program for the native interpreter; its embedded module is only runtime metadata. */
+/* Execute the original WASM bytes. A merged image is instantiated as a whole; its metadata
+ * contains declarations for the runtime, not a second executable module. */
 static int execute_wasm(const command *options, ta_tinyscript_bytes image)
 {
-    ta_tinyscript_bytes module = custom_section(image, (section_query){"tinyscript.module", false});
-    bool merged = module.data != NULL && custom_section(image, (section_query){"tinyscript.abi", false}).data == NULL;
+    ta_tinyscript_bytes module = custom_section(image, (section_query){"tinyscript.metadata", false});
+    bool merged = module.data != NULL;
+    if (merged && (module.length < 8 || memcmp(module.data, metadata_header, 8) != 0))
+        return message("malformed tinyscript.metadata header");
     if (!merged) module = image;
     if (custom_section(module, (section_query){"tinyscript.abi", false}).data == NULL)
         return message("this WebAssembly module is not a tinyscript image: run it with Node.js, Wasmtime or another WebAssembly host");
@@ -2012,6 +2022,8 @@ static int execute_wasm(const command *options, ta_tinyscript_bytes image)
 
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
+    if (custom_section(image, (section_query){"tinyscript.module", false}).data != NULL)
+        return message("obsolete merged tinyscript WebAssembly image: rebuild it from source");
     if (!disassemble && image.length >= 8 && memcmp(image.data, "\0asm", 4) == 0)
         return execute_wasm(options, image);
     ta_tinyscript_program *program = NULL;
@@ -2397,23 +2409,15 @@ static int read_stream(FILE *stream, ta_tinyscript_bytes *bytes)
     return 1;
 }
 
-/* Inspection uses a merged image's embedded program for its listing. Running keeps the complete
- * bytes so Wasmtime executes the merged module itself. */
-static ta_tinyscript_bytes read_image(const char *path, bool running)
+/* Both inspection and execution receive the whole image. The library resolves inspection's
+ * guest metadata and outer relocations; the engine executes the merged module itself. */
+static ta_tinyscript_bytes read_image(const char *path)
 {
     ta_tinyscript_bytes image = read_file(path);
     if (image.data == NULL) {
         fprintf(stderr, "tinyscript: cannot read %s: %s\n", path, strerror(errno));
-        return image;
     }
-    if (running) return image;
-    ta_tinyscript_bytes embedded = custom_section(image, (section_query){"tinyscript.module", false});
-    if (embedded.data == NULL || custom_section(image, (section_query){"tinyscript.abi", false}).data != NULL) return image;
-    uint8_t *copy = malloc(embedded.length + 1);
-    if (copy != NULL) memcpy(copy, embedded.data, embedded.length);
-    else message("could not allocate the standalone module's program");
-    free((void *)image.data);
-    return (ta_tinyscript_bytes){copy, embedded.length};
+    return image;
 }
 
 /* Whether path names an image: bytecode (.tsb) or WebAssembly (.wasm). */
@@ -2429,7 +2433,7 @@ static ta_tinyscript_bytes program_image(const command *options)
         const char *entry = NULL;
         return compile(options, &entry);
     }
-    return read_image(options->path, options->spec->action == CLI_ACTION_RUN);
+    return read_image(options->path);
 }
 
 /* The command the main program runs: an agent's run copies it (agents_run). */

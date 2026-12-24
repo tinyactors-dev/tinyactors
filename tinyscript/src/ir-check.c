@@ -273,10 +273,150 @@ bool ta_ir_verify(const ta_ir *ir, uint32_t root)
     return ta_ir_check(ir, root, NULL);
 }
 
+enum { TA_IR_GUEST_PROOF_STEPS = 4096 };
+
+typedef struct {
+    uint32_t writes[TA_MAX_LOCALS];
+    uint32_t remaining;
+} ta_ir_guest_proof;
+
+/* Inventory once per preparation, including detached writes. This table uses
+ * the IR's local limit, not a precision-dependent cache capacity. */
+static void ta_ir_guest_inventory(const ta_ir *ir, ta_ir_guest_proof *proof)
+{
+    ta_zero(proof, sizeof *proof);
+    if (ir->function == NULL || ir->program == NULL || ir->program->linked) return;
+    for (uint32_t at = 1; at < ir->count; ++at) {
+        const ta_ir_node *node = &ir->nodes[at];
+        if ((node->kind != TA_IR_LOCAL_SET && node->kind != TA_IR_LOCAL_TEE) ||
+            node->index >= TA_MAX_LOCALS) continue;
+        uint32_t *write = &proof->writes[node->index];
+        *write = *write ? UINT32_MAX : at;
+    }
+}
+
+/* A whole-function local is private to this activation. Only a single store
+ * which completes before the read can supply its identity. In particular a
+ * store in another arm, after the read, or in a block a branch can leave is
+ * not an initializer proof. Counting every write also rejects loop-carried
+ * mutations and copies of reassigned locals, without guessing a reaching value.
+ * Detached writes may cost the proof, never manufacture one. */
+static uint32_t ta_ir_guest_local(const ta_ir *ir, uint32_t read, ta_ir_guest_proof *proof)
+{
+    uint32_t local = ir->nodes[read].index;
+    if (ir->function == NULL || local >= TA_MAX_LOCALS) return 0;
+    uint32_t write = proof->writes[local];
+    if (!write || write == UINT32_MAX) return 0;
+    for (uint32_t at = read; ir->nodes[at].parent; at = ir->nodes[at].parent) {
+        if (!proof->remaining) return 0;
+        --proof->remaining;
+        const ta_ir_node *parent = &ir->nodes[ir->nodes[at].parent];
+        /* These bodies execute their children in order. Do not equate the
+         * order of an if's arms or a branch table's cases with execution. */
+        switch (parent->kind) {
+            case TA_IR_SEQUENCE: case TA_IR_BLOCK: case TA_IR_LOOP:
+            case TA_IR_THEN: case TA_IR_ELSE: case TA_IR_TRY_TABLE: break;
+            default: continue;
+        }
+        for (uint32_t child = parent->first; child && child != at; child = ir->nodes[child].next) {
+            if (!proof->remaining) return 0;
+            --proof->remaining;
+            uint32_t completed = write;
+            while (completed) {
+                if (!proof->remaining) return 0;
+                --proof->remaining;
+                if (child == completed) return ir->nodes[write].first;
+                uint32_t owner = ir->nodes[completed].parent;
+                if (!owner) break;
+                /* Declarations have nested sequences; a captured const's
+                 * shadow tee can be inside cell_init's eager operands. None
+                 * of these wrappers can complete without executing the store.
+                 * Labels and conditional arms deliberately stop this walk. */
+                switch (ir->nodes[owner].kind) {
+                    case TA_IR_SEQUENCE: case TA_IR_LOCAL_SET: case TA_IR_LOCAL_TEE:
+                    case TA_IR_UNARY: case TA_IR_BINARY: case TA_IR_DROP:
+                    case TA_IR_CALL_INTRINSIC: case TA_IR_CALL_DEFINITION: case TA_IR_CALL_INDIRECT:
+                        completed = owner;
+                        break;
+                    default: completed = 0; break;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* Follow only operations which preserve the callable. Reads of cells or fields
+ * need the frontend's producer fact, never a guess about the cell or property.
+ * closure_new's first argument is a table slot; its result is an object handle,
+ * and closure_capture returns that same handle unchanged. Keep the slot until
+ * all generic bodies have been assigned their definitions. Full and compact
+ * dispatch retain receiver/callee operand order. Linked references belong to
+ * their running module, not this local table. */
+static uint32_t ta_ir_guest_slot(const ta_ir *ir, const ta_ir_node *node, ta_ir_guest_proof *proof)
+{
+    if (ir->program == NULL || ir->program->linked || node->kind != TA_IR_CALL_DEFINITION ||
+        node->index != TA_CALL_DISPATCH || !node->first || !ir->nodes[node->first].next) return 0;
+    /* Identity and all predecessor walks share one bound per dispatch. A
+     * difficult proof becomes unknown, never a preparation failure. */
+    proof->remaining = TA_IR_GUEST_PROOF_STEPS;
+    uint32_t at = ir->nodes[node->first].next;
+    while (at && proof->remaining) {
+        --proof->remaining;
+        const ta_ir_node *callee = &ir->nodes[at];
+        uint32_t slot = 0;
+        if ((callee->kind == TA_IR_I64_CONST && ta_tag_kind(callee->bits) == TA_FUNCTION) ||
+            (callee->kind == TA_IR_I32_CONST && callee->type == TA_FUNCTION)) slot = (uint32_t)callee->bits;
+        else if (callee->kind == TA_IR_CALL_INTRINSIC && callee->callable_slot) slot = callee->callable_slot;
+        else if (callee->kind == TA_IR_SEQUENCE && callee->last) { at = callee->last; continue; }
+        else if (callee->kind == TA_IR_LOCAL_TEE) { at = callee->first; continue; }
+        else if (callee->kind == TA_IR_LOCAL_GET) { at = ta_ir_guest_local(ir, at, proof); continue; }
+        else if (callee->kind == TA_IR_UNARY && callee->opcode == TA_IR_OP_I32_WRAP_I64) {
+            at = callee->first;
+            continue;
+        } else if (callee->kind == TA_IR_BINARY && callee->opcode == TA_IR_OP_I64_OR) {
+            const ta_ir_node *first = &ir->nodes[callee->first], *last = &ir->nodes[callee->last];
+            const ta_ir_node *tag = first->kind == TA_IR_I64_CONST ? first : last;
+            const ta_ir_node *value = tag == first ? last : first;
+            if (tag->kind != TA_IR_I64_CONST || tag->bits != ta_tag_prefix(TA_FUNCTION) ||
+                value->kind != TA_IR_UNARY || value->opcode != TA_IR_OP_I64_EXTEND_I32_U) return 0;
+            at = value->first;
+            continue;
+        } else if (callee->kind == TA_IR_CALL_INTRINSIC && callee->index == TA_INTRINSIC_CLOSURE_CAPTURE) {
+            at = callee->first;
+            continue;
+        } else if (callee->kind == TA_IR_CALL_INTRINSIC && callee->index == TA_INTRINSIC_CLOSURE_NEW) {
+            const ta_ir_node *target = &ir->nodes[callee->first];
+            if (target->kind == TA_IR_I32_CONST) slot = (uint32_t)target->bits;
+        }
+        /* Negative function references name closure objects, never table slots. */
+        return slot >= TA_FIRST_GUEST_SLOT && slot <= INT32_MAX ? slot : 0;
+    }
+    return 0;
+}
+
+static void ta_ir_prepare_callables(ta_ir *ir, uint32_t root)
+{
+    ta_ir_guest_proof proof;
+    ta_ir_guest_inventory(ir, &proof);
+    for (uint32_t at = root; at != 0;) {
+        ta_ir_node *node = &ir->nodes[at];
+        if (node->kind == TA_IR_CALL_DEFINITION && node->index == TA_CALL_DISPATCH)
+            node->callable_slot = ta_ir_guest_slot(ir, node, &proof);
+        if (node->first) { at = node->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+}
+
 bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize)
 {
     ir->code_needs = 0;
     ir->named_initializers = 0;
+    /* Derived dispatch facts are never inputs to another preparation, including
+     * failed retries and trees whose formerly reachable calls were detached. */
+    for (uint32_t at = 1; at < ir->count; ++at)
+        if (ir->nodes[at].kind == TA_IR_CALL_DEFINITION) ir->nodes[at].callable_slot = 0;
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return false;
     if (optimize && !ta_ir_optimize(ir, root)) return false;
     if (!ta_ir_represent(ir)) return false;
@@ -286,6 +426,7 @@ bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize)
     }
     ta_ir_preparation facts = {0};
     if (ir->failed || !ta_ir_check(ir, *root, &facts)) return ir->failed = true, false;
+    ta_ir_prepare_callables(ir, *root);
     ir->code_needs = facts.code_needs;
     ir->named_initializers = facts.named_initializers;
     return true;

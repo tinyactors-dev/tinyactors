@@ -69,6 +69,7 @@ static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
                 ta_restore_emission(body, &mark);
                 return false;
             }
+            piece->callback_inventory = true;
             live = outputs.live;
             body->frame_live = live;
             if (live != NULL) {
@@ -138,7 +139,10 @@ bool ta_body_finish(ta_body *body)
             }
             *fresh = (ta_frame_live){.previous = body->program->frame_liveness,
                 .code = body->function->code, .pieces = body->pieces, .count = count};
-            if (bytes != 0) ta_copy(fresh->locals, pending->locals, bytes);
+            if (bytes != 0) {
+                ta_copy(fresh->locals, pending->locals, bytes);
+                fresh->intervals = pending->intervals;
+            }
             live = fresh;
         }
         body->program->frame_liveness = live;

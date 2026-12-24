@@ -21,6 +21,7 @@ typedef struct {
     ta_ir_flow_point *points;
     ta_ir_flow_edge *edges;
     uint32_t *continuation, *handler, *order, *work, *reads;
+    ta_frame_interval *intervals; /* Optional, only during final-frame queries. */
     uint32_t point_count, edge_count, edge_capacity, count, local_count;
 } ta_ir_flow;
 
@@ -183,6 +184,14 @@ static void ta_ir_flow_end(ta_ir_flow *flow)
     *flow = (ta_ir_flow){0};
 }
 
+static void ta_ir_flow_interval(ta_ir_flow *flow, uint32_t local, uint32_t point)
+{
+    if (flow->intervals == NULL) return;
+    ta_frame_interval *interval = &flow->intervals[local];
+    if (point < interval->first) interval->first = point;
+    if (point > interval->last) interval->last = point;
+}
+
 static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
 {
     const ta_ir *ir = flow->ir;
@@ -198,6 +207,13 @@ static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
      * incoming value after evaluating its RHS, not before it (local.set L (local.get L)). */
     while (count != 0) {
         uint32_t point = flow->work[--count];
+        ta_ir_flow_interval(flow, local, point);
+        /* Saved locals are slot-backed at every write, even dead ones. If another local is
+         * live here, the writer must occupy this same point too. This includes tee's store
+         * after its RHS, while default reads propagate all the way to the common entry. */
+        const ta_ir_node *written = &ir->nodes[point / 3];
+        if (point % 3 == 1 && (written->kind == TA_IR_LOCAL_SET || written->kind == TA_IR_LOCAL_TEE))
+            ta_ir_flow_interval(flow, written->index, point);
         if (live != NULL && point % 3 == 1 && ta_ir_flow_call(ir->nodes[point / 3].kind)) live[local] = 1;
         for (uint32_t edge = flow->points[point].incoming; edge != 0; edge = flow->edges[edge].incoming) {
             uint32_t source = flow->edges[edge].source;
@@ -206,6 +222,7 @@ static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
             if (source % 3 == 1 && entry->index == local &&
                 (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE)) {
                 flow->points[source].dead_store = false;
+                ta_ir_flow_interval(flow, local, source);
                 continue;
             }
             flow->points[source].live = generation;
@@ -420,6 +437,20 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *o
         return false;
     }
     ta_ir_continuation_patch(&state);
+    /* At most two KiB of transient ranges. This is not another graph pass or a liveness
+     * matrix: the existing backward visits accumulate conservative numeric point intervals.
+     * Disjoint intervals imply disjoint graph points, regardless of tree allocation order. */
+    ta_arena optional = scratch;
+    ta_frame_live *live = outputs->live;
+    if (live != NULL && (ir->function == NULL ||
+        (uint64_t)ir->function->parameter_count + ir->function->local_count != live->count ||
+        flow.local_count > live->count)) live = NULL;
+    if (live != NULL && live->count <= TA_FRAME_LOCAL_INTERVALS &&
+        live->count - ir->function->parameter_count > 1) {
+        flow.intervals = ta_ir_flow_array(&optional, live->count, sizeof *flow.intervals);
+        if (flow.intervals != NULL)
+            for (uint32_t local = 0; local < live->count; ++local) flow.intervals[local].first = UINT32_MAX;
+    }
     /* Reserve compacted ranges without writing them: check every allocation before mutating
      * optional outputs, but leave the borrowed graph intact for the last liveness query. */
     scratch.used = flow.saved;
@@ -432,10 +463,10 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *o
     }
     /* The compacted arrays overwrite the graph. Finish optional frame queries while its
      * reachability, read lists and exceptional edges still describe the final prepared tree. */
-    ta_frame_live *live = outputs->live;
-    if (live != NULL && (ir->function == NULL ||
-        (uint64_t)ir->function->parameter_count + ir->function->local_count != live->count ||
-        flow.local_count > live->count)) live = NULL;
+    ta_frame_interval *intervals = NULL;
+    if (flow.intervals != NULL)
+        intervals = ta_allocate(&scratch, (size_t)live->count * sizeof *intervals, _Alignof(uint64_t));
+    if (intervals == NULL) flow.intervals = NULL;
     if (live != NULL)
         for (uint32_t local = 0; local < flow.local_count; ++local) ta_ir_flow_local(&flow, local, live->locals);
     /* Compact only after the last graph query. Copies move downward in source order, so
@@ -443,6 +474,8 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *o
     ta_copy(steps, state.plan.steps, (size_t)state.plan.count * sizeof *steps);
     ta_copy(arguments, state.arguments, state.argument_count);
     ta_copy(branches, state.branches, (size_t)state.branch_count * sizeof *branches);
+    if (intervals != NULL) ta_copy(intervals, flow.intervals, (size_t)live->count * sizeof *intervals);
+    if (live != NULL) live->intervals = intervals;
     for (uint32_t at = 0; at < state.plan.count; ++at) {
         steps[at].arguments = steps[at].pops ? arguments + (steps[at].arguments - state.arguments) : NULL;
         steps[at].branches = steps[at].branch_count ? branches + (steps[at].branches - state.branches) : NULL;
@@ -1035,6 +1068,161 @@ static void ta_ir_fall_through(ta_ir *ir, uint32_t root)
         for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next)
             if (ir->nodes[child].first != 0 && depth < TA_IR_OPT_STACK_LIMIT) stack[depth++] = child;
     }
+}
+
+/* The common enclosing expression of two reads. */
+static uint32_t ta_ir_common_parent(const ta_ir *ir, uint32_t left, uint32_t right)
+{
+    uint32_t left_depth = 0, right_depth = 0;
+    for (uint32_t at = left; at != 0; at = ir->nodes[at].parent) ++left_depth;
+    for (uint32_t at = right; at != 0; at = ir->nodes[at].parent) ++right_depth;
+    while (left_depth > right_depth) { left = ir->nodes[left].parent; --left_depth; }
+    while (right_depth > left_depth) { right = ir->nodes[right].parent; --right_depth; }
+    while (left != right) { left = ir->nodes[left].parent; right = ir->nodes[right].parent; }
+    return left;
+}
+
+/* Closure cells are immutable entries of the current callee, not the mutable values inside those
+ * cells. The generic entry's callee parameter roots the closure and all its cells until a delayed
+ * lookup. Keep the lookup outside every enclosing loop, but inside an arm when all uses are there.
+ * Only move entry stores of a constant capture index; no cell read, write, allocation or TDZ check
+ * moves. A local used only to pass the cell to a descendant counts just like a direct read. */
+static bool ta_ir_sink_captures(ta_ir *ir, uint32_t root)
+{
+    if (ir->program == NULL || ir->function == NULL || ir->arena == NULL || ir->nodes[root].kind != TA_IR_SEQUENCE) return false;
+    uint32_t callee = ir->program->arity + 1;
+    if (callee >= ir->function->parameter_count || callee >= TA_MAX_LOCALS) return false;
+    uint32_t local_count = callee + 1;
+    bool captures = false;
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+            if (entry->index >= TA_MAX_LOCALS) return false;
+            if (local_count <= entry->index) local_count = entry->index + 1;
+            if (entry->index == callee && entry->kind != TA_IR_LOCAL_GET) return false;
+        }
+        if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_CLOSURE_CELL) captures = true;
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    if (!captures) return false;
+    /* Borrow only the main gap, sized to the locals this tree actually names. A short gap
+     * declines the optimization without spilling or changing the compilation's arena. */
+    ta_arena scratch = *ir->arena;
+    scratch.spill = NULL;
+    uint8_t *writes = ta_ir_flow_array(&scratch, local_count, sizeof *writes);
+    uint32_t *stores = ta_ir_flow_array(&scratch, local_count, sizeof *stores);
+    uint32_t *uses = ta_ir_flow_array(&scratch, local_count, sizeof *uses);
+    uint32_t *first_read = ta_ir_flow_array(&scratch, local_count, sizeof *first_read);
+    if (writes == NULL || stores == NULL || uses == NULL || first_read == NULL) return false;
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+            uint32_t slot = entry->index;
+            if (writes[slot] < 2) ++writes[slot];
+            stores[slot] = at;
+        }
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    /* Prove original definitions before doing any use-site ancestor work. Other locals,
+     * rewritten handles and conditional definitions never enter common-parent analysis. */
+    captures = false;
+    for (uint32_t slot = 0; slot < local_count; ++slot) {
+        uint32_t store = stores[slot];
+        stores[slot] = 0;
+        if (writes[slot] != 1 || ir->nodes[store].kind != TA_IR_LOCAL_SET) continue;
+        uint32_t value = ir->nodes[store].first;
+        if (value == 0 || ir->nodes[value].kind != TA_IR_CALL_INTRINSIC ||
+            ir->nodes[value].index != TA_INTRINSIC_CLOSURE_CELL) continue;
+        uint32_t function = ir->nodes[value].first;
+        uint32_t index = function ? ir->nodes[function].next : 0;
+        if (function == 0 || ir->nodes[function].kind != TA_IR_LOCAL_GET || ir->nodes[function].index != callee ||
+            index == 0 || ir->nodes[index].kind != TA_IR_I32_CONST || ir->nodes[index].next != 0) continue;
+        uint32_t entry = ir->nodes[store].parent;
+        while (entry != root && ir->nodes[entry].kind == TA_IR_SEQUENCE) entry = ir->nodes[entry].parent;
+        if (entry != root) continue;
+        stores[slot] = store;
+        captures = true;
+    }
+    if (!captures) return false;
+    /* Analysis and relinking below allocate nothing; no other arena user can overwrite this
+     * borrowed scratch before it is released on return. */
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        uint32_t slot = entry->index;
+        if (entry->kind == TA_IR_LOCAL_GET && stores[slot] != 0) {
+            if (first_read[slot] == 0) first_read[slot] = at;
+            uses[slot] = uses[slot] == 0 ? at : ta_ir_common_parent(ir, uses[slot], at);
+        }
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    bool changed = false;
+    for (uint32_t slot = 0; slot < local_count; ++slot) {
+        uint32_t store = stores[slot];
+        if (store == 0) continue;
+        uint32_t value = ir->nodes[store].first;
+        uint32_t target = uses[slot];
+        if (target == 0) {
+            ta_ir_clear_dead(ir, value, 0);
+            ir->nodes[store].first = ir->nodes[store].last = 0;
+            ir->nodes[store].kind = TA_IR_SEQUENCE;
+            changed = true;
+            continue;
+        }
+        /* A list's first consuming statement also dominates its later consuming statements:
+         * preceding early returns need not decode this capture at all. */
+        uint8_t kind = ir->nodes[target].kind;
+        if (kind == TA_IR_SEQUENCE || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_BLOCK) {
+            uint32_t first = first_read[slot];
+            while (ir->nodes[first].parent != target) first = ir->nodes[first].parent;
+            target = first;
+        }
+        /* Never turn one entry lookup into a lookup per loop iteration. */
+        for (uint32_t parent = target; parent != root; parent = ir->nodes[parent].parent)
+            if (ir->nodes[parent].kind == TA_IR_LOOP) target = parent;
+        /* Insert only in statement lists, never between an operator and its operands. */
+        while (target != root) {
+            kind = ir->nodes[ir->nodes[target].parent].kind;
+            if (kind == TA_IR_SEQUENCE || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_BLOCK) break;
+            target = ir->nodes[target].parent;
+        }
+        /* The original store must dominate all uses, and the move must actually delay it. */
+        uint32_t common = ta_ir_common_parent(ir, store, target);
+        if (common == target || common == store) continue;
+        uint32_t top = target, before = store;
+        while (ir->nodes[top].parent != common) top = ir->nodes[top].parent;
+        while (ir->nodes[before].parent != common) before = ir->nodes[before].parent;
+        uint32_t after = ir->nodes[before].next;
+        while (after != 0 && after != top) after = ir->nodes[after].next;
+        if (after == 0 || target == root || target == ir->nodes[store].next) continue;
+        uint32_t original = ir->nodes[store].parent;
+        uint32_t previous = ir->nodes[original].first;
+        if (previous == store) {
+            ir->nodes[original].first = ir->nodes[store].next;
+            previous = 0;
+        }
+        else {
+            while (ir->nodes[previous].next != store) previous = ir->nodes[previous].next;
+            ir->nodes[previous].next = ir->nodes[store].next;
+        }
+        if (ir->nodes[original].last == store) ir->nodes[original].last = previous;
+        uint32_t parent = ir->nodes[target].parent;
+        previous = ir->nodes[parent].first;
+        if (previous == target) ir->nodes[parent].first = store;
+        else {
+            while (ir->nodes[previous].next != target) previous = ir->nodes[previous].next;
+            ir->nodes[previous].next = store;
+        }
+        ir->nodes[store].parent = parent;
+        ir->nodes[store].next = target;
+        changed = true;
+    }
+    return changed;
 }
 
 static bool ta_ir_is_const_kind(uint8_t kind)
@@ -1689,6 +1877,7 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
 {
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
     if (!ta_ir_rewrite(ir, root)) return false;
+    if (ta_ir_sink_captures(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     if (ta_ir_const_prop(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     if (ir->function && ta_ir_dead_stores(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     ta_ir_eliminate_tdz(ir, *root);

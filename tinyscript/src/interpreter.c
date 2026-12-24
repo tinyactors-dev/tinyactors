@@ -121,11 +121,11 @@ void ta_release_frames(ta_tinyscript_executor *state)
 /* A call of the plain dispatch whose callee is a non-hooked TA_NATIVE: invokes ta_call_native
  * directly on the dispatch's operand window, skipping both the dispatch frame and the native
  * trampoline frame. Sets *handled when it ran the call (returning ta_call_native's status). */
-static bool ta_dispatch_native(ta_tinyscript_executor *state, uint32_t callee, bool *handled)
+static bool ta_dispatch_native(ta_tinyscript_executor *state, uint32_t width, bool *handled)
 {
     const ta_tinyscript_module *module = state->session.module;
     if (!module->plain_native_dispatch) return true;
-    uint32_t width = module->functions[callee].type->count, arity = width - 3;
+    uint32_t arity = width - 3;
     if (state->hot.value_count < width) return true;
     ta_binary64 function = state->hot.values[state->hot.value_count - width + 1];
     if (ta_tag_kind(function.bits) != TA_NATIVE) return true;
@@ -1909,14 +1909,29 @@ static bool ta_bc_call_indirect(ta_tinyscript_executor *invocation, uint32_t sig
 }
 
 /* Plain dispatch can invoke a native immediately or rearrange the window for a guest. Other
- * values enter the dispatch's register body, which decides how to call or reject them. */
-static bool ta_bc_call_dispatch(ta_tinyscript_executor *invocation, uint32_t callee)
+ * values enter the dispatch's body, which decides how to call or reject them. A compact window
+ * has exactly width - 3 arguments, regardless of its final lane, just like the generated adapter.
+ * Its native path stays narrow; only the fallback pads to the full dispatch ABI. */
+bool ta_call_dispatch(ta_tinyscript_executor *invocation, uint32_t callee, uint32_t width)
 {
+    const ta_tinyscript_module *module = invocation->session.module;
+    if (!module->dispatch_bypass || callee + 1u != module->dispatch || callee >= module->function_count)
+        return ta_runtime_error(invocation, TA_TINYSCRIPT_INVALID);
+    uint32_t full = module->functions[callee].type->count;
+    if (width < 3u || width > full || invocation->hot.value_count < width)
+        return ta_runtime_error(invocation, TA_TINYSCRIPT_INVALID);
+    if (width < full) invocation->hot.values[invocation->hot.value_count - 1u].number = width - 3u;
     bool handled = false;
-    if (!ta_dispatch_native(invocation, callee, &handled)) return false;
+    if (!ta_dispatch_native(invocation, width, &handled)) return false;
     if (handled) return true;
+    if (width < full) {
+        --invocation->hot.value_count;
+        for (uint32_t argument = width; argument < full; ++argument)
+            if (!ta_push_slot(invocation, ta_pack_value(TA_VOID, 0))) return false;
+        if (!ta_push(invocation, width - 3u)) return false;
+    }
     ta_dispatch_direct(invocation, &callee);
-    if (ta_start_frame(invocation, &invocation->session.module->functions[callee])) return true;
+    if (ta_start_frame(invocation, &module->functions[callee])) return true;
     invocation->hot.status = TA_TINYSCRIPT_LIMIT;
     return false;
 }
@@ -2339,7 +2354,7 @@ static bool ta_dispatch_padded(ta_tinyscript_executor *state, uint32_t callee_in
     for (uint32_t k = 0; k < call->pad; ++k)
         if (!ta_push_slot(state, undef)) return false;
     if (!ta_push(state, (double)supplied)) return false;
-    if (plain) return ta_bc_call_dispatch(state, callee_index);
+    if (plain) return ta_call_dispatch(state, callee_index, width);
     /* The dispatch with a hook before it, or the native frame import a program without guest call
      * targets calls in its place. */
     if (callee_index < module->import_count) return ta_step_intrinsic(state, callee_index);

@@ -17,23 +17,26 @@
   </case>
   <case id="wasm-tail-pending-computation">
     <description>A call under arithmetic, conversion, catch or finally is not selected as a tail transfer.</description>
-    <file name="pending.ts"><![CDATA[
+    <file name="pending.ts">
 export function total(n: number): number { return n === 0 ? 0 : total(n - 1) + 1; }
 export function converted(n: number): string { return String(total(n)); }
 export function caught(n: number): number { try { return total(n); } catch (_) { return -1; } }
 let completed = 0;
 export function finalized(n: number): number { try { return total(n); } finally { completed++; } }
 export function main(): number {
-    return converted(10) === '10' && caught(10) === 10 && finalized(10) === 10 && completed === 1 ? 0 : 1;
+    return converted(10) === '10' &amp;&amp; caught(10) === 10 &amp;&amp; finalized(10) === 10 &amp;&amp; completed === 1 ? 0 : 1;
 }
-    ]]></file>
+    </file>
     <command args="build --target wasm --no-link -g -o pending.wasm pending.ts"/>
     <command args="inspect pending.wasm">
       <contains> total</contains>
       <contains> converted</contains>
       <contains> caught</contains>
       <contains> finalized</contains>
-      <contains function="total" absent="true">return_call</contains>
+      <calls in="total" to="total" count="1"/>
+      <matches function="total" pattern="\bcall \d+\n\s*\d+\s+f64\.const [^\n]+\n\s*\d+\s+f64\.add\b"/>
+      <contains function="total" count="1">return_call</contains>
+      <matches function="total" pattern="\breturn_call \d+\n\s*\d+\s+end\s*\z"/>
       <calls in="converted" to="total" count="1"/>
       <contains function="caught" absent="true">return_call</contains>
       <contains function="finalized" absent="true">return_call</contains>
@@ -42,14 +45,14 @@ export function main(): number {
   </case>
   <case id="wasm-tail-void">
     <description>A void guest call followed only by a bare return transfers its frame.</description>
-    <file name="void-order.ts"><![CDATA[
+    <file name="void-order.ts">
 let completed = 0;
 export function settleOrder(n: number): void {
     if (n === 0) { completed++; return; }
     return settleOrder(n - 1);
 }
 export function main(): number { settleOrder(100000); return completed === 1 ? 0 : 1; }
-    ]]></file>
+    </file>
     <command args="build --target wasm --no-link -g -o void-order.wasm void-order.ts"/>
     <command args="inspect void-order.wasm"><contains function="settleOrder">return_call </contains></command>
     <command args="run --target wasm void-order.ts"><stdout>0</stdout></command>

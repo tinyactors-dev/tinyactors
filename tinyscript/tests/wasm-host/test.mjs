@@ -20,7 +20,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Runtime, resultText } from './host.mjs';
+import { Runtime, customSections, resultText } from './host.mjs';
 import { checkBuiltins } from './builtins-check.mjs';
 import { checkTimers } from './timers-check.mjs';
 
@@ -76,10 +76,13 @@ async function hosted(file) {
     if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
     try {
         const engineModule = await WebAssembly.compile(readFileSync(image));
-        const embedded = WebAssembly.Module.customSections(engineModule, 'tinyscript.module');
-        const programModule = embedded.length ? await WebAssembly.compile(embedded[0]) : engineModule;
+        const metadata = WebAssembly.Module.customSections(engineModule, 'tinyscript.metadata');
+        if (options.merged && metadata.length !== 1) return { error: 'expected one tinyscript.metadata section' };
+        if (WebAssembly.Module.customSections(engineModule, 'tinyscript.module').length)
+            return { error: 'merged WebAssembly contains an embedded executable guest' };
         for (const name of ['tinyscript.bc', 'tinyscript.bc-positions']) {
-            if (WebAssembly.Module.customSections(programModule, name).length)
+            if (WebAssembly.Module.customSections(engineModule, name).length ||
+                metadata.some(section => customSections(new Uint8Array(section), name).length))
                 return { error: `WebAssembly program contains interpreter sidecar ${name}` };
         }
     } catch (error) {
