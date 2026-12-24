@@ -324,9 +324,11 @@ For a body that can suspend or needs a saved activation, the emitter
 generates a dispatcher over machine-plan basic blocks. Only block leaders have
 dense state IDs: entry, branch targets, catch landings and resume
 successors. Straight-line operations fall through without redispatch,
-including across prepared body pieces. A shadow-memory frame holds the
-state, locals and operand stack, including operands evaluated before an
-ordinary call, `await` or `yield`. A call that can reenter the cycle
+including across prepared body pieces. Intermediate results stay on the
+WebAssembly operand stack until an operation needs a value below them,
+a call can collect, or control reaches a branch, handler boundary or
+resume point. The emitter writes those values to their shadow-frame slots
+before crossing the boundary. A call that can reenter the cycle
 saves its successor, arguments and active exception handler, calls the
 runtime's `continuation` helper
 through the module's table, and returns from the engine stack. Only then
@@ -370,8 +372,12 @@ segments. Suspended generators use the generator protocol's saved heap record
 and tracing (`ta_generator_save`), not register bytecode. A `next()`,
 `throw()`, `return()` or promise job restores it and calls the module's
 `tinyscript.resume(function, frame)` entry. That entry selects the
-compiled function, whose prologue restores its locals and dispatches
-to the saved successor with the supplied completion. Original catch and
+compiled function. The runtime copies the saved frame into shadow memory
+in one operation using the prepared width. The compiled prologue restores
+the locals and delivers the input directly to the frame-relative offset
+recorded at the call or suspension. The low bit requests conversion of a
+numeric result to an integer. A zero offset or a thrown completion skips
+the store. Dispatch then continues at the saved successor. Original catch and
 finally edges remain compiled states, so a pending return can pass
 through a finally that yields. The runtime handles the next suspension
 only after the engine call returns. Running values are roots in the

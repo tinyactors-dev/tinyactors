@@ -590,7 +590,11 @@ const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uin
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 /* WebAssembly encoding, linking and instruction ordinals (ir-wasm.c). */
 bool ta_wasm_body_finish(ta_body *body);
-bool ta_wasm_link(ta_program *program);
+/* A short workspace or code buffer can be retried; format limits and unresolved targets cannot. */
+typedef enum {
+    TA_WASM_LINKED, TA_WASM_LINK_FULL, TA_WASM_LINK_TARGET_LIMIT, TA_WASM_LINK_GRAPH_LIMIT, TA_WASM_LINK_INVALID
+} ta_wasm_link_outcome;
+ta_wasm_link_outcome ta_wasm_link(ta_program *program);
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);

@@ -918,6 +918,13 @@ __attribute__((export_name("continuation"))) int64_t ta_wasm_host_continuation(u
     const ta_prepared_function *function = &module->functions[index];
     if (function->continuation != TA_CONTINUATION_COMPILED || width != function->frame_width)
         ta_host_trap(TA_TINYSCRIPT_INVALID);
+    if (operation == TA_SUSPEND_RESTORE) {
+        if ((uint64_t)bits > UINT32_MAX) ta_host_trap(TA_TINYSCRIPT_INVALID);
+        /* Every slot is retained, including raw lanes, pending operands and
+         * handlers. No scheduler state or roots change during this copy. */
+        __builtin_memmove((void *)(uintptr_t)(uint32_t)bits, saved, width * sizeof *saved);
+        return 0;
+    }
     /* An acyclic ordinary engine caller may enter a saved callee synchronously.
      * It owns a fresh frame above its host boundary, not the caller's locals. */
     bool enter = operation == TA_SUSPEND_ENTER && (!active || active->function != function);
@@ -1062,7 +1069,7 @@ static bool ta_host_external_resume(ta_tinyscript_engine *state)
         operation == TA_SUSPEND_TAIL_CALL || operation == TA_SUSPEND_TAIL_INDIRECT;
     if (waiting) {
         bool threw = frame->position == TA_CONTINUATION_THREW;
-        frame->locals[TA_SUSPEND_INPUT] = threw || frame->locals[TA_SUSPEND_HAS_RESULT].bits ? ta_pop_slot(state) : (ta_binary64){0};
+        frame->locals[TA_SUSPEND_INPUT] = threw || frame->locals[TA_SUSPEND_RESULT].bits ? ta_pop_slot(state) : (ta_binary64){0};
         frame->locals[TA_SUSPEND_COMPLETION].bits = threw ? TA_SUSPEND_THROWN : TA_SUSPEND_NORMAL;
     } else if (suspended) {
         bool start = frame->locals[TA_SUSPEND_OPERATION].bits == TA_INTRINSIC_GENERATOR_START ||

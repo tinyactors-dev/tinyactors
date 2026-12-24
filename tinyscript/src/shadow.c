@@ -375,6 +375,8 @@ typedef struct {
     uint32_t count, width, locals, frame, position, handler, handler_base, temporary;
     uint32_t saved_locals, states, arguments;
     uint32_t *local_slots; /* NULL: conservative identity mapping; UINT32_MAX: engine-only local. */
+    uint8_t *stack_lanes; /* Plan-typed engine-stack suffix; the prefix remains in frame slots. */
+    uint32_t stack_base, stack_count;
 } ta_suspend_state;
 
 static uint32_t ta_suspend_local_slot(const ta_suspend_state *state, uint32_t local)
@@ -425,6 +427,55 @@ static void ta_suspend_store(ta_suspend_state *state, uint32_t slot, uint8_t lan
     ta_globals_operation(writer, TA_OP_I64_STORE, 8 * slot);
 }
 
+/* Only straight-line leaves may retain engine operands. In particular, even a nonreentrant
+ * import can collect: all call kinds use the existing fully materialized frame path. */
+static bool ta_suspend_ordinary(const ta_continuation_step *step)
+{
+    if (step->suspend) return false;
+    switch (step->kind) {
+        case TA_IR_I32_CONST: case TA_IR_I64_CONST: case TA_IR_F64_CONST:
+        case TA_IR_LOCAL_GET: case TA_IR_LOCAL_SET: case TA_IR_LOCAL_TEE:
+        case TA_IR_GLOBAL_GET: case TA_IR_GLOBAL_SET:
+        case TA_IR_UNARY: case TA_IR_BINARY: case TA_IR_LOAD: case TA_IR_DROP: return true;
+        default: return false;
+    }
+}
+
+static void ta_suspend_flush(ta_suspend_state *state)
+{
+    uint32_t values = TA_SUSPEND_HEADER + state->saved_locals;
+    while (state->stack_count != 0) {
+        uint32_t depth = state->stack_base + --state->stack_count;
+        ta_suspend_store(state, values + depth, state->stack_lanes[depth]);
+    }
+}
+
+/* Reload only when an operation reaches below the resident suffix. Its verified argument lanes
+ * describe every value loaded here; no encoded instruction is inspected to recover stack types. */
+static bool ta_suspend_operands(ta_suspend_state *state, const ta_continuation_step *step)
+{
+    if (state->stack_count != 0 && state->stack_base + state->stack_count != step->height) {
+        state->output->output.output->failed = true;
+        return false;
+    }
+    if (state->stack_count < step->pops) ta_suspend_flush(state);
+    if (state->stack_count == 0) {
+        state->stack_base = step->height - step->pops;
+        for (uint32_t argument = 0; argument < step->pops; ++argument) {
+            uint32_t depth = state->stack_base + argument;
+            state->stack_lanes[depth] = ta_wasm_type(step->arguments[argument]);
+            ta_suspend_load(state, TA_SUSPEND_HEADER + state->saved_locals + depth, step->arguments[argument]);
+        }
+        state->stack_count = step->pops;
+    }
+    for (uint32_t argument = 0; argument < step->pops; ++argument)
+        if (state->stack_lanes[step->height - step->pops + argument] != ta_wasm_type(step->arguments[argument])) {
+            state->output->output.output->failed = true;
+            return false;
+        }
+    return true;
+}
+
 static void ta_suspend_header(ta_suspend_state *state, uint32_t slot, uint32_t value)
 {
     ta_writer *writer = state->output->output.output;
@@ -449,7 +500,8 @@ static bool ta_suspend_bind(ta_suspend_state *state, const ta_frame_live *live, 
     state->width = TA_SUSPEND_HEADER + maximum;
     if ((size_t)state->count + 1 > SIZE_MAX / sizeof *state->bindings) return false;
     state->bindings = ta_allocate(arena, ((size_t)state->count + 1) * sizeof *state->bindings, _Alignof(ta_suspend_binding));
-    if (state->bindings == NULL) return false;
+    state->stack_lanes = ta_allocate(arena, (size_t)maximum + 1, 1);
+    if (state->bindings == NULL || state->stack_lanes == NULL) return false;
     uint32_t offset = state->count;
     for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous) {
         offset -= piece->plan.count;
@@ -633,6 +685,56 @@ static bool ta_suspend_numeric_guard(ta_suspend_state *state, const ta_suspend_b
     return guarded;
 }
 
+/* Retain the known destination and representation once, at the operation that leaves the engine.
+ * The descriptor is frame-relative, so moving a saved frame never invalidates it. */
+static void ta_suspend_destination(ta_suspend_state *state, const ta_continuation_step *step, bool numeric)
+{
+    uint32_t descriptor = 0;
+    if (step->result != TA_VOID) {
+        uint32_t slot = TA_SUSPEND_HEADER + state->saved_locals + step->height - step->pops;
+        descriptor = 8 * slot;
+        if (numeric && ta_wasm_type(step->result) == TA_BOOLEAN) descriptor |= TA_SUSPEND_RESULT_NUMERIC_I32;
+    }
+    ta_suspend_header(state, TA_SUSPEND_RESULT, descriptor);
+}
+
+/* One delivery block for every resume, independent of the number of suspension sites. position
+ * is scratch until its real state ID is loaded below. Thrown inputs belong to the handler, not
+ * the normal result slot. A void operation leaves that slot alone too. */
+static void ta_suspend_deliver(ta_suspend_state *state)
+{
+    ta_writer *writer = state->output->output.output;
+    ta_suspend_load(state, TA_SUSPEND_RESULT, TA_BOOLEAN);
+    ta_index_instruction(writer, TA_OP_LOCAL_TEE, state->position);
+    ta_write_byte(writer, TA_OP_I32_EQZ);
+    ta_write_byte(writer, TA_OP_I32_EQZ);
+    ta_suspend_load(state, TA_SUSPEND_COMPLETION, TA_BOOLEAN);
+    ta_suspend_constant(writer, TA_SUSPEND_THROWN);
+    ta_write_byte(writer, TA_OP_I32_NE);
+    ta_write_byte(writer, TA_OP_I32_AND);
+    ta_write_byte(writer, TA_OP_IF);
+    ta_write_byte(writer, TA_VOID);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->position);
+    ta_suspend_constant(writer, ~(uint32_t)TA_SUSPEND_RESULT_NUMERIC_I32);
+    ta_write_byte(writer, TA_OP_I32_AND);
+    ta_write_byte(writer, TA_OP_I32_ADD);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->position);
+    ta_suspend_constant(writer, TA_SUSPEND_RESULT_NUMERIC_I32);
+    ta_write_byte(writer, TA_OP_I32_AND);
+    ta_write_byte(writer, TA_OP_IF);
+    ta_write_byte(writer, TA_I64);
+    /* An i64 truncation accepts both signed i32s and unsigned descriptors with bit 31 set. */
+    ta_suspend_load(state, TA_SUSPEND_INPUT, TA_I64);
+    ta_write_byte(writer, TA_OP_F64_REINTERPRET_I64);
+    ta_write_byte(writer, TA_OP_I64_TRUNC_F64_S);
+    ta_write_byte(writer, TA_OP_ELSE);
+    ta_suspend_load(state, TA_SUSPEND_INPUT, TA_I64);
+    ta_write_byte(writer, TA_OP_END);
+    ta_globals_operation(writer, TA_OP_I64_STORE, 0);
+    ta_write_byte(writer, TA_OP_END);
+}
+
 static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index)
 {
     const ta_suspend_binding *binding = &state->bindings[index];
@@ -656,7 +758,7 @@ static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index)
         ta_suspend_store(state, state->arguments + argument - 1, TA_I64);
     }
     ta_suspend_header(state, TA_SUSPEND_COUNT, count);
-    ta_suspend_header(state, TA_SUSPEND_HAS_RESULT, step->result != TA_VOID);
+    ta_suspend_destination(state, step, true);
     ta_suspend_header(state, TA_SUSPEND_ARGUMENTS, state->arguments);
     ta_suspend_header(state, TA_SUSPEND_POSITION, state->bindings[index + 1].state);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler);
@@ -740,6 +842,8 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
     const ta_continuation_step *step = binding->step;
     ta_writer *writer = state->output->output.output;
     uint32_t values = TA_SUSPEND_HEADER + state->saved_locals;
+    bool ordinary = ta_suspend_ordinary(step);
+    if (!ordinary) ta_suspend_flush(state);
     /* Scope changes matter only where a tagged exception can leave an operation. Set the exact
      * handler there, even after direct resume entry; resume_kind itself is just a frame load. */
     if ((step->kind == TA_IR_CALL_INTRINSIC && step->index != TA_INTRINSIC_RESUME_KIND) ||
@@ -799,6 +903,7 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
             writer->failed = true;
             return;
         }
+        ta_suspend_destination(state, step, false);
         ta_suspend_header(state, TA_SUSPEND_POSITION, state->bindings[index + 1].state);
         ta_suspend_pointer(state, true);
         ta_suspend_constant(writer, step->index);
@@ -859,8 +964,12 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
         if (step->pops != 1 || ta_wasm_type(step->result) != TA_NUMBER) { writer->failed = true; return; }
         ta_suspend_load(state, values + step->height - 1, TA_NUMBER);
     } else {
-        for (uint32_t argument = 0; argument < step->pops; ++argument)
-            ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
+        if (ordinary) {
+            if (!ta_suspend_operands(state, step)) return;
+        } else {
+            for (uint32_t argument = 0; argument < step->pops; ++argument)
+                ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
+        }
         if ((step->kind == TA_IR_GLOBAL_GET || step->kind == TA_IR_GLOBAL_SET) &&
             step->index < state->module->global_count && state->module->global_offsets[step->index] != UINT32_MAX)
             ta_suspend_global(state, step);
@@ -870,7 +979,11 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
             ta_write(writer, binding->selected.code);
         }
     }
-    if (step->result != TA_VOID)
+    if (ordinary) {
+        state->stack_count -= step->pops;
+        if (step->result != TA_VOID)
+            state->stack_lanes[state->stack_base + state->stack_count++] = ta_wasm_type(step->result);
+    } else if (step->result != TA_VOID)
         ta_suspend_store(state, values + step->height - step->pops, step->result);
     if (step->kind == TA_IR_LOCAL_SET || step->kind == TA_IR_LOCAL_TEE) {
         if (step->index >= state->locals) { writer->failed = true; return; }
@@ -928,12 +1041,17 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
     ta_write_byte(writer, TA_OP_IF);
     ta_write_byte(writer, TA_VOID);
-    for (uint32_t slot = 0; slot < state.width; ++slot) {
-        ta_index_instruction(writer, TA_OP_LOCAL_GET, state.frame);
-        ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
-        ta_globals_operation(writer, TA_OP_I64_LOAD, 8 * slot);
-        ta_globals_operation(writer, TA_OP_I64_STORE, 8 * slot);
-    }
+    /* Restore the complete prepared frame in one overlap-safe bulk copy. The
+     * helper takes the saved source and the shadow destination, without a
+     * scheduler transfer or any change to the restored handler slots. */
+    ta_suspend_constant(writer, TA_SUSPEND_RESTORE);
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, state.frame);
+    ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
+    ta_suspend_constant(writer, output->helper_slot);
+    ta_index_instruction(writer, TA_OP_CALL_INDIRECT, output->helper_type);
+    ta_write_unsigned(writer, 0);
+    ta_write_byte(writer, TA_OP_DROP);
     ta_suspend_constant(writer, 0);
     ta_index_instruction(writer, TA_OP_GLOBAL_SET, output->resume_global);
     for (uint32_t local = 0; local < state.locals; ++local) {
@@ -942,30 +1060,9 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
         ta_suspend_load(&state, slot, ta_local_lane(function, local));
         ta_index_instruction(writer, TA_OP_LOCAL_SET, local);
     }
+    ta_suspend_deliver(&state);
     ta_suspend_load(&state, TA_SUSPEND_POSITION, TA_BOOLEAN);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state.position);
-    for (uint32_t index = 0; index < state.count; ++index) {
-        const ta_continuation_step *step = state.bindings[index].step;
-        if ((!step->suspend && !ta_suspend_call(&state, &state.bindings[index])) || step->result == TA_VOID) continue;
-        uint32_t slot = TA_SUSPEND_HEADER + state.saved_locals + step->height - step->pops;
-        ta_index_instruction(writer, TA_OP_LOCAL_GET, state.position);
-        ta_suspend_constant(writer, state.bindings[index + 1].state);
-        ta_write_byte(writer, TA_OP_I32_EQ);
-        ta_suspend_load(&state, TA_SUSPEND_COMPLETION, TA_BOOLEAN);
-        ta_suspend_constant(writer, TA_SUSPEND_THROWN);
-        ta_write_byte(writer, TA_OP_I32_NE);
-        ta_write_byte(writer, TA_OP_I32_AND);
-        ta_write_byte(writer, TA_OP_IF);
-        ta_write_byte(writer, TA_VOID);
-        ta_suspend_load(&state, TA_SUSPEND_INPUT, TA_I64);
-        if (ta_suspend_call(&state, &state.bindings[index]) && ta_wasm_type(step->result) == TA_BOOLEAN) {
-            ta_write_byte(writer, TA_OP_F64_REINTERPRET_I64);
-            /* Runtime i32 results include unsigned descriptors with bit 31 set. */
-            ta_write_byte(writer, TA_OP_I64_TRUNC_F64_S);
-        }
-        ta_suspend_store(&state, slot, TA_I64);
-        ta_write_byte(writer, TA_OP_END);
-    }
     ta_write_byte(writer, TA_OP_ELSE);
     /* A resume copies every slot. Fresh entries must clear even dead operand
      * slots, since the entire shadow frame is conservatively traced. The helper
@@ -1041,12 +1138,17 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     uint32_t depth = 0;
     for (uint32_t index = 0; index < state.count; ++index) {
         const ta_suspend_binding *binding = &state.bindings[index];
+        if (binding->state != UINT32_MAX || (index != 0 &&
+            (binding->step->handler != state.bindings[index - 1].step->handler ||
+             binding->step->handler_base != state.bindings[index - 1].step->handler_base)))
+            ta_suspend_flush(&state);
         if (binding->state != UINT32_MAX) {
             ta_write_byte(writer, TA_OP_END);
             depth = state.states - binding->state + 1;
         }
         ta_suspend_step(&state, index, depth);
     }
+    ta_suspend_flush(&state);
     ta_write_byte(writer, TA_OP_END); /* The implicit-return state's dispatch label. */
     ta_suspend_return(&state, function->result_type != TA_VOID);
     ta_write_byte(writer, TA_OP_END);

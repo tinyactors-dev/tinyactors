@@ -914,10 +914,24 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
             !ta_build_iterable_driver(program) || !ta_build_coercion_driver(compilation, program))))
         return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
     if (program->target == TA_TINYSCRIPT_TARGET_WASM) {
-        if (!ta_wasm_link(program)) {
+        ta_wasm_link_outcome linked = ta_wasm_link(program);
+        /* A short allocation or adapter's code buffer uses the ordinary buffer diagnostic below;
+         * naming the format's target limit would stop a caller's workspace/image retry. */
+        if (linked == TA_WASM_LINK_FULL) return TA_TINYSCRIPT_LIMIT;
+        if (linked == TA_WASM_LINK_TARGET_LIMIT) {
             ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
                 "functions and intrinsics exceed the image's 16384 call targets", request->entry_source, 0, {0}});
             return TA_TINYSCRIPT_LIMIT;
+        }
+        if (linked == TA_WASM_LINK_GRAPH_LIMIT) {
+            ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+                "the WebAssembly call graph exceeds its addressable size", request->entry_source, 0, {0}});
+            return TA_TINYSCRIPT_LIMIT;
+        }
+        if (linked == TA_WASM_LINK_INVALID) {
+            ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){
+                "a function's WebAssembly code calls what the image does not define", request->entry_source, 0, {0}});
+            return TA_TINYSCRIPT_UNSUPPORTED;
         }
         if (!ta_collect_positions(compilation, program)) return TA_TINYSCRIPT_LIMIT;
     } else {

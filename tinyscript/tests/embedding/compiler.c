@@ -632,6 +632,43 @@ static ta_bytes backend_fixture(void)
     return ta_text(code_text);
 }
 
+/* Deliberately refuse the old 32x workspace without actually allocating hundreds of MiB. */
+static void *metadata_allocate(void *context, size_t size, size_t alignment)
+{
+    return size <= 8u * 1024u * 1024u ? counted_allocate(context, size, alignment) : NULL;
+}
+
+static int large_owned_metadata(ta_bytes image)
+{
+    enum { padding_bytes = 5 * 1024 * 1024 };
+    ta_buffer padded = {malloc(image.length + padding_bytes + 32), image.length + padding_bytes + 32, 0};
+    if (!check(padded.data != NULL, "allocate large metadata image fixture")) return 0;
+    ta_writer writer = {&padded, false};
+    ta_write(&writer, image);
+    ta_write_byte(&writer, 0);
+    ta_write_unsigned(&writer, padding_bytes + 1);
+    ta_write_byte(&writer, 0); /* An unnamed custom section, ignored by the metadata decoder. */
+    ta_zero(padded.data + padded.length, padding_bytes);
+    padded.length += padding_bytes;
+    heap_count count = {0};
+    ta_tinyscript_program_request request = {.image = {padded.data, padded.length},
+        .allocator = {&count, metadata_allocate, counted_release}};
+    ta_tinyscript_program *program = NULL;
+    ta_tinyscript_status status = ta_tinyscript_program_open(&request, &program, NULL);
+    bool good = !writer.failed && status == TA_TINYSCRIPT_OK && count.allocations == 1 &&
+        count.bytes == padded.length + 262144 && program->engine_image;
+    for (uint32_t i = 0; good && i < program->function_count; ++i)
+        good = !program->functions[i].instructions && !program->functions[i].bc;
+    ta_tinyscript_program_close(program);
+    request.inspection = 1;
+    status = ta_tinyscript_program_open(&request, &program, NULL);
+    good = good && status == TA_TINYSCRIPT_LIMIT && !program && !count.blocks && !count.bytes;
+    ta_tinyscript_program_close(program);
+    free(padded.data);
+    return check(good && !count.blocks && !count.bytes,
+        "large metadata opens and closes within its budget, while inspection keeps its larger workspace");
+}
+
 static int dual_backend_targets(regions memory)
 {
     ta_tinyscript_source input = {ta_text("orders-target.ts"), backend_fixture()};
@@ -762,6 +799,7 @@ static int dual_backend_targets(regions memory)
         if (!check(good && !count.blocks && !count.bytes,
                    "allocator loading honors metadata or inspection and close releases its storage")) return 0;
     }
+    if (!large_owned_metadata(prepare.image)) return 0;
 
     ta_tinyscript_program_request cramped = inspect;
     cramped.workspace.capacity = sizeof(ta_tinyscript_module);

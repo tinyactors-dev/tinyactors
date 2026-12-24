@@ -921,7 +921,7 @@ static bool ta_wasm_closed_import(const ta_program *program, uint32_t intrinsic)
 /* A shared unknown-target vertex keeps dynamic edges linear in calls + table
  * entries. Iterative Tarjan finds cycles without a compiler-stack depth limit.
  * A tail-only component stays ordinary WASM, including its dispatch adapters. */
-static bool ta_wasm_recursive_activations(ta_program *program)
+static ta_wasm_link_outcome ta_wasm_recursive_activations(ta_program *program)
 {
     /* An exported argument can contain methods installed by another module or
      * a previous host invocation. Layouts also carry implicit literal writes,
@@ -945,17 +945,17 @@ static bool ta_wasm_recursive_activations(ta_program *program)
     size_t mark = arena->used, capacity = program->table_count;
     for (const ta_frame_live *live = program->frame_liveness; live != NULL; live = live->previous)
         for (const ta_continuation_piece *piece = live->pieces; piece != NULL; piece = piece->previous) {
-            if (piece->plan.count > UINT32_MAX - capacity) return false;
+            if (piece->plan.count > UINT32_MAX - capacity) return TA_WASM_LINK_GRAPH_LIMIT;
             capacity += piece->plan.count;
         }
-    if (capacity >= SIZE_MAX / sizeof(ta_recursion_edge)) return false;
+    if (capacity >= SIZE_MAX / sizeof(ta_recursion_edge)) return TA_WASM_LINK_GRAPH_LIMIT;
     uint32_t count = program->function_count + 1, unknown = program->function_count, used = 0;
     ta_recursion_edge *edges = ta_allocate(arena, (capacity + 1) * sizeof *edges, _Alignof(ta_recursion_edge));
     ta_recursion_node *nodes = ta_allocate(arena, (size_t)count * sizeof *nodes, _Alignof(ta_recursion_node));
     uint32_t *path = ta_allocate(arena, (size_t)count * sizeof *path, _Alignof(uint32_t));
     uint32_t *stack = ta_allocate(arena, (size_t)count * sizeof *stack, _Alignof(uint32_t));
     uint32_t *reverse = ta_allocate(arena, (capacity + 1) * sizeof *reverse, _Alignof(uint32_t));
-    if (!edges || !nodes || !path || !stack || !reverse) { arena->used = mark; return false; }
+    if (!edges || !nodes || !path || !stack || !reverse) { arena->used = mark; return TA_WASM_LINK_FULL; }
     ta_zero(nodes, (size_t)count * sizeof *nodes);
     for (uint32_t owner = 0; owner < program->function_count; ++owner) {
         const ta_function *function = &program->functions[owner];
@@ -971,7 +971,7 @@ static bool ta_wasm_recursive_activations(ta_program *program)
                 if (program->closed_coercions && selection->closed_native_construct) continue;
                 uint32_t target, intrinsic = UINT32_MAX, dispatch = UINT32_MAX;
                 if (step->kind == TA_IR_CALL_DEFINITION) {
-                    if (selection->resolved == NULL) { arena->used = mark; return false; }
+                    if (selection->resolved == NULL) { arena->used = mark; return TA_WASM_LINK_INVALID; }
                     if (selection->guest_slot >= TA_FIRST_GUEST_SLOT && selection->guest_slot < program->table_count &&
                         program->table_functions[selection->guest_slot] && *selection->resolved >= program->intrinsic_count) {
                         target = program->table_functions[selection->guest_slot] - 1u;
@@ -991,7 +991,7 @@ static bool ta_wasm_recursive_activations(ta_program *program)
                     if (ta_wasm_closed_import(program, intrinsic)) continue;
                     target = unknown;
                 } else continue;
-                if (target >= count || used == capacity) { arena->used = mark; return false; }
+                if (target >= count || used == capacity) { arena->used = mark; return TA_WASM_LINK_INVALID; }
                 /* Runtime imports can resume guest callbacks on their slow path;
                  * they need a saved owner even when their result is returned. */
                 bool tail = selection->tail && step->kind != TA_IR_CALL_INTRINSIC &&
@@ -1008,7 +1008,7 @@ static bool ta_wasm_recursive_activations(ta_program *program)
     for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < program->table_count; ++slot) {
         uint32_t function = program->table_functions[slot];
         if (!function) continue;
-        if (function > program->function_count || used == capacity) { arena->used = mark; return false; }
+        if (function > program->function_count || used == capacity) { arena->used = mark; return TA_WASM_LINK_INVALID; }
         edges[++used] = (ta_recursion_edge){.target = function - 1, .next = nodes[unknown].first,
             .owner = unknown, .dispatch = UINT32_MAX, .tail = true};
         nodes[unknown].first = used;
@@ -1153,14 +1153,14 @@ static bool ta_wasm_recursive_activations(ta_program *program)
         program->functions[owner].pending_suspending_path = nodes[owner].low != 0;
     }
     arena->used = mark;
-    return true;
+    return TA_WASM_LINKED;
 }
 
 /* Imports precede definitions in WebAssembly; only this target patches call byte operands. */
-bool ta_wasm_link(ta_program *program)
+ta_wasm_link_outcome ta_wasm_link(ta_program *program)
 {
-    if (!ta_build_compact_dispatch(program)) return false;
-    if (program->function_count + program->intrinsic_count >= (1u << 14)) return false;
+    if (!ta_build_compact_dispatch(program)) return TA_WASM_LINK_FULL;
+    if ((uint64_t)program->function_count + program->intrinsic_count >= (1u << 14)) return TA_WASM_LINK_TARGET_LIMIT;
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         uint32_t target = call->function;
         if (target > TA_CALL_DISPATCH && target <= TA_CALL_DISPATCH + TA_COMPACT_ARITIES) {

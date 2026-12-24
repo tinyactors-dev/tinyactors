@@ -18,15 +18,21 @@ enum {
     TA_SUSPEND_ARGUMENTS,
     TA_SUSPEND_COUNT,
     TA_SUSPEND_COMPLETION,
-    TA_SUSPEND_HAS_RESULT,
+    TA_SUSPEND_RESULT,
     TA_SUSPEND_HEADER,
 };
+
+/* RESULT is zero for no result; otherwise its low i32 is the destination's byte offset in the
+ * frame, with bit zero marking an i32 result returned in the runtime's numeric lane. Suspension
+ * intrinsics (including generator start) already receive raw lanes and never set that bit.
+ * Offsets are eight-byte aligned. Its nonzero value also tells the driver to consume a result. */
+enum { TA_SUSPEND_RESULT_NUMERIC_I32 = 1 };
 
 /* Internal dispatcher requests, disjoint from the intrinsic IDs. */
 enum {
     TA_SUSPEND_ENTER = 65536, TA_SUSPEND_CALL, TA_SUSPEND_INDIRECT, TA_SUSPEND_RETURN,
     TA_SUSPEND_TAIL_CALL, TA_SUSPEND_TAIL_INDIRECT, TA_SUSPEND_ENGINE_TAIL, TA_SUSPEND_FRAME,
-    TA_SUSPEND_CLEAR
+    TA_SUSPEND_CLEAR, TA_SUSPEND_RESTORE
 };
 enum { TA_SUSPEND_NORMAL, TA_SUSPEND_WAITING, TA_SUSPEND_THROWN, TA_SUSPEND_TAIL_ENTERED };
 
