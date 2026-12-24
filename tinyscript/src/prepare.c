@@ -770,6 +770,10 @@ static void ta_disassemble_function(ta_writer *writer, const ta_tinyscript_modul
         ta_write_decimal(writer, offset);
         ta_write_text(writer, "  ");
         uint8_t opcode = instruction->opcode;
+        if (opcode == TA_OP_BULK_MEMORY) {
+            ta_write_text(writer, instruction->argument == TA_MEMORY_COPY ? "memory.copy 0 0\n" : "memory.fill 0\n");
+            continue;
+        }
         ta_write_text(writer, ta_instructions[opcode].name);
         uint8_t operand = ta_instructions[opcode].operand;
         if (operand == TA_LABELS) {

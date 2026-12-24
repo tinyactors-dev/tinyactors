@@ -434,6 +434,11 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
 {
     uint32_t argument = instruction->argument;
     uint8_t opcode = instruction->opcode;
+    if (opcode == TA_OP_BULK_MEMORY) {
+        if (!state->module->memory_declared || (argument != TA_MEMORY_COPY && argument != TA_MEMORY_FILL)) return false;
+        state->writes_memory = true;
+        return ta_pop_type(state, TA_BOOLEAN) && ta_pop_type(state, TA_BOOLEAN) && ta_pop_type(state, TA_BOOLEAN);
+    }
     if (opcode >= TA_OP_I32_LOAD && opcode <= TA_OP_I64_STORE32) {
         uint8_t lane = ta_memory_ops[opcode - TA_OP_I32_LOAD].lane;
         if (!state->module->memory_declared) return false;
@@ -606,9 +611,16 @@ static bool ta_decode_jump_table(ta_input *input, ta_validation *state, ta_instr
 static bool ta_decode_instruction(ta_input *input, ta_validation *state, ta_arena *arena)
 {
     uint8_t opcode = ta_byte(input);
-    if (ta_instructions[opcode].name == NULL) return false;
+    if (opcode != TA_OP_BULK_MEMORY && ta_instructions[opcode].name == NULL) return false;
     ta_instruction instruction = {.opcode = opcode, .target = TA_NO_TARGET};
-    switch (ta_instructions[opcode].operand) {
+    if (opcode == TA_OP_BULK_MEMORY) {
+        instruction.argument = ta_unsigned(input);
+        if (instruction.argument != TA_MEMORY_COPY && instruction.argument != TA_MEMORY_FILL) return false;
+        if (ta_unsigned(input) != 0) return false;
+        if (instruction.argument == TA_MEMORY_COPY && ta_unsigned(input) != 0) return false;
+    }
+    uint8_t operand = opcode == TA_OP_BULK_MEMORY ? TA_NONE : ta_instructions[opcode].operand;
+    switch (operand) {
         case TA_LABELS:
             if (!ta_decode_jump_table(input, state, &instruction)) return false;
             break;

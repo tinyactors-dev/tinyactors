@@ -1,0 +1,11 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="wasm-handlers">
+  <case id="wasm-handler-scopes">
+    <description>Saved functions preserve mixed and absent handler scopes across getter throws, thrown resume inputs, coercion and scope exits.</description>
+    <command args="run tests/wasm-handler-scopes.js"><stdout>0</stdout></command>
+    <command args="build --target wasm --no-link -g -o handlers-split.wasm tests/wasm-handler-scopes.js"/>
+    <command args="inspect handlers-split.wasm"><contains> try_table catch tag=0</contains><contains> generator_yield</contains></command>
+    <command args="run handlers-split.wasm"><stdout>0</stdout></command>
+    <command args="build --target wasm -g -o handlers-merged.wasm tests/wasm-handler-scopes.js"/>
+    <command args="run handlers-merged.wasm"><stdout>0</stdout></command>
+  </case>
+</cases>

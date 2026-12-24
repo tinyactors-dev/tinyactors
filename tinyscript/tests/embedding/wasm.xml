@@ -2,6 +2,7 @@
   <test function="many_functions"/>
   <test function="wasm_tail_transfers"/>
   <test function="wasm_globals"/>
+  <test function="wasm_bulk_memory"/>
   <test function="image_sections"/>
   <test function="exact_wasm_words"/>
 </group>

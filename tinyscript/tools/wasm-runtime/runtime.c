@@ -901,30 +901,12 @@ __attribute__((export_name("continuation"))) int64_t ta_wasm_host_continuation(u
         ta_frame_at(state, ta_host.active_continuation - 1) : NULL;
     if (operation == TA_SUSPEND_FRAME) return (int64_t)(uintptr_t)(active ? active->locals : saved);
     const ta_tinyscript_module *module = ta_host.active ? ta_host.active->module : ta_host.module;
-    if (operation == TA_SUSPEND_CLEAR) {
-        uint32_t target = (uint32_t)bits;
-        if ((uint64_t)bits != target || target < module->import_count || target >= module->function_count)
-            ta_host_trap(TA_TINYSCRIPT_INVALID);
-        const ta_prepared_function *prepared = &module->functions[target];
-        if (prepared->continuation != TA_CONTINUATION_COMPILED ||
-            prepared->frame_width < TA_SUSPEND_HEADER || prepared->frame_width > TA_MAX_LOCALS)
-            ta_host_trap(TA_TINYSCRIPT_INVALID);
-        __builtin_memset(saved, 0, prepared->frame_width * sizeof *saved);
-        return 0;
-    }
     uint32_t index = (uint32_t)saved[TA_SUSPEND_FUNCTION].bits, width = (uint32_t)saved[TA_SUSPEND_WIDTH].bits;
     if (index < module->import_count || index >= module->function_count ||
         width < TA_SUSPEND_HEADER || width > TA_MAX_LOCALS) ta_host_trap(TA_TINYSCRIPT_INVALID);
     const ta_prepared_function *function = &module->functions[index];
     if (function->continuation != TA_CONTINUATION_COMPILED || width != function->frame_width)
         ta_host_trap(TA_TINYSCRIPT_INVALID);
-    if (operation == TA_SUSPEND_RESTORE) {
-        if ((uint64_t)bits > UINT32_MAX) ta_host_trap(TA_TINYSCRIPT_INVALID);
-        /* Every slot is retained, including raw lanes, pending operands and
-         * handlers. No scheduler state or roots change during this copy. */
-        __builtin_memmove((void *)(uintptr_t)(uint32_t)bits, saved, width * sizeof *saved);
-        return 0;
-    }
     /* An acyclic ordinary engine caller may enter a saved callee synchronously.
      * It owns a fresh frame above its host boundary, not the caller's locals. */
     bool enter = operation == TA_SUSPEND_ENTER && (!active || active->function != function);

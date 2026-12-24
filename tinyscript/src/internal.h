@@ -7,6 +7,10 @@
 typedef ta_tinyscript_bytes ta_bytes;
 typedef ta_tinyscript_buffer ta_buffer;
 
+/* Standard prefixed WebAssembly operations, separate from the generated single-byte table.
+ * The inspection decoder accepts only these bulk-memory suboperations and memory zero. */
+enum { TA_OP_BULK_MEMORY = 0xfc, TA_MEMORY_COPY = 10, TA_MEMORY_FILL = 11 };
+
 /* The embedding API's nouns by the names the engine's own code gives them: a program prepared from
  * an image is a module, the engine an executor, a session an invocation, a step an outcome. */
 typedef ta_tinyscript_program ta_tinyscript_module;
@@ -384,6 +388,8 @@ typedef struct {
     uint32_t branch_count;
     const ta_continuation_edge *branches;
     uint8_t kind, result;
+    /* Leaders are structural entries/targets. Selected calls add their actual resume entries
+     * when pieces are bound, after nonreentrancy and engine-tail facts are available. */
     bool suspend, leader;
 } ta_continuation_step;
 

@@ -29,8 +29,11 @@ the same function to the engine and to the runtime. A program whose
 regular expression compiles to a load table (it reads fixed addresses of
 its own memory) is refused with `TA_TINYSCRIPT_UNSUPPORTED`.
 
-The runtime accepts only version 2 of `tinyscript.continuations`. Rebuild
-programs with an older section before running them. The compiler records
+The runtime accepts only version 2 of `tinyscript.continuations`. Build
+split modules and their runtime from the same revision. The section version
+describes the frame metadata, not the private helper operations. A module
+that calls an obsolete helper can pass the metadata check and trap on entry.
+The compiler records
 the exact width of each saved frame so the runtime can allocate it before
 entering the function. The WebAssembly local count omits saved operands
 and outgoing arguments and includes locals that never need saving.
@@ -323,7 +326,9 @@ An entirely tail-recursive cycle needs no saved caller.
 For a body that can suspend or needs a saved activation, the emitter
 generates a dispatcher over machine-plan basic blocks. Only block leaders have
 dense state IDs: entry, branch targets, catch landings and resume
-successors. Straight-line operations fall through without redispatch,
+successors. The plan marks structural boundaries. Once call targets and
+tail transfers are known, the emitter adds resume entries only for actual
+suspensions and calls that return through the scheduler. Straight-line operations fall through without redispatch,
 including across prepared body pieces. Intermediate results stay on the
 WebAssembly operand stack until an operation needs a value below them,
 a call can collect, or control reaches a branch, handler boundary or
@@ -347,15 +352,18 @@ from the ordinary import and definition fixups. It neither
 decodes the finished body nor reconstructs its control flow or stack
 effects. A body without its matching plan is refused. Pieces execute in
 source order; a target just past a piece continues into the next piece,
-or the final implicit return. Handler changes take effect at each
-operation, even within a basic block.
+or the final implicit return. Within a block, the first operation that can
+throw installs its handler. Subsequent operations reuse it until the scope
+changes. A body without a catch target initializes the absent handler once.
 
 For a complete prepared function, machine liveness selects the locals
 that need frame slots: the union live across any call, not just a
 suspension. This keeps references rooted during ordinary calls that
 collect and values needed by exception handlers as well as resume
 successors. Other locals stay in engine locals, with no shadow store or
-resume restore. The selected locals have dense slots; operand-stack
+resume restore. The selected locals live directly in dense frame slots.
+Reads and writes use those slots, so resume never has to rebuild a second
+copy in engine locals. Operand-stack
 slots keep their original depths after that compact local region.
 Parameters also have slots, since an initial entry returns to the dispatcher
 before executing the body. Entry, resume, branches and exception landings
@@ -372,9 +380,17 @@ segments. Suspended generators use the generator protocol's saved heap record
 and tracing (`ta_generator_save`), not register bytecode. A `next()`,
 `throw()`, `return()` or promise job restores it and calls the module's
 `tinyscript.resume(function, frame)` entry. That entry selects the
-compiled function. The runtime copies the saved frame into shadow memory
-in one operation using the prepared width. The compiled prologue restores
-the locals and delivers the input directly to the frame-relative offset
+compiled function. Its prologue copies the complete saved frame into shadow
+memory with a direct `memory.copy` whose constant byte length is eight times
+the selected frame width. The copy is overlap-safe, including identical source
+and destination addresses. Fresh entries instead zero that whole region with
+`memory.fill` before writing headers and saved locals; dead operand slots must
+also be cleared because the whole frame is conservatively traced. Neither
+operation calls the continuation helper. These instructions require the
+standard bulk-memory feature, which the runtimes already use. Inspection
+validates both operations' three i32 operands and declared memory-zero indices,
+records their writes and lists their names; merging preserves the instructions.
+On resume the compiled prologue delivers the input directly to the frame-relative offset
 recorded at the call or suspension. The low bit requests conversion of a
 numeric result to an integer. A zero offset or a thrown completion skips
 the store. Dispatch then continues at the saved successor. Original catch and

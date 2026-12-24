@@ -377,6 +377,8 @@ typedef struct {
     uint32_t *local_slots; /* NULL: conservative identity mapping; UINT32_MAX: engine-only local. */
     uint8_t *stack_lanes; /* Plan-typed engine-stack suffix; the prefix remains in frame slots. */
     uint32_t stack_base, stack_count;
+    uint32_t active_handler, active_handler_base;
+    bool has_handlers, handler_known, handler_base_known;
 } ta_suspend_state;
 
 static uint32_t ta_suspend_local_slot(const ta_suspend_state *state, uint32_t local)
@@ -485,6 +487,27 @@ static void ta_suspend_header(ta_suspend_state *state, uint32_t slot, uint32_t v
     ta_globals_operation(writer, TA_OP_I64_STORE, 8 * slot);
 }
 
+static bool ta_suspend_call(const ta_suspend_state *state, const ta_suspend_binding *binding);
+
+/* The same tail decision governs emission and whether a call needs a saved resume successor. */
+static bool ta_suspend_engine_tail(const ta_suspend_state *state, const ta_suspend_binding *binding)
+{
+    const ta_continuation_step *step = binding->step;
+    if (!binding->selected.tail) return false;
+    if (step->kind == TA_IR_CALL_INDIRECT) return true;
+    const ta_image *image = state->module->image;
+    if (step->kind != TA_IR_CALL_DEFINITION || binding->selected.resolved == NULL ||
+        *binding->selected.resolved < image->import_count) return false;
+    uint32_t target = *binding->selected.resolved - image->import_count;
+    if (target >= image->count) {
+        state->output->output.output->failed = true;
+        return false;
+    }
+    const ta_function *function = &image->functions[target];
+    return !function->pending_suspending_path || ta_function_suspends(function,
+        image->module_body ? &image->functions[image->module_body - 1] : NULL);
+}
+
 /* The selected pieces are linked newest first. Fill backwards so step indices, fallthrough and
  * the implicit return follow source order, including across empty pieces. No WASM is decoded. */
 static bool ta_suspend_bind(ta_suspend_state *state, const ta_frame_live *live, ta_arena *arena)
@@ -519,10 +542,19 @@ static bool ta_suspend_bind(ta_suspend_state *state, const ta_frame_live *live, 
                 .state = UINT32_MAX};
         }
     }
-    for (uint32_t index = 0; index < state->count; ++index)
-        if (state->bindings[index].step->leader) state->bindings[index].state = state->states++;
+    /* Mark real entries before assigning dense IDs. A piece-end successor is the next nonempty
+     * piece's first step (or the implicit return), already adjacent in the bound sequence. */
+    state->bindings[state->count] = (ta_suspend_binding){.state = 0};
+    for (uint32_t index = 0; index < state->count; ++index) {
+        const ta_suspend_binding *binding = &state->bindings[index];
+        if (binding->step->leader) state->bindings[index].state = 0;
+        if (binding->step->suspend ||
+            (!ta_suspend_engine_tail(state, binding) && ta_suspend_call(state, binding)))
+            state->bindings[index + 1].state = 0;
+    }
     /* A body's implicit return is also a legal edge or resume target, but is not a plan step. */
-    state->bindings[state->count] = (ta_suspend_binding){.state = state->states++};
+    for (uint32_t index = 0; index <= state->count; ++index)
+        if (state->bindings[index].state != UINT32_MAX) state->bindings[index].state = state->states++;
     return true;
 }
 
@@ -759,12 +791,8 @@ static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index)
     }
     ta_suspend_header(state, TA_SUSPEND_COUNT, count);
     ta_suspend_destination(state, step, true);
-    ta_suspend_header(state, TA_SUSPEND_ARGUMENTS, state->arguments);
     ta_suspend_header(state, TA_SUSPEND_POSITION, state->bindings[index + 1].state);
-    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler);
-    ta_suspend_store(state, TA_SUSPEND_HANDLER, TA_BOOLEAN);
-    ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler_base);
-    ta_suspend_store(state, TA_SUSPEND_HANDLER_BASE, TA_BOOLEAN);
+    /* The step already installed the handler before any operation that can throw. */
     ta_suspend_header(state, TA_SUSPEND_COMPLETION, TA_SUSPEND_WAITING);
     ta_write_byte(writer, TA_OP_I64_CONST);
     ta_write_signed64(writer, 0);
@@ -836,6 +864,33 @@ static void ta_suspend_global(ta_suspend_state *state, const ta_continuation_ste
     if (!store && lane == TA_F32) ta_write_byte(writer, TA_OP_F32_DEMOTE_F64);
 }
 
+/* Keep the engine catch locals and the saved header coherent at the first throwing operation
+ * of a scope. A leader can be entered after a branch or a suspended input, so no fallthrough
+ * knowledge crosses it. Bodies without catch targets retain the entry's absent handler forever;
+ * the base has no reader while the handler is absent, even in a mixed-handler body. */
+static void ta_suspend_handler(ta_suspend_state *state, const ta_suspend_binding *binding)
+{
+    if (!state->has_handlers) return;
+    const ta_continuation_step *step = binding->step;
+    uint32_t handler = ta_suspend_target(state, binding, step->handler);
+    uint32_t base = TA_SUSPEND_HEADER + state->saved_locals + step->handler_base;
+    ta_writer *writer = state->output->output.output;
+    if (!state->handler_known || state->active_handler != handler) {
+        ta_suspend_constant(writer, handler);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, state->handler);
+        ta_suspend_header(state, TA_SUSPEND_HANDLER, handler);
+        state->active_handler = handler;
+        state->handler_known = true;
+    }
+    if (handler != UINT32_MAX && (!state->handler_base_known || state->active_handler_base != base)) {
+        ta_suspend_constant(writer, base);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, state->handler_base);
+        ta_suspend_header(state, TA_SUSPEND_HANDLER_BASE, base);
+        state->active_handler_base = base;
+        state->handler_base_known = true;
+    }
+}
+
 static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t depth)
 {
     const ta_suspend_binding *binding = &state->bindings[index];
@@ -844,19 +899,12 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
     uint32_t values = TA_SUSPEND_HEADER + state->saved_locals;
     bool ordinary = ta_suspend_ordinary(step);
     if (!ordinary) ta_suspend_flush(state);
+    if (binding->state != UINT32_MAX) state->handler_known = state->handler_base_known = false;
     /* Scope changes matter only where a tagged exception can leave an operation. Set the exact
      * handler there, even after direct resume entry; resume_kind itself is just a frame load. */
     if ((step->kind == TA_IR_CALL_INTRINSIC && step->index != TA_INTRINSIC_RESUME_KIND) ||
-        step->kind == TA_IR_CALL_DEFINITION || step->kind == TA_IR_CALL_INDIRECT || step->kind == TA_IR_THROW) {
-        ta_suspend_constant(writer, ta_suspend_target(state, binding, step->handler));
-        ta_index_instruction(writer, TA_OP_LOCAL_SET, state->handler);
-        ta_suspend_constant(writer, values + step->handler_base);
-        ta_index_instruction(writer, TA_OP_LOCAL_SET, state->handler_base);
-        ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler);
-        ta_suspend_store(state, TA_SUSPEND_HANDLER, TA_BOOLEAN);
-        ta_index_instruction(writer, TA_OP_LOCAL_GET, state->handler_base);
-        ta_suspend_store(state, TA_SUSPEND_HANDLER_BASE, TA_BOOLEAN);
-    }
+        step->kind == TA_IR_CALL_DEFINITION || step->kind == TA_IR_CALL_INDIRECT || step->kind == TA_IR_THROW)
+        ta_suspend_handler(state, binding);
     if (step->kind == TA_IR_RETURN) {
         ta_suspend_return(state, step->height);
         return;
@@ -919,18 +967,7 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
         ta_suspend_result(state);
         return;
     }
-    bool engine_tail = binding->selected.tail && (step->kind == TA_IR_CALL_INDIRECT ||
-        (step->kind == TA_IR_CALL_DEFINITION && binding->selected.resolved &&
-         *binding->selected.resolved >= state->module->image->import_count));
-    if (engine_tail && step->kind == TA_IR_CALL_DEFINITION) {
-        const ta_image *image = state->module->image;
-        uint32_t target = *binding->selected.resolved - image->import_count;
-        if (target >= image->count) { writer->failed = true; return; }
-        const ta_function *function = &image->functions[target];
-        engine_tail = !function->pending_suspending_path || ta_function_suspends(function,
-            image->module_body ? &image->functions[image->module_body - 1] : NULL);
-    }
-    if (engine_tail) {
+    if (ta_suspend_engine_tail(state, binding)) {
         /* Preserve the selector's genuine engine tail instruction. The helper
          * marks this scheduler record reusable if the tail chain reaches a saved
          * body; a wholly raw chain returns its value through the resume adapter. */
@@ -970,7 +1007,20 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
             for (uint32_t argument = 0; argument < step->pops; ++argument)
                 ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
         }
-        if ((step->kind == TA_IR_GLOBAL_GET || step->kind == TA_IR_GLOBAL_SET) &&
+        if (step->kind == TA_IR_LOCAL_GET || step->kind == TA_IR_LOCAL_SET || step->kind == TA_IR_LOCAL_TEE) {
+            if (step->index >= state->locals) { writer->failed = true; return; }
+            uint32_t slot = ta_suspend_local_slot(state, step->index);
+            if (slot == UINT32_MAX) {
+                if (binding->selected.code.data == NULL || binding->selected.code.length == 0) { writer->failed = true; return; }
+                ta_write(writer, binding->selected.code);
+            } else {
+                /* A saved local lives only in its traced slot, including between resumes.
+                 * Use the plan's index and the declared raw lane, never the selected bytes. */
+                uint8_t lane = ta_local_lane(state->function, step->index);
+                if (step->kind != TA_IR_LOCAL_GET) ta_suspend_store(state, slot, lane);
+                if (step->kind != TA_IR_LOCAL_SET) ta_suspend_load(state, slot, lane);
+            }
+        } else if ((step->kind == TA_IR_GLOBAL_GET || step->kind == TA_IR_GLOBAL_SET) &&
             step->index < state->module->global_count && state->module->global_offsets[step->index] != UINT32_MAX)
             ta_suspend_global(state, step);
         else {
@@ -985,14 +1035,6 @@ static void ta_suspend_step(ta_suspend_state *state, uint32_t index, uint32_t de
             state->stack_lanes[state->stack_base + state->stack_count++] = ta_wasm_type(step->result);
     } else if (step->result != TA_VOID)
         ta_suspend_store(state, values + step->height - step->pops, step->result);
-    if (step->kind == TA_IR_LOCAL_SET || step->kind == TA_IR_LOCAL_TEE) {
-        if (step->index >= state->locals) { writer->failed = true; return; }
-        uint32_t slot = ta_suspend_local_slot(state, step->index);
-        if (slot != UINT32_MAX) {
-            ta_index_instruction(writer, TA_OP_LOCAL_GET, step->index);
-            ta_suspend_store(state, slot, ta_local_lane(state->function, step->index));
-        }
-    }
     /* The next step (even a leader) falls through: only actual transfers redispatch. */
 }
 
@@ -1027,6 +1069,7 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     state.arguments = state.width;
     uint32_t arguments = 0;
     for (uint32_t index = 0; index < state.count; ++index) {
+        state.has_handlers |= state.bindings[index].step->handler != UINT32_MAX;
         if (!ta_suspend_call(&state, &state.bindings[index])) continue;
         uint32_t count = ta_suspend_call_count(&state, &state.bindings[index]);
         if (count > arguments) arguments = count;
@@ -1041,44 +1084,37 @@ bool ta_suspend_rewrite(const ta_shadow_module *module, const ta_function *funct
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
     ta_write_byte(writer, TA_OP_IF);
     ta_write_byte(writer, TA_VOID);
-    /* Restore the complete prepared frame in one overlap-safe bulk copy. The
-     * helper takes the saved source and the shadow destination, without a
-     * scheduler transfer or any change to the restored handler slots. */
-    ta_suspend_constant(writer, TA_SUSPEND_RESTORE);
-    ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
+    /* The selected frame width is known here. memory.copy preserves overlapping
+     * saved and shadow frames without a helper call or scheduler transfer. */
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state.frame);
-    ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
-    ta_suspend_constant(writer, output->helper_slot);
-    ta_index_instruction(writer, TA_OP_CALL_INDIRECT, output->helper_type);
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, output->resume_global);
+    ta_suspend_constant(writer, 8 * state.width);
+    ta_write_byte(writer, TA_OP_BULK_MEMORY);
+    ta_write_unsigned(writer, TA_MEMORY_COPY);
     ta_write_unsigned(writer, 0);
-    ta_write_byte(writer, TA_OP_DROP);
+    ta_write_unsigned(writer, 0);
     ta_suspend_constant(writer, 0);
     ta_index_instruction(writer, TA_OP_GLOBAL_SET, output->resume_global);
-    for (uint32_t local = 0; local < state.locals; ++local) {
-        uint32_t slot = ta_suspend_local_slot(&state, local);
-        if (slot == UINT32_MAX) continue;
-        ta_suspend_load(&state, slot, ta_local_lane(function, local));
-        ta_index_instruction(writer, TA_OP_LOCAL_SET, local);
-    }
     ta_suspend_deliver(&state);
     ta_suspend_load(&state, TA_SUSPEND_POSITION, TA_BOOLEAN);
     ta_index_instruction(writer, TA_OP_LOCAL_SET, state.position);
     ta_write_byte(writer, TA_OP_ELSE);
-    /* A resume copies every slot. Fresh entries must clear even dead operand
-     * slots, since the entire shadow frame is conservatively traced. The helper
-     * uses the retained prepared width and a bulk fill, not a store per slot. */
-    ta_suspend_constant(writer, TA_SUSPEND_CLEAR);
+    /* Fresh entries clear even dead operand slots: the entire shadow frame is
+     * conservatively traced. Write headers and live locals only after the fill. */
     ta_index_instruction(writer, TA_OP_LOCAL_GET, state.frame);
-    ta_write_byte(writer, TA_OP_I64_CONST);
-    ta_write_signed64(writer, output->function);
-    ta_suspend_constant(writer, output->helper_slot);
-    ta_index_instruction(writer, TA_OP_CALL_INDIRECT, output->helper_type);
+    ta_suspend_constant(writer, 0);
+    ta_suspend_constant(writer, 8 * state.width);
+    ta_write_byte(writer, TA_OP_BULK_MEMORY);
+    ta_write_unsigned(writer, TA_MEMORY_FILL);
     ta_write_unsigned(writer, 0);
-    ta_write_byte(writer, TA_OP_DROP);
     ta_suspend_header(&state, TA_SUSPEND_FUNCTION, output->function);
     ta_suspend_header(&state, TA_SUSPEND_WIDTH, state.width);
     ta_suspend_header(&state, TA_SUSPEND_HANDLER, UINT32_MAX);
-    for (uint32_t local = 0; local < state.locals; ++local) {
+    /* The argument scratch range belongs to the body, not to an individual call. A resume
+     * restores the same header, including after engine-tail entry into this body. */
+    ta_suspend_header(&state, TA_SUSPEND_ARGUMENTS, state.arguments);
+    /* The clear supplied machine zero for nonparameters, including on tail reuse. */
+    for (uint32_t local = 0; local < function->parameter_count; ++local) {
         uint32_t slot = ta_suspend_local_slot(&state, local);
         if (slot == UINT32_MAX) continue;
         ta_index_instruction(writer, TA_OP_LOCAL_GET, local);

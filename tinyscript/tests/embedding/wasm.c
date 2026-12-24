@@ -138,6 +138,98 @@ static int wasm_globals(regions memory)
     return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) != TA_TINYSCRIPT_OK, "unknown global index rejected");
 }
 
+/* Bulk memory is inspection-only, like other WASM instructions. Both operations
+ * consume three i32s, require memory zero and mark the image memory writable. */
+static int wasm_bulk_memory(regions memory)
+{
+    enum { VALID, NO_MEMORY, DESTINATION, SOURCE, BAD_OPERATION, WIDE_OPERATION,
+        DESTINATION_TYPE, SOURCE_TYPE, LENGTH_TYPE, UNDERFLOW, TRUNCATED_OPERATION,
+        TRUNCATED_MEMORY, SCENARIOS };
+    for (uint32_t operation = TA_MEMORY_COPY; operation <= TA_MEMORY_FILL; ++operation) {
+        for (uint32_t scenario = 0; scenario < SCENARIOS; ++scenario) {
+            if (operation == TA_MEMORY_FILL && scenario == SOURCE) continue;
+            static const uint8_t header[] = {0,97,115,109,1,0,0,0,
+                1,4,1,96,0,0, 3,2,1,0};
+            uint8_t instructions[] = {0,65,0,65,1,65,8,TA_OP_BULK_MEMORY,0,0,0,11};
+            instructions[8] = (uint8_t)operation;
+            size_t length = sizeof instructions;
+            if (operation == TA_MEMORY_FILL) instructions[--length - 1] = TA_OP_END;
+            if (scenario == DESTINATION) instructions[9] = 1;
+            if (scenario == SOURCE) instructions[10] = 1;
+            if (scenario == BAD_OPERATION) instructions[8] = 12;
+            if (scenario == WIDE_OPERATION) {
+                /* 0x10a is not memory.copy; do not truncate the subopcode. */
+                instructions[8] = 0x8a;
+                instructions[9] = 2;
+            }
+            if (scenario >= DESTINATION_TYPE && scenario <= LENGTH_TYPE)
+                instructions[1 + 2 * (scenario - DESTINATION_TYPE)] = TA_OP_I64_CONST;
+            if (scenario == UNDERFLOW) {
+                memmove(instructions + 1, instructions + 3, length - 3);
+                length -= 2;
+            }
+            if (scenario == TRUNCATED_OPERATION) { instructions[8] = 0x80; length = 9; }
+            if (scenario == TRUNCATED_MEMORY) { instructions[9] = 0x80; length = 10; }
+            ta_buffer out = {memory.image, IMAGE_BYTES, sizeof header};
+            memcpy(out.data, header, sizeof header);
+            if (scenario != NO_MEMORY) {
+                uint8_t declaration[] = {1,0,1};
+                ta_buffer body = {declaration, sizeof declaration, sizeof declaration};
+                wasm_section(&out, 5, &body);
+            }
+            uint8_t code[2 + sizeof instructions];
+            ta_buffer body = {code, sizeof code, 0};
+            wasm_unsigned(&body, 1);
+            wasm_unsigned(&body, (uint32_t)length);
+            memcpy(body.data + body.length, instructions, length);
+            body.length += length;
+            wasm_section(&out, 10, &body);
+            ta_tinyscript_program_request request = {.image = {out.data, out.length},
+                .workspace = {memory.module, MODULE_BYTES, 0}, .inspection = true};
+            ta_tinyscript_prepare_result prepared;
+            ta_tinyscript_status status = ta_tinyscript_program_open(&request, &prepared.module, &prepared.diagnostic);
+            if (!check(status == (scenario == VALID ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID),
+                       "bulk memory validates only declared memory zero and three i32 operands")) return 0;
+            if (scenario != VALID) continue;
+            ta_buffer listing = {memory.frames, RUN_BYTES - 1, 0};
+            if (!check(prepared.module->memory_writable &&
+                       ta_tinyscript_disassemble(prepared.module, &listing) == TA_TINYSCRIPT_OK,
+                       "bulk memory marks writes and disassembles")) return 0;
+            listing.data[listing.length] = 0;
+            if (!check(strstr((const char *)listing.data, operation == TA_MEMORY_COPY ?
+                             "memory.copy 0 0\n" : "memory.fill 0\n") != NULL,
+                       "bulk memory listing names the operation and its memory indices")) return 0;
+            /* Merge the same body against an exported runtime memory, then
+             * compare the actual code section, not its embedded guest bytes. */
+            static const uint8_t runtime[] = {0,97,115,109,1,0,0,0,
+                5,3,1,0,1, 7,10,1,6,'m','e','m','o','r','y',2,0};
+            uint8_t imported[] = {1,10,'t','i','n','y','s','c','r','i','p','t',
+                6,'m','e','m','o','r','y',2,0,1};
+            out.length = sizeof header - 4; /* Before the function section. */
+            ta_buffer imports = {imported, sizeof imported, sizeof imported};
+            wasm_section(&out, 2, &imports);
+            memcpy(out.data + out.length, header + sizeof header - 4, 4);
+            out.length += 4;
+            wasm_section(&out, 10, &body);
+            ta_tinyscript_merge_request merge = {{runtime, sizeof runtime}, {out.data, out.length},
+                {memory.compilation, COMPILE_BYTES, 0}};
+            ta_buffer merged = {memory.other_frames, RUN_BYTES, 0};
+            if (!check(ta_tinyscript_merge(&merge, &merged) == TA_TINYSCRIPT_OK,
+                       "merge preserves bulk-memory instructions")) return 0;
+            ta_input sections = {{merged.data, merged.length}, 8, false};
+            bool found = false;
+            while (!sections.failed && sections.position < sections.bytes.length) {
+                uint8_t kind = ta_byte(&sections);
+                uint32_t size = ta_unsigned(&sections);
+                ta_bytes section = ta_slice(&sections, size);
+                if (kind == 10) found = ta_equal(section, (ta_bytes){body.data, body.length});
+            }
+            if (!check(!sections.failed && found, "merged code retains exact bulk-memory operands")) return 0;
+        }
+    }
+    return 1;
+}
+
 /* Release invalidates and poisons the allocation, but keeps the backing region alive so the test
  * can reject a diagnostic into it without ever reading released diagnostic text. */
 static void *poison_allocate(void *context, size_t size, size_t alignment)
