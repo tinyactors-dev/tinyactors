@@ -620,16 +620,23 @@ stay WebAssembly globals.
 
 ## Collection
 
-Values the engine holds in locals and on its operand stack are invisible
-to the collector, so the module keeps the ones a collection can find
-live in a shadow stack of roots, in the runtime's memory, and the
-runtime collects in the middle of a call: at an intrinsic's entry (the
-general path, `ta_host_run`, and an object literal's, `ta_host_literal`),
-its operands on the run loop's stack, once the heap has grown to the
-next collection's size (twice what the last one kept, and at least
-8 MiB more). A program that allocates far more than the realm's fixed
-256 MiB heap within one call runs in a heap of the size its live values
-need.
+The collector cannot see the engine's locals or operand stack. The module
+keeps live references on a shadow stack in runtime memory. At an intrinsic's
+entry (`ta_host_run` or `ta_host_literal`), the operands are on the run
+loop's stack and the runtime can collect, even in the middle of a call.
+
+After collection, the runtime allows the heap to grow by the largest of
+2 MiB, the live payload size, and half the growth since the previous
+attempt. Only that last term is capped at 8 MiB. A burst of allocations
+can therefore delay the next collection without permanently raising the
+threshold. To leave room for scratch, the runtime caps growth at half
+the remaining space, with a minimum interval of 64 KiB near the ceiling.
+
+For example, if 160 MiB survives collection in a 256 MiB heap, the next
+target is 208 MiB. Doubling the live size would put the target beyond
+the end of the heap. A failed collection defers the next ordinary attempt
+by 2 MiB. An allocation can still fail if it needs more space than remains
+before the next safe point.
 
 Ordinary WebAssembly selection (`src/ir-wasm.c`) retains calls, pending
 operand values, local/global accesses, loops and handler landings as
@@ -681,10 +688,11 @@ array again after each call. `ta_wasm_host_stress(n)` collects at every
 uses to test the frames on both Node.js and Python Wasmtime (`--wasmtime`).
 
 Between two calls of exports the engine holds handles only in the
-module's globals. `ta_wasm_host_enter` collects there once the heap has
-grown past twice what the last collection kept (and by at least 8 MiB):
-it roots each `i64` and `i32` slot of the realm's globals. A collection moves payloads but keeps each value's
-handle, so the globals need no update.
+module's globals. `ta_wasm_host_enter` collects there once the heap reaches
+the same adaptive target: it roots each `i64` and `i32` slot of the realm's
+globals. A collection moves payloads but keeps each value's handle, so the
+globals need no update. Stress collection bypasses the target, including
+the ordinary failure backoff.
 
 The promise jobs `ta_wasm_host_drain` runs are such calls too: each job
 calls the module from the runtime's run loop, and between two jobs no

@@ -127,6 +127,16 @@ async function hosted(file) {
         }
         if (basename(file) === '22-engine-builtins.js') await checkBuiltins(runtime);
         if (basename(file) === 'wasm-timer-settlement.js') checkTimers(runtime);
+        if (basename(file) === '36-adaptive-collection.js') {
+            for (let call = 0; call < 2; call++) {
+                const again = runtime.call('main');
+                if (again[0] !== 50332776 || again[1] !== 2952)
+                    throw new Error('repeated transient uploads lost a shipment attachment');
+            }
+            for (let call = 0; call < 3; call++)
+                if (runtime.call('capacity') !== 536)
+                    throw new Error('collection lost an archive larger than half the fixed heap');
+        }
         if (!options.core && dirname(resolve(file)) === join(here, 'dynamic') &&
             (!runtime.dynamicLinks || !runtime.dynamicCalls)) throw new Error('dynamic WASM callbacks were not invoked');
         return { output };

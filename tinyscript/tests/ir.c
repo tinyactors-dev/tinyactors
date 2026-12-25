@@ -2698,6 +2698,98 @@ static bool ta_test_suspend_entries(ta_test_pair *pair)
     return passed;
 }
 
+/* Saved call windows copy raw slots without a local round trip. Mixed i32s still
+ * become signed numeric lanes, indirect targets stay out of the argument range,
+ * and selector-synthesized operands keep the original stack-based marshalling. */
+static bool ta_test_suspend_arguments(ta_test_pair *pair)
+{
+    static const uint8_t call[] = {TA_OP_CALL, 1}, indirect[] = {TA_OP_CALL_INDIRECT, 0, 0};
+    static const uint8_t prefixed[] = {TA_OP_I32_CONST, 0, TA_OP_CALL, 1};
+    static const uint8_t single[] = {
+        TA_OP_LOCAL_GET, 0, TA_OP_LOCAL_GET, 0, TA_OP_I64_LOAD, 3, 112,
+        TA_OP_I64_STORE, 3, 120
+    };
+    static const uint8_t numeric[] = {
+        TA_OP_LOCAL_GET, 0, TA_OP_LOCAL_GET, 0, TA_OP_I32_LOAD, 2, 112,
+        TA_OP_F64_CONVERT_I32_S, TA_OP_I64_REINTERPRET_F64, TA_OP_I64_STORE, 3, 120
+    };
+    static const uint8_t narrow[] = {
+        TA_OP_LOCAL_GET, 0, TA_OP_LOCAL_GET, 0, TA_OP_I32_LOAD, 2, 112,
+        TA_OP_I64_EXTEND_I32_U, TA_OP_I64_STORE, 3, 120
+    };
+    static const uint8_t mixed[] = {
+        TA_OP_LOCAL_GET, 0, TA_OP_I32_CONST, 0xa8, 1, TA_OP_I32_ADD,
+        TA_OP_LOCAL_GET, 0, TA_OP_I32_CONST, 0xf0, 0, TA_OP_I32_ADD,
+        TA_OP_I32_CONST, 16, TA_OP_BULK_MEMORY, TA_MEMORY_COPY, 0, 0,
+        TA_OP_LOCAL_GET, 0, TA_OP_LOCAL_GET, 0, TA_OP_I32_LOAD, 2, 0x80, 1,
+        TA_OP_I64_EXTEND_I32_U, TA_OP_I64_STORE, 3, 0xb8, 1,
+        TA_OP_LOCAL_GET, 0, TA_OP_LOCAL_GET, 0, TA_OP_I32_LOAD, 2, 0x88, 1,
+        TA_OP_F64_CONVERT_I32_S, TA_OP_I64_REINTERPRET_F64, TA_OP_I64_STORE, 3, 0xc0, 1,
+        TA_OP_LOCAL_GET, 0, TA_OP_I32_CONST, 0xc8, 1, TA_OP_I32_ADD,
+        TA_OP_LOCAL_GET, 0, TA_OP_I32_CONST, 0x90, 1, TA_OP_I32_ADD,
+        TA_OP_I32_CONST, 16, TA_OP_BULK_MEMORY, TA_MEMORY_COPY, 0, 0,
+        TA_OP_LOCAL_GET, 0, TA_OP_LOCAL_GET, 0, TA_OP_I32_LOAD, 2, 0xa0, 1,
+        TA_OP_F64_CONVERT_I32_S, TA_OP_I64_REINTERPRET_F64, TA_OP_I64_STORE, 3, 0xd8, 1
+    };
+    static const uint8_t copy[] = {TA_OP_BULK_MEMORY, TA_MEMORY_COPY, 0, 0};
+    static const uint8_t target[] = {
+        TA_OP_LOCAL_GET, 0, TA_OP_I32_LOAD, 2, 120, TA_OP_I64_EXTEND_I32_U,
+        TA_OP_LOCAL_SET, 4, TA_OP_LOCAL_GET, 0, TA_OP_LOCAL_GET, 4,
+        TA_OP_I64_STORE, 3, 8 * TA_SUSPEND_TARGET
+    };
+    static const uint8_t fallback[] = {
+        TA_OP_LOCAL_GET, 0, TA_OP_I64_LOAD, 3, 112, TA_OP_I32_CONST, 0,
+        TA_OP_LOCAL_GET, 0, TA_OP_I64_CONST, 1, TA_OP_I64_STORE, 3, 8 * TA_SUSPEND_TARGET,
+        TA_OP_F64_CONVERT_I32_S, TA_OP_I64_REINTERPRET_F64
+    };
+    static const uint8_t lanes[] = {TA_I64, TA_NUMBER, TA_F32, TA_BOOLEAN};
+    bool passed = true;
+    for (uint32_t scenario = 0; scenario < 8; ++scenario) {
+        ta_test_begin(pair);
+        bool table = scenario == 6, prefix = scenario == 7;
+        uint32_t count = scenario == 4 ? 7u : scenario == 5 ? 0u : prefix ? 2u : 1u;
+        uint32_t pops = prefix ? 1u : count + table;
+        uint8_t arguments[] = {TA_I64, TA_NUMBER, TA_F32, TA_BOOLEAN, TA_I64, TA_NUMBER, TA_BOOLEAN};
+        if (scenario < 4) arguments[0] = lanes[scenario];
+        if (table) arguments[1] = TA_BOOLEAN;
+        ta_function functions[2] = {
+            {.code = {call, sizeof call}, .result_type = TA_VOID},
+            {.parameter_count = count, .result_type = TA_VOID, .suspending_path = true, .recursive_activation = true}
+        };
+        for (uint32_t argument = 0; argument < count; ++argument)
+            functions[1].parameter_types[argument] = prefix ? (argument ? TA_BOOLEAN : TA_I64) : arguments[argument];
+        ta_continuation_step steps[] = {
+            {.kind = table ? TA_IR_CALL_INDIRECT : TA_IR_CALL_DEFINITION,
+                .height = pops, .pops = pops, .arguments = arguments, .result = TA_VOID,
+                .handler = UINT32_MAX, .leader = true},
+            {.kind = TA_IR_RETURN, .result = TA_VOID, .handler = UINT32_MAX}
+        };
+        ta_continuation_selection selected[] = {
+            {.code = table ? (ta_bytes){indirect, sizeof indirect} : prefix ?
+                (ta_bytes){prefixed, sizeof prefixed} : (ta_bytes){call, sizeof call},
+                .target = 1, .prefix = prefix ? 2u : 0u}, {0}
+        };
+        ta_continuation_piece piece = {.plan = {.steps = steps, .count = 2, .maximum = pops}, .selected = selected};
+        ta_frame_live live = {.code = functions[0].code, .pieces = &piece};
+        ta_image image = {.functions = functions, .count = 2, .frame_liveness = &live};
+        ta_shadow_module module = {.image = &image, .globals_global = 1};
+        ta_suspend_output output = {.output = {.output = &pair->hand.body.writer, .arena = &pair->hand.arena}};
+        bool checked = ta_suspend_rewrite(&module, functions, &output) && output.output.rewritten;
+        ta_bytes emitted = {pair->hand.code.data, pair->hand.code.length};
+        /* Every body also has its existing resume-frame copy. */
+        checked &= ta_test_occurrences(emitted, (ta_bytes){copy, sizeof copy}) == (scenario == 4 ? 3u : 1u);
+        ta_bytes expected = scenario < 2 ? (ta_bytes){single, sizeof single} : scenario == 2 ?
+            (ta_bytes){narrow, sizeof narrow} : scenario == 3 ?
+            (ta_bytes){numeric, sizeof numeric} : scenario == 4 ? (ta_bytes){mixed, sizeof mixed} :
+            table ? (ta_bytes){target, sizeof target} : (ta_bytes){fallback, sizeof fallback};
+        if (scenario != 5) checked &= ta_test_occurrences(emitted, expected) == 1;
+        checked &= output.width == TA_SUSPEND_HEADER + pops + count;
+        if (!checked) fprintf(stderr, "ir-test: saved argument window scenario %u failed\n", scenario);
+        passed &= checked;
+    }
+    return passed;
+}
+
 /* The saved-body emitter consumes plan lanes, not decoded code. Straight-line values stay on
  * the engine stack in all four machine lanes; every entry, handler edge and call (including a
  * nonreentrant import) still materializes the same slots. A local.tee keeps its root write. */
@@ -4665,6 +4757,7 @@ int main(int argc, char **argv)
     passed &= ta_test_root_owners(pair);
     passed &= ta_test_root_globals_and_landings(pair);
     passed &= ta_test_suspend_entries(pair);
+    passed &= ta_test_suspend_arguments(pair);
     passed &= ta_test_suspend_stack(pair);
     passed &= ta_test_suspend_locals(pair);
     passed &= ta_test_suspend_shared_slots(pair);

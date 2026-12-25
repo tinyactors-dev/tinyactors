@@ -6,6 +6,7 @@
  * the C loop stopped. Also: Array sort's choice of the bytecode sort, and %TypedArray%.prototype.slice
  * with a species of the program's. */
 #include "runtime.h"
+#include "execution.h"
 
 /* The modes, as arrVisit numbers them. */
 enum {
@@ -37,7 +38,7 @@ static const ta_prepared_function *ta_visit_fast_function(const ta_tinyscript_ex
     const ta_prepared_function *fn = &state->session.module->functions[state->session.module->tables[0].slots[slot] - 1];
     if (__builtin_expect(state->external_call != NULL, 0))
         return ta_bound_at(state, callback) || ta_proxy_object(state, callback) ? NULL : fn;
-    return fn->fast_entry ? fn : NULL;
+    return TA_EXECUTE_REGISTER_CODE && fn->fast_entry ? fn : NULL;
 }
 
 /* A fast loop's call of its callback (ta_visit_fast_function): transactional, undone when it bails
@@ -53,7 +54,8 @@ static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_f
     (void)call;
     return false;
 #else
-    if (__builtin_expect(state->external_call == NULL, 1)) return ta_run_fast_function(state, fn, call);
+    if (TA_EXECUTE_REGISTER_CODE && __builtin_expect(state->external_call == NULL, 1))
+        return ta_run_fast_function(state, fn, call);
     uint32_t wanted = fn->type->count - 4u, count = call->count;
     /* More than it takes, to a function that reads only its formals: those (d-call-overflow). */
     if (count > wanted && fn->argument_reach && fn->argument_reach - 1u <= wanted) count = fn->argument_reach - 1u;

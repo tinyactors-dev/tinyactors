@@ -1,4 +1,6 @@
 <group name="heap">
+  <test function="wasm_collection_schedule"/>
+  <test function="wasm_collection_failure"/>
   <test function="unzeroed_executor"/>
   <test function="growing_heap"/>
   <test function="repeated_bursts"/>

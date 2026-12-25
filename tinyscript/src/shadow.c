@@ -915,6 +915,60 @@ static void ta_suspend_deliver(ta_suspend_state *state)
     ta_write_byte(writer, TA_OP_END);
 }
 
+/* A call without synthesized operands already has a contiguous, traced window.
+ * Copy raw i64/f64 runs directly to the outgoing window: their saved slots
+ * have exactly the driver's bits. i32 lanes need the numeric conversion, and
+ * f32 lanes must discard any high bits before entering the driver's window.
+ * The windows do not overlap (arguments starts past all operand slots), and no
+ * call or collection occurs while preparing them. Keep prefixed adapters on the
+ * selected-stack path, which also supplies their padding and count operands. */
+static bool ta_suspend_arguments(ta_suspend_state *state, const ta_suspend_binding *binding, uint32_t count)
+{
+    const ta_continuation_step *step = binding->step;
+    if (binding->selected.prefix != 0 || step->pops != count + (step->kind == TA_IR_CALL_INDIRECT)) return false;
+    for (uint32_t argument = 0; argument < count; ++argument)
+        if (ta_wasm_type(step->arguments[argument]) != ta_wasm_type(ta_suspend_call_lane(state, binding, argument)))
+            return false;
+    ta_writer *writer = state->output->output.output;
+    uint32_t source = TA_SUSPEND_HEADER + state->saved_locals + step->height - step->pops;
+    for (uint32_t argument = 0; argument < count;) {
+        uint32_t end = argument;
+        while (end < count && ta_wasm_type(step->arguments[end]) != TA_BOOLEAN &&
+            ta_wasm_type(step->arguments[end]) != TA_F32) ++end;
+        if (end - argument >= 2) {
+            ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+            ta_suspend_constant(writer, 8 * (state->arguments + argument));
+            ta_write_byte(writer, TA_OP_I32_ADD);
+            ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+            ta_suspend_constant(writer, 8 * (source + argument));
+            ta_write_byte(writer, TA_OP_I32_ADD);
+            ta_suspend_constant(writer, 8 * (end - argument));
+            ta_write_byte(writer, TA_OP_BULK_MEMORY);
+            ta_write_unsigned(writer, TA_MEMORY_COPY);
+            ta_write_unsigned(writer, 0);
+            ta_write_unsigned(writer, 0);
+            argument = end;
+        } else {
+            /* Put the destination below the value, instead of spilling the
+             * whole argument list through the emitter's temporary local. */
+            ta_index_instruction(writer, TA_OP_LOCAL_GET, state->frame);
+            uint8_t lane = ta_wasm_type(step->arguments[argument]);
+            ta_suspend_load(state, source + argument, lane == TA_BOOLEAN || lane == TA_F32 ? TA_BOOLEAN : TA_I64);
+            if (lane == TA_BOOLEAN) {
+                ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+                ta_write_byte(writer, TA_OP_I64_REINTERPRET_F64);
+            } else if (lane == TA_F32) ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
+            ta_globals_operation(writer, TA_OP_I64_STORE, 8 * (state->arguments + argument));
+            ++argument;
+        }
+    }
+    if (step->kind == TA_IR_CALL_INDIRECT) {
+        ta_suspend_load(state, source + count, TA_BOOLEAN);
+        ta_suspend_store(state, TA_SUSPEND_TARGET, TA_BOOLEAN);
+    }
+    return true;
+}
+
 static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index, uint32_t depth)
 {
     const ta_suspend_binding *binding = &state->bindings[index];
@@ -926,10 +980,13 @@ static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index, uint32_
         writer->failed = true;
         return;
     }
-    for (uint32_t argument = 0; argument < step->pops; ++argument)
-        ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
-    if (step->kind == TA_IR_CALL_INDIRECT) ta_suspend_store(state, TA_SUSPEND_TARGET, TA_BOOLEAN);
-    else {
+    bool copied = ta_suspend_arguments(state, binding, count);
+    if (!copied)
+        for (uint32_t argument = 0; argument < step->pops; ++argument)
+            ta_suspend_load(state, values + step->height - step->pops + argument, step->arguments[argument]);
+    if (step->kind == TA_IR_CALL_INDIRECT) {
+        if (!copied) ta_suspend_store(state, TA_SUSPEND_TARGET, TA_BOOLEAN);
+    } else {
         ta_write(writer, (ta_bytes){binding->selected.code.data, binding->selected.prefix});
         uint32_t target = binding->selected.resolved ? *binding->selected.resolved : binding->selected.target;
         const ta_image *image = state->module->image;
@@ -946,10 +1003,11 @@ static void ta_suspend_dispatch(ta_suspend_state *state, uint32_t index, uint32_
         }
         ta_suspend_header(state, TA_SUSPEND_TARGET, target);
     }
-    for (uint32_t argument = count; argument != 0; --argument) {
-        ta_suspend_numeric(writer, ta_suspend_call_lane(state, binding, argument - 1));
-        ta_suspend_store(state, state->arguments + argument - 1, TA_I64);
-    }
+    if (!copied)
+        for (uint32_t argument = count; argument != 0; --argument) {
+            ta_suspend_numeric(writer, ta_suspend_call_lane(state, binding, argument - 1));
+            ta_suspend_store(state, state->arguments + argument - 1, TA_I64);
+        }
     ta_suspend_header(state, TA_SUSPEND_COUNT, count);
     ta_suspend_destination(state, step, true);
     ta_suspend_header(state, TA_SUSPEND_POSITION, state->bindings[index + 1].state);

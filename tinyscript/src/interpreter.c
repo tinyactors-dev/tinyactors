@@ -2,6 +2,7 @@
  * exceptions and unwinding, linear memory, integer and floating-point operations, effects and
  * resumption. */
 #include "runtime.h"
+#include "execution.h"
 
 ta_frame *ta_chunk_frame(ta_tinyscript_executor *state, uint32_t index)
 {
@@ -6217,7 +6218,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
             continue;
         }
 #endif
-        if (fn->bc != NULL && frame->position < fn->bc_count) {
+        if (TA_EXECUTE_REGISTER_CODE && fn->bc != NULL && frame->position < fn->bc_count) {
             ta_bc_run run = {.spent = spent, .fuel = fuel};
             ta_run_bc(invocation, &run);
             spent = run.spent;

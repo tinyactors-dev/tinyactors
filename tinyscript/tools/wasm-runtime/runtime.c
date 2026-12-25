@@ -10,6 +10,7 @@
 #include "runtime.h"
 #include "suspend.h"
 #include "memory.h"
+#include "collection-limit.h"
 
 /* -- Throwing (throw.s) ----------------------------------------------------------------------- */
 
@@ -30,7 +31,6 @@ enum {
      * them. */
     TA_HOST_HEAP_BYTES = 256 * 1024 * 1024,
     TA_HOST_NO_SLOT = 0xffff,
-    TA_HOST_COLLECT_BYTES = 8 * 1024 * 1024, /* The least growth of the heap that collects (ta_host_collect). */
     /* The shadow stack's region: frames hold a function's live locals and the values below its
      * calls, a fraction of what the engine's own stack (under 1 MiB in Node.js) holds for them. */
     TA_HOST_SHADOW_BYTES = 16 * 1024 * 1024,
@@ -72,7 +72,8 @@ static struct {
      * module function pushes another above the native's frame (ta_host_external_call). */
     uint32_t home, base;
     uint32_t stack; /* The C stack pointer where the engine called in, which a throw to it restores. */
-    size_t collect_at; /* The heap's used bytes that make the next export's call collect first. */
+    size_t collect_at; /* The heap's used bytes that make the next safe point collect first. */
+    size_t collect_used; /* Payload left by the previous collection attempt, for allocation pressure. */
     /* The module's shadow stack of roots (docs/wasm-host.md, collection): its pointer's global plus
      * one (0: the module has none), the region it moves in, how deep a native's calls of the
      * module's functions are nested, and whether a drain runs them (then the outermost starts its
@@ -372,6 +373,17 @@ __attribute__((export_name("ta_wasm_host_globals_slot"))) uint32_t ta_wasm_host_
     return (uint32_t)(uintptr_t)&ta_host_globals_placeholder;
 }
 
+/* Only collection and binding take this cold path; each intrinsic still tests one target. */
+static void ta_host_collection_schedule(ta_tinyscript_engine *state, size_t before, bool collected)
+{
+    size_t allocated = before > ta_host.collect_used ? before - ta_host.collect_used : 0;
+    ta_host.collect_used = state->hot.managed.used;
+    ta_host.collect_at = ta_host_collection_limit(&(ta_host_collection_size){
+        .used = ta_host.collect_used, .capacity = state->hot.managed.capacity,
+        .allocated = allocated, .collected = collected});
+    state->drain_heap_limit = ta_host.collect_at;
+}
+
 /* The host set the entries: the module's mutable globals are the realm's (state->globals), which
  * tinyscript.globals gives the module, so its code and the run loop read and write one set of
  * bindings (docs/wasm-host.md, globals). */
@@ -391,21 +403,20 @@ __attribute__((export_name("ta_wasm_host_bind"))) uint32_t ta_wasm_host_bind(voi
     void (*volatile give_builtins)(ta_binary64 *) = ta_host_builtins_globals_placeholder;
     give_builtins(ta_host.builtins.globals);
     ta_host.executor->external_resume = ta_host_external_resume;
-    ta_host.collect_at = ta_host.executor->hot.managed.used + TA_HOST_COLLECT_BYTES;
-    ta_host.executor->drain_heap_limit = ta_host.collect_at;
+    ta_host.collect_used = ta_host.executor->hot.managed.used;
+    ta_host_collection_schedule(ta_host.executor, ta_host.collect_used, true);
     return TA_TINYSCRIPT_OK;
 }
 
-/* A collection with the heap's gap for scratch; the next is due once the heap grew past twice
- * what it kept (and at least TA_HOST_COLLECT_BYTES). */
+/* A collection with the heap's gap for scratch. A failed attempt does not supply a live-size
+ * sample, and backs off instead of retrying at every following intrinsic. */
 static void ta_host_collect_paused(ta_tinyscript_engine *state)
 {
-    size_t gap = state->hot.managed.capacity - state->hot.managed.used;
+    size_t before = state->hot.managed.used;
+    size_t gap = state->hot.managed.capacity - before;
     ta_tinyscript_collection result;
-    ta_collect_paused(state, (ta_buffer){state->hot.managed.data + state->hot.managed.used, gap, 0}, &result);
-    size_t kept = state->hot.managed.used;
-    ta_host.collect_at = kept + (kept > TA_HOST_COLLECT_BYTES ? kept : TA_HOST_COLLECT_BYTES);
-    state->drain_heap_limit = ta_host.collect_at;
+    bool collected = ta_collect_paused(state, (ta_buffer){state->hot.managed.data + before, gap, 0}, &result);
+    ta_host_collection_schedule(state, before, collected);
 }
 
 /* The module's mutable globals that may hold a handle (an i64 lane's value, an i32 lane's handle as
@@ -424,8 +435,8 @@ static bool ta_host_push_globals(ta_tinyscript_engine *state)
     return true;
 }
 
-/* Collects between two calls of exports, once the heap grew past twice what the last collection kept
- * (and at least TA_HOST_COLLECT_BYTES): the engine then holds handles only in the module's globals,
+/* Collects between two calls of exports, once the heap reaches its adaptive target:
+ * the engine then holds handles only in the module's globals,
  * which go on the stack as roots. A collection moves payloads but keeps each value's handle, so the
  * globals stay as they are. */
 static void ta_host_collect(ta_tinyscript_engine *state)
@@ -434,6 +445,7 @@ static void ta_host_collect(ta_tinyscript_engine *state)
     ta_clear_frames(state);
     state->hot.value_count = 0;
     if (ta_host_push_globals(state)) ta_host_collect_paused(state);
+    else ta_host_collection_schedule(state, state->hot.managed.used, false);
     state->hot.value_count = 0;
 }
 
@@ -474,6 +486,7 @@ static __attribute__((noinline, cold)) void ta_host_poll_collect(ta_tinyscript_e
     uint32_t count = state->hot.value_count;
     if (!ta_host_push_globals(state)) {
         state->hot.value_count = count;
+        ta_host_collection_schedule(state, state->hot.managed.used, false);
         return;
     }
     uintptr_t base = (uintptr_t)ta_host.shadow_base, top = *slot;

@@ -1,7 +1,73 @@
 /* Heaps: growth, packing, the roots a collection keeps, and the host allocator. */
 #include "support.h"
+#include "../../tools/wasm-runtime/collection-limit.h"
 
 #include <pthread.h>
+
+/* The compiled WASM host uses the same scheduling arithmetic on wasm32. Keep its failure path,
+ * burst decay, large-live-heap scratch reserve and saturating addition independent of an engine. */
+static int wasm_collection_schedule(regions memory)
+{
+    (void)memory;
+    enum { MIB = 1024 * 1024 };
+    static const struct {
+        ta_host_collection_size size;
+        size_t limit;
+    } cases[] = {
+        {{0, 256 * MIB, 0, true}, 2 * MIB},
+        {{MIB, 256 * MIB, 2 * MIB, true}, 3 * MIB},
+        {{16 * MIB, 256 * MIB, 2 * MIB, true}, 32 * MIB},
+        {{MIB, 256 * MIB, 12 * MIB, true}, 7 * MIB},
+        {{MIB, 256 * MIB, 64 * MIB, true}, 9 * MIB},
+        {{MIB, 256 * MIB, 8 * MIB, true}, 5 * MIB},
+        {{MIB, 256 * MIB, 4 * MIB, true}, 3 * MIB},
+        {{MIB, 256 * MIB, 2 * MIB, true}, 3 * MIB},
+        {{160 * MIB, 256 * MIB, 16 * MIB, true}, 208 * MIB},
+        {{256 * MIB - 1024, 256 * MIB, 1024, true}, 256 * MIB - 1024 + 65536},
+        {{32 * MIB, 256 * MIB, 16 * MIB, false}, 34 * MIB},
+        {{256 * MIB - 1024, 256 * MIB, 1024, false}, 258 * MIB - 1024},
+        {{SIZE_MAX - 1, SIZE_MAX, SIZE_MAX, true}, SIZE_MAX},
+        {{SIZE_MAX - 1, SIZE_MAX, SIZE_MAX, false}, SIZE_MAX},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i)
+        if (!check(ta_host_collection_limit(&cases[i].size) == cases[i].limit,
+                   "WASM collection follows live size, bounded burst pressure and failure backoff")) return 0;
+    /* Identical transient loads settle back to the minimum rather than accumulating pressure. */
+    size_t allocated = 64 * MIB;
+    for (uint32_t i = 0; i < 8; ++i) {
+        size_t limit = ta_host_collection_limit(&(ta_host_collection_size){MIB, 256 * MIB, allocated, true});
+        if (!check(limit >= 3 * MIB && limit <= 9 * MIB, "WASM burst headroom remains bounded")) return 0;
+        allocated = limit - MIB;
+    }
+    return check(allocated == 2 * MIB, "WASM burst pressure decays without an idle timer");
+}
+
+/* Force the collector's real scratch refusal. Its unchanged used bytes are not live bytes, and
+ * the next target must advance even though there was no successful collection to sample. */
+static int wasm_collection_failure(regions memory)
+{
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){
+        ta_text("wasm-collection-failure.js"), ta_text(
+            "let order = {total: 42}; export function main() { return order.total; }")});
+    if (!module) return 0;
+    ta_tinyscript_session *realm = NULL;
+    if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK,
+            "open a session for a refused WASM-style collection")) return 0;
+    ta_tinyscript_step out;
+    bool ok = run_whole(realm, "main", &out) == TA_TINYSCRIPT_DONE && out.number == 42;
+    ta_tinyscript_engine *state = executor();
+    size_t used = state->hot.managed.used;
+    uint32_t handles = state->hot.object_count;
+    ta_tinyscript_collection result;
+    bool collected = ta_collect_paused(state, (ta_buffer){0}, &result);
+    ok = ok && !collected && state->hot.managed.used == used && state->hot.object_count == handles &&
+        ta_host_collection_limit(&(ta_host_collection_size){used, state->hot.managed.capacity, used, collected}) ==
+            used + TA_HOST_COLLECT_MINIMUM &&
+        run_whole(realm, "main", &out) == TA_TINYSCRIPT_DONE && out.number == 42;
+    ta_tinyscript_session_close(realm);
+    return check(ok, "failed collection preserves values and advances the ordinary retry target");
+}
 
 /* An executor opened on a workspace that is not zeroed starts with nothing of its own from the
  * allocator: closing it at once gives nothing back (its grown backtrack stack is NULL, not the

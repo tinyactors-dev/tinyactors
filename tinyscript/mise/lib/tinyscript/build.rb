@@ -46,7 +46,8 @@ module Tinyscript
                            'js' => 'protocol/generated.mjs' }.freeze
     API_GENERATED = { 'json' => 'api/api.json', 'js' => 'api/api.mjs' }.freeze
     QUICKJS_UNITS = %w[quickjs dtoa libregexp libunicode].freeze
-    WASM_FLAGS = %w[-O2 -std=c11 -ffreestanding -fno-builtin -mbulk-memory -fvisibility=hidden].freeze
+    WASM_COMMON = %w[-std=c11 -ffreestanding -fno-builtin -mbulk-memory -fvisibility=hidden].freeze
+    WASM_FLAGS = ['-O2', *WASM_COMMON].freeze
     WASM_LINK = %w[-Wl,--no-entry -Wl,--export-table -Wl,--export=exception -Wl,--gc-sections -Wl,--strip-debug
                    -Wl,-z,stack-size=1048576].freeze
     RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
@@ -365,14 +366,16 @@ module Tinyscript
       end
     end
 
+    def compiler_unit?(name)
+      COMPILE_NAMES.include?(name) || name.start_with?('lower-tree') || name.end_with?('-parser')
+    end
+
     # The library without the compiler, for hosts that run code built ahead of time: it needs
     # nothing from the C library but memcpy and memset.
     def runtime_library
       once(:runtime_library) do
         objects = library_objects.select do |object|
-          name = File.basename(object, '.o')
-          File.dirname(object) == @build && !name.end_with?('-parser') && !COMPILE_NAMES.include?(name) &&
-            !name.start_with?('lower-tree')
+          File.dirname(object) == @build && !compiler_unit?(File.basename(object, '.o'))
         end
         objects += compile_all([['tools/wasm-runtime/no-compiler.c', path('no-compiler.o'), library_flags]])
         archive(path('libtinyscript-runtime.a'), objects)
@@ -674,13 +677,22 @@ module Tinyscript
 
     # The C library and parsers shared by the two kinds of WebAssembly runtime. Each links its
     # own built-ins image and glue: compiled code for guests, register code for the suites.
-    def wasm_library_objects
-      once(:wasm_library_objects) do
+    def wasm_library_objects(compiled_guest: false)
+      once(compiled_guest ? :wasm_guest_library_objects : :wasm_library_objects) do
         library_objects
-        flags = [*cpp, *WASM_FLAGS]
+        # Every full module carries the compiler, but only dynamic code runs it.
+        runtime_flags = [*cpp, *WASM_FLAGS]
+        flags = [*cpp, '-Oz', *WASM_COMMON]
         grammar_output(path('typescript-grammar.c'), TYPESCRIPT_GRAMMARS, '--schemes')
-        units = [*sources('src/*.c').reject { |source| source == 'src/builtins-bc.c' }
-                   .map { |source| [source, path("wasm32/#{File.basename(source, '.c')}.o"), flags] },
+        library = sources('src/*.c').reject { |source| source == 'src/builtins-bc.c' }.map do |source|
+          name = File.basename(source, '.c')
+          if compiled_guest && %w[interpreter visit-fast].include?(name)
+            [source, path("wasm32/guest/#{name}.o"), [*runtime_flags, '-DTA_COMPILED_GUEST']]
+          else
+            [source, path("wasm32/#{name}.o"), compiler_unit?(name) ? flags : runtime_flags]
+          end
+        end
+        units = [*library,
                  *sources('../tinyparse/src/*.c').reject { |source| File.basename(source) == 'cli.c' }
                    .map { |source| [source, path("wasm32/parse/#{File.basename(source, '.c')}.o"), flags] },
                  [path('javascript-parser.c'), path('wasm32/javascript-parser.o'),
@@ -713,7 +725,7 @@ module Tinyscript
     # grammar (tools/wasm-runtime/typescript-vm.c says why).
     def runtimes
       once(:runtimes) do
-        objects = wasm_library_objects
+        objects = wasm_library_objects(compiled_guest: true)
         builtins_command = ["./#{path('compile-builtins')}", 'builtins', path('builtins-names.txt'),
                             path('builtins-wasm.inc'), path('builtins.wasm')]
         make(path('builtins-wasm.inc'), [path('compile-builtins'), path('builtins-names.txt'), *sources('builtins/*.ts')],
