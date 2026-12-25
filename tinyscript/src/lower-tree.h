@@ -63,12 +63,10 @@ struct ta_tree_frame {
     tinyparse_tree_cursor_storage node;
     uint32_t values; /* The height of the value stack when the node was entered. */
     uint32_t state[3]; /* The case's: a definition, a local, an IR node. */
-    uint32_t member_callable; /* Exact callable of the pending member read, or 0. */
     uint16_t symbol;
     uint8_t visit; /* ta_tree_visit; enter may change it. */
     uint8_t field; /* With TA_TREE_FIELD: the field whose child alone is walked. */
     bool leaving; /* Its children are done. */
-    bool object_data; /* This literal's complete fixed-own-data eligibility, decided on entry. */
     uint32_t taken; /* The temporaries taken when it was entered (ta_tree_take_temporary). */
 };
 
@@ -132,13 +130,7 @@ typedef struct {
      * local that holds its value too, which this function's reads take; 0 for none. */
     uint32_t shadow;
     uint8_t shadow_type;
-    uint32_t callable_slot; /* An immutable local's actual initializer, or 0. */
 } ta_tree_local;
-
-/* Semantic producers, retained only for this lowering attempt. Fields name the actual literal
- * and interned key, not a layout prediction or a function of the same spelling. */
-typedef struct { uint32_t node, slot; } ta_tree_callable;
-typedef struct { uint32_t object, key, slot; } ta_tree_callable_field;
 
 /* The most vars of one function typed by their initializer (ta_tree_lowering.definite). */
 enum { TA_TREE_DEFINITE = 32 };
@@ -185,10 +177,6 @@ struct ta_tree_lowering {
     size_t grown_low;
     ta_tree_local *locals; /* From the arena's top while an attempt runs, growing (ta_tree_add_entry). */
     uint32_t local_count, local_capacity;
-    ta_tree_callable *callables;
-    uint32_t callable_count, callable_capacity;
-    ta_tree_callable_field *callable_fields;
-    uint32_t callable_field_count, callable_field_capacity;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
     /* The arguments object is made when first read (ta_tree_arguments_value): its slot holds undefined
      * until then. arguments_read is the last such read, whose .length reads the call's count instead. */
@@ -598,13 +586,6 @@ bool ta_tree_bang_only(const ta_syntax *syntax, const tinyparse_tree_cursor_stor
  * such a member: a call, an optional or a private name in it. */
 bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node,
                               ta_tree_reference *reference);
-
-uint32_t ta_tree_callable_slot(const ta_tree_lowering *lowering, uint32_t value);
-uint32_t ta_tree_keep_callable(ta_tree_lowering *lowering, uint32_t value, uint32_t slot);
-bool ta_tree_keep_callable_field(ta_tree_lowering *lowering, ta_tree_callable_field field);
-bool ta_tree_parenthesized_only(const ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *node);
-uint32_t ta_tree_member_callable(ta_tree_lowering *lowering, const ta_tree_frame *chain,
-                                 const tinyparse_tree_cursor_storage *tail);
 
 /* A spread's iteration (lower-tree-pattern.c): every value the iterator of value gives, appended in
  * order to the array in the local array (TA_ARRAY), as an array literal's ...value does (13.2.4.1).

@@ -23,7 +23,7 @@ function fieldQuotes() {
         alias.quote = function (quantity) { return this.fee + accrued(quantity); };
     }
     replace();
-    const after = expect(invoice(3500), 3508, 'alias replacement reaches recursive field target');
+    const after = expect(invoice(64), 72, 'alias replacement reaches recursive field target');
     order.fee = 11;
     const changedReceiver = expect(invoice(2), 14, 'replacement reads current receiver');
     const retained = expect(original.call({ fee: 30 }, 2), 32, 'retained field function identity');
@@ -46,7 +46,7 @@ function accessorQuotes() {
         expect(this === order, true, 'getter receiver');
         return replacement;
     } });
-    const after = expect(invoice(3500), 3514, 'accessor replaces known data target');
+    const after = expect(invoice(64), 78, 'accessor replaces known data target');
     expect(effects, 'gc', 'getter and returned function run exactly once');
 
     function quantity() {

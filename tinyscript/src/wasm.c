@@ -966,14 +966,18 @@ static bool ta_engine_references(ta_bytes bytes, ta_tinyscript_module *module)
         ta_bytes name = ta_read_name(&section);
         bool widths = false;
         if (ta_equal(name, ta_text("tinyscript.shadow"))) {
-            if (shadowed || ta_byte(&section) != 2) return false;
+            if (ta_byte(&section) != 3) {
+                module->refused_section = name;
+                return false;
+            }
+            if (shadowed) return false;
             shadowed = true;
             uint32_t global = ta_unsigned(&section);
             if (global >= module->global_count || module->globals[global].type != TA_BOOLEAN || !module->globals[global].slot)
                 return false;
         } else if (ta_equal(name, ta_text("tinyscript.continuations"))) {
             uint8_t version = ta_byte(&section);
-            if (version != 2) {
+            if (version != 3) {
                 module->refused_section = name;
                 return false;
             }

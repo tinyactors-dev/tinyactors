@@ -35,8 +35,7 @@ export function main(): number {
       <contains> finalized</contains>
       <calls in="total" to="total" count="1"/>
       <matches function="total" pattern="\bcall \d+\n\s*\d+\s+f64\.const [^\n]+\n\s*\d+\s+f64\.add\b"/>
-      <contains function="total" count="1">return_call</contains>
-      <matches function="total" pattern="\breturn_call \d+\n\s*\d+\s+end\s*\z"/>
+      <contains function="total" absent="true">return_call</contains>
       <calls in="converted" to="total" count="1"/>
       <contains function="caught" absent="true">return_call</contains>
       <contains function="finalized" absent="true">return_call</contains>
@@ -60,8 +59,8 @@ export function main(): number { settleOrder(100000); return completed === 1 ? 0
     <command args="run void-order-merged.wasm"><stdout>0</stdout></command>
   </case>
   <case id="wasm-saved-call-windows">
-    <description>Saved direct and dispatched calls preserve mixed argument windows, references, signed zero, NaN, throws, and dynamic compilation on split and merged WASM.</description>
-    <file name="invoice.ts"><![CDATA[
+    <description>Synchronous direct and dispatched calls preserve mixed argument windows, references, signed zero, NaN, guest throws, recovery and dynamic compilation on split and merged WASM.</description>
+    <file name="invoice.ts">
 const customer = { id: 'customer-42' };
 let accepted = 0;
 export function invoice(depth: number, record: any, zero: number, active: boolean,
@@ -80,17 +79,17 @@ export function rejected(depth: number, record: any, label: any): number {
     return rejected(depth - 1, record, label) + label.length;
 }
 export function main(): number {
-    if (invoice(1500, customer, -0, true, 'invoice', undefined, NaN) !== 1500) return 1;
-    const callback = (depth: number) => invoice(depth, customer, -0, true, 'invoice', undefined, NaN);
-    if ([1000, 2].map(callback).join(',') !== '1000,2') return 2;
-    try { rejected(1500, customer, 'invoice'); return 3; } catch (error) { if (error !== customer) return 4; }
+    if (invoice(64, customer, -0, true, 'invoice', undefined, NaN) !== 64) return 1;
+    const callback = (depth: number) =&gt; invoice(depth, customer, -0, true, 'invoice', undefined, NaN);
+    if ([32, 2].map(callback).join(',') !== '32,2') return 2;
+    try { rejected(64, customer, 'invoice'); return 3; } catch (error) { if (error !== customer) return 4; }
     if (new Function('value', 'return value + 1')(41) !== 42) return 5;
     return accepted === 3 ? 0 : 6;
 }
-    ]]></file>
+    </file>
     <command args="build --target wasm --no-link -g -o invoice-split.wasm invoice.ts"/>
     <command args="inspect invoice-split.wasm">
-      <contains>memory.copy 0 0</contains>
+      <calls in="invoice" to="invoice" count="1"/>
       <contains function="invoice" absent="true">memory.copy</contains>
     </command>
     <command args="run --target wasm invoice.ts"><stdout>0</stdout></command>

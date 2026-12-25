@@ -388,8 +388,7 @@ typedef struct {
     uint32_t branch_count;
     const ta_continuation_edge *branches;
     uint8_t kind, result;
-    /* Leaders are structural entries/targets. Selected calls add their actual resume entries
-     * when pieces are bound, after nonreentrancy and engine-tail facts are available. */
+    /* Leaders are structural entries/targets and language suspension resume entries. */
     bool suspend, leader;
 } ta_continuation_step;
 
@@ -398,16 +397,10 @@ typedef struct {
     ta_continuation_step *steps;
 } ta_continuation_plan;
 
-/* A selected call retains its symbolic link and ABI expansion, never decodes its bytes. */
+/* Selected operational bytes are linked in place; tail transfers retain their engine proof. */
 typedef struct {
     ta_bytes code;
-    const uint32_t *resolved;
-    uint32_t target, prefix;
-    union {
-        uint32_t guest_slot; /* Definition calls only. */
-        uint32_t callback_slot; /* Other operations: exposed reference, UINT32_MAX if unknown. */
-    };
-    bool tail, nonreentrant, closed_native_construct;
+    bool tail;
 } ta_continuation_selection;
 
 /* WebAssembly selection borrows raw operational leaf bytes from program code. The ordinary
@@ -416,7 +409,6 @@ typedef struct ta_continuation_piece {
     const struct ta_continuation_piece *previous;
     ta_continuation_plan plan;
     ta_continuation_selection *selected;
-    bool callback_inventory; /* Every selected operation has its reference-exposure fact. */
 } ta_continuation_piece;
 
 /* Ordinary WebAssembly roots retain selection facts, not instructions. Values share immutable
@@ -526,9 +518,6 @@ typedef struct {
     bool arguments_main;
     bool generator;
     bool async; /* An async function: a generator body the promise driver steps (27.7). */
-    bool recursive_activation; /* Owns a recursive non-tail edge, or an addressed bridge retaining one. */
-    bool suspending_path; /* Linked direct-call path to a saved body; acyclic bodies may stay raw. */
-    bool pending_suspending_path; /* A raw path reaches saved code while retaining a non-tail caller. */
     bool async_generator; /* Also async: a generator body whose requests the async generator driver queues (27.6). */
     bool script;
     bool declarations_only; /* A script's declare entry: its declarations, none of its statements. */
@@ -552,7 +541,7 @@ typedef struct {
  * module body is identified by its actual function, never a generic entry's source owner. */
 static inline bool ta_function_suspends(const ta_function *function, const ta_function *module_body)
 {
-    bool suspends = function->recursive_activation || function->generator || function->async ||
+    bool suspends = function->generator || function->async ||
         function->callable_kind == TA_JS_GENERATOR || function->callable_kind == TA_JS_ASYNC ||
         function->callable_kind == TA_JS_ASYNC_GENERATOR || function == module_body;
     return suspends && !(function->exported && function->generator && !function->async);
@@ -560,9 +549,6 @@ static inline bool ta_function_suspends(const ta_function *function, const ta_fu
 
 /* The type of the function's local at index (code.c). */
 uint8_t ta_local_type(const ta_function *fn, uint32_t index);
-
-/* Conservative compiler fact: the intrinsic can invoke guest code. */
-bool ta_intrinsic_reenters(uint32_t intrinsic);
 
 typedef struct ta_module_binding {
     struct ta_module_binding *next;

@@ -13,7 +13,7 @@
 //
 // The default programs are tests/wasm-host/ladder/ and tests/wasm-host/dynamic/ (code compiled at run
 // time; with --core, which names the core runtime, each must end with its UNSUPPORTED refusal),
-// plus call-depth.js and the host service checks. --all adds every tests/*.js and tests/*.ts, whose failures
+// plus the host service checks. --all adds every tests/*.js and tests/*.ts, whose failures
 // are reported but do not fail the run.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -46,6 +46,7 @@ const ladder = readdirSync(join(here, 'ladder')).sort().map((name) => join(here,
 // Programs that compile code their host gives them at run time, each answered from the replies/
 // beside it (tinyscript run --host-replies).
 const dynamic = readdirSync(join(here, 'dynamic')).filter((name) => /\.(js|ts)$/.test(name)).sort().map((name) => join(here, 'dynamic', name));
+// The bytecode depth fixture runs here too, with a different exhaustion contract.
 const services = ['wasm-timer-settlement.js', 'wasm-mixed-deadlines.js', 'abort.js', 'timers.js', 'order-catalog.ts',
     'atomics.js', 'atomics-requests.js', 'sharedarraybuffer.js', 'shared-memory-host.js', 'call-depth.js'];
 if (!options.core) services.push('realm-constructors.js');
@@ -127,6 +128,14 @@ async function hosted(file) {
         }
         if (basename(file) === '22-engine-builtins.js') await checkBuiltins(runtime);
         if (basename(file) === 'wasm-timer-settlement.js') checkTimers(runtime);
+        if (basename(file) === '29-call-depth.js') {
+            // A separate, deliberately constrained engine tests stack exhaustion without
+            // relying on the machine's default stack size or reusing a trapped instance.
+            const check = spawnSync(process.execPath, ['--stack-size=256', join(here, 'engine-stack-check.mjs'),
+                options.runtime, image, ...(options.merged ? ['--merged'] : [])], { encoding: 'utf8', timeout: 30000 });
+            if (check.status !== 0 || check.stdout !== 'ok constrained engine stack\n')
+                throw new Error(`constrained engine stack: ${check.error?.message ?? (check.stderr.trim() || `exit ${check.status}`)}`);
+        }
         if (basename(file) === '36-adaptive-collection.js') {
             for (let call = 0; call < 2; call++) {
                 const again = runtime.call('main');
@@ -166,6 +175,20 @@ for (const file of [...required, ...reported.filter((file) => !required.includes
         continue;
     }
     const got = await hosted(file);
+    if (resolve(file) === join(tests, 'call-depth.js')) {
+        // Its unbounded non-tail call runs before any output. Only the interpreter can
+        // catch its own depth limit and continue with the rest of this program.
+        const overflow = options.wasmtime ? 'tinyscript: engine stack overflow' : 'Maximum call stack size exceeded';
+        if (got.error === overflow && got.output === '') {
+            console.log(`ok ${name} (engine stack exhausted)`);
+            summary.passed++;
+        } else {
+            console.log(`FAIL ${name}: expected engine stack exhaustion, got ${got.error ?? 'a result'}`);
+            summary.failed++;
+            failed++;
+        }
+        continue;
+    }
     if (options.core && dirname(resolve(file)) === join(here, 'dynamic')) {
         // The core runtime compiles nothing at run time: the program must stop with its refusal.
         const refused = /UNSUPPORTED/.test(got.error ?? '') && /compiling at run time/.test(got.error ?? '');

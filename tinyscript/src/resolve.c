@@ -475,7 +475,6 @@ typedef struct {
     ta_node_key value;
     ta_discriminant narrowed;
     uint32_t depth;
-    bool literal_data; /* ta_shape_member found the original literal's data field, not a fallback. */
 } ta_field_search;
 
 static void ta_shape_field_found(ta_field_search *search, ta_bytes name, ta_node_key value)
@@ -849,7 +848,6 @@ static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape,
 {
     ta_bytes name = question->wanted;
     ta_resolved_member member = {.ordinal = TA_RESOLVE_NONE};
-    question->literal_data = false;
     for (uint32_t steps = 0; shape != 0 && steps < TA_LITERAL_FIELDS; ++steps) {
         const ta_resolved_shape entry = walk->out->shapes[shape - 1];
         shape = entry.fallback;
@@ -863,7 +861,6 @@ static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape,
         ta_field_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE, .narrowed = question->narrowed};
         ta_shape_search(walk, (ta_node_key){entry.start, entry.symbol}, &search);
         if (search.ordinal == TA_RESOLVE_NONE) continue;
-        question->literal_data = steps == 0 && entry.kind == TA_SHAPE_LITERAL;
         if (member.ordinal == TA_RESOLVE_NONE) member.ordinal = search.ordinal;
         if (search.value.symbol != TA_GRAMMAR_NO_SYMBOL) member.nested = ta_add_node_shape(walk, search.value, 0);
         break;
@@ -970,31 +967,6 @@ static ta_discriminant ta_narrowing(const ta_resolve_walk *walk, ta_bytes name)
     }
 }
 
-/* Only a lone .name extraction initializing a variable can keep an object's contents private.
- * The member lookup must also find the field in the literal itself: a missing field may invoke
- * an inherited getter. Calls, aliases, writes, deletes and computed reads refuse the proof.
- * Check this reference's immediate chain during its resolve visit, never by rescanning a body. */
-static bool ta_field_extraction(const ta_resolve_walk *walk, const ta_node_view *view)
-{
-    const ta_syntax *syntax = walk->request->syntax;
-    if (view->parent != TA_GRAMMAR_member_or_call || view->field != TA_GRAMMAR_FIELD_head) return false;
-    tinyparse_tree_cursor_storage chain = walk->storage, tail = walk->storage;
-    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&chain)) return false;
-    bool member = false;
-    while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) {
-        if (ta_trivia(ta_symbol(syntax, (tinyparse_tree_cursor *)&tail))) continue;
-        tinyparse_tree_cursor_storage first = tail, property = tail;
-        if (member || ta_symbol(syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail ||
-            !ta_goto_field(syntax, (tinyparse_tree_cursor *)&property, TA_GRAMMAR_FIELD_property) ||
-            ta_symbol(syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name ||
-            walk->text.data[ta_leading_start(syntax, (tinyparse_tree_cursor *)&first)] != '.') return false;
-        member = true;
-    }
-    if (!member || ta_field(syntax, (tinyparse_tree_cursor *)&chain) != TA_GRAMMAR_FIELD_value ||
-        !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&chain)) return false;
-    return ta_symbol(syntax, (tinyparse_tree_cursor *)&chain) == TA_GRAMMAR_variable_declarator;
-}
-
 /* The members of a chain whose head is the name just referred to: each `.name` step whose receiver
  * has a shape that lists the name, up to the first that does not or the first call or index. The
  * head's own step is asked with the narrowing around it. */
@@ -1002,11 +974,8 @@ static void ta_note_members(ta_resolve_walk *walk, const ta_node_view *view, uin
 {
     const ta_syntax *syntax = walk->request->syntax;
     ta_resolved_source *out = walk->out;
-    if (binding != TA_RESOLVE_NONE && !out->bindings[binding].field_contents_exposed && !ta_field_extraction(walk, view))
-        out->bindings[binding].field_contents_exposed = true;
     if (view->parent != TA_GRAMMAR_member_or_call || view->field != TA_GRAMMAR_FIELD_head) return;
     uint32_t shape = binding != TA_RESOLVE_NONE ? out->bindings[binding].shape : ta_realm_shape(walk, ta_node_text(walk, view));
-    if (binding != TA_RESOLVE_NONE && shape == 0) out->bindings[binding].field_contents_exposed = true;
     ta_discriminant narrowed = shape != 0 ? ta_narrowing(walk, ta_node_text(walk, view)) : (ta_discriminant){0};
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *tail = (tinyparse_tree_cursor *)&storage;
@@ -1022,7 +991,6 @@ static void ta_note_members(ta_resolve_walk *walk, const ta_node_view *view, uin
         ta_field_search question = {.wanted = ta_cursor_text(walk, (tinyparse_tree_cursor *)&property), .narrowed = narrowed};
         narrowed = (ta_discriminant){0};
         ta_resolved_member member = ta_shape_member(walk, shape, &question);
-        if (binding != TA_RESOLVE_NONE && !question.literal_data) out->bindings[binding].field_contents_exposed = true;
         if (member.ordinal == TA_RESOLVE_NONE) return;
         member.start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&property);
         out->members[out->member_count++] = member;
@@ -1212,7 +1180,6 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
                 .form = form, .parameters = ta_field_start(walk, TA_GRAMMAR_FIELD_parameters),
                 .parameters_end = ta_field_end(walk, TA_GRAMMAR_FIELD_parameters),
                 .inferred_name = name.start, .computed_name = name.computed, .has_inferred_name = name.found,
-                .initializer = view->parent == TA_GRAMMAR_variable_declarator && view->field == TA_GRAMMAR_FIELD_value,
                 .parent = walk->function, .scope = out->scope_count};
         } else index = walk->functions_seen++;
         frame->function = index;
@@ -2196,34 +2163,8 @@ static uint32_t ta_resolve_declaration_of(const ta_resolved_source *resolved, co
     return entry->form == TA_FORM_DECLARATION && binding->start < entry->parameters ? function : TA_RESOLVE_NONE;
 }
 
-/* A stable lexical binding identifies code even when that code needs an environment, siblings or
- * itself. Unlike lifting, this never replaces the closure or its cell read. Only the exact resolved
- * declaration/initializer can supply the identity; all writes, duplicate bindings and eval refuse. */
-static void ta_resolve_callables(ta_resolved_source *resolved)
-{
-    for (uint32_t index = 0; index < resolved->binding_count; ++index) {
-        const ta_resolved_binding *binding = &resolved->bindings[index];
-        const ta_resolved_scope *scope = &resolved->scopes[binding->scope];
-        if (binding->assigned || binding->redeclared || binding->pattern || binding->for_head || scope->sees_eval ||
-            scope->kind == TA_SCOPE_MODULE || scope->kind == TA_SCOPE_CLASS ||
-            (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval)) continue;
-        uint32_t function = TA_RESOLVE_NONE;
-        if (binding->kind == TA_BIND_FUNCTION) function = ta_resolve_declaration_of(resolved, binding);
-        else if (binding->kind == TA_BIND_CONST || binding->kind == TA_BIND_LET) {
-            uint32_t before = ta_resolve_function_before(resolved, binding->start);
-            uint32_t candidate = before == TA_RESOLVE_NONE ? 0 : before + 1;
-            if (candidate >= resolved->function_count) continue;
-            const ta_resolved_function *value = &resolved->functions[candidate];
-            if ((value->form == TA_FORM_ARROW || value->form == TA_FORM_FUNCTION) && value->initializer &&
-                value->has_inferred_name && !value->computed_name && value->inferred_name == binding->start) function = candidate;
-        }
-        if (function != TA_RESOLVE_NONE) resolved->functions[function].callable_binding = index + 1;
-    }
-}
-
 void ta_resolve_lift(ta_resolved_source *resolved)
 {
-    ta_resolve_callables(resolved);
     /* A reference to a binding of an enclosing function (or of a block of the module) reaches out
      * of every function from its own up to that binding's. */
     for (uint32_t at = 0; at < resolved->reference_count; ++at) {

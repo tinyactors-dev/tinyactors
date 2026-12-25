@@ -34,9 +34,9 @@ static ta_frame_live *ta_wasm_frame_reserve(ta_ir *ir, ta_body *body)
 
 static bool ta_wasm_body_suspends(const ta_body *body)
 {
-    /* Keep a plan until the linked call graph can distinguish non-tail cycles from
-     * acyclic calls. Ordinary selection still emits the direct engine body and roots. */
-    return body->function != NULL && !(body->function->exported && body->function->generator && !body->function->async);
+    const ta_program *program = body->program;
+    const ta_function *module_body = program->module_body ? &program->functions[program->module_body - 1u] : NULL;
+    return body->function != NULL && ta_function_suspends(body->function, module_body);
 }
 
 static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
@@ -63,13 +63,12 @@ static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
                 return false;
             }
             for (uint32_t index = 0; index < count; ++index)
-                piece->selected[index] = (ta_continuation_selection){.target = UINT32_MAX};
+                piece->selected[index] = (ta_continuation_selection){0};
             body->pieces = piece;
             if (!ta_ir_emit(ir, body, root)) {
                 ta_restore_emission(body, &mark);
                 return false;
             }
-            piece->callback_inventory = true;
             live = outputs.live;
             body->frame_live = live;
             if (live != NULL) {

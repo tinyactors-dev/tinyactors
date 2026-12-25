@@ -13,13 +13,7 @@ typedef struct {
     uint64_t bits; /* An i32, i64 or f64 constant. */
     uint32_t parent, first, last, next;
     uint32_t index; /* A local, global, intrinsic, definition or tag. */
-    union {
-        uint32_t target; /* The node a branch leaves. Never used by calls. */
-        /* A guest table slot, not a closure handle; 0 is unknown. Lowering supplies
-         * intrinsic producer facts. Preparation recomputes semantic dispatch facts
-         * after all rewrites; backends consume them without proving the callee again. */
-        uint32_t callable_slot;
-    };
+    uint32_t target; /* The node a branch leaves. Never used by calls. */
     uint32_t site; /* One-based token of a throw site, or 0. */
     uint8_t kind, type, opcode, variable;
 } ta_ir_node;
@@ -145,9 +139,6 @@ bool ta_ir_prepare(ta_ir *ir, uint32_t *root, bool optimize);
 void ta_ir_share_boxes(ta_ir *ir, uint32_t root);
 /* Writes the tree at root into the body as WebAssembly (Backend B). */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
-/* Select only each planned operation's own instruction, never its children or control skeleton.
- * selected spans borrow program code and retain ordinary call fixups and source positions. */
-bool ta_ir_select_continuation(ta_ir *ir, ta_body *body, ta_continuation_piece *piece);
 /* Emits only the selected target. A series appends a piece of the current function. */
 bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root);
 /* Opens a multi-piece function for the selected backend. */

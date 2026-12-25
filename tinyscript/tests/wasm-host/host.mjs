@@ -145,8 +145,8 @@ function continuationSlots(sections) {
     if (sections.length > 1) throw new Error('duplicate continuation metadata');
     return sections.map((section) => {
         const bytes = new Uint8Array(section);
-        if (bytes[0] !== 2)
-            throw new Error('incompatible tinyscript.continuations version: expected 2; recompile the program');
+        if (bytes[0] !== 3)
+            throw new Error('incompatible tinyscript.continuations version: expected 3; recompile the program');
         return leb({ bytes, at: 1 });
     });
 }

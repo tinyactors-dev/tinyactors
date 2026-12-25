@@ -46,7 +46,7 @@ function replacedQuote() {
     }
     const before = expect(invoice(2), 15, 'initial captured quote');
     replace();
-    const after = expect(invoice(3500), 3550, 'nested replacement reaches recursive quote');
+    const after = expect(invoice(64), 114, 'nested replacement reaches recursive quote');
     const retained = expect(original(2), 5, 'copied function keeps original identity');
     let shadowed;
     {
@@ -79,7 +79,7 @@ function distinctSubscriptions() {
     const first = expect(small.invoice(3), 8, 'small subscription capture');
     const second = expect(large.invoice(3), 23, 'large subscription capture');
     small.replace();
-    const changed = expect(small.invoice(3500), 3505, 'only small subscription replaced');
+    const changed = expect(small.invoice(64), 69, 'only small subscription replaced');
     const unchanged = expect(large.invoice(3), 24, 'large subscription not replaced');
     const retained = expect(small.original(3), 9, 'old identity shares live calls cell');
     const resumed = expect(small.invoice(2), 9, 'new identity shares same calls cell');

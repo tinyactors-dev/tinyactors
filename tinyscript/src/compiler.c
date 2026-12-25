@@ -840,9 +840,6 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
     program->builtins = compile->builtins;
     program->exception_tag = compile->linked;
     program->target = request->target;
-    program->closed_coercions = !compile->linked && !compile->builtins && !request->script_count &&
-        !request->session_variable_count && !request->layout_count && !compile->wrapped.body_close;
-    program->closed_native_calls = program->closed_coercions;
     /* The host module, namespace modules and resolved imports join the
      * request's sources as the table grows. */
     if (!ta_reserve_sources(compilation, program, request->source_count + 1)) return TA_TINYSCRIPT_LIMIT;
@@ -921,11 +918,6 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         if (linked == TA_WASM_LINK_TARGET_LIMIT) {
             ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
                 "functions and intrinsics exceed the image's 16384 call targets", request->entry_source, 0, {0}});
-            return TA_TINYSCRIPT_LIMIT;
-        }
-        if (linked == TA_WASM_LINK_GRAPH_LIMIT) {
-            ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
-                "the WebAssembly call graph exceeds its addressable size", request->entry_source, 0, {0}});
             return TA_TINYSCRIPT_LIMIT;
         }
         if (linked == TA_WASM_LINK_INVALID) {

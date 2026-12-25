@@ -1,6 +1,5 @@
-// Number's object path enters the built-in conversion body through a scheduler
-// bridge. Both its tail conversion branch and its non-tail branches must be
-// classified from the actual graph, without nesting an engine settle per order.
+// Number's object path reenters guest code through built-in conversion bodies.
+// Exercise tail and non-tail conversion branches at moderate synchronous depth.
 function convertedOrder(count) {
     return Number({ valueOf() { return count ? convertedOrder(count - 1) + 1 : 0; } });
 }
@@ -39,14 +38,14 @@ function rejectedOrder(count) {
 }
 
 export function main() {
-    const results = [convertedOrder(1200), accessorOrder(1200), fallbackOrder(1200), exoticOrder(1200)];
-    try { rejectedOrder(1200); } catch (error) { results.push(error); }
+    const results = [convertedOrder(32), accessorOrder(32), fallbackOrder(32), exoticOrder(32)];
+    try { rejectedOrder(32); } catch (error) { results.push(error); }
     // The unary-call binding can be replaced by guest code. Do not use the
     // original native's classification for a patched callback or skip its work.
     const original = globalThis.Number;
     try {
         globalThis.Number = value => +value + 7;
-        results.push(convertedOrder(1200));
+        results.push(convertedOrder(32));
     } finally {
         globalThis.Number = original;
     }

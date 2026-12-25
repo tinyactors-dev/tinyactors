@@ -7,5 +7,5 @@ function invoice(n) {
 }
 
 export function main() {
-    return invoice(1000);
+    return invoice(32);
 }

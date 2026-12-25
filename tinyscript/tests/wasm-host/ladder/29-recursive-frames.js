@@ -1,6 +1,9 @@
-// Non-tail activations keep their values and handlers off the engine stack.
+// Moderate non-tail activations preserve their values and handlers on the engine stack.
 function invoice(n) {
-    try { return 2 + invoice(n + 1); }
+    try {
+        if (n === 48) throw new RangeError('declined');
+        return 2 + invoice(n + 1);
+    }
     catch (error) {
         if (n !== 20) throw error;
         return error instanceof RangeError ? 2 : -1;
@@ -10,7 +13,7 @@ function invoice(n) {
 function even(n) { return n === 0 ? 0 : 1 + odd(n - 1); }
 function odd(n) { return n === 0 ? 0 : 1 + even(n - 1); }
 
-// Only every hundredth call needs a frame, even though both calls target the same body.
+// Only every hundredth call is non-tail, even though both calls target the same body.
 function bill(n, total) {
     if (!n) return total;
     if (n % 100 === 0) return 1 + bill(n - 1, total);
@@ -40,5 +43,5 @@ export function main() {
             return error.message === 'declined' ? 7 : -1;
         } finally { ++finalized; }
     }
-    return [recovered.join(), even(3500), items(100), settle(6), finalized, even(100), callbacks(1000), bill(100000, 9)];
+    return [recovered.join(), even(128), items(64), settle(6), finalized, even(32), callbacks(32), bill(10000, 9)];
 }

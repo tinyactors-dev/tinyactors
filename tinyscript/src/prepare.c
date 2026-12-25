@@ -417,7 +417,9 @@ static const char *ta_refusal(const ta_tinyscript_module *module, ta_arena *aren
     ta_bytes name = module->refused_section;
     if (!name.data) return generic;
     if (ta_equal(name, ta_text("tinyscript.continuations")))
-        return "incompatible tinyscript.continuations version: expected 2; recompile the program";
+        return "incompatible tinyscript.continuations version: expected 3; recompile the program";
+    if (ta_equal(name, ta_text("tinyscript.shadow")))
+        return "incompatible tinyscript.shadow version: expected 3; recompile the program";
     if (owned_workspace) return unknown_owned;
     char *message = ta_allocate(arena, sizeof unknown + name.length, 1);
     if (!message) return generic;
@@ -665,8 +667,10 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         if (fn->bc != NULL) continue;
         fn->root_count = fn->local_count;
         fn->frame_width = fn->local_count;
-        if (module->engine_image && fn->frame_width < TA_SUSPEND_HEADER)
-            fn->root_count = fn->frame_width = TA_SUSPEND_HEADER;
+        /* An ordinary engine entry needs its arguments/result and the adapter's thrown-value
+         * slot, not a saved continuation header. Its synchronous locals stay in the engine. */
+        if (module->engine_image && fn->frame_width <= TA_SUSPEND_VALUE)
+            fn->root_count = fn->frame_width = TA_SUSPEND_VALUE + 1;
     }
     /* Cache target signature checks for the validated dispatch bypass. */
     for (uint32_t i = module->import_count; module->dispatch_bypass && i < module->function_count; ++i) {

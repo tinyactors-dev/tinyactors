@@ -1,4 +1,4 @@
-// A deep throw must cross saved and ordinary frames back to a shallow catch. Reuse the
+// A throw must cross synchronous frames back to a shallow catch. Reuse the
 // same closure after rejection and success; each activation has live mutable state.
 function invoice(rate) {
     let revision = 0, completed = 0;
@@ -44,10 +44,10 @@ function invoice(rate) {
         return result;
     }
     return { run, check() {
-        if (completed !== 1446 || revision !== 4 ||
+        if (completed !== 134 || revision !== 4 ||
             JSON.stringify(retained.map(read => read())) !== JSON.stringify([
-                [720 + rate, 1, true], [rate, 1, true],
-                [720 + rate, 2, true], [rate, 2, true],
+                [64 + rate, 1, true], [rate, 1, true],
+                [64 + rate, 2, true], [rate, 2, true],
                 [2 + rate, 3, true], [rate, 3, true],
                 [rate, 4, true]
             ])) throw new Error('retained invoice cells changed after reuse');
@@ -56,7 +56,7 @@ function invoice(rate) {
 
 export function main() {
     const order = invoice(3);
-    const results = [order.run(720, true), order.run(720, false),
+    const results = [order.run(64, true), order.run(64, false),
         order.run(2, true), order.run(0, false)];
     order.check();
     return results;

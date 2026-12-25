@@ -266,8 +266,8 @@ class Host:
         section = custom_section(module, b'tinyscript.continuations')
         if section is None:
             return
-        if not section or section[0] != 2:
-            raise RuntimeError('incompatible tinyscript.continuations version: expected 2; recompile the program')
+        if not section or section[0] != 3:
+            raise RuntimeError('incompatible tinyscript.continuations version: expected 3; recompile the program')
         exports['tinyscript.table'].set(self.store, leb(section, [1]), self.runtime['continuation'])
 
     def call_runtime(self, name, *args):
@@ -518,6 +518,8 @@ class Host:
                     raise RuntimeError(f'reply: {STATUS[status]}')
                 self.call_runtime('ta_wasm_host_drain')
         except wasmtime.Trap as trap:
+            if trap.trap_code == wasmtime.TrapCode.STACK_OVERFLOW:
+                raise RuntimeError('engine stack overflow') from trap
             status = self.call_runtime('ta_wasm_host_status')
             length = self.call_runtime('ta_wasm_host_reason_length')
             reason = f': {self.read(self.call_runtime("ta_wasm_host_reason"), length).decode()}' if length else ''

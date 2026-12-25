@@ -19,7 +19,13 @@ preparation, not a complete embedded guest module. Hosts pass that section's pay
 alone to `ta_tinyscript_program_open`. Inspection instead opens the full merged binary
 with `inspection = 1` and uses `tinyscript.relocations` to list its actual relocated guest
 bodies under guest function indices. See the [merged format](docs/wasm-host.md#runtime-metadata-and-inspection).
-Split WebAssembly modules and native bytecode images are unchanged.
+
+Choose `--target wasm` when the engine should own the synchronous call stack.
+Only generators, async functions and top-level `await` need compiled resume states.
+Deep non-tail recursion can trap at the engine's stack limit. For instruction-by-instruction
+fuel, parking or offload, run bytecode instead, including with the
+[`@tinyactors/tinyscript/wasm` interpreter](../tinyscript-napi/README.md).
+Rebuild split modules and their runtime together.
 
 - **Conformant.** It passes all 49,697 non-staging in-scope strict-mode test262 tests at
   the pinned commit; 77 more are skipped by policy (sloppy-mode `eval`/`Function` and

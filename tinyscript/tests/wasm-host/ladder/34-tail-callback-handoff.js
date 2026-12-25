@@ -38,17 +38,17 @@ export function main() {
     const retail = invoice(2), wholesale = invoice(7);
     retail.adjust(1);
     wholesale.adjust(2);
-    const first = retail.settle(720, 11, wholesale.settle);
+    const first = retail.settle(64, 11, wholesale.settle);
     retail.adjust(2);
-    const second = wholesale.settle(720, 11, retail.settle);
+    const second = wholesale.settle(64, 11, retail.settle);
     wholesale.adjust(-3);
-    const results = [first, second, retail.settle(720, 11, wholesale.settle),
+    const results = [first, second, retail.settle(64, 11, wholesale.settle),
         wholesale.settle(2, 11, retail.settle), retail.settle(0, 11, wholesale.settle)];
-    // Each deep call visits its starting environment 361 times and the other 360.
-    // The pending callbacks add 2 + 4 + ... + 720 = 360 * 361, independently of rate.
-    if (JSON.stringify(results) !== '[134295,135021,133938,31,18]')
+    // Each recursive call visits its starting environment 33 times and the other 32.
+    // The pending callbacks add 2 + 4 + ... + 64 = 32 * 33, independently of rate.
+    if (JSON.stringify(results) !== '[1455,1525,1426,31,18]')
         throw new Error('mixed tail callback result');
-    retail.check(1085);
-    wholesale.check(1082);
+    retail.check(101);
+    wholesale.check(98);
     return results;
 }

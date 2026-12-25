@@ -100,14 +100,11 @@ typedef struct {
 } ta_tinyscript_session_variable;
 
 typedef enum {
-    /* Register bytecode (tinyscript.bc) for the native VM. A function with register code has a stub
-     * WebAssembly body (unreachable), so only this runtime runs the image; the others' bodies are
-     * WebAssembly. */
+    /* Register bytecode (.tsb) for the interpreter, with resumable instruction fuel. */
     TA_TINYSCRIPT_TARGET_DEFAULT = 0,
     TA_TINYSCRIPT_TARGET_BYTECODE = 1, /* As TA_TINYSCRIPT_TARGET_DEFAULT. */
-    /* WebAssembly for an external engine linked with tinyscript-runtime.wasm (docs/wasm-host.md): the
-     * module imports its memory, its exception tag and the intrinsics from the runtime's instance, and
-     * carries register code (tinyscript.bc) for its suspending functions and for tinyscript run. */
+    /* WebAssembly linked with tinyscript-runtime.wasm (docs/wasm-host.md). The engine owns
+     * synchronous calls and stack limits. Language suspension uses compiled resume states. */
     TA_TINYSCRIPT_TARGET_WASM = 2,
 } ta_tinyscript_target;
 

@@ -78,14 +78,10 @@ typedef struct {
     bool captured; /* A function other than its own refers to it. */
     bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
     bool assigned; /* Written by name: an assignment's left side, an update's operand, a for-in or for-of head. */
-    bool field_contents_exposed; /* A use is not a lone literal-data .name extraction initializing a variable. */
     bool redeclared; /* Another declaration has the same decoded name in this scope. */
     /* A function declaration at a function's top level that a call by its name may reach as a
      * definition of the program (ta_resolve_lift): one past its declaration's start; 0 otherwise. */
     uint32_t lifted;
-    /* The guest table slot of a stable lexical function's closure, filled by the inventory once
-     * definitions are numbered. A successful cell read retains this identity, not a closure value. */
-    uint32_t callable_slot;
 } ta_resolved_binding;
 
 /* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the
@@ -106,8 +102,6 @@ typedef struct {
     uint32_t inferred_name; /* Start byte of the name it gets from where it is assigned (named evaluation), */
     bool computed_name;     /* or a key evaluated at run time; neither: no inferred name. */
     bool has_inferred_name;
-    bool initializer; /* The function itself is a variable declarator's value, not a conditional's arm. */
-    uint32_t callable_binding; /* One-based binding whose only initializer makes this closure; 0 unknown. */
     bool sees_eval; /* It or a function inside it makes a direct eval: its closure captures every name in scope. */
     bool reaches_out; /* It or a function inside it refers to a binding of neither, nor the module's (ta_resolve_lift). */
     bool nests; /* A function or a class is inside it (ta_resolve_lift). */

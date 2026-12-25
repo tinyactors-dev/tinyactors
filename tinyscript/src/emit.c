@@ -81,31 +81,12 @@ static uint32_t ta_has_suspensions(const ta_image *image)
     return 0;
 }
 
-/* Only the guarded ordinary entry is public to the rest of the image. Its saved
- * implementation is appended after every original and host function. */
-static bool ta_cold_function(const ta_image *image, uint32_t owner)
-{
-    const ta_function *function = &image->functions[owner];
-    return ta_suspending(image, function) && function->recursive_activation &&
-        !function->generator && !function->async &&
-        function->callable_kind != TA_JS_GENERATOR && function->callable_kind != TA_JS_ASYNC &&
-        function->callable_kind != TA_JS_ASYNC_GENERATOR &&
-        (!image->module_body || owner + 1u != image->module_body);
-}
-
-static uint32_t ta_cold_functions(const ta_image *image)
-{
-    uint32_t count = 0;
-    for (uint32_t owner = 0; owner < image->count; ++owner) count += ta_cold_function(image, owner);
-    return count;
-}
-
 enum { TA_RESUME_PAGE_BITS = 7, TA_RESUME_PAGE_SIZE = 1 << TA_RESUME_PAGE_BITS, TA_RESUME_LEAF_SIZE = 32 };
 
 /* Scheduler adapters share conversion and retained-frame work by WASM signature
  * and saved-frame convention. Dispatch functions contain only typed direct calls:
  * neither the guest table nor its externally writable continuation slot is used.
- * All helpers follow the original, host and cold functions, preserving their IDs. */
+ * All helpers follow the original and host functions, preserving their IDs. */
 typedef struct {
     uint32_t owner, start, count, filled, root, next, hash;
     bool saved;
@@ -131,7 +112,7 @@ static bool ta_resume_equivalent(const ta_function *a, const ta_function *b)
 
 static bool ta_resume_plan_open(ta_resume_plan *plan, const ta_image *image, ta_arena *arena)
 {
-    plan->first_function = image->import_count + image->count + ta_host_functions(image) + ta_cold_functions(image);
+    plan->first_function = image->import_count + image->count + ta_host_functions(image);
     plan->pages = (image->count + TA_RESUME_PAGE_SIZE - 1u) / TA_RESUME_PAGE_SIZE;
     if (image->count == 0) return true;
     plan->groups = ta_allocate(arena, image->count * sizeof *plan->groups, _Alignof(ta_resume_group));
@@ -556,15 +537,14 @@ static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffe
 /* Scratch for host entry points and continuation bodies, plus the continuation helper's type. */
 typedef struct {
     ta_buffer *scratch;
-    uint32_t continuation_type, cold_function;
+    uint32_t continuation_type;
     ta_shadow_plan *shadow;
     ta_resume_plan *resume;
     ta_arena *arena;
 } ta_body_parts;
 
-/* A genuine tail chain may resize the current saved frame before giving its
- * result or exception to this adapter. Ask for that retained frame, not the old
- * entry pointer. No guest instructions run while resolving this address. */
+/* Resolve the runtime's retained language frame before delivering a result or exception.
+ * No guest instructions run while resolving this address. */
 static void ta_host_resume_frame(ta_writer *writer, const ta_image *image, ta_body_parts parts)
 {
     ta_write_byte(writer, TA_OP_I32_CONST);
@@ -606,7 +586,7 @@ static void ta_host_resume_entry(ta_writer *writer, const ta_image *image, ta_re
         ta_index_instruction(writer, TA_OP_LOCAL_GET, 1);
         ta_write_byte(writer, TA_OP_ELSE);
         ta_write_byte(writer, TA_OP_I32_CONST);
-        ta_write_signed(writer, -1); /* Fresh scheduler invocation, never a raw prefix. */
+        ta_write_signed(writer, 0); /* Fresh invocation has no frame to restore. */
     } else {
         ta_write_byte(writer, TA_OP_UNREACHABLE);
     }
@@ -661,7 +641,7 @@ static void ta_host_resume_entry(ta_writer *writer, const ta_image *image, ta_re
             ta_index_instruction(writer, TA_OP_LOCAL_GET, 1);
             ta_memory_operation(writer, TA_OP_I64_LOAD, 8 * TA_SUSPEND_OPERATION);
             ta_write_byte(writer, TA_OP_I64_CONST);
-            ta_write_signed64(writer, TA_SUSPEND_ENGINE_TAIL);
+            ta_write_signed64(writer, TA_SUSPEND_RETURN);
             ta_write_byte(writer, TA_OP_I64_EQ);
             ta_write_byte(writer, TA_OP_IF);
             ta_write_byte(writer, TA_VOID);
@@ -865,23 +845,13 @@ static bool ta_shadow_body(ta_writer *writer, uint32_t owner, ta_body_parts part
     ta_buffer *scratch = parts.scratch;
     ta_writer code = {scratch, false};
     scratch->length = 0;
-    ta_shadow_output rewritten = {.output = &code, .arena = parts.arena,
-        .fast = parts.cold_function != 0, .resume_global = parts.shadow->module.globals_global + 1};
+    ta_shadow_output rewritten = {.output = &code, .arena = parts.arena};
     if (!ta_shadow_rewrite(&parts.shadow->module, owner, &rewritten) || code.failed) {
         writer->failed = true;
         return true;
     }
     if (!rewritten.rewritten) return false;
-    if (parts.cold_function) {
-        /* Neither rejected guard has installed a frame or changed a parameter.
-         * Discard the ordinary locals before entering the saved implementation. */
-        for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter)
-            ta_index_instruction(&code, TA_OP_LOCAL_GET, parameter);
-        ta_index_instruction(&code, TA_OP_RETURN_CALL, parts.cold_function);
-        ta_write_byte(&code, TA_OP_END);
-        if (code.failed) writer->failed = true;
-    }
-    static const uint8_t frame[] = {1, TA_BOOLEAN, 1, TA_I64, 1, TA_BOOLEAN, 1, TA_NUMBER, 1, TA_BOOLEAN};
+    static const uint8_t frame[] = {1, TA_BOOLEAN, 1, TA_I64, 1, TA_BOOLEAN, 1, TA_NUMBER};
     _Static_assert(sizeof frame / 2 == TA_SHADOW_EXTRA_LOCALS, "one run per extra local");
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5 + sizeof frame];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
@@ -894,8 +864,7 @@ static bool ta_shadow_body(ta_writer *writer, uint32_t owner, ta_body_parts part
     return true;
 }
 
-/* Both unsplit entries and appended cold implementations retain the original
- * saved header identity, local layout and continuation width. */
+/* Only language-suspending bodies have saved frames and explicit resume states. */
 static void ta_saved_body(ta_writer *writer, uint32_t owner, ta_body_parts parts)
 {
     const ta_image *image = parts.shadow->module.image;
@@ -926,17 +895,14 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
     ta_writer locals = {&local_output, false};
-    uint32_t cold = image->import_count + image->count + ta_host_functions(image);
-    ta_write_unsigned(writer, image->count + ta_host_functions(image) + ta_cold_functions(image) +
+    ta_write_unsigned(writer, image->count + ta_host_functions(image) +
         ta_resume_functions(parts.resume));
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
-        bool fast = ta_cold_function(image, index);
-        if (ta_suspending(image, function) && !fast) {
+        if (ta_suspending(image, function)) {
             ta_saved_body(writer, index, parts);
             continue;
         }
-        parts.cold_function = fast ? cold++ : 0;
         if (ta_shadow_body(writer, index, parts)) {
             parts.shadow->rewritten[index] = true;
             continue;
@@ -951,8 +917,6 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
     ta_host_globals(writer, parts.shadow->module.globals_global);
     if (ta_host_call(image)) ta_host_call_body(writer, image, scratch);
     ta_host_resume_body(writer, image, parts);
-    for (uint32_t index = 0; index < image->count; ++index)
-        if (ta_cold_function(image, index)) ta_saved_body(writer, index, parts);
     for (uint32_t page = 0; page < parts.resume->pages; ++page) ta_resume_page(writer, page, parts);
     for (uint32_t group = 0; group < parts.resume->count; ++group) {
         scratch->length = 0;
@@ -968,19 +932,10 @@ static void ta_names(ta_writer *writer, const ta_image *image, ta_buffer *scratc
     ta_name(writer, ta_text("name"));
     size_t start = writer->output->length;
     ta_writer names = {scratch, false};
-    ta_write_unsigned(&names, image->count + ta_cold_functions(image));
+    ta_write_unsigned(&names, image->count);
     for (uint32_t index = 0; index < image->count; ++index) {
         ta_write_unsigned(&names, image->import_count + index);
         ta_name(&names, image->functions[index].name);
-    }
-    uint32_t cold = image->import_count + image->count + ta_host_functions(image);
-    for (uint32_t index = 0; index < image->count; ++index) {
-        if (!ta_cold_function(image, index)) continue;
-        ta_bytes name = image->functions[index].name, suffix = ta_text(".saved");
-        ta_write_unsigned(&names, cold++);
-        ta_write_unsigned(&names, (uint32_t)(name.length + suffix.length));
-        ta_write(&names, name);
-        ta_write(&names, suffix);
     }
     if (!names.failed) {
         ta_write_byte(writer, 1);
@@ -1242,15 +1197,12 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
     if (!ta_shadow_plan_open(&shadow, arena)) return TA_EMIT_WORKSPACE_EXHAUSTED;
     ta_imports(body, image, &types);
     ta_section(module, 2, body);
-    ta_write_unsigned(body, image->count + ta_host_functions(image) + ta_cold_functions(image) + ta_resume_functions(&resume));
+    ta_write_unsigned(body, image->count + ta_host_functions(image) + ta_resume_functions(&resume));
     for (uint32_t index = 0; index < image->count; ++index)
         ta_write_unsigned(body, index + types.count + (image->table_count != 0));
     for (uint32_t index = 0; index < ta_host_functions(image); ++index)
         ta_write_unsigned(body, image->count + types.count + (image->table_count != 0) + 1u +
                           index);
-    for (uint32_t index = 0; index < image->count; ++index)
-        if (ta_cold_function(image, index))
-            ta_write_unsigned(body, index + types.count + (image->table_count != 0));
     uint32_t adapter_type = image->count + types.count + (image->table_count != 0) + 2u + ta_host_call(image);
     for (uint32_t index = 0; index < resume.pages + resume.count; ++index) ta_write_unsigned(body, adapter_type);
     for (uint32_t index = 0; index < resume.node_count; ++index)
@@ -1329,7 +1281,7 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
     if (ta_has_suspensions(image)) {
         uint32_t functions = 0;
         ta_name(body, ta_text("tinyscript.continuations"));
-        ta_write_byte(body, 2);
+        ta_write_byte(body, 3);
         ta_write_unsigned(body, image->table_count);
         for (uint32_t i = 0; i < image->count; ++i) functions += shadow.widths[i] != 0;
         ta_write_unsigned(body, functions);
@@ -1342,7 +1294,7 @@ static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *ima
     }
     /* For the runtime: the shadow pointer's global (docs/wasm-host.md, collection). */
     ta_name(body, ta_text("tinyscript.shadow"));
-    ta_write_byte(body, 2);
+    ta_write_byte(body, 3);
     ta_write_unsigned(body, shadow.module.globals_global - 1);
     /* The functions whose roots the pass placed in shared shadow memory. */
     uint32_t framed = 0;

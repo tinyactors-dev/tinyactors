@@ -1,11 +1,12 @@
-// Preserve catches and finally work across calls; an exhausted guest stack must be reusable.
+// Preserve catches and finally work across calls; a guest rejection leaves calls reusable.
 function pending(remaining) {
     if (remaining === 0) return 7;
     return 1 + pending(remaining - 1);
 }
 
-function exhaust() {
-    return 1 + exhaust();
+function reject(remaining) {
+    if (remaining === 0) throw new RangeError('declined');
+    return 1 + reject(remaining - 1);
 }
 
 export function main() {
@@ -24,10 +25,10 @@ export function main() {
     }
     const handled = settle(5);
     try {
-        try { exhaust(); }
+        try { reject(48); }
         finally { ++finalized; }
     } catch (error) {
-        caught = error instanceof RangeError;
+        caught = error instanceof RangeError && error.message === 'declined';
     }
     const fresh = (value) => pending(value) + 1;
     return [handled, finalized, order, caught, fresh(96), settle(3), finalized];

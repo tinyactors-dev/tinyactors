@@ -284,8 +284,8 @@ static int ta_cli_wasm_read_continuation(ta_cli_wasmtime *host, ta_cli_wasm_cont
         if (name != sizeof wanted - 1 || memcmp(section.data, wanted, name) != 0) continue;
         section.data += name;
         section.length -= name;
-        if (!section.length || *section.data != 2)
-            return ta_cli_wasm_fail(host, "incompatible tinyscript.continuations version: expected 2; recompile the program");
+        if (!section.length || *section.data != 3)
+            return ta_cli_wasm_fail(host, "incompatible tinyscript.continuations version: expected 3; recompile the program");
         ++section.data;
         --section.length;
         if (continuation->present) return ta_cli_wasm_fail(host, "duplicate continuation metadata");

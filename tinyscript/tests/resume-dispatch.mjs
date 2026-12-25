@@ -9,13 +9,16 @@ const full = process.argv.includes('--full');
 const fixtures = execFileSync(binary, [full ? '--resume-dispatch-large' : '--resume-dispatch'], { maxBuffer: 16 * 1024 * 1024 });
 let vectors = 0;
 for (let offset = 0; offset < fixtures.length; ++vectors) {
-    assert.ok(offset + 12 <= fixtures.length, 'complete fixture header');
+    assert.ok(offset + 24 <= fixtures.length, 'complete fixture header');
     const countField = fixtures.readUInt32LE(offset);
     const merged = (countField & 0x80000000) !== 0;
     const count = countField & 0x7fffffff;
     const imports = fixtures.readUInt32LE(offset + 4);
-    const length = fixtures.readUInt32LE(offset + 8);
-    offset += 12;
+    const enter = fixtures.readUInt32LE(offset + 8);
+    const complete = fixtures.readUInt32LE(offset + 12);
+    const retainedFrame = fixtures.readUInt32LE(offset + 16);
+    const length = fixtures.readUInt32LE(offset + 20);
+    offset += 24;
     assert.ok(length > 0 && offset + length <= fixtures.length, 'complete fixture module');
     const module = await WebAssembly.compile(fixtures.subarray(offset, offset + length));
     offset += length;
@@ -30,27 +33,51 @@ for (let offset = 0; offset < fixtures.length; ++vectors) {
         memory = instance.exports.memory;
         exception = instance.exports.exception;
     }
+    const continuations = WebAssembly.Module.customSections(module, 'tinyscript.continuations');
+    // Merge consumes host-only metadata; the unmerged engine image retains it.
+    assert.equal(continuations.length, count === 260 && !merged ? 1 : 0,
+        'only unmerged language continuations have saved-body metadata');
+    if (continuations.length) {
+        const section = new Uint8Array(continuations[0]);
+        let cursor = 0;
+        const unsigned = () => {
+            let value = 0, shift = 0, byte;
+            do {
+                assert.ok(cursor < section.length && shift < 35, 'complete continuation integer');
+                byte = section[cursor++];
+                value += (byte & 127) * 2 ** shift;
+                shift += 7;
+            } while (byte & 128);
+            return value;
+        };
+        assert.equal(section[cursor++], 3, 'engine-only continuation format');
+        unsigned(); // Guest table size.
+        assert.equal(unsigned(), 1, 'no saved synchronous bodies');
+        assert.equal(unsigned(), imports + 128, 'the async body is the only saved target');
+        assert.equal(unsigned(), 11, 'header and one operand slot, with no outgoing call window');
+    }
     const resume = instance.exports['tinyscript.resume'];
     const view = new DataView(memory.buffer);
     const frame = 256;
     let retained = frame, throwHelper = false;
     if (count === 260) {
-        // Export an imported function to obtain a typed WASM table entry. The
-        // helper models just ENTER, RETURN and FRAME, not a second scheduler.
+        // The only helper operations are language-continuation entry, completion
+        // and retained-frame lookup. Ordinary calls never cross this bridge.
         const bridge = new Uint8Array([0,97,115,109,1,0,0,0,
             1,8,1,96,3,127,127,126,1,126,
             2,7,1,1,104,1,102,0,0, 7,5,1,1,102,0,0]);
         const helper = await WebAssembly.instantiate(bridge, { h: { f(operation, address, value) {
-            if (operation === 65543) return BigInt(retained); // FRAME
-            assert.ok(operation === 65536 || operation === 65539, 'ENTER or RETURN');
+            if (operation === retainedFrame) return BigInt(retained);
+            assert.ok(operation === enter || operation === complete, 'language entry or completion only');
             assert.equal(address, 4096, 'compiled shadow frame');
             if (throwHelper) throw new WebAssembly.Exception(exception, [0xfff9000100000042n]);
-            view.setBigUint64(retained + 40, 65542n, true); // ENGINE_TAIL
-            return operation === 65536 ? 0x7ff8123456789abcn : value;
+            view.setBigUint64(retained + 40, BigInt(complete), true);
+            return operation === enter ? 0x7ff8123456789abcn : value;
         } } });
         instance.exports['tinyscript.table'].set(0, helper.instance.exports.f);
         instance.exports['tinyscript.globals'](64);
         view.setUint32(64, 4096, true);
+        view.setUint32(68, memory.buffer.byteLength, true);
     }
     for (let index = 0; index < count; ++index) {
         if (count === 260 && index === 128) continue;
@@ -70,24 +97,25 @@ for (let offset = 0; offset < fixtures.length; ++vectors) {
         assert.throws(() => resume(index + imports, frame), WebAssembly.RuntimeError, 'ordinary function cannot resume');
     }
     if (count === 260) {
-        // The retained frame moved during a genuine tail chain: neither a
-        // result nor a caught exception may be written through the old pointer.
+        // The retained language frame may move, but ordinary synchronous calls
+        // have no saved activation or scheduler call protocol.
         retained = 512;
         for (const invoke of [false, true]) {
             for (throwHelper of [false, true]) {
-                new Uint8Array(memory.buffer, frame, 15 * 8).fill(0);
-                view.setUint32(frame + 56, 0xffffffff, true); // no saved handler
+                new Uint8Array(memory.buffer, frame, 11 * 8).fill(0);
+                view.setUint32(frame + 56, 0xffffffff, true); // No saved handler.
                 view.setBigUint64(retained + 48, 99n, true);
                 view.setUint32(64, 4096, true);
-                assert.equal(resume(128 | (invoke ? 0x80000000 : 0), frame), throwHelper ? 1 : 0);
+                assert.equal(resume((imports + 128) | (invoke ? 0x80000000 : 0), frame), throwHelper ? 1 : 0);
                 assert.equal(view.getBigUint64(retained + 48, true), throwHelper ? 0xfff9000100000042n :
                     invoke ? 0x7ff8123456789abcn : 0x4045000000000000n, 'relocated result/exception bits');
                 assert.equal(view.getBigUint64(frame + 48, true), 0n, 'old frame not overwritten');
+                assert.equal(view.getUint32(64, true), 4096, 'engine entry restores the shadow pointer');
             }
         }
     }
     const invalid = new Set([0xffffffff, 0x7fffffff, 0x40000000 | imports, count + imports, 0x10000 | imports]);
-    // These fixtures have two host entries and no cold implementations. Private
+    // These fixtures have two host entries. Private
     // dispatch helpers follow them, but must never become scheduler targets.
     for (let helper = 0; helper < 3; ++helper) invalid.add(count + imports + 2 + helper);
     for (let bit = 14; bit < 31; ++bit) invalid.add((1 << bit) | imports);

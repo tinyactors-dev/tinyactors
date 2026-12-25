@@ -29,6 +29,6 @@ function returnedOrder(count, publish) {
 export function main() {
     const order = { total: -7 };
     const returned = returnedOrder(0, true);
-    return [quote(order.total), callbackOrders(1200), accessorOrders(1200),
-        convertedOrders(1200), boundOrders(1200), returned(1200, false)];
+    return [quote(order.total), callbackOrders(32), accessorOrders(32),
+        convertedOrders(32), boundOrders(32), returned(32, false)];
 }

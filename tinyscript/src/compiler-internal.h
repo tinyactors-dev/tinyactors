@@ -113,7 +113,6 @@ typedef struct {
     ta_function source;
     ta_class_field *fields;
     uint32_t site; /* One past the start byte of the node that makes it (ta_closure_at), 0 for none. */
-    uint32_t callable_binding; /* One-based resolved binding initialized only with this closure; 0 unknown. */
     uint32_t owner, after, capture_count, capture_capacity, named_class;
     ta_capture *captures;
     bool arrow, expression, declaration, implicit_derived, method, home, initializer, static_block;
@@ -274,8 +273,6 @@ typedef struct {
      * the program calls Number and names valueOf or toString. */
     uint32_t scan_arity;
     bool calls_number, names_conversion;
-    bool closed_coercions; /* Source selection can only revoke this closed-world capability proof. */
-    bool closed_native_calls; /* No source read can obtain another native besides Number/Error. */
     uint8_t families; /* The intrinsic families it can reach (d-intrinsic-families). */
     bool extended_visitors; /* The program names a member whose bytecode calls back with up to four arguments (ta_wide_visitor_names). */
     ta_lexical **closures;
@@ -593,7 +590,7 @@ uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 bool ta_wasm_body_finish(ta_body *body);
 /* A short workspace or code buffer can be retried; format limits and unresolved targets cannot. */
 typedef enum {
-    TA_WASM_LINKED, TA_WASM_LINK_FULL, TA_WASM_LINK_TARGET_LIMIT, TA_WASM_LINK_GRAPH_LIMIT, TA_WASM_LINK_INVALID
+    TA_WASM_LINKED, TA_WASM_LINK_FULL, TA_WASM_LINK_TARGET_LIMIT, TA_WASM_LINK_INVALID
 } ta_wasm_link_outcome;
 ta_wasm_link_outcome ta_wasm_link(ta_program *program);
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);

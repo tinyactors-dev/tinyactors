@@ -1010,16 +1010,13 @@ static int dual_backend_targets(regions memory)
                "compile selective recursive activations")) return 0;
     prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
     if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
-               "load selective continuation facts during validation")) return 0;
-    static const char *const names[] = {"leaf", "hot", "recur", "tail", "invoke", "pending", "handoff", "mixed", "forward"};
+               "load synchronous recursive engine metadata")) return 0;
+    static const char *const names[] = {"leaf", "hot", "recur", "tail", "invoke", "pending", "handoff", "mixed", "forward", "invoice"};
     for (uint32_t index = 0; index < sizeof names / sizeof names[0]; ++index) {
         const ta_prepared_function *function = ta_find_export(prepared.module, ta_text(names[index]));
-        bool saved_frame = index == 2 || (index >= 5 && index <= 7);
         if (!check(function != NULL && !function->bc &&
-                   (function->continuation == TA_CONTINUATION_COMPILED) == saved_frame &&
-                   (!saved_frame || (function->frame_width == function->suspended_width &&
-                                     function->frame_width > function->type->count)),
-                   "recursive non-tail activations retain frames; acyclic and tail-only bridges stay raw")) return 0;
+                   function->continuation != TA_CONTINUATION_COMPILED,
+                   "synchronous recursion and tail-only bridges use no saved continuation frames")) return 0;
     }
     inspect.image = prepare.image;
     if (!check(ta_tinyscript_program_open(&inspect, &inspected, &diagnostic) == TA_TINYSCRIPT_OK,
@@ -1030,32 +1027,58 @@ static int dual_backend_targets(regions memory)
         bool tail = false;
         for (uint32_t operation = 0; operation < function->count; ++operation)
             tail |= function->instructions[operation].opcode == TA_OP_RETURN_CALL;
-        if (!check(tail, "ordinary, bridging and saved bodies retain genuine engine tail transfers")) return 0;
+        if (!check(tail, "synchronous recursive and bridging bodies retain genuine engine tail transfers")) return 0;
     }
     for (uint32_t index = inspected->import_count; index < inspected->function_count; ++index) {
         const ta_prepared_function *function = &inspected->functions[index];
         const ta_prepared_function *retained = &prepared.module->functions[index];
         if (!check(function->frame_width == retained->frame_width &&
                    function->suspended_width == retained->suspended_width &&
-                   function->continuation == retained->continuation,
-                   "inspection and metadata retain the same prepared continuation widths")) return 0;
+                   function->continuation == retained->continuation &&
+                   function->continuation != TA_CONTINUATION_COMPILED,
+                   "inspection and metadata agree that every synchronous definition has no saved continuation")) return 0;
     }
-    bool coercion_saved = false;
+    bool coercion_saved = false, coercion_found = false;
     for (uint32_t index = 0; index < prepared.module->import_count; ++index) {
         const ta_prepared_function *function = &prepared.module->functions[index];
         if (!function->coercion) continue;
+        coercion_found = true;
         const ta_prepared_function *adapter = &prepared.module->functions[function->coercion - 1];
         coercion_saved |= adapter->continuation == TA_CONTINUATION_COMPILED;
     }
-    if (!check(coercion_saved, "runtime-started coercion adapters retain recursive non-tail activations")) return 0;
+    if (!check(coercion_found && !coercion_saved, "synchronous coercion adapters use the engine stack, not saved frames")) return 0;
     if (!check(prepared.module->dispatch &&
-               prepared.module->functions[prepared.module->dispatch - 1].continuation == TA_CONTINUATION_COMPILED,
-               "runtime-started dispatch retains its saved callback tail chain")) return 0;
+               prepared.module->functions[prepared.module->dispatch - 1].continuation != TA_CONTINUATION_COMPILED,
+               "synchronous dispatch uses the engine stack, not a saved callback tail chain")) return 0;
+
+    input = (ta_tinyscript_source){ta_text("suspended-invoices.ts"), ta_text(
+        "export async function settle(n:number):Promise<number>{return await Promise.resolve(n+1);}"
+        "function* quotes(n:number){yield n;return n+1;}"
+        "export function quote(n:number):unknown{return quotes(n).next().value;}")};
+    compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK,
+               "compile actual async and generator continuations with parameters")) return 0;
+    prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+               "load actual async and generator continuation metadata")) return 0;
+    const ta_prepared_function *generator = NULL;
+    for (uint32_t index = prepared.module->import_count; index < prepared.module->function_count; ++index)
+        if (prepared.module->functions[index].callable_kind == TA_JS_GENERATOR)
+            generator = &prepared.module->functions[index];
+    const ta_prepared_function *suspended[] = {ta_find_export(prepared.module, ta_text("settle")), generator};
+    for (uint32_t index = 0; index < sizeof suspended / sizeof suspended[0]; ++index) {
+        const ta_prepared_function *function = suspended[index];
+        if (!check(function && !function->bc && function->type->count &&
+                   function->continuation == TA_CONTINUATION_COMPILED &&
+                   function->frame_width == function->suspended_width &&
+                   function->frame_width >= TA_SUSPEND_HEADER + function->type->count,
+                   "only actual async and generator bodies retain their parameters in saved frames")) return 0;
+    }
 
     size_t continuation_at = image_pattern(compiled.image, ta_text("tinyscript.continuations")) +
         ta_text("tinyscript.continuations").length;
-    if (!check(continuation_at < compiled.image.length && compiled.image.data[continuation_at] == 2,
-               "compiled continuation metadata uses only version 2")) return 0;
+    if (!check(continuation_at < compiled.image.length && compiled.image.data[continuation_at] == 3,
+               "compiled continuation metadata uses only version 3")) return 0;
     ta_input records = {{compiled.image.data, compiled.image.length}, continuation_at + 1, false};
     (void)ta_unsigned(&records); /* The continuation table slot. */
     uint32_t entries = ta_unsigned(&records);
@@ -1065,16 +1088,16 @@ static int dual_backend_targets(regions memory)
         uint32_t function = ta_unsigned(&records);
         size_t start = records.position;
         (void)ta_unsigned(&records);
-        if (function < prepared.module->function_count && prepared.module->functions[function].type->count) {
+        if (function == (uint32_t)(generator - prepared.module->functions)) {
             width_at = start;
             width_end = records.position;
-            parameter_count = prepared.module->functions[function].type->count;
+            parameter_count = generator->type->count;
             break;
         }
     }
     if (!check(!records.failed && width_at && width_end - width_at <= 5,
-               "negative ABI checks select a saved frame with parameters")) return 0;
-    static const uint8_t incompatible[] = {0, 1, 3, 255};
+               "negative ABI checks select the actual generator's saved parameter frame")) return 0;
+    static const uint8_t incompatible[] = {0, 1, 2, 4, 255};
     for (uint32_t storage = 0; storage < 2; ++storage) {
         for (uint32_t inspection = 0; inspection < 2; ++inspection) {
             ta_tinyscript_program_request damaged = prepare;
@@ -1087,9 +1110,9 @@ static int dual_backend_targets(regions memory)
                 compiled.image.data[continuation_at] = incompatible[index];
                 ta_tinyscript_program *unpublished = NULL;
                 ta_tinyscript_status status = ta_tinyscript_program_open(&damaged, &unpublished, &diagnostic);
-                compiled.image.data[continuation_at] = 2;
+                compiled.image.data[continuation_at] = 3;
                 if (!check(status == TA_TINYSCRIPT_INVALID && !unpublished && diagnostic.message &&
-                           strcmp(diagnostic.message, "incompatible tinyscript.continuations version: expected 2; recompile the program") == 0 &&
+                           strcmp(diagnostic.message, "incompatible tinyscript.continuations version: expected 3; recompile the program") == 0 &&
                            !count.blocks && !count.bytes,
                            "incompatible continuation versions fail loading with a durable diagnostic, not a published program")) return 0;
             }
@@ -1110,7 +1133,41 @@ static int dual_backend_targets(regions memory)
         }
     }
     if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
-               "restored version 2 continuation metadata loads")) return 0;
+               "restored version 3 continuation metadata loads")) return 0;
+
+    input = (ta_tinyscript_source){ta_text("synchronous-invoice.ts"),
+        ta_text("export function main():number{return 42;}")};
+    compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK &&
+               image_pattern(compiled.image, ta_text("tinyscript.continuations")) == compiled.image.length,
+               "synchronous WASM omits continuation metadata")) return 0;
+    size_t shadow_at = image_pattern(compiled.image, ta_text("tinyscript.shadow")) +
+        ta_text("tinyscript.shadow").length;
+    if (!check(shadow_at < compiled.image.length && compiled.image.data[shadow_at] == 3,
+               "synchronous WASM still carries mandatory version 3 shadow metadata")) return 0;
+    prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
+    for (uint32_t storage = 0; storage < 2; ++storage) {
+        for (uint32_t inspection = 0; inspection < 2; ++inspection) {
+            ta_tinyscript_program_request damaged = prepare;
+            damaged.inspection = inspection;
+            if (storage) {
+                damaged.workspace = (ta_buffer){0};
+                damaged.allocator = (ta_tinyscript_allocator){&count, counted_allocate, counted_release};
+            }
+            for (size_t index = 0; index < sizeof incompatible; ++index) {
+                compiled.image.data[shadow_at] = incompatible[index];
+                ta_tinyscript_program *unpublished = NULL;
+                ta_tinyscript_status status = ta_tinyscript_program_open(&damaged, &unpublished, &diagnostic);
+                compiled.image.data[shadow_at] = 3;
+                if (!check(status == TA_TINYSCRIPT_INVALID && !unpublished && diagnostic.message &&
+                           strcmp(diagnostic.message, "incompatible tinyscript.shadow version: expected 3; recompile the program") == 0 &&
+                           !count.blocks && !count.bytes,
+                           "incompatible shadow versions refuse even synchronous WASM before publication")) return 0;
+            }
+        }
+    }
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+               "restored version 3 synchronous shadow metadata loads")) return 0;
     return 1;
 }
 
@@ -1637,15 +1694,22 @@ static int synthetic_dispatch(regions memory)
             ta_tinyscript_program_open(&(ta_tinyscript_program_request){
                 .image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0},
                 .inspection = 1}, &inspected, NULL) == TA_TINYSCRIPT_OK,
-            "inspect a saved call through a synthetic adapter")) return 0;
-    bool dispatched = false;
+            "inspect synchronous calls through synthetic adapters")) return 0;
     for (uint32_t function = inspected->import_count; function < inspected->function_count; ++function) {
         const ta_prepared_function *body = &inspected->functions[function];
-        for (uint32_t operation = 0; operation < body->count; ++operation)
-            dispatched |= body->instructions[operation].opcode == TA_OP_I32_CONST &&
-                body->instructions[operation].number == (double)TA_SUSPEND_DISPATCH;
+        if (!check(!body->bc && body->continuation != TA_CONTINUATION_COMPILED,
+                   "synchronous synthetic adapters have no bytecode fallback or saved continuations")) return 0;
     }
-    return check(dispatched, "selected compact targets become scheduler dispatch requests, not adapter activations");
+    const ta_prepared_function *invoice = ta_find_export(inspected, ta_text("invoice"));
+    const ta_prepared_function *main = ta_find_export(inspected, ta_text("main"));
+    if (!check(invoice && main, "synthetic adapter fixture retains its synchronous exports")) return 0;
+    bool called = false, tail = false;
+    for (uint32_t operation = 0; operation < invoice->count; ++operation)
+        called |= invoice->instructions[operation].opcode == TA_OP_CALL &&
+            invoice->instructions[operation].argument >= inspected->import_count;
+    for (uint32_t operation = 0; operation < main->count; ++operation)
+        tail |= main->instructions[operation].opcode == TA_OP_RETURN_CALL;
+    return check(called && tail, "compact calls use synchronous engine adapters and preserve genuine tail transfers");
 }
 
 #include "embedding/compiler.inc"

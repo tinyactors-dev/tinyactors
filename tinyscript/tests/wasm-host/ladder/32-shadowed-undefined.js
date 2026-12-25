@@ -7,7 +7,7 @@ export function main() {
         undefined = quantity => quantity ? 1 + invoice(quantity - 1) : rate;
     }
     replace();
-    const total = invoice(3500);
-    if (total !== 3507) throw new Error('stale captured function');
+    const total = invoice(64);
+    if (total !== 71) throw new Error('stale captured function');
     return total;
 }
