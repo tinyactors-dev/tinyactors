@@ -43,7 +43,7 @@ console.log(new Expr().name, new Expr("x").name);
 class Fields {
   doubled = (this as any).base * 2;
   constructor(public base: number) {}
-  later = this.base;
+  later = (() => { const before: any = this; return before.base; })();
 }
 console.log(JSON.stringify(new Fields(4)));
 

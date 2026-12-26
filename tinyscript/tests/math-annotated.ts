@@ -1,4 +1,4 @@
-export function magnitude(input: number): number {
+export function magnitude(input: number): any {
   return Math.abs(input);
 }
 

@@ -1,4 +1,4 @@
-function adjusted(amount: number) { return amount + 1; }
+function adjusted(amount) { return amount + 1; }
 
 export function main() {
     const effects = [];

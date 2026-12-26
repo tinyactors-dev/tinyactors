@@ -1,0 +1,110 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Call-site primitive specialization">
+  <case id="call-specialization-primitives">
+    <description>Unwritten any parameters use proven numeric and boolean arguments in bounded leaf copies. Results feed scalar caller operations, including a stable local arrow. Generic entries retain coercion, BigInt, NaN and signed-zero semantics.</description>
+    <file name="payments.ts"><![CDATA[
+function identity(value: any): any { return value; }
+function add(left: any, right: any): any { return left + right; }
+function positive(value: any): any { return +value; }
+function calculate(left: any, right: any) { return (left - right) / (left * right); }
+function less(left: any, right: any) { return left < right; }
+function mixed(total: number, fee: any) { return total + fee; }
+export function numeric(total: number, fee: number) { return add(identity(total), fee) * 2; }
+export function flag(value: boolean) { return !identity(value); }
+export function unary(value: number) { return positive(value); }
+export function ratio(total: number, fee: number) { return calculate(total, fee); }
+export function comparison(total: number, fee: number) { return less(total, fee); }
+export function guarded(receipt: any, fee: number) { return mixed(receipt.total, fee); }
+export function guardedDynamic(receipt: any, fee: number) { return add(receipt.total, fee); }
+export function local(total: number, fee: number) {
+  const combine = (left: any, right: any) => left + right;
+  return combine(total, fee) * 3;
+}
+export function main() {
+  return [numeric(4, 3), flag(false), local(4, 3), add('paid', 1),
+    String(add(2n, 3n)), add({valueOf() { return 8; }}, 1),
+    Object.is(add(-0, -0), -0) && Object.is(unary(-0), -0), Number.isNaN(add(NaN, 1)), ratio(8, 2),
+    comparison(2, 3), comparison(NaN, 3), guarded({total: 4}, 3), guardedDynamic({total: 'paid'}, 3)];
+}
+]]></file>
+    <command args="run payments.ts"><stdout>[14,true,21,"paid1","5",9,true,true,0.375,true,false,7,"paid3"]</stdout></command>
+    <command args="inspect --target wasm payments.ts">
+      <calls in="numeric" to="value_add" count="0"/>
+      <calls in="numeric" to="value_numeric_plus" count="0"/>
+      <calls in="local" to="value_add" count="0"/>
+      <calls in="flag" to="value_truth" count="0"/>
+      <calls in="unary" to="value_numeric_plus" count="0"/>
+      <calls in="ratio" to="value_arithmetic" count="0"/>
+      <calls in="comparison" to="value_relational" count="0"/>
+      <calls in="guarded" to="value_add" count="0"/>
+      <contains function="numeric">f64.add</contains>
+      <contains function="ratio">f64.sub</contains>
+      <contains function="ratio">f64.mul</contains>
+      <contains function="ratio">f64.div</contains>
+      <contains function="comparison">f64.lt</contains>
+    <calls in="guardedDynamic" to="value_add" count="1"/></command>
+    <command args="inspect payments.ts"><contains function="numeric">f64_add</contains><contains function="guardedDynamic" count="1">value_add</contains></command>
+    <command args="build --target wasm --no-link -o payments.wasm payments.ts"/>
+    <command args="payments.wasm"><stdout>[14,true,21,"paid1","5",9,true,true,0.375,true,false,7,"paid3"]</stdout></command>
+  </case>
+  <case id="call-specialization-evaluation">
+    <description>Arguments are snapshotted once in order, including unused arguments and values read before a getter. Writes, mutable closures and fields, TDZ checks, return annotations, conversions, recursion and throwing operands retain JavaScript semantics on direct and guarded paths.</description>
+    <file name="receipts.ts"><![CDATA[
+function first(total: any, ignored: any): any { return total; }
+function add(total: any, fee: any): any { return total + fee; }
+function replace(total: any, fee: any): any { total = fee; return total + 1; }
+function mixed(total: number, fee: any): any { return total + fee; }
+function mixedDynamic(total: any, fee: any): any { return total + fee; }
+function read(total: any, receipt: any): any { return total + receipt.fee; }
+function claimed(): any { return 'paid' as any; }
+export function main() {
+  let total = 1;
+  const snapshot = first(total, total = 2);
+  let effects = '';
+  function next(value: any) { effects += 'F'; return value; }
+  const numeric = mixed(({get total() { effects += 'T'; return 4; }} as any).total, next(3));
+  const text = mixedDynamic(({get total() { effects += 'T'; return 'paid'; }} as any).total, next(3));
+  const unused = first(7, (effects += 'U', 9));
+  let saved = 10;
+  const getter = read(saved, {get fee() { saved = 20; return 1; }});
+  let conversions = '';
+  const converted = add({valueOf() { conversions += 'L'; return 4; }},
+    {valueOf() { conversions += 'R'; return 3; }});
+  let caught = '';
+  try { add((effects += 'A', 1), (() => { effects += 'B'; throw new Error('declined'); })()); }
+  catch (error) { caught = error.message; }
+  let combine = (value: any) => value + 1;
+  combine = (value: any) => value + 'paid';
+  let fee: any = 3;
+  const captured = (value: any) => value + fee;
+  const before = captured(2);
+  fee = 'paid';
+  let reads = 0;
+  const receipt = {get total() { return ++reads === 1 ? 4 : 'paid'; }};
+  const fields = [add(receipt.total, 1), add(receipt.total, 1)];
+  let dead = '';
+  try { deferred(1); } catch (error) { dead = error.constructor.name; }
+  const deferred = (value: any) => value + 1;
+  function tail(count: number): any { if (count === 0) return 7; return tail(count - 1); }
+  return [snapshot, total, numeric, text, unused, getter, saved, converted,
+    conversions, replace(2, 'paid'), effects, caught, combine(2), before, captured(2),
+    fields.join(','), reads, dead, deferred(2), claimed() + 1, tail(1000)];
+}
+]]></file>
+    <command args="run receipts.ts"><stdout>[1,2,7,"paid3",7,11,20,7,"LR","paid1","TFTFUAB","declined","2paid",5,"2paid","5,paid1",2,"ReferenceError",3,"paid1",7]</stdout></command>
+    <command args="build --target wasm --no-link -o receipts.wasm receipts.ts"/>
+    <command args="receipts.wasm"><stdout>[1,2,7,"paid3",7,11,20,7,"LR","paid1","TFTFUAB","declined","2paid",5,"2paid","5,paid1",2,"ReferenceError",3,"paid1",7]</stdout></command>
+  </case>
+<case id="call-specialization-explicit-parameter-contract"><description>A dynamic argument cannot bypass an explicit scalar parameter contract; both arguments are evaluated in order before entry refusal.</description><file name="parameter.ts"><![CDATA[
+function mixed(total: number, fee: any): any { return total + fee; }
+export function main() {
+  return mixed((console.log('T'), 'paid') as any, (console.log('F'), 3));
+}
+]]></file><command args="run parameter.ts"><exit>failure</exit><stdout>T
+F</stdout><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm parameter.ts"><exit>failure</exit><stdout>T
+F</stdout><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case><case id="call-specialization-explicit-result-contract"><description>An explicit scalar return contract refuses a wrong-tag result rather than coercing it or exposing a catchable guest exception.</description><file name="result.ts"><![CDATA[
+function claimed(): number { return 'paid' as any; }
+export function main() {
+  try { return claimed() + 1; }
+  catch (error) { console.log('caught'); return 0; }
+}
+]]></file><command args="run result.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm result.ts"><exit>failure</exit><stdout/><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case></cases>

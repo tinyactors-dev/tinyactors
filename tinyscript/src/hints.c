@@ -46,6 +46,20 @@ static uint8_t ta_generic_collection(ta_type_reading *reading, const ta_syntax_n
     return kind;
 }
 
+/* An export can start with decorators, export and default before its declaration. */
+static bool ta_hint_declaration(ta_syntax_node *statement)
+{
+    if (ta_node_symbol(statement) == TA_GRAMMAR_export_statement) {
+        if (!ta_node_first(statement)) return false;
+        while (ta_node_symbol(statement) != TA_GRAMMAR_declaration &&
+               ta_node_symbol(statement) != TA_GRAMMAR_interface_declaration &&
+               ta_node_symbol(statement) != TA_GRAMMAR_type_alias_declaration &&
+               ta_node_symbol(statement) != TA_GRAMMAR_class_declaration)
+            if (!ta_node_next(statement)) return false;
+    }
+    return ta_node_symbol(statement) != TA_GRAMMAR_declaration || ta_node_first(statement);
+}
+
 /* Looks up a unique top-level non-generic `type Name = Value;` declaration and returns its value node. */
 static bool ta_top_type_alias(const ta_source_tree *tree, ta_bytes name, ta_syntax_node *out)
 {
@@ -56,8 +70,7 @@ static bool ta_top_type_alias(const ta_source_tree *tree, ta_bytes name, ta_synt
     ta_syntax_node found = root;
     do {
         ta_syntax_node statement = root;
-        if (ta_node_symbol(&statement) == TA_GRAMMAR_export_statement && !ta_node_first(&statement)) continue;
-        if (ta_node_symbol(&statement) == TA_GRAMMAR_declaration && !ta_node_first(&statement)) continue;
+        if (!ta_hint_declaration(&statement)) continue;
         ta_grammar_symbol symbol = ta_node_symbol(&statement);
         if (symbol != TA_GRAMMAR_type_alias_declaration && symbol != TA_GRAMMAR_interface_declaration &&
             symbol != TA_GRAMMAR_class_declaration)
@@ -75,6 +88,25 @@ static bool ta_top_type_alias(const ta_source_tree *tree, ta_bytes name, ta_synt
     return ta_node_field(&found, TA_GRAMMAR_FIELD_value) && (*out = found, true);
 }
 
+/* Type parameters shadow source declarations even before the source's declaration facts are
+ * available. A constraint predicts a shape, not a scalar representation for every instantiation. */
+static bool ta_type_parameter_shadows(const ta_source_tree *tree, const ta_syntax_node *head)
+{
+    ta_bytes name = ta_node_text(tree, head);
+    ta_syntax_node scope = *head;
+    while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage)) {
+        ta_syntax_node parameters = scope;
+        if (!ta_node_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) || !ta_node_first(&parameters)) continue;
+        do {
+            ta_syntax_node parameter = parameters;
+            if (ta_node_symbol(&parameter) == TA_GRAMMAR_type_parameter &&
+                ta_node_field(&parameter, TA_GRAMMAR_FIELD_name) &&
+                ta_resolve_same_name(ta_node_text(tree, &parameter), name)) return true;
+        } while (ta_node_next(&parameters));
+    }
+    return false;
+}
+
 /* A named type: a declared name (resolving non-generic top-level type aliases), Record or a shape
  * utility is dynamic; a collection its kind. */
 static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *head, const ta_syntax_node *arguments)
@@ -83,6 +115,7 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
         {"Array", TA_ARRAY}, {"ReadonlyArray", TA_ARRAY}, {"Set", TA_SET}, {"WeakRef", TA_WEAK_REF},
         {"WeakMap", TA_WEAK_MAP}, {"WeakSet", TA_WEAK_SET}, {"Map", TA_MAP},
     };
+    if (ta_type_parameter_shadows(reading->tree, head)) return TA_DYNAMIC;
     ta_bytes name = ta_node_text(reading->tree, head);
     const ta_ts_declaration *declared = ta_type_name_lookup(reading->tree->facts, name, ta_node_start(head));
     if (arguments == NULL && (declared == NULL || declared->scope_end == 0)) {
@@ -438,6 +471,14 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
         type = ta_annotation(compilation, &(ta_annotation_request){request->tree, &formal.annotation,
             reading->main && index == 0 ? &arguments : NULL});
     if (index == 0 && arguments) reading->first_string_array = true;
+    if (formal.has_annotation) {
+        /* A required scalar lane is a contract its callers assert (ta_tree_guarded_call), so it is
+         * the scalar the binding's contract reads (resolve.c), never another reading of the type. */
+        ta_hint_field contract = ta_hint_annotation_scalar(&(ta_hint_node_query){.syntax = request->tree->syntax,
+            .text = request->tree->text, .node = &parameter->storage});
+        if (contract.value_type != 0 && !contract.optional) type = contract.value_type;
+        else if (type == TA_NUMBER || type == TA_BOOLEAN || type == TA_STRING) type = TA_DYNAMIC;
+    }
     if (formal.has_initializer) {
         if (formal.rest) return ta_early_error(&place, "a rest parameter has no initializer");
         ta_parameter_form *forms = ta_parameter_forms(compilation, function);
@@ -652,6 +693,15 @@ static bool ta_arguments_main_fast(const ta_signature_request *request, const ta
     return uses > 0;
 }
 
+/* A function's result contract, read as a parameter's or a field's is (ta_hint_annotation_scalar). */
+static void ta_result_contract(const ta_signature_request *request, ta_function *function)
+{
+    ta_hint_field contract = ta_hint_annotation_scalar(&(ta_hint_node_query){.syntax = request->tree->syntax,
+        .text = request->tree->text, .node = &request->node->storage});
+    function->result_contract = contract.optional ? 0 : contract.value_type;
+    function->result_optional = contract.optional ? contract.value_type : 0;
+}
+
 bool ta_signature(const ta_signature_request *request, ta_function *function)
 {
     ta_compilation *compilation = request->compilation;
@@ -673,6 +723,10 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
     ta_syntax_node result = *node;
     function->result_type = ta_node_field(&result, TA_GRAMMAR_FIELD_return_type) ?
         ta_annotation(compilation, &(ta_annotation_request){request->tree, &result, NULL}) : 0;
+    /* A contract decides the representation: its scalar, or a tagged value when undefined is allowed. */
+    ta_result_contract(request, function);
+    if (function->result_contract) function->result_type = function->result_contract;
+    else if (function->result_optional) function->result_type = TA_DYNAMIC;
     function->infer_result = function->result_type == 0 && !function->generator;
     if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
     function->body = ta_node_start(&body);
@@ -714,6 +768,7 @@ bool ta_closure_signature(const ta_signature_request *request, ta_lexical *fn)
     fn->source.end = ta_node_end(node);
     fn->source.source = request->tree->source;
     fn->source.result_type = TA_DYNAMIC;
+    ta_result_contract(request, &fn->source);
     fn->after = ta_node_end(node);
     return true;
 }
@@ -722,10 +777,11 @@ bool ta_closure_signature(const ta_signature_request *request, ta_lexical *fn)
 enum {
     TA_HINT_MAX_DEPTH = 12,
     TA_HINT_SHAPE_STEPS = 64,
-    TA_HINT_UNION_DEPTH = 2,
+    TA_HINT_UNION_DEPTH = 4,
     TA_HINT_NONE = 0,
     TA_HINT_NODE = 1,
     TA_HINT_HOST = 2,
+    TA_HINT_STATIC = 3, /* A class declaration's constructor: node is the class, its members the static fields. */
 };
 
 typedef struct {
@@ -733,6 +789,11 @@ typedef struct {
     const ta_tinyscript_record_layout *host;
     uint8_t kind;
     uint8_t peeled; /* Array dimensions already peeled from a primary_type's [] suffixes. */
+    bool prediction_only; /* Source values predict layouts, never downstream scalar contracts. */
+    bool optional; /* An optional tuple element may yield undefined. */
+    bool keyed; /* An element of a Record or an index signature, which a string key may also name. */
+    uint8_t alternate_count;
+    ta_syntax_node alternates[TA_HINT_UNION_DEPTH];
 } ta_hint_shape;
 
 typedef struct {
@@ -750,6 +811,12 @@ typedef struct {
     ta_syntax_node value;
     bool has_value;
     bool want_method;
+    bool optional;
+    bool uninitialized;
+    bool prediction_only;
+    bool known_members; /* A missing field is known absent, not an unreadable/open type. */
+    uint8_t alternate_count;
+    ta_syntax_node alternates[TA_HINT_UNION_DEPTH];
     uint8_t union_depth;
 } ta_hint_search;
 
@@ -894,38 +961,69 @@ static void ta_hint_field_found(ta_hint_search *search, ta_bytes name, const ta_
     if (ta_resolve_same_name(name, search->wanted)) {
         search->ordinal = ordinal;
         search->has_value = value != NULL;
+        search->alternate_count = 0;
         if (value != NULL) search->value = *value;
     }
 }
 
-static bool ta_hint_find_type_decl(const ta_hint_context *context, ta_bytes name, ta_syntax_node *out)
+/* Union projections retain their value types even when their physical ordinals disagree. The
+ * bounded list is a prediction budget: overflow discards the value prediction, never an arm. */
+static bool ta_hint_append_values(ta_hint_search *search, const ta_hint_search *arm)
 {
-    ta_syntax_node root = {.syntax = context->syntax};
-    tinyparse_tree_cursor_reset((tinyparse_tree_cursor *)&root.storage, context->syntax->tree);
-    if (!ta_hint_cursor_first(root.syntax, (tinyparse_tree_cursor *)&root.storage)) return false;
-    uint32_t matches = 0;
-    ta_syntax_node found = root;
-    do {
-        ta_syntax_node statement = root;
-        if (ta_node_symbol(&statement) == TA_GRAMMAR_export_statement) {
-            if (!ta_node_first(&statement)) continue;
+    if (!arm->has_value) return false;
+    for (uint32_t index = 0; index <= arm->alternate_count; ++index) {
+        ta_syntax_node value = index == 0 ? arm->value : arm->alternates[index - 1];
+        if (!search->has_value) {
+            search->value = value;
+            search->has_value = true;
+        } else {
+            if (search->alternate_count == TA_HINT_UNION_DEPTH) return false;
+            search->alternates[search->alternate_count++] = value;
         }
-        ta_grammar_symbol symbol = ta_node_symbol(&statement);
-        if (symbol == TA_GRAMMAR_declaration && !ta_node_first(&statement)) continue;
-        symbol = ta_node_symbol(&statement);
-        if (symbol != TA_GRAMMAR_interface_declaration && symbol != TA_GRAMMAR_type_alias_declaration &&
-            symbol != TA_GRAMMAR_class_declaration)
-            continue;
-        ta_syntax_node decl_name = statement;
-        if (!ta_hint_cursor_field(&decl_name, TA_GRAMMAR_FIELD_name)) continue;
-        if (!ta_resolve_same_name(ta_hint_text(context, &decl_name), name)) continue;
-        if (symbol == TA_GRAMMAR_class_declaration) return false;
-        found = statement;
-        if (++matches > 1) return false;
-    } while (ta_hint_cursor_next(root.syntax, (tinyparse_tree_cursor *)&root.storage));
-    if (matches != 1) return false;
-    *out = found;
+    }
+    search->optional = search->optional || arm->optional;
+    search->uninitialized = search->uninitialized || arm->uninitialized;
+    search->prediction_only = search->prediction_only || arm->prediction_only;
     return true;
+}
+
+static bool ta_hint_find_type_decl(const ta_hint_context *context, const ta_syntax_node *at, ta_syntax_node *out)
+{
+    ta_bytes name = ta_hint_text(context, at);
+    ta_syntax_node scope = *at;
+    do {
+        ta_syntax_node parameters = scope;
+        if (ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) {
+            do {
+                ta_syntax_node parameter_name = parameters;
+                if (ta_node_symbol(&parameters) == TA_GRAMMAR_type_parameter &&
+                    ta_hint_cursor_field(&parameter_name, TA_GRAMMAR_FIELD_name) &&
+                    ta_resolve_same_name(ta_hint_text(context, &parameter_name), name)) return false;
+            } while (ta_node_next(&parameters));
+        }
+        ta_grammar_symbol scope_symbol = ta_node_symbol(&scope);
+        if (scope_symbol != TA_GRAMMAR_program && scope_symbol != TA_GRAMMAR_statement_block) continue;
+        ta_syntax_node child = scope, found = scope;
+        if (!ta_node_first(&child)) continue;
+        uint32_t matches = 0;
+        do {
+            ta_syntax_node statement = child;
+            if (!ta_hint_declaration(&statement)) continue;
+            ta_grammar_symbol symbol = ta_node_symbol(&statement);
+            if (symbol != TA_GRAMMAR_interface_declaration && symbol != TA_GRAMMAR_type_alias_declaration &&
+                symbol != TA_GRAMMAR_class_declaration) continue;
+            ta_syntax_node decl_name = statement;
+            if (!ta_hint_cursor_field(&decl_name, TA_GRAMMAR_FIELD_name) ||
+                !ta_resolve_same_name(ta_hint_text(context, &decl_name), name)) continue;
+            found = statement;
+            if (++matches > 1) return false;
+        } while (ta_node_next(&child));
+        if (matches == 1) {
+            *out = found;
+            return true;
+        }
+    } while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage));
+    return false;
 }
 
 static bool ta_hint_type_param_constraint(const ta_hint_context *context, const ta_syntax_node *at, ta_syntax_node *out)
@@ -941,7 +1039,8 @@ static bool ta_hint_type_param_constraint(const ta_hint_context *context, const 
             ta_syntax_node param_name = params, constraint = params;
             if (!ta_hint_cursor_field(&param_name, TA_GRAMMAR_FIELD_name)) continue;
             if (!ta_resolve_same_name(ta_hint_text(context, &param_name), wanted)) continue;
-            if (!ta_hint_cursor_field(&constraint, TA_GRAMMAR_FIELD_constraint)) return false;
+            if (!ta_hint_cursor_field(&constraint, TA_GRAMMAR_FIELD_constraint) ||
+                !ta_hint_cursor_field(&constraint, TA_GRAMMAR_FIELD_type)) return false;
             *out = constraint;
             return true;
         } while (ta_node_next(&params));
@@ -951,9 +1050,8 @@ static bool ta_hint_type_param_constraint(const ta_hint_context *context, const 
 
 static bool ta_hint_push_type_name(const ta_hint_listing *listing, const ta_syntax_node *name_node)
 {
-    ta_bytes name = ta_hint_text(listing->context, name_node);
     ta_syntax_node decl = *name_node;
-    if (!ta_hint_find_type_decl(listing->context, name, &decl)) {
+    if (!ta_hint_find_type_decl(listing->context, name_node, &decl)) {
         ta_syntax_node constraint = *name_node;
         return ta_hint_type_param_constraint(listing->context, name_node, &constraint) &&
                ta_hint_push(listing->stack, &constraint);
@@ -1000,7 +1098,11 @@ static bool ta_hint_object_fields(const ta_hint_listing *listing, const ta_synta
 {
     ta_syntax_node item = *object;
     tinyparse_tree_cursor *item_cursor = (tinyparse_tree_cursor *)&item.storage;
-    if (!ta_hint_cursor_first(item.syntax, item_cursor)) return true;
+    bool open = false, unknown_slots = false;
+    if (!ta_hint_cursor_first(item.syntax, item_cursor)) {
+        listing->search->known_members = true;
+        return true;
+    }
     do {
         ta_grammar_symbol member = ta_node_symbol(&item);
         if (member != TA_GRAMMAR_object_type_member && member != TA_GRAMMAR_object_member) continue;
@@ -1031,19 +1133,36 @@ static bool ta_hint_object_fields(const ta_hint_listing *listing, const ta_synta
             }
             continue;
         }
-        if (symbol == TA_GRAMMAR_index_signature ||
-            (member == TA_GRAMMAR_object_type_member && symbol != TA_GRAMMAR_property_signature))
+        if (symbol == TA_GRAMMAR_index_signature) {
+            open = true;
+            continue;
+        }
+        if (member == TA_GRAMMAR_object_type_member && symbol != TA_GRAMMAR_property_signature)
             continue;
         ta_syntax_node value = entry;
         bool has_value = false;
         if (member == TA_GRAMMAR_object_member &&
             ta_field(entry.syntax, (const tinyparse_tree_cursor *)&entry.storage) == TA_GRAMMAR_FIELD_shorthand) {
             if (!ta_hint_shape_key(listing->context, &entry, &name)) return false;
+            has_value = true;
         } else if (symbol == TA_GRAMMAR_property_signature || symbol == TA_GRAMMAR_pair) {
             ta_syntax_node key = entry;
-            if (!ta_hint_cursor_field(&key, symbol == TA_GRAMMAR_pair ? TA_GRAMMAR_FIELD_key : TA_GRAMMAR_FIELD_name) ||
-                !ta_hint_shape_key(listing->context, &key, &name))
-                return false;
+            if (!ta_hint_cursor_field(&key, symbol == TA_GRAMMAR_pair ? TA_GRAMMAR_FIELD_key : TA_GRAMMAR_FIELD_name)) return false;
+            if (!ta_hint_shape_key(listing->context, &key, &name)) {
+                if (ta_node_symbol(&key) == TA_GRAMMAR_property_key && !ta_hint_only_child(&key)) return false;
+                ta_grammar_symbol key_symbol = ta_node_symbol(&key);
+                ta_bytes text = ta_hint_text(listing->context, &key);
+                bool numeric = key_symbol == TA_GRAMMAR_number;
+                if (key_symbol == TA_GRAMMAR_string && text.length > 2) {
+                    numeric = true;
+                    for (size_t offset = 1; offset + 1 < text.length; ++offset)
+                        if (text.data[offset] < '0' || text.data[offset] > '9') numeric = false;
+                }
+                if (!numeric) return false;
+                /* Indexed properties do not establish the named fields' storage order. */
+                unknown_slots = true;
+                continue;
+            }
             if (symbol == TA_GRAMMAR_pair && ta_equal(name, ta_text("__proto__"))) return false;
             if (symbol == TA_GRAMMAR_pair) {
                 has_value = ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value);
@@ -1055,7 +1174,17 @@ static bool ta_hint_object_fields(const ta_hint_listing *listing, const ta_synta
             return false;
         }
         ta_hint_field_found(listing->search, name, has_value ? &value : NULL);
+        if (ta_resolve_same_name(name, listing->search->wanted))
+            listing->search->prediction_only = member == TA_GRAMMAR_object_member;
+        if (ta_resolve_same_name(name, listing->search->wanted) && symbol == TA_GRAMMAR_property_signature) {
+            ta_syntax_node token = entry;
+            for (bool more = ta_node_first(&token); more; more = ta_node_next(&token))
+                if (ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION ||
+                    ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION_COLON) listing->search->optional = true;
+        }
     } while (ta_hint_cursor_next(item.syntax, item_cursor));
+    if (unknown_slots) listing->search->ordinal = TA_RESOLVE_NONE;
+    listing->search->known_members = !open;
     return true;
 }
 
@@ -1098,8 +1227,8 @@ static bool ta_hint_union_fields(const ta_hint_listing *listing, const ta_syntax
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&member.storage;
     if (!ta_hint_cursor_first(member.syntax, cursor)) return false;
     uint32_t ordinal = TA_RESOLVE_NONE, non_nullish = 0;
-    ta_syntax_node value = member;
-    bool has_value = false, alike = true;
+    ta_hint_search values = {0};
+    bool has_value = true, alike = true, known_members = true;
     do {
         if (ta_node_symbol(&member) != TA_GRAMMAR_intersection_type) continue;
         if (ta_hint_is_nullish_type(listing->context, &member)) continue;
@@ -1110,22 +1239,452 @@ static bool ta_hint_union_fields(const ta_hint_listing *listing, const ta_syntax
             .union_depth = (uint8_t)(search->union_depth + 1),
         };
         ta_hint_search_node(listing->context, &member, &asked);
+        known_members = known_members && asked.known_members;
+        /* Absence in another closed arm permits undefined, never an unchecked present tag.
+         * A discriminant read does not narrow this contract on a later, mutable read. */
+        if (!asked.has_value && asked.ordinal == TA_RESOLVE_NONE && asked.known_members)
+            values.optional = true;
+        else if (!ta_hint_append_values(&values, &asked)) has_value = false;
         if (non_nullish++ == 0) {
             ordinal = asked.ordinal;
-            value = asked.value;
-            has_value = asked.has_value;
         } else if (asked.ordinal != ordinal) {
             alike = false;
-        } else if (has_value) {
-            has_value = false; /* Different arms may carry different nested shapes; stay conservative. */
         }
     } while (ta_hint_cursor_next(member.syntax, cursor));
-    if (alike && non_nullish != 0 && ordinal != TA_RESOLVE_NONE) {
-        search->ordinal = ordinal;
-        search->has_value = has_value;
-        if (has_value) search->value = value;
+    if (non_nullish != 0) {
+        search->ordinal = alike ? ordinal : TA_RESOLVE_NONE;
+        search->has_value = has_value && values.has_value;
+        search->optional = search->optional || values.optional;
+        search->uninitialized = values.uninitialized;
+        search->prediction_only = values.prediction_only;
+        search->known_members = known_members;
+        if (search->has_value) {
+            search->value = values.value;
+            search->alternate_count = values.alternate_count;
+            for (uint32_t index = 0; index < values.alternate_count; ++index)
+                search->alternates[index] = values.alternates[index];
+        }
     }
     return false;
+}
+
+static bool ta_hint_has_token(const ta_syntax_node *node, ta_grammar_symbol wanted)
+{
+    ta_syntax_node child = *node;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child))
+        if (ta_node_symbol(&child) == wanted) return true;
+    return false;
+}
+
+static uint32_t ta_hint_ref_binding(const ta_hint_context *context, const ta_syntax_node *ident);
+static bool ta_hint_binding_node(const ta_hint_context *context, uint32_t binding, ta_syntax_node *out);
+
+static bool ta_hint_is_constructor(const ta_hint_context *context, const ta_syntax_node *member);
+
+/* What ta_hint_reaches looks for: this and super, the class's own name when name is not empty,
+ * and, when klass is set, not a plain use of one of klass's own fields. */
+typedef struct {
+    const ta_hint_context *context;
+    const ta_syntax_node *klass;
+    ta_bytes name;
+} ta_hint_reach;
+
+/* Whether klass declares wanted as an instance field (not an accessor) or a parameter property. */
+static bool ta_hint_declares_field(const ta_hint_reach *reach, ta_bytes wanted)
+{
+    ta_syntax_node member = *reach->klass;
+    if (!ta_hint_cursor_field(&member, TA_GRAMMAR_FIELD_body) || !ta_node_first(&member)) return false;
+    do {
+        ta_syntax_node key = member;
+        if (ta_node_symbol(&member) == TA_GRAMMAR_field_definition && !ta_hint_has_token(&member, TA_GRAMMAR_kw_static) &&
+            !ta_hint_has_token(&member, TA_GRAMMAR_kw_accessor) && ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_property) &&
+            ta_resolve_same_name(ta_hint_text(reach->context, &key), wanted)) return true;
+        ta_syntax_node parameter = member;
+        if (!ta_hint_is_constructor(reach->context, &member) ||
+            !ta_hint_cursor_field(&parameter, TA_GRAMMAR_FIELD_parameters) || !ta_node_first(&parameter)) continue;
+        do {
+            ta_syntax_node pattern = parameter;
+            ta_bytes name;
+            if (ta_node_symbol(&parameter) == TA_GRAMMAR_formal_parameter &&
+                (ta_hint_has_token(&parameter, TA_GRAMMAR_accessibility_modifier) ||
+                 ta_hint_has_token(&parameter, TA_GRAMMAR_kw_readonly)) &&
+                ta_hint_cursor_field(&pattern, TA_GRAMMAR_FIELD_pattern) &&
+                (ta_node_symbol(&pattern) != TA_GRAMMAR_binding_target || ta_node_first(&pattern)) &&
+                ta_hint_shape_key(reach->context, &pattern, &name) && ta_resolve_same_name(name, wanted)) return true;
+        } while (ta_node_next(&parameter));
+    } while (ta_node_next(&member));
+    return false;
+}
+
+/* Whether this, at node, is this.name used as a value or a target, name one of reach->klass's
+ * own fields: a data property of the object (fields are defined, never set), so no accessor and
+ * no other code runs, and the read or write gives the object to nobody. Read before its
+ * initializer, such a field is a TypeScript error (TS2729), and its read contract applies. */
+static bool ta_hint_own_field_access(const ta_hint_reach *reach, const ta_syntax_node *node)
+{
+    if (reach->klass == NULL) return false;
+    ta_syntax_node chain = *node, tail;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&chain.storage) ||
+        ta_node_symbol(&chain) != TA_GRAMMAR_member_or_call) return false;
+    tail = chain;
+    if (!ta_hint_cursor_field(&tail, TA_GRAMMAR_FIELD_head) || ta_node_start(&tail) != ta_node_start(node)) return false;
+    tail = chain;
+    if (!ta_node_first(&tail)) return false;
+    while (ta_node_symbol(&tail) != TA_GRAMMAR_call_tail)
+        if (!ta_node_next(&tail)) return false;
+    ta_syntax_node part = tail, property = tail, next = tail, parent = chain;
+    if (!ta_node_first(&part) || ta_node_symbol(&part) != TA_GRAMMAR_TOKEN_DOT ||
+        !ta_hint_cursor_field(&property, TA_GRAMMAR_FIELD_property) ||
+        ta_node_symbol(&property) != TA_GRAMMAR_identifier_name) return false;
+    /* this.name(...) calls the field's value with the object as its this; delete this.name makes
+     * a later write a [[Set]] that can meet an accessor. */
+    while (ta_node_next(&next))
+        if (ta_node_symbol(&next) == TA_GRAMMAR_call_tail) {
+            ta_syntax_node first = next;
+            if (!ta_node_first(&first) || (ta_node_symbol(&first) != TA_GRAMMAR_TOKEN_DOT &&
+                                           ta_node_symbol(&first) != TA_GRAMMAR_TOKEN_LEFT_BRACKET)) return false;
+            break;
+        }
+    if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent.storage) &&
+        ta_hint_has_token(&parent, TA_GRAMMAR_kw_delete)) return false;
+    return ta_hint_declares_field(reach, ta_hint_text(reach->context, &property));
+}
+
+/* Whether super, at node, is a super(...) call: the base's constructor, which the caller checks
+ * on its own; this is not bound before it returns, so its arguments cannot reach the object. */
+static bool ta_hint_super_call(const ta_syntax_node *node)
+{
+    ta_syntax_node chain = *node, tail;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&chain.storage) ||
+        ta_node_symbol(&chain) != TA_GRAMMAR_member_or_call) return false;
+    tail = chain;
+    if (!ta_hint_cursor_field(&tail, TA_GRAMMAR_FIELD_head) || ta_node_start(&tail) != ta_node_start(node)) return false;
+    tail = chain;
+    if (!ta_node_first(&tail)) return false;
+    while (ta_node_symbol(&tail) != TA_GRAMMAR_call_tail)
+        if (!ta_node_next(&tail)) return false;
+    return ta_node_first(&tail) && ta_node_symbol(&tail) == TA_GRAMMAR_arguments;
+}
+
+/* A function or class inside the code ta_hint_reaches reads: its this runs later, or elsewhere. */
+static bool ta_hint_function_boundary(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_arrow_function || symbol == TA_GRAMMAR_function_expression ||
+        symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_method_definition ||
+        symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression;
+}
+
+/* Whether code in node can reach the object being built: it names this or super (an arrow made
+ * there, which anything it is passed to may call, or a method called through them), or the
+ * class's own name when name is not empty. A plain use of an own field outside any nested
+ * function does not. Too large a node to read counts as reaching it. */
+static bool ta_hint_reaches(const ta_hint_reach *reach, const ta_syntax_node *node)
+{
+    ta_syntax_node child = *node;
+    uint32_t depth = 0, nested = 0;
+    for (uint32_t budget = TA_HINT_SHAPE_STEPS * TA_LITERAL_FIELDS; budget != 0; --budget) {
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        if (symbol == TA_GRAMMAR_kw_super && !ta_hint_super_call(&child)) return true;
+        if (symbol == TA_GRAMMAR_kw_this && (nested != 0 || !ta_hint_own_field_access(reach, &child))) return true;
+        if (reach->name.length != 0 && symbol == TA_GRAMMAR_identifier &&
+            ta_resolve_same_name(ta_hint_text(reach->context, &child), reach->name)) return true;
+        if (ta_node_first(&child)) {
+            /* The node itself is a nested function too, unless it is the constructor read. */
+            if ((depth != 0 || symbol != TA_GRAMMAR_method_definition) && ta_hint_function_boundary(symbol)) ++nested;
+            ++depth;
+            continue;
+        }
+        while (depth != 0 && !ta_node_next(&child)) {
+            if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&child.storage)) return true;
+            --depth;
+            if (depth != 0 && ta_hint_function_boundary(ta_node_symbol(&child))) --nested;
+        }
+        if (depth == 0) return false;
+    }
+    return true;
+}
+
+/* The class a class_body or a member of one belongs to. */
+static bool ta_hint_owning_class(const ta_syntax_node *node, ta_syntax_node *out)
+{
+    *out = *node;
+    for (uint32_t step = 0; step < 6; ++step) {
+        ta_grammar_symbol symbol = ta_node_symbol(out);
+        if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression) return true;
+        if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&out->storage)) return false;
+    }
+    return false;
+}
+
+/* A class's extends clause: false when it has none. *base is the class declaration it names when
+ * that is one identifier bound to a class declaration and never assigned; else base stays empty. */
+static bool ta_hint_class_extends(const ta_hint_context *context, const ta_syntax_node *klass, ta_syntax_node *base)
+{
+    base->syntax = NULL;
+    ta_syntax_node heritage = *klass;
+    bool found = false;
+    for (bool more = ta_node_first(&heritage); more; more = ta_node_next(&heritage))
+        if (ta_node_symbol(&heritage) == TA_GRAMMAR_class_heritage) {
+            found = true;
+            break;
+        }
+    if (!found) return false;
+    ta_syntax_node clause = heritage;
+    if (!ta_node_first(&clause) || ta_node_symbol(&clause) != TA_GRAMMAR_extends_clause) return false;
+    ta_syntax_node single = clause;
+    uint32_t count = 0;
+    for (bool more = ta_node_first(&single); more; more = ta_node_next(&single))
+        if (ta_node_symbol(&single) == TA_GRAMMAR_extends_clause_single) {
+            if (++count > 1) return true;
+            heritage = single;
+        }
+    ta_syntax_node name = heritage;
+    if (count != 1 || !ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_value)) return true;
+    if (ta_node_symbol(&name) == TA_GRAMMAR_member_or_call) {
+        ta_syntax_node part = name;
+        for (bool more = ta_node_first(&part); more; more = ta_node_next(&part))
+            if (ta_node_symbol(&part) == TA_GRAMMAR_call_tail) return true;
+        if (!ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_head)) return true;
+    }
+    if (ta_node_symbol(&name) != TA_GRAMMAR_identifier) return true;
+    uint32_t binding = ta_hint_ref_binding(context, &name);
+    if (binding == TA_RESOLVE_NONE) return true;
+    const ta_resolved_binding *entry = &context->resolved->bindings[binding];
+    ta_syntax_node declaration;
+    if (entry->kind != TA_BIND_CLASS || entry->assigned || entry->redeclared ||
+        !ta_hint_binding_node(context, binding, &declaration) ||
+        !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declaration.storage) ||
+        ta_node_symbol(&declaration) != TA_GRAMMAR_class_declaration) return true;
+    *base = declaration;
+    return true;
+}
+
+/* Whether a member of a class body is its constructor. */
+static bool ta_hint_is_constructor(const ta_hint_context *context, const ta_syntax_node *member)
+{
+    if (ta_node_symbol(member) != TA_GRAMMAR_method_definition) return false;
+    ta_syntax_node child = *member;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+        if (ta_node_symbol(&child) == TA_GRAMMAR_kw_static) return false;
+        if (ta_node_symbol(&child) != TA_GRAMMAR_method_head) continue;
+        ta_syntax_node key = child;
+        if (!ta_node_first(&key) || ta_node_symbol(&key) != TA_GRAMMAR_property_key) return false;
+        ta_bytes text = ta_hint_text(context, &key);
+        return ta_equal(text, ta_text("constructor")) || ta_equal(text, ta_text("\"constructor\"")) ||
+            ta_equal(text, ta_text("'constructor'"));
+    }
+    return false;
+}
+
+/* Whether a member of klass, static ones or instance ones, has a decorator: its initializers run
+ * user code with the object (or the class) before the fields are defined. */
+static bool ta_hint_decorated(const ta_syntax_node *klass, bool statics)
+{
+    ta_syntax_node member = *klass;
+    if (!ta_hint_cursor_field(&member, TA_GRAMMAR_FIELD_body) || !ta_node_first(&member)) return false;
+    do {
+        if (ta_hint_has_token(&member, TA_GRAMMAR_kw_static) == statics &&
+            ta_hint_has_token(&member, TA_GRAMMAR_decorator)) return true;
+    } while (ta_node_next(&member));
+    return false;
+}
+
+/* Whether the instance field initializers of scope->klass that start at or before until (or, with
+ * constructor set, its constructor too), or a decorator on an instance member, can reach the
+ * object being built. */
+static bool ta_hint_body_reaches(const ta_hint_reach *scope, uint32_t until, bool constructor)
+{
+    ta_syntax_node body = *scope->klass;
+    if (ta_hint_decorated(scope->klass, false)) return true;
+    if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body) || !ta_node_first(&body)) return false;
+    do {
+        if (ta_node_start(&body) > until) return false;
+        ta_grammar_symbol symbol = ta_node_symbol(&body);
+        if (constructor && ta_hint_is_constructor(scope->context, &body) && ta_hint_reaches(scope, &body)) return true;
+        if (symbol != TA_GRAMMAR_field_definition || ta_hint_has_token(&body, TA_GRAMMAR_kw_static)) continue;
+        ta_syntax_node value = body;
+        if (ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value) && ta_hint_reaches(scope, &value)) return true;
+    } while (ta_node_next(&body));
+    return false;
+}
+
+/* Whether code can read an instance field of klass before its initializer has run: a base class's
+ * constructor can (it may call a method this class overrides) unless every base is a class here
+ * whose constructor and field initializers never reach the object, and an initializer of this
+ * class at or before the field (its start, until) can when it reaches the object. Such a field
+ * reads as undefined then, as a field with no initializer does. */
+static bool ta_hint_field_early(const ta_hint_context *context, const ta_syntax_node *klass, uint32_t until)
+{
+    if (ta_hint_body_reaches(&(ta_hint_reach){.context = context, .klass = klass}, until, false)) return true;
+    ta_syntax_node current = *klass, base;
+    for (uint32_t depth = 0; ta_hint_class_extends(context, &current, &base); ++depth) {
+        if (base.syntax == NULL || depth == TA_HINT_MAX_DEPTH ||
+            ta_hint_body_reaches(&(ta_hint_reach){.context = context, .klass = &base}, UINT32_MAX, true))
+            return true;
+        current = base;
+    }
+    return false;
+}
+
+/* Fields, parameter properties, and this.name assignments predict instance layout. Only an
+ * explicit type annotation supplies a scalar contract; initializers remain layout evidence. */
+static void ta_hint_class_field(const ta_hint_listing *listing, const ta_syntax_node *node)
+{
+    ta_grammar_symbol symbol = ta_node_symbol(node);
+    ta_syntax_node key = *node, value = *node;
+    bool annotated = false, has_value = false;
+    if (symbol == TA_GRAMMAR_field_definition || symbol == TA_GRAMMAR_ambient_field_definition) {
+        if (ta_hint_has_token(node, TA_GRAMMAR_kw_static) ||
+            !ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_property)) return;
+        annotated = ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_type) &&
+                    ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_type);
+        has_value = annotated;
+        if (!has_value) {
+            value = *node;
+            has_value = ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value);
+        }
+    } else if (symbol == TA_GRAMMAR_formal_parameter) {
+        if ((!ta_hint_has_token(node, TA_GRAMMAR_accessibility_modifier) &&
+             !ta_hint_has_token(node, TA_GRAMMAR_kw_readonly)) ||
+            !ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_pattern)) return;
+        if (ta_node_symbol(&key) == TA_GRAMMAR_binding_target && !ta_node_first(&key)) return;
+        annotated = ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_type) &&
+                    ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_type);
+        has_value = annotated;
+    } else if (symbol == TA_GRAMMAR_assignment_expression) {
+        ta_syntax_node left = *node, head = *node;
+        if (!ta_hint_cursor_field(&left, TA_GRAMMAR_FIELD_left) ||
+            ta_node_symbol(&left) != TA_GRAMMAR_member_or_call) return;
+        head = left;
+        if (!ta_hint_cursor_field(&head, TA_GRAMMAR_FIELD_head) || ta_node_symbol(&head) != TA_GRAMMAR_kw_this) return;
+        ta_syntax_node tail = left;
+        bool found = false;
+        for (bool more = ta_node_first(&tail); more; more = ta_node_next(&tail)) {
+            if (ta_node_symbol(&tail) != TA_GRAMMAR_call_tail) continue;
+            if (found) return;
+            key = tail;
+            if (!ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_property)) return;
+            found = true;
+        }
+        if (!found) return;
+        has_value = ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_right);
+    } else return;
+    ta_bytes name;
+    if (!ta_hint_shape_key(listing->context, &key, &name)) return;
+    /* Assignments must not overwrite a declaration's contract (or its nested value type). */
+    if (!annotated)
+        for (uint32_t index = 0; index < listing->search->count; ++index)
+            if (ta_resolve_same_name(listing->search->names[index], name)) return;
+    ta_hint_field_found(listing->search, name, has_value ? &value : NULL);
+    if (ta_resolve_same_name(name, listing->search->wanted)) {
+        listing->search->prediction_only = !annotated;
+        ta_syntax_node klass;
+        if (annotated && (symbol == TA_GRAMMAR_field_definition || symbol == TA_GRAMMAR_ambient_field_definition)) {
+            ta_syntax_node initializer = *node;
+            listing->search->uninitialized = !ta_hint_cursor_field(&initializer, TA_GRAMMAR_FIELD_value) ||
+                !ta_hint_owning_class(node, &klass) || ta_hint_field_early(listing->context, &klass, ta_node_start(node));
+        } else if (annotated) {
+            /* A parameter property is defined undefined before the fields, and set after them. */
+            listing->search->uninitialized = !ta_hint_owning_class(node, &klass) ||
+                ta_hint_field_early(listing->context, &klass, UINT32_MAX);
+        }
+        if (annotated) listing->search->optional = listing->search->optional ||
+            ta_hint_has_token(node, TA_GRAMMAR_TOKEN_QUESTION) || ta_hint_has_token(node, TA_GRAMMAR_TOKEN_QUESTION_COLON);
+    }
+}
+
+static bool ta_hint_class_walk(const ta_hint_listing *listing, const ta_syntax_node *node)
+{
+    ta_syntax_node child = *node;
+    uint32_t depth = 0;
+    for (uint32_t budget = TA_HINT_SHAPE_STEPS * TA_LITERAL_FIELDS; budget != 0; --budget) {
+        if (depth != 0) ta_hint_class_field(listing, &child);
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        bool nested_class = depth != 0 && (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression);
+        if (!nested_class && ta_node_first(&child)) {
+            ++depth;
+            continue;
+        }
+        while (depth != 0 && !ta_node_next(&child)) {
+            if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&child.storage)) return false;
+            --depth;
+        }
+        if (depth == 0) return true;
+    }
+    return false;
+}
+
+/* A class's instance members, then, for a name it declares with no type, those of the classes it
+ * extends: a base's field is the derived object's field (written through this or super). An
+ * inherited answer predicts no slot; a class whose base is not known here has unknown members. */
+static bool ta_hint_class_fields(const ta_hint_listing *listing, const ta_syntax_node *node)
+{
+    ta_hint_search *search = listing->search;
+    if (!ta_hint_class_walk(listing, node)) {
+        search->has_value = false;
+        return false;
+    }
+    ta_syntax_node current, base;
+    bool known = true;
+    if (!ta_hint_owning_class(node, &current)) {
+        search->known_members = known;
+        return true;
+    }
+    for (uint32_t depth = 0; ta_hint_class_extends(listing->context, &current, &base); ++depth) {
+        if (base.syntax == NULL || depth == TA_HINT_MAX_DEPTH) {
+            known = false;
+            break;
+        }
+        if (search->has_value && !search->prediction_only) break;
+        ta_hint_search inherited = {.wanted = search->wanted, .ordinal = TA_RESOLVE_NONE, .want_method = search->want_method};
+        if (!ta_hint_class_walk(&(ta_hint_listing){listing->context, &inherited, listing->stack}, &base)) {
+            known = false;
+            break;
+        }
+        if (inherited.has_value && (!search->has_value || !inherited.prediction_only)) {
+            search->value = inherited.value;
+            search->has_value = true;
+            search->prediction_only = inherited.prediction_only;
+            search->optional = inherited.optional;
+            search->uninitialized = inherited.uninitialized;
+            search->alternate_count = 0;
+        }
+        current = base;
+    }
+    search->known_members = known;
+    return true;
+}
+
+/* A class declaration's static field, through the class's name: its annotation is a contract, an
+ * initializer alone a prediction. The constructor's other properties (name, length, prototype,
+ * inherited statics) are not listed, so a static answers no slot and no absence. A static field
+ * reads undefined until its initializer runs, which an earlier static initializer or static block
+ * that names this, super or the class can observe. */
+static void ta_hint_static_member(const ta_hint_context *context, const ta_syntax_node *klass, ta_hint_search *search)
+{
+    ta_syntax_node name = *klass, member = *klass;
+    ta_bytes own = ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name) ? ta_hint_text(context, &name) : (ta_bytes){0};
+    if (search->want_method || !ta_hint_cursor_field(&member, TA_GRAMMAR_FIELD_body) || !ta_node_first(&member)) return;
+    bool early = ta_hint_decorated(klass, true);
+    do {
+        ta_grammar_symbol symbol = ta_node_symbol(&member);
+        bool field = symbol == TA_GRAMMAR_field_definition && ta_hint_has_token(&member, TA_GRAMMAR_kw_static);
+        ta_syntax_node value = member, key = member, type = member;
+        bool initialized = field && ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value);
+        if (!early && (symbol == TA_GRAMMAR_class_static_block || initialized))
+            early = ta_hint_reaches(&(ta_hint_reach){.context = context, .name = own}, initialized ? &value : &member);
+        ta_bytes key_name;
+        if (!field || ta_hint_has_token(&member, TA_GRAMMAR_kw_accessor) || !ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_property) ||
+            !ta_hint_shape_key(context, &key, &key_name) || !ta_resolve_same_name(key_name, search->wanted)) continue;
+        bool annotated = ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type);
+        search->has_value = annotated || initialized;
+        search->value = annotated ? type : value;
+        search->alternate_count = 0;
+        search->prediction_only = !annotated;
+        search->optional = ta_hint_has_token(&member, TA_GRAMMAR_TOKEN_QUESTION) ||
+            ta_hint_has_token(&member, TA_GRAMMAR_TOKEN_QUESTION_COLON);
+        search->uninitialized = !initialized || early;
+    } while (ta_node_next(&member));
 }
 
 static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_node *node)
@@ -1146,6 +1705,8 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
             return ta_hint_push_children(listing, node, TA_GRAMMAR_NO_SYMBOL);
         case TA_GRAMMAR_object_type: case TA_GRAMMAR_object:
             return ta_hint_object_fields(listing, node);
+        case TA_GRAMMAR_class_declaration: case TA_GRAMMAR_class_expression: case TA_GRAMMAR_class_body:
+            return ta_hint_class_fields(listing, node);
         case TA_GRAMMAR_type_identifier: case TA_GRAMMAR_extends_type: {
             ta_syntax_node name = *node;
             if (!ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name) &&
@@ -1158,11 +1719,14 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
             if (!ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name)) return false;
             ta_bytes text = ta_hint_text(listing->context, &name);
             ta_syntax_node decl = name;
-            if (ta_hint_find_type_decl(listing->context, text, &decl)) return ta_hint_push_type_name(listing, &name);
+            if (ta_hint_find_type_decl(listing->context, &name, &decl)) return ta_hint_push_type_name(listing, &name);
             ta_syntax_node arguments[2];
             uint32_t count = ta_hint_type_arguments(node, arguments);
             if (count == 2 && ta_equal(text, ta_text("Record"))) return ta_hint_record_fields(listing, arguments);
-            if (count == 1 && ta_shape_utility(text)) return ta_hint_push(listing->stack, &arguments[0]);
+            if (count == 1 && ta_shape_utility(text)) {
+                if (ta_equal(text, ta_text("Partial"))) listing->search->optional = true;
+                return ta_hint_push(listing->stack, &arguments[0]);
+            }
             return false;
         }
         default:
@@ -1193,11 +1757,73 @@ static void ta_hint_lookup_member(const ta_hint_context *context, const ta_hint_
         }
         return;
     }
-    if (shape->kind == TA_HINT_NODE && shape->peeled == 0) ta_hint_search_node(context, &shape->node, search);
+    if (shape->kind == TA_HINT_STATIC) {
+        ta_hint_static_member(context, &shape->node, search);
+        search->prediction_only = search->prediction_only || shape->prediction_only;
+        return;
+    }
+    if (shape->kind != TA_HINT_NODE || shape->peeled != 0) return;
+    ta_hint_search_node(context, &shape->node, search);
+    search->prediction_only = search->prediction_only || shape->prediction_only;
+    if (shape->alternate_count == 0) return;
+    bool absent = !search->has_value && search->ordinal == TA_RESOLVE_NONE && search->known_members;
+    bool has_value = search->has_value || absent;
+    search->optional = search->optional || absent;
+    for (uint32_t index = 0; index < shape->alternate_count; ++index) {
+        ta_hint_search arm = {.wanted = search->wanted, .ordinal = TA_RESOLVE_NONE, .want_method = search->want_method};
+        ta_hint_search_node(context, &shape->alternates[index], &arm);
+        if (search->ordinal != arm.ordinal) search->ordinal = TA_RESOLVE_NONE;
+        if (!arm.has_value && arm.ordinal == TA_RESOLVE_NONE && arm.known_members)
+            search->optional = true;
+        else if (!ta_hint_append_values(search, &arm)) has_value = false;
+        search->known_members = search->known_members && arm.known_members;
+    }
+    search->has_value = has_value && search->has_value;
 }
 
 static ta_hint_shape ta_hint_expression(ta_hint_context *context, const ta_syntax_node *node);
 static ta_hint_shape ta_hint_chain(ta_hint_context *context, const ta_syntax_node *chain, uint32_t stop_start);
+
+static bool ta_hint_shape_append(ta_hint_shape *result, const ta_hint_shape *next)
+{
+    if (next->kind != TA_HINT_NODE) return false;
+    if (result->kind == TA_HINT_NONE) {
+        *result = *next;
+        return true;
+    }
+    if (result->peeled != next->peeled || result->alternate_count == TA_HINT_UNION_DEPTH) return false;
+    result->prediction_only = result->prediction_only || next->prediction_only;
+    result->optional = result->optional || next->optional;
+    result->keyed = result->keyed && next->keyed;
+    result->alternates[result->alternate_count++] = next->node;
+    for (uint32_t index = 0; index < next->alternate_count; ++index) {
+        if (result->alternate_count == TA_HINT_UNION_DEPTH) return false;
+        result->alternates[result->alternate_count++] = next->alternates[index];
+    }
+    return true;
+}
+
+static ta_hint_shape ta_hint_project_value(ta_hint_context *context, const ta_hint_search *search)
+{
+    if (!search->has_value || context->depth >= TA_HINT_MAX_DEPTH) return (ta_hint_shape){0};
+    ta_hint_shape result = {0};
+    for (uint32_t index = 0; index <= search->alternate_count; ++index) {
+        ta_syntax_node value = index == 0 ? search->value : search->alternates[index - 1];
+        ta_grammar_symbol symbol = ta_node_symbol(&value);
+        ta_hint_shape next;
+        if (symbol == TA_GRAMMAR_type || symbol == TA_GRAMMAR_object || symbol == TA_GRAMMAR_array ||
+            symbol == TA_GRAMMAR_primary_type_head || symbol == TA_GRAMMAR_class_declaration)
+            next = (ta_hint_shape){.node = value, .kind = TA_HINT_NODE};
+        else {
+            ++context->depth;
+            next = ta_hint_expression(context, &value);
+            --context->depth;
+        }
+        if (!ta_hint_shape_append(&result, &next)) return (ta_hint_shape){0};
+    }
+    result.prediction_only = result.prediction_only || search->prediction_only;
+    return result;
+}
 
 static bool ta_hint_unwrap_paren(ta_syntax_node *node)
 {
@@ -1218,14 +1844,40 @@ static bool ta_hint_unwrap_paren(ta_syntax_node *node)
 static bool ta_hint_parse_index(const ta_hint_context *context, const ta_syntax_node *node, uint32_t *out)
 {
     ta_syntax_node inner = *node;
+    if (ta_node_symbol(&inner) == TA_GRAMMAR_pattern_element) {
+        uint32_t start = ta_node_start(&inner), position = 0;
+        if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&inner.storage) ||
+            ta_node_symbol(&inner) != TA_GRAMMAR_array_pattern) return false;
+        for (bool more = ta_node_first(&inner); more; more = ta_node_next(&inner)) {
+            if (ta_node_start(&inner) == start) { *out = position; return true; }
+            if (ta_node_symbol(&inner) == TA_GRAMMAR_TOKEN_COMMA) ++position;
+        }
+        return false;
+    }
     if (!ta_hint_unwrap_paren(&inner)) return false;
-    if (ta_node_symbol(&inner) != TA_GRAMMAR_number) return false;
+    ta_grammar_symbol symbol = ta_node_symbol(&inner);
+    if (symbol != TA_GRAMMAR_number && symbol != TA_GRAMMAR_string) return false;
     ta_bytes text = ta_hint_text(context, &inner);
-    if (text.length == 0 || text.length > 6) return false;
+    enum { TA_HINT_INDEX_DIGITS = 10 };
+    /* An array index has at most ten ASCII digits, each two bytes in decoded UTF-16.
+     * A longer decoded string cannot be canonical: decoding refuses, never truncates. */
+    uint8_t units[2 * TA_HINT_INDEX_DIGITS];
+    size_t width = 1;
+    if (symbol == TA_GRAMMAR_string) {
+        ta_buffer decoded = {units, sizeof units, 0};
+        if (!ta_string_decode(text, &decoded)) return false;
+        text = (ta_bytes){units, decoded.length};
+        width = 2;
+        if (text.length > width && text.data[0] == '0') return false;
+    }
+    if (text.length == 0 || text.length > width * TA_HINT_INDEX_DIGITS) return false;
     uint32_t value = 0;
-    for (size_t offset = 0; offset < text.length; ++offset) {
+    for (size_t offset = 0; offset < text.length; offset += width) {
+        if (width == 2 && text.data[offset + 1] != 0) return false;
         if (text.data[offset] < '0' || text.data[offset] > '9') return false;
-        value = value * 10u + (uint32_t)(text.data[offset] - '0');
+        uint32_t digit = (uint32_t)(text.data[offset] - '0');
+        if (value > (UINT32_MAX - 1u - digit) / 10u) return false;
+        value = value * 10u + digit;
     }
     *out = value;
     return true;
@@ -1244,7 +1896,7 @@ static ta_hint_shape ta_hint_index_signature(const ta_hint_context *context, con
         if (!ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type)) continue;
         if (ta_node_symbol(&type) == TA_GRAMMAR_type_annotation && !ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
             continue;
-        if (ta_node_symbol(&type) == TA_GRAMMAR_type) return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE};
+        if (ta_node_symbol(&type) == TA_GRAMMAR_type) return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE, .keyed = true};
     } while (ta_hint_cursor_next(item.syntax, cursor));
     (void)context;
     return (ta_hint_shape){0};
@@ -1263,15 +1915,21 @@ static ta_hint_shape ta_hint_tuple_element(ta_hint_context *context, const ta_sy
         if (ta_node_symbol(&child) != TA_GRAMMAR_tuple_member) continue;
         if (position++ != wanted) continue;
         ta_syntax_node type = child;
+        bool optional = ta_hint_has_token(&child, TA_GRAMMAR_TOKEN_QUESTION) ||
+            ta_hint_has_token(&child, TA_GRAMMAR_TOKEN_QUESTION_COLON);
         if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type)) {
             if (ta_node_symbol(&type) == TA_GRAMMAR_type_annotation &&
                 !ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
                 return (ta_hint_shape){0};
-            return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE};
+            return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE, .optional = optional};
         }
         if (ta_node_first(&type)) {
-            if (ta_node_symbol(&type) == TA_GRAMMAR_optional_type && !ta_node_first(&type)) return (ta_hint_shape){0};
-            if (ta_node_symbol(&type) == TA_GRAMMAR_type) return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE};
+            if (ta_node_symbol(&type) == TA_GRAMMAR_optional_type) {
+                optional = true;
+                if (!ta_node_first(&type)) return (ta_hint_shape){0};
+            }
+            if (ta_node_symbol(&type) == TA_GRAMMAR_type)
+                return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE, .optional = optional};
         }
         return (ta_hint_shape){0};
     } while (ta_hint_cursor_next(child.syntax, cursor));
@@ -1279,6 +1937,9 @@ static ta_hint_shape ta_hint_tuple_element(ta_hint_context *context, const ta_sy
 }
 
 static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hint_shape *shape,
+                                          const ta_syntax_node *index_node);
+
+static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hint_shape *shape,
                                           const ta_syntax_node *index_node)
 {
     if (shape->kind != TA_HINT_NODE || context->depth >= TA_HINT_MAX_DEPTH) return (ta_hint_shape){0};
@@ -1298,18 +1959,19 @@ static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hin
                 continue;
             }
             /* Unwrap T[] | undefined | null -> T[]. */
-            ta_syntax_node member = node, kept = node;
-            uint32_t count = 0;
+            ta_syntax_node member = node;
+            ta_hint_shape result = {0};
             if (!ta_hint_cursor_first(member.syntax, (tinyparse_tree_cursor *)&member.storage)) return (ta_hint_shape){0};
             do {
                 if (ta_node_symbol(&member) != TA_GRAMMAR_intersection_type) continue;
                 if (ta_hint_is_nullish_type(context, &member)) continue;
-                kept = member;
-                ++count;
+                ta_hint_shape arm = {.node = member, .kind = TA_HINT_NODE, .peeled = peeled};
+                ++context->depth;
+                ta_hint_shape element = ta_hint_element_type(context, &arm, index_node);
+                --context->depth;
+                if (!ta_hint_shape_append(&result, &element)) return (ta_hint_shape){0};
             } while (ta_hint_cursor_next(member.syntax, (tinyparse_tree_cursor *)&member.storage));
-            if (count != 1) return (ta_hint_shape){0};
-            node = kept;
-            continue;
+            return result;
         }
         if (symbol == TA_GRAMMAR_intersection_type) {
             if (!ta_hint_only_child(&node)) return (ta_hint_shape){0};
@@ -1363,6 +2025,19 @@ static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hin
         if (symbol == TA_GRAMMAR_generic_type) {
             ta_syntax_node name = node;
             if (!ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name)) return (ta_hint_shape){0};
+            ta_syntax_node declaration = name;
+            if (ta_hint_find_type_decl(context, &name, &declaration)) {
+                ta_grammar_symbol declared = ta_node_symbol(&declaration);
+                if (declared == TA_GRAMMAR_type_alias_declaration &&
+                    ta_hint_cursor_field(&declaration, TA_GRAMMAR_FIELD_value)) {
+                    node = declaration;
+                    continue;
+                }
+                if (declared == TA_GRAMMAR_interface_declaration &&
+                    ta_hint_cursor_field(&declaration, TA_GRAMMAR_FIELD_body))
+                    return ta_hint_index_signature(context, &declaration);
+                return (ta_hint_shape){0};
+            }
             ta_bytes text = ta_hint_text(context, &name);
             ta_syntax_node arguments[2];
             uint32_t count = ta_hint_type_arguments(&node, arguments);
@@ -1370,7 +2045,7 @@ static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hin
                                ta_equal(text, ta_text("Set"))))
                 return (ta_hint_shape){.node = arguments[0], .kind = TA_HINT_NODE};
             if (count == 2 && ta_equal(text, ta_text("Record")))
-                return (ta_hint_shape){.node = arguments[1], .kind = TA_HINT_NODE};
+                return (ta_hint_shape){.node = arguments[1], .kind = TA_HINT_NODE, .keyed = true};
             if (count == 1 && ta_shape_utility(text)) {
                 node = arguments[0];
                 continue;
@@ -1381,7 +2056,7 @@ static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hin
         if (symbol == TA_GRAMMAR_object_type) return ta_hint_index_signature(context, &node);
         if (symbol == TA_GRAMMAR_type_identifier) {
             ta_syntax_node decl = node;
-            if (ta_hint_find_type_decl(context, ta_hint_text(context, &node), &decl)) {
+            if (ta_hint_find_type_decl(context, &node, &decl)) {
                 if (ta_node_symbol(&decl) == TA_GRAMMAR_type_alias_declaration &&
                     ta_hint_cursor_field(&decl, TA_GRAMMAR_FIELD_value)) {
                     node = decl;
@@ -1402,20 +2077,36 @@ static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hin
             ta_syntax_node elem = node;
             tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&elem.storage;
             if (!ta_hint_cursor_first(elem.syntax, cursor)) return (ta_hint_shape){0};
+            ta_hint_shape result = {0};
             do {
                 if (ta_node_symbol(&elem) != TA_GRAMMAR_array_element) continue;
                 ta_syntax_node value = elem;
                 if (!ta_node_first(&value) || ta_node_symbol(&value) == TA_GRAMMAR_spread_element) return (ta_hint_shape){0};
                 ++context->depth;
-                ta_hint_shape result = ta_hint_expression(context, &value);
+                ta_hint_shape next = ta_hint_expression(context, &value);
                 --context->depth;
-                return result;
+                if (!ta_hint_shape_append(&result, &next)) return (ta_hint_shape){0};
             } while (ta_hint_cursor_next(elem.syntax, cursor));
-            return (ta_hint_shape){0};
+            result.prediction_only = true;
+            return result;
         }
         return (ta_hint_shape){0};
     }
     return (ta_hint_shape){0};
+}
+
+static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hint_shape *shape,
+                                          const ta_syntax_node *index_node)
+{
+    ta_hint_shape result = ta_hint_element_node(context, shape, index_node);
+    if (result.kind == TA_HINT_NONE) return result;
+    result.prediction_only = result.prediction_only || shape->prediction_only;
+    for (uint32_t index = 0; index < shape->alternate_count; ++index) {
+        ta_hint_shape arm = {.node = shape->alternates[index], .kind = TA_HINT_NODE, .peeled = shape->peeled};
+        ta_hint_shape next = ta_hint_element_node(context, &arm, index_node);
+        if (!ta_hint_shape_append(&result, &next)) return (ta_hint_shape){0};
+    }
+    return result;
 }
 
 static ta_hint_shape ta_hint_function_return(ta_hint_context *context, const ta_syntax_node *func)
@@ -1484,40 +2175,109 @@ static ta_hint_shape ta_hint_resolved_shape(const ta_hint_context *context, uint
     return (ta_hint_shape){.node = node, .kind = TA_HINT_NODE};
 }
 
+/* The declaring binding path, not a search for another identifier of the same spelling. A rest
+ * creates a different object. Defaults may replace the source and therefore end predictions. */
+typedef struct {
+    ta_syntax_node declaration;
+    ta_syntax_node properties[TA_HINT_MAX_DEPTH];
+    uint32_t count;
+} ta_hint_binding_path;
+
+static bool ta_hint_binding_path_read(const ta_syntax_node *identifier, ta_hint_binding_path *path)
+{
+    ta_syntax_node parent = *identifier;
+    *path = (ta_hint_binding_path){0};
+    while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent.storage)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&parent);
+        if (symbol == TA_GRAMMAR_binding_target || symbol == TA_GRAMMAR_object_pattern || symbol == TA_GRAMMAR_array_pattern) continue;
+        if (symbol == TA_GRAMMAR_pattern_property) {
+            if (path->count == TA_HINT_MAX_DEPTH) return false;
+            ta_syntax_node shorthand = parent, value = parent;
+            if (ta_hint_cursor_field(&shorthand, TA_GRAMMAR_FIELD_shorthand) &&
+                ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return false;
+            path->properties[path->count++] = parent;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_pattern_element) {
+            ta_syntax_node value = parent;
+            if (ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return false;
+            value = parent;
+            if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&value.storage) &&
+                ta_node_symbol(&value) == TA_GRAMMAR_array_pattern) {
+                if (path->count == TA_HINT_MAX_DEPTH) return false;
+                path->properties[path->count++] = parent;
+            }
+            continue;
+        }
+        /* A rest parameter's annotation types the array it collects, made of the arguments. */
+        if (symbol != TA_GRAMMAR_variable_declarator && symbol != TA_GRAMMAR_formal_parameter &&
+            symbol != TA_GRAMMAR_rest_parameter && symbol != TA_GRAMMAR_for_in_of) return false;
+        path->declaration = parent;
+        return true;
+    }
+    return false;
+}
+
+static ta_hint_shape ta_hint_project_binding(ta_hint_context *context, ta_hint_shape shape,
+                                             const ta_hint_binding_path *path)
+{
+    for (uint32_t index = path->count; index != 0; --index) {
+        ta_syntax_node key = path->properties[index - 1];
+        if (ta_node_symbol(&key) == TA_GRAMMAR_pattern_element) {
+            shape = ta_hint_element_type(context, &shape, &key);
+            if (shape.kind == TA_HINT_NONE) return shape;
+            continue;
+        }
+        if (!ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_shorthand)) {
+            key = path->properties[index - 1];
+            if (!ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_key)) return (ta_hint_shape){0};
+        }
+        ta_bytes name;
+        if (!ta_hint_shape_key(context, &key, &name)) return (ta_hint_shape){0};
+        ta_hint_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE};
+        ta_hint_lookup_member(context, &shape, &search);
+        shape = ta_hint_project_value(context, &search);
+        if (shape.kind == TA_HINT_NONE) return shape;
+    }
+    return shape;
+}
+
 static ta_hint_shape ta_hint_binding_shape(ta_hint_context *context, uint32_t binding)
 {
     if (binding >= context->resolved->binding_count || context->depth >= TA_HINT_MAX_DEPTH) return (ta_hint_shape){0};
     const ta_resolved_binding *entry = &context->resolved->bindings[binding];
-    if (entry->shape != 0) {
-        ta_hint_shape resolved = ta_hint_resolved_shape(context, entry->shape);
-        if (resolved.kind != TA_HINT_NONE) return resolved;
+    if (entry->kind == TA_BIND_CLASS) {
+        ta_syntax_node declaration;
+        if (entry->assigned || entry->redeclared || !ta_hint_binding_node(context, binding, &declaration) ||
+            !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declaration.storage) ||
+            ta_node_symbol(&declaration) != TA_GRAMMAR_class_declaration) return (ta_hint_shape){0};
+        return (ta_hint_shape){.node = declaration, .kind = TA_HINT_STATIC};
     }
-    if (entry->kind == TA_BIND_CLASS) return (ta_hint_shape){0};
     ta_syntax_node ident;
-    if (!ta_hint_binding_node(context, binding, &ident)) return (ta_hint_shape){0};
-    ta_syntax_node parent = ident;
-    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent.storage)) return (ta_hint_shape){0};
+    if (!ta_hint_binding_node(context, binding, &ident)) return ta_hint_resolved_shape(context, entry->shape);
+    ta_hint_binding_path path;
+    if (!ta_hint_binding_path_read(&ident, &path)) return (ta_hint_shape){0};
+    ta_syntax_node parent = path.declaration, type = parent;
+    if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
+        return ta_hint_project_binding(context, (ta_hint_shape){.node = type, .kind = TA_HINT_NODE}, &path);
+    if (path.count == 0 && entry->shape != 0) {
+        ta_hint_shape resolved = ta_hint_resolved_shape(context, entry->shape);
+        if (resolved.kind != TA_HINT_NONE) {
+            resolved.prediction_only = entry->assigned || entry->redeclared;
+            return resolved;
+        }
+    }
     ta_grammar_symbol symbol = ta_node_symbol(&parent);
-    if (symbol == TA_GRAMMAR_binding_target) {
-        if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent.storage)) return (ta_hint_shape){0};
-        symbol = ta_node_symbol(&parent);
-    }
-    if (symbol == TA_GRAMMAR_formal_parameter) {
-        ta_syntax_node type = parent;
-        if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
-            return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE};
-        return (ta_hint_shape){0};
-    }
     if (symbol == TA_GRAMMAR_variable_declarator) {
-        ta_syntax_node type = parent;
-        if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
-            return (ta_hint_shape){.node = type, .kind = TA_HINT_NODE};
         ta_syntax_node value = parent;
         if (ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) {
             ++context->depth;
             ta_hint_shape result = ta_hint_expression(context, &value);
             --context->depth;
-            return result;
+            /* An initializer predicts layout, but a reassigned unannotated binding no longer
+             * promises even a constructor's explicit fields on the value it currently holds. */
+            result.prediction_only = result.prediction_only || entry->assigned || entry->redeclared;
+            return ta_hint_project_binding(context, result, &path);
         }
         return (ta_hint_shape){0};
     }
@@ -1529,7 +2289,7 @@ static ta_hint_shape ta_hint_binding_shape(ta_hint_context *context, uint32_t bi
             ta_hint_shape iterable = ta_hint_expression(context, &right);
             ta_hint_shape elem = ta_hint_element_type(context, &iterable, NULL);
             --context->depth;
-            return elem;
+            return ta_hint_project_binding(context, elem, &path);
         }
     }
     return (ta_hint_shape){0};
@@ -1689,20 +2449,21 @@ eval_head:
                 if (is_method) {
                     shape = (ta_hint_shape){.node = search.value, .kind = TA_HINT_NODE};
                     tail = look;
-                } else if (ta_node_symbol(&search.value) == TA_GRAMMAR_type ||
-                           ta_node_symbol(&search.value) == TA_GRAMMAR_object ||
-                           ta_node_symbol(&search.value) == TA_GRAMMAR_array) {
-                    shape = (ta_hint_shape){.node = search.value, .kind = TA_HINT_NODE};
                 } else {
-                    ++context->depth;
-                    shape = ta_hint_expression(context, &search.value);
-                    --context->depth;
+                    shape = ta_hint_project_value(context, &search);
                 }
             } else if (psym == TA_GRAMMAR_TOKEN_LEFT_BRACKET) {
                 ta_syntax_node index_node = tail;
                 const ta_syntax_node *index_ptr = ta_hint_cursor_field(&index_node, TA_GRAMMAR_FIELD_index)
                     ? &index_node : NULL;
-                shape = ta_hint_element_type(context, &shape, index_ptr);
+                ta_syntax_node key = index_node;
+                ta_bytes name;
+                if (index_ptr != NULL && ta_hint_unwrap_paren(&key) && ta_node_symbol(&key) == TA_GRAMMAR_string &&
+                    ta_hint_shape_key(context, &key, &name)) {
+                    ta_hint_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE};
+                    ta_hint_lookup_member(context, &shape, &search);
+                    shape = ta_hint_project_value(context, &search);
+                } else shape = ta_hint_element_type(context, &shape, index_ptr);
             } else if (psym == TA_GRAMMAR_arguments) {
                 if (shape.kind != TA_HINT_NODE) return (ta_hint_shape){0};
                 shape = ta_hint_function_return(context, &shape.node);
@@ -1715,10 +2476,54 @@ eval_head:
     return shape;
 }
 
+/* The instance this (or super, at node) stands for in a class's methods, accessors, constructor
+ * and instance field initializers, including their arrows: the class; none elsewhere. */
+static ta_hint_shape ta_hint_this_shape(const ta_syntax_node *node)
+{
+    ta_syntax_node owner = *node;
+    while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&owner.storage)) {
+        ta_grammar_symbol enclosing = ta_node_symbol(&owner);
+        if (enclosing == TA_GRAMMAR_function_declaration || enclosing == TA_GRAMMAR_function_expression)
+            return (ta_hint_shape){0};
+        if (enclosing == TA_GRAMMAR_method_definition) {
+            ta_syntax_node parent = owner;
+            if (ta_hint_has_token(&owner, TA_GRAMMAR_kw_static) ||
+                !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent.storage) ||
+                ta_node_symbol(&parent) != TA_GRAMMAR_class_body)
+                return (ta_hint_shape){0};
+        }
+        if (enclosing == TA_GRAMMAR_class_static_block ||
+            (enclosing == TA_GRAMMAR_field_definition && ta_hint_has_token(&owner, TA_GRAMMAR_kw_static)))
+            return (ta_hint_shape){0};
+        if (enclosing == TA_GRAMMAR_class_declaration || enclosing == TA_GRAMMAR_class_expression)
+            return (ta_hint_shape){.node = owner, .kind = TA_HINT_NODE};
+    }
+    return (ta_hint_shape){0};
+}
+
 static ta_hint_shape ta_hint_expression(ta_hint_context *context, const ta_syntax_node *node)
 {
     if (context->depth >= TA_HINT_MAX_DEPTH) return (ta_hint_shape){0};
     ta_grammar_symbol symbol = ta_node_symbol(node);
+    if (symbol == TA_GRAMMAR_new_expression) {
+        ta_syntax_node constructor = *node;
+        if (!ta_hint_cursor_field(&constructor, TA_GRAMMAR_FIELD_constructor) ||
+            ta_node_symbol(&constructor) != TA_GRAMMAR_identifier) return (ta_hint_shape){0};
+        uint32_t binding = ta_hint_ref_binding(context, &constructor);
+        if (binding == TA_RESOLVE_NONE || context->resolved->bindings[binding].assigned ||
+            context->resolved->bindings[binding].redeclared) return (ta_hint_shape){0};
+        ta_syntax_node declaration;
+        if (!ta_hint_binding_node(context, binding, &declaration) ||
+            !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declaration.storage)) return (ta_hint_shape){0};
+        if (ta_node_symbol(&declaration) == TA_GRAMMAR_class_declaration)
+            return (ta_hint_shape){.node = declaration, .kind = TA_HINT_NODE};
+        if (ta_node_symbol(&declaration) == TA_GRAMMAR_variable_declarator &&
+            ta_hint_cursor_field(&declaration, TA_GRAMMAR_FIELD_value) &&
+            ta_node_symbol(&declaration) == TA_GRAMMAR_class_expression)
+            return (ta_hint_shape){.node = declaration, .kind = TA_HINT_NODE};
+        return (ta_hint_shape){0};
+    }
+    if (symbol == TA_GRAMMAR_kw_this) return ta_hint_this_shape(node);
     if (symbol == TA_GRAMMAR_parenthesized_expression || symbol == TA_GRAMMAR_expression_sequence) {
         ta_syntax_node inner = *node;
         if (!ta_hint_unwrap_paren(&inner)) return (ta_hint_shape){0};
@@ -1771,76 +2576,550 @@ static ta_hint_shape ta_hint_expression(ta_hint_context *context, const ta_synta
     return (ta_hint_shape){0};
 }
 
-static uint8_t ta_hint_primitive_type(const ta_hint_context *context, const ta_syntax_node *node)
+/* Scalar contracts from TypeScript annotations. One reader serves every position that has a
+ * contract: parameters and locals (resolve.c), results (ta_function_signature), and the fields,
+ * elements and keys the member queries below read. Parameters and locals are classified during
+ * resolve, before lower-tree-enum.c evaluates enums, so an enum is read from its syntax here. */
+enum {
+    /* The nodes an enum's lookup and its initializers may visit before the annotation gives no
+     * contract: a larger enum is a missed check, never a wrong one. */
+    TA_HINT_ENUM_STEPS = 4096,
+};
+
+typedef struct {
+    const ta_hint_context *context;
+    ta_syntax_node scope; /* The program or block whose statements declare the enum. */
+    ta_bytes name;
+    uint32_t budget;
+} ta_hint_enum_reading;
+
+/* A statement as an enum declaration: through export, the declaration wrapper and declare.
+ * ambient is set for `declare enum`, whose members a non-const enum reads at run time. */
+static bool ta_hint_enum_statement(ta_syntax_node *statement, bool *ambient)
 {
-    ta_syntax_node inner = *node;
-    for (uint32_t step = 0; step < 32; ++step) {
-        ta_grammar_symbol symbol = ta_node_symbol(&inner);
-        if (symbol == TA_GRAMMAR_type || symbol == TA_GRAMMAR_conditional_or_type || symbol == TA_GRAMMAR_union_type ||
+    *ambient = false;
+    for (uint32_t step = 0; step < 4; ++step) {
+        ta_grammar_symbol symbol = ta_node_symbol(statement);
+        if (symbol == TA_GRAMMAR_enum_declaration) return true;
+        if (symbol == TA_GRAMMAR_ambient_declaration) *ambient = true;
+        else if (symbol != TA_GRAMMAR_export_statement && symbol != TA_GRAMMAR_declaration) return false;
+        ta_syntax_node child = *statement;
+        bool found = false;
+        for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+            ta_grammar_symbol inner = ta_node_symbol(&child);
+            if (inner == TA_GRAMMAR_enum_declaration || inner == TA_GRAMMAR_declaration ||
+                inner == TA_GRAMMAR_ambient_declaration) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) return false;
+        *statement = child;
+    }
+    return false;
+}
+
+static bool ta_hint_enum_named(const ta_hint_enum_reading *reading, const ta_syntax_node *declaration)
+{
+    ta_syntax_node name = *declaration;
+    return ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name) && ta_resolve_same_name(ta_hint_text(reading->context, &name), reading->name);
+}
+
+static bool ta_hint_enum_const(const ta_syntax_node *declaration)
+{
+    ta_syntax_node first = *declaration;
+    return ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_const;
+}
+
+/* Whether a member named name precedes the byte before in the enum's declarations. */
+static bool ta_hint_enum_earlier(ta_hint_enum_reading *reading, ta_bytes name, uint32_t before)
+{
+    ta_syntax_node statement = reading->scope;
+    for (bool more = ta_node_first(&statement); more; more = ta_node_next(&statement)) {
+        if (reading->budget-- == 0) return false;
+        ta_syntax_node declaration = statement, body;
+        bool ambient;
+        if (ta_node_start(&statement) >= before) return false;
+        if (!ta_hint_enum_statement(&declaration, &ambient) || !ta_hint_enum_named(reading, &declaration)) continue;
+        body = declaration;
+        if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body)) continue;
+        for (bool member = ta_node_first(&body); member; member = ta_node_next(&body)) {
+            if (reading->budget-- == 0) return false;
+            if (ta_node_symbol(&body) != TA_GRAMMAR_enum_member || ta_node_start(&body) >= before) continue;
+            ta_syntax_node key = body;
+            ta_bytes text;
+            if (ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_name) && ta_hint_shape_key(reading->context, &key, &text) &&
+                ta_equal(text, name)) return true;
+        }
+    }
+    return false;
+}
+
+/* An operator an enum's constant arithmetic reads (lower-tree-enum.c's ta_enum_operate and its
+ * unary minus, plus and complement), or a parenthesis. */
+static bool ta_hint_enum_operator(ta_bytes text)
+{
+    static const char *const operators[] = {"+", "-", "~", "*", "/", "%", "**", "<<", ">>", ">>>", "&", "|", "^", "(", ")"};
+    for (size_t at = 0; at < sizeof operators / sizeof operators[0]; ++at)
+        if (ta_equal(text, ta_text(operators[at]))) return true;
+    return false;
+}
+
+/* An initializer's scalar: a string literal or a reference to an earlier member stands alone; a
+ * number is any arithmetic over numbers and earlier members. so_far is the members' scalar
+ * before this one. 0 for anything else: a call, another enum's member, a template, a bigint. */
+static uint8_t ta_hint_enum_value(ta_hint_enum_reading *reading, const ta_syntax_node *value, uint8_t so_far)
+{
+    ta_syntax_node node = *value;
+    while (ta_node_symbol(&node) == TA_GRAMMAR_parenthesized_expression) {
+        if (reading->budget-- == 0 || !ta_node_first(&node) || !ta_node_next(&node)) return 0;
+    }
+    ta_grammar_symbol symbol = ta_node_symbol(&node);
+    if (symbol == TA_GRAMMAR_string) return TA_STRING;
+    if (symbol == TA_GRAMMAR_identifier)
+        return so_far != 0 && ta_hint_enum_earlier(reading, ta_hint_text(reading->context, &node), ta_node_start(&node)) ? so_far : 0;
+    /* Every node under the initializer, depth first, with the cursor alone. */
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node.storage;
+    uint32_t depth = 0;
+    for (;;) {
+        if (reading->budget-- == 0) return 0;
+        ta_grammar_symbol at = ta_node_symbol(&node);
+        bool descend = false;
+        if (at == TA_GRAMMAR_number) {
+            ta_bytes text = ta_hint_text(reading->context, &node);
+            if (text.length == 0 || text.data[text.length - 1] == 'n') return 0;
+        } else if (at == TA_GRAMMAR_identifier) {
+            if (so_far != TA_NUMBER || !ta_hint_enum_earlier(reading, ta_hint_text(reading->context, &node), ta_node_start(&node))) return 0;
+        } else if (at == TA_GRAMMAR_parenthesized_expression || at == TA_GRAMMAR_prefixed_unary_expression ||
+                   at == TA_GRAMMAR_bitwise_or_expression || at == TA_GRAMMAR_bitwise_xor_expression ||
+                   at == TA_GRAMMAR_bitwise_and_expression || at == TA_GRAMMAR_shift_expression ||
+                   at == TA_GRAMMAR_additive_expression || at == TA_GRAMMAR_multiplicative_expression ||
+                   at == TA_GRAMMAR_exponent_expression || at == TA_GRAMMAR_unary_minus || at == TA_GRAMMAR_unary_plus) {
+            descend = true;
+        } else if (!ta_trivia_symbol(at)) {
+            tinyparse_tree_cursor_storage probe = node.storage;
+            if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&probe) ||
+                !ta_hint_enum_operator(ta_hint_text(reading->context, &node))) return 0;
+        }
+        if (descend && tinyparse_tree_cursor_goto_first_child(cursor)) {
+            ++depth;
+            continue;
+        }
+        for (;;) {
+            if (depth == 0) return TA_NUMBER;
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) return 0;
+            --depth;
+        }
+    }
+}
+
+/* The scalar every member of the enum declared in the reading's scope shares: TA_NUMBER, TA_STRING
+ * or 0, under the same rules lower-tree-enum.c evaluates them by. */
+static uint8_t ta_hint_enum_scalar(ta_hint_enum_reading *reading)
+{
+    uint8_t kind = 0;
+    ta_syntax_node statement = reading->scope;
+    for (bool more = ta_node_first(&statement); more; more = ta_node_next(&statement)) {
+        if (reading->budget-- == 0) return 0;
+        ta_syntax_node declaration = statement, body;
+        bool ambient;
+        if (!ta_hint_enum_statement(&declaration, &ambient) || !ta_hint_enum_named(reading, &declaration)) continue;
+        if (ambient && !ta_hint_enum_const(&declaration)) return 0;
+        body = declaration;
+        if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body)) return 0;
+        for (bool member = ta_node_first(&body); member; member = ta_node_next(&body)) {
+            if (reading->budget-- == 0) return 0;
+            if (ta_node_symbol(&body) != TA_GRAMMAR_enum_member) continue;
+            ta_syntax_node value = body;
+            uint8_t scalar = TA_NUMBER; /* A member without an initializer counts on from a number. */
+            if (ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) scalar = ta_hint_enum_value(reading, &value, kind);
+            else if (kind == TA_STRING) return 0;
+            if (scalar == 0 || (kind != 0 && scalar != kind)) return 0;
+            kind = scalar;
+        }
+    }
+    return kind;
+}
+
+typedef enum { TA_HINT_NAME_NONE, TA_HINT_NAME_ALIAS, TA_HINT_NAME_ENUM } ta_hint_name_kind;
+typedef struct { ta_syntax_node alias; uint8_t scalar; } ta_hint_named;
+
+/* A type name's declaration in the nearest scope declaring it: a type alias (its value), an enum
+ * whose members share a scalar (that scalar), or none: a type parameter, an interface, a class,
+ * an import, a mixed or ambient enum, or a name declared twice. */
+static ta_hint_name_kind ta_hint_scalar_name(const ta_hint_context *context, const ta_syntax_node *at, ta_hint_named *out)
+{
+    ta_bytes name = ta_hint_text(context, at);
+    ta_syntax_node scope = *at;
+    do {
+        ta_syntax_node parameters = scope;
+        if (ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) {
+            do {
+                ta_syntax_node parameter_name = parameters;
+                if (ta_node_symbol(&parameters) == TA_GRAMMAR_type_parameter &&
+                    ta_hint_cursor_field(&parameter_name, TA_GRAMMAR_FIELD_name) &&
+                    ta_resolve_same_name(ta_hint_text(context, &parameter_name), name)) return TA_HINT_NAME_NONE;
+            } while (ta_node_next(&parameters));
+        }
+        ta_grammar_symbol scope_symbol = ta_node_symbol(&scope);
+        if (scope_symbol != TA_GRAMMAR_program && scope_symbol != TA_GRAMMAR_statement_block) continue;
+        ta_hint_enum_reading reading = {.context = context, .scope = scope, .name = name, .budget = TA_HINT_ENUM_STEPS};
+        uint32_t types = 0, enums = 0;
+        ta_syntax_node child = scope, alias = scope;
+        for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+            ta_syntax_node statement = child, declaration = child;
+            bool ambient;
+            if (ta_hint_enum_statement(&declaration, &ambient)) {
+                if (ta_hint_enum_named(&reading, &declaration)) ++enums;
+                continue;
+            }
+            if (!ta_hint_declaration(&statement)) continue;
+            ta_grammar_symbol symbol = ta_node_symbol(&statement);
+            if (symbol != TA_GRAMMAR_interface_declaration && symbol != TA_GRAMMAR_type_alias_declaration &&
+                symbol != TA_GRAMMAR_class_declaration) continue;
+            ta_syntax_node decl_name = statement;
+            if (!ta_hint_cursor_field(&decl_name, TA_GRAMMAR_FIELD_name) ||
+                !ta_resolve_same_name(ta_hint_text(context, &decl_name), name)) continue;
+            alias = statement;
+            ++types;
+        }
+        if (types == 0 && enums == 0) continue;
+        if (types == 0) {
+            out->scalar = ta_hint_enum_scalar(&reading);
+            return out->scalar == 0 ? TA_HINT_NAME_NONE : TA_HINT_NAME_ENUM;
+        }
+        if (types != 1 || enums != 0 || ta_node_symbol(&alias) != TA_GRAMMAR_type_alias_declaration ||
+            !ta_hint_cursor_field(&alias, TA_GRAMMAR_FIELD_value)) return TA_HINT_NAME_NONE;
+        out->alias = alias;
+        return TA_HINT_NAME_ALIAS;
+    } while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage));
+    return TA_HINT_NAME_NONE;
+}
+
+/* An annotation's scalar contract: number, boolean or string, through aliases, enums whose
+ * members share one, literal types of one tag and unions of them; optional when undefined is one
+ * of the union's members. A union of two tags, null, an object, a type parameter, an intersection
+ * (a brand) or a generic gives none. The contract checks the tag, never a literal's value. */
+static ta_hint_field ta_hint_scalar_contract(const ta_hint_context *context, const ta_syntax_node *type)
+{
+    ta_hint_field none = {.slot = UINT32_MAX};
+    ta_hint_field result = none;
+    ta_hint_stack stack = {.nodes = {*type}, .depth = 1};
+    for (uint32_t budget = TA_HINT_SHAPE_STEPS; stack.depth != 0; --budget) {
+        if (budget == 0) return none;
+        ta_syntax_node node = stack.nodes[--stack.depth];
+        ta_grammar_symbol symbol = ta_node_symbol(&node);
+        ta_bytes text = ta_hint_text(context, &node);
+        uint8_t scalar = 0;
+        if (symbol == TA_GRAMMAR_predefined_type || symbol == TA_GRAMMAR_type_identifier) {
+            if (ta_equal(text, ta_text("number"))) scalar = TA_NUMBER;
+            else if (ta_equal(text, ta_text("boolean"))) scalar = TA_BOOLEAN;
+            else if (ta_equal(text, ta_text("string"))) scalar = TA_STRING;
+        }
+        if (scalar == 0 && symbol == TA_GRAMMAR_literal_type) {
+            ta_syntax_node literal = node;
+            if (ta_equal(text, ta_text("true")) || ta_equal(text, ta_text("false"))) scalar = TA_BOOLEAN;
+            else if (ta_node_first(&literal)) {
+                if (ta_node_symbol(&literal) == TA_GRAMMAR_string) scalar = TA_STRING;
+                else if (ta_node_symbol(&literal) == TA_GRAMMAR_number && text.length != 0 &&
+                    text.data[text.length - 1] != 'n') scalar = TA_NUMBER;
+            }
+        }
+        if (scalar == 0 && symbol == TA_GRAMMAR_type_identifier && !ta_equal(text, ta_text("undefined"))) {
+            ta_hint_named named = {0};
+            ta_hint_name_kind kind = ta_hint_scalar_name(context, &node, &named);
+            if (kind == TA_HINT_NAME_ENUM) scalar = named.scalar;
+            else if (kind == TA_HINT_NAME_ALIAS) {
+                if (!ta_hint_push(&stack, &named.alias)) return none;
+                continue;
+            } else return none;
+        }
+        if (scalar != 0) {
+            if (result.value_type != 0 && result.value_type != scalar) return none;
+            result.value_type = scalar;
+            continue;
+        }
+        if ((symbol == TA_GRAMMAR_type_identifier || symbol == TA_GRAMMAR_predefined_type ||
+             symbol == TA_GRAMMAR_literal_type || symbol == TA_GRAMMAR_kw_undefined) && ta_equal(text, ta_text("undefined"))) {
+            result.optional = true;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_union_type) {
+            ta_syntax_node member = node;
+            for (bool more = ta_node_first(&member); more; more = ta_node_next(&member))
+                if (ta_node_symbol(&member) == TA_GRAMMAR_intersection_type && !ta_hint_push(&stack, &member)) return none;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_type || symbol == TA_GRAMMAR_conditional_or_type ||
             symbol == TA_GRAMMAR_intersection_type || symbol == TA_GRAMMAR_primary_type ||
             symbol == TA_GRAMMAR_primary_type_head) {
-            if (!ta_hint_only_child(&inner)) return 0;
+            if (!ta_hint_only_child(&node) || !ta_hint_push(&stack, &node)) return none;
             continue;
         }
         if (symbol == TA_GRAMMAR_parenthesized_type) {
+            ta_syntax_node member = node;
             bool found = false;
-            for (bool more = ta_node_first(&inner); more; more = ta_node_next(&inner))
-                if (ta_node_symbol(&inner) == TA_GRAMMAR_type) { found = true; break; }
-            if (!found) return 0;
-            continue;
-        }
-        if (symbol == TA_GRAMMAR_predefined_type || symbol == TA_GRAMMAR_type_identifier) {
-            ta_bytes text = ta_hint_text(context, &inner);
-            if (ta_equal(text, ta_text("number"))) return TA_NUMBER;
-            if (ta_equal(text, ta_text("boolean"))) return TA_BOOLEAN;
-            if (ta_equal(text, ta_text("string"))) return TA_STRING;
-            ta_syntax_node decl;
-            if (symbol == TA_GRAMMAR_type_identifier && ta_hint_find_type_decl(context, text, &decl) &&
-                ta_node_symbol(&decl) == TA_GRAMMAR_type_alias_declaration) {
-                ta_syntax_node type_params = decl;
-                if (!ta_hint_cursor_field(&type_params, TA_GRAMMAR_FIELD_type_parameters) &&
-                    ta_hint_cursor_field(&decl, TA_GRAMMAR_FIELD_value)) {
-                    inner = decl;
-                    continue;
+            for (bool more = ta_node_first(&member); more; more = ta_node_next(&member))
+                if (ta_node_symbol(&member) == TA_GRAMMAR_type) {
+                    found = ta_hint_push(&stack, &member);
+                    break;
                 }
-            }
-            return 0;
+            if (found) continue;
         }
-        return 0;
+        return none;
     }
-    return 0;
+    return result;
 }
 
-uint8_t ta_hint_declarator_primitive(const ta_hint_node_query *query)
+ta_hint_field ta_hint_annotation_scalar(const ta_hint_node_query *query)
 {
-    if (query == NULL || query->syntax == NULL || query->resolved == NULL || query->node == NULL) return 0;
+    ta_hint_field none = {.slot = UINT32_MAX};
+    if (query == NULL || query->syntax == NULL || query->node == NULL) return none;
     ta_syntax_node type = {query->syntax, *query->node};
-    if (!ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) || !ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
-        return 0;
+    if (!ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && !ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_return_type))
+        return none;
+    if (!ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type)) return none;
     ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .text = query->text};
-    uint8_t primitive = ta_hint_primitive_type(&context, &type);
-    return primitive == TA_NUMBER || primitive == TA_BOOLEAN ? primitive : 0;
+    return ta_hint_scalar_contract(&context, &type);
+}
+
+ta_hint_field ta_hint_field_annotation(const ta_hint_node_query *query)
+{
+    ta_hint_field result = {.slot = UINT32_MAX};
+    if (query == NULL || query->syntax == NULL || query->resolved == NULL || query->node == NULL) return result;
+    ta_syntax_node field = {query->syntax, *query->node};
+    if (ta_node_symbol(&field) != TA_GRAMMAR_field_definition) return result;
+    ta_syntax_node token = field;
+    bool marked = false;
+    for (bool more = ta_node_first(&token); more; more = ta_node_next(&token))
+        if (ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION) marked = true;
+    result = ta_hint_annotation_scalar(query);
+    result.optional = result.optional || marked;
+    return result;
+}
+
+static ta_hint_field ta_hint_search_field(const ta_hint_context *context, const ta_hint_search *search)
+{
+    ta_hint_field contract = search->has_value && !search->prediction_only ?
+        ta_hint_scalar_contract(context, &search->value) : (ta_hint_field){0};
+    for (uint32_t index = 0; contract.value_type != 0 && index < search->alternate_count; ++index) {
+        ta_hint_field arm = ta_hint_scalar_contract(context, &search->alternates[index]);
+        if (arm.value_type != contract.value_type) contract.value_type = 0;
+        contract.optional = contract.optional || arm.optional;
+    }
+    return (ta_hint_field){.slot = search->ordinal < TA_LITERAL_FIELDS ? search->ordinal : UINT32_MAX,
+        .value_type = contract.value_type, .optional = search->optional || contract.optional,
+        .uninitialized = search->uninitialized};
+}
+
+/* The annotation's element contract is independent of the array's storage and the key's value.
+ * The caller still performs ordinary lookup (including holes and prototypes) before checking. */
+static ta_hint_field ta_hint_element_contract(ta_hint_context *context, const ta_hint_shape *element)
+{
+    if (element->kind != TA_HINT_NODE || element->peeled != 0) return (ta_hint_field){.slot = UINT32_MAX};
+    ta_hint_search search = {.ordinal = TA_RESOLVE_NONE, .value = element->node, .has_value = true,
+        .prediction_only = element->prediction_only, .optional = element->optional, .alternate_count = element->alternate_count};
+    for (uint32_t arm = 0; arm < element->alternate_count; ++arm) search.alternates[arm] = element->alternates[arm];
+    return ta_hint_search_field(context, &search);
+}
+
+static ta_hint_field ta_hint_element_field(ta_hint_context *context, const ta_hint_shape *receiver,
+                                           const ta_syntax_node *index)
+{
+    ta_hint_shape element = ta_hint_element_type(context, receiver, index);
+    return ta_hint_element_contract(context, &element);
+}
+
+/* A Record's or an index signature's value named by a string key: the key may name no entry, so
+ * the contract admits undefined (an array's element, read by number, keeps its own contract). */
+static ta_hint_field ta_hint_keyed_field(ta_hint_context *context, const ta_hint_shape *receiver,
+                                         const ta_syntax_node *index)
+{
+    ta_hint_shape element = ta_hint_element_type(context, receiver, index);
+    if (!element.keyed) return (ta_hint_field){.slot = UINT32_MAX};
+    ta_hint_field field = ta_hint_element_contract(context, &element);
+    field.slot = UINT32_MAX;
+    field.optional = true;
+    return field;
+}
+
+ta_hint_field ta_hint_pattern_field(const ta_hint_node_query *query)
+{
+    ta_hint_field none = {.slot = UINT32_MAX};
+    if (query == NULL || query->syntax == NULL || query->resolved == NULL || query->node == NULL) return none;
+    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .text = query->text};
+    ta_syntax_node node = {query->syntax, *query->node};
+    ta_hint_binding_path path = {0};
+    bool declared = false;
+    do {
+        ta_grammar_symbol symbol = ta_node_symbol(&node);
+        if (symbol == TA_GRAMMAR_pattern_property) {
+            if (path.count == TA_HINT_MAX_DEPTH) return none;
+            path.properties[path.count++] = node;
+        } else if (symbol == TA_GRAMMAR_variable_declarator || symbol == TA_GRAMMAR_formal_parameter) {
+            path.declaration = node;
+            declared = true;
+            break;
+        } else if (symbol == TA_GRAMMAR_pattern_element) {
+            ta_syntax_node value = node;
+            /* The selected element is checked after its default. An enclosing default may
+             * replace the receiver, so it still ends the binding-path prediction. */
+            if (path.count != 0 && ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return none;
+            value = node;
+            if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&value.storage) &&
+                ta_node_symbol(&value) == TA_GRAMMAR_array_pattern) {
+                if (path.count == TA_HINT_MAX_DEPTH) return none;
+                path.properties[path.count++] = node;
+            }
+        } else if (symbol != TA_GRAMMAR_binding_target && symbol != TA_GRAMMAR_object_pattern &&
+                   symbol != TA_GRAMMAR_array_pattern) return none;
+    } while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&node.storage));
+    if (path.count == 0 || !declared) return none;
+    ta_syntax_node type = path.declaration;
+    ta_hint_shape receiver = {0};
+    if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
+        receiver = (ta_hint_shape){.node = type, .kind = TA_HINT_NODE};
+    else {
+        ta_syntax_node source = path.declaration;
+        if (ta_node_symbol(&source) != TA_GRAMMAR_variable_declarator ||
+            !ta_hint_cursor_field(&source, TA_GRAMMAR_FIELD_value)) return none;
+        receiver = ta_hint_expression(&context, &source);
+    }
+    ta_syntax_node property = path.properties[0];
+    for (uint32_t index = 1; index < path.count; ++index) path.properties[index - 1] = path.properties[index];
+    --path.count;
+    receiver = ta_hint_project_binding(&context, receiver, &path);
+    if (ta_node_symbol(&property) == TA_GRAMMAR_pattern_element)
+        return ta_hint_element_field(&context, &receiver, &property);
+    ta_syntax_node key = property;
+    if (!ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_shorthand)) {
+        key = property;
+        if (!ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_key)) return none;
+    }
+    ta_bytes name;
+    if (!ta_hint_shape_key(&context, &key, &name)) return none;
+    ta_hint_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE};
+    ta_hint_lookup_member(&context, &receiver, &search);
+    return ta_hint_search_field(&context, &search);
+}
+
+/* A computed name is a name only when it is a source string, or every member of its explicit
+ * string-literal type. The spelling of an index variable is never a field name. */
+static ta_hint_field ta_hint_computed_field(ta_hint_context *context, const ta_hint_shape *receiver,
+                                             const ta_syntax_node *index_node)
+{
+    ta_hint_field none = {.slot = UINT32_MAX};
+    ta_syntax_node index = *index_node;
+    if (!ta_hint_unwrap_paren(&index)) return none;
+    if (ta_node_symbol(&index) == TA_GRAMMAR_number) return ta_hint_element_field(context, receiver, &index);
+    ta_hint_stack stack = {0};
+    bool string_key = false;
+    if (ta_node_symbol(&index) == TA_GRAMMAR_string) ta_hint_push(&stack, &index);
+    else if (ta_node_symbol(&index) == TA_GRAMMAR_identifier) {
+        uint32_t binding = ta_hint_ref_binding(context, &index);
+        if (binding == TA_RESOLVE_NONE) return none;
+        ta_hint_shape keys = ta_hint_binding_shape(context, binding);
+        if (keys.kind == TA_HINT_NODE && !keys.prediction_only && keys.alternate_count == 0) {
+            ta_hint_field key = ta_hint_scalar_contract(context, &keys.node);
+            if (key.value_type == TA_NUMBER && !key.optional) return ta_hint_element_field(context, receiver, &index);
+            string_key = key.value_type == TA_STRING && !key.optional;
+        }
+        if (keys.kind != TA_HINT_NODE || keys.alternate_count != 0 || !ta_hint_push(&stack, &keys.node)) return none;
+    } else return none;
+    ta_hint_field result = none;
+    bool found = false;
+    for (uint32_t budget = TA_HINT_SHAPE_STEPS; stack.depth != 0; --budget) {
+        if (budget == 0) return none;
+        ta_syntax_node node = stack.nodes[--stack.depth];
+        ta_grammar_symbol symbol = ta_node_symbol(&node);
+        /* Keep literal alternatives for named fields. Only a general string needs the index signature. */
+        if (string_key && (symbol == TA_GRAMMAR_predefined_type || symbol == TA_GRAMMAR_type_identifier) &&
+            ta_equal(ta_hint_text(context, &node), ta_text("string")))
+            return ta_hint_keyed_field(context, receiver, &index);
+        if (symbol == TA_GRAMMAR_string) {
+            ta_hint_field field = none;
+            uint32_t position;
+            if (ta_hint_parse_index(context, &node, &position))
+                field = ta_hint_element_field(context, receiver, &node);
+            if (field.value_type == 0) {
+                ta_bytes name;
+                if (!ta_hint_shape_key(context, &node, &name)) return none;
+                ta_hint_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE};
+                ta_hint_lookup_member(context, receiver, &search);
+                field = ta_hint_search_field(context, &search);
+                if (!search.has_value && search.ordinal == TA_RESOLVE_NONE) field = ta_hint_keyed_field(context, receiver, &node);
+            }
+            if (!found) result = field;
+            else {
+                if (result.value_type != field.value_type) result.value_type = 0;
+                if (result.slot != field.slot) result.slot = UINT32_MAX;
+                result.optional = result.optional || field.optional;
+                result.uninitialized = result.uninitialized || field.uninitialized;
+            }
+            found = true;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_type_identifier) {
+            ta_syntax_node declaration;
+            if (!ta_hint_find_type_decl(context, &node, &declaration) ||
+                ta_node_symbol(&declaration) != TA_GRAMMAR_type_alias_declaration ||
+                !ta_hint_cursor_field(&declaration, TA_GRAMMAR_FIELD_value) || !ta_hint_push(&stack, &declaration)) return none;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_union_type) {
+            ta_syntax_node member = node;
+            for (bool more = ta_node_first(&member); more; more = ta_node_next(&member))
+                if (ta_node_symbol(&member) == TA_GRAMMAR_intersection_type && !ta_hint_push(&stack, &member)) return none;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_type || symbol == TA_GRAMMAR_conditional_or_type || symbol == TA_GRAMMAR_intersection_type ||
+            symbol == TA_GRAMMAR_primary_type || symbol == TA_GRAMMAR_primary_type_head || symbol == TA_GRAMMAR_literal_type) {
+            if (!ta_hint_only_child(&node) || !ta_hint_push(&stack, &node)) return none;
+            continue;
+        }
+        return none;
+    }
+    return result;
 }
 
 ta_hint_field ta_hint_member_field(const ta_hint_member_query *query)
 {
     ta_hint_field none = {.slot = UINT32_MAX, .value_type = 0};
-    if (query == NULL || query->resolved == NULL || query->property == NULL) return none;
+    if (query == NULL || query->syntax == NULL || query->resolved == NULL || query->property == NULL) return none;
     ta_syntax_node prop = {query->syntax, *query->property};
     uint32_t property_start = ta_node_start(&prop);
     uint32_t member = ta_resolve_find(
         (ta_resolve_table){query->resolved->members, query->resolved->member_count, sizeof(ta_resolved_member)},
         property_start);
-    if (member != TA_RESOLVE_NONE) return (ta_hint_field){.slot = query->resolved->members[member].ordinal, .value_type = 0};
+    if (member != TA_RESOLVE_NONE) none.slot = query->resolved->members[member].ordinal;
     if (query->chain == NULL || query->tail == NULL) return none;
     ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .text = query->text};
     ta_syntax_node chain = {query->syntax, *query->chain};
     ta_syntax_node tail = {query->syntax, *query->tail};
-    ta_hint_shape receiver = ta_hint_chain(&context, &chain, ta_node_start(&tail));
+    ta_syntax_node head = chain;
+    ta_hint_shape receiver;
+    if (ta_hint_cursor_field(&head, TA_GRAMMAR_FIELD_head) && ta_node_symbol(&head) == TA_GRAMMAR_kw_super) {
+        /* super.name reads the home object's prototype, never this's field; written, it lands on
+         * this (SuperProperty [[Set]] with this as the receiver) unless it is a longer chain. */
+        ta_syntax_node first = chain;
+        if (!query->written || !ta_hint_cursor_first(first.syntax, (tinyparse_tree_cursor *)&first.storage)) return none;
+        while (ta_node_symbol(&first) != TA_GRAMMAR_call_tail)
+            if (!ta_hint_cursor_next(first.syntax, (tinyparse_tree_cursor *)&first.storage)) return none;
+        if (ta_node_start(&first) != ta_node_start(&tail)) return none;
+        receiver = ta_hint_this_shape(&head);
+    } else receiver = ta_hint_chain(&context, &chain, ta_node_start(&tail));
     if (receiver.kind == TA_HINT_NONE) return none;
-    ta_hint_search search = {.wanted = ta_hint_text(&context, &prop), .ordinal = TA_RESOLVE_NONE};
+    ta_syntax_node named = tail;
+    if (!ta_hint_cursor_field(&named, TA_GRAMMAR_FIELD_property)) {
+        if (query->numeric_index) return ta_hint_element_field(&context, &receiver, &prop);
+        return ta_hint_computed_field(&context, &receiver, &prop);
+    }
+    ta_bytes name;
+    if (!ta_hint_shape_key(&context, &prop, &name)) return none;
+    ta_hint_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE};
     ta_hint_lookup_member(&context, &receiver, &search);
-    if (search.ordinal == TA_RESOLVE_NONE || search.ordinal >= TA_LITERAL_FIELDS) return none;
-    uint8_t value_type = search.has_value ? ta_hint_primitive_type(&context, &search.value) : 0;
-    return (ta_hint_field){.slot = search.ordinal, .value_type = value_type};
+    ta_hint_field result = ta_hint_search_field(&context, &search);
+    if (none.slot != UINT32_MAX) result.slot = none.slot;
+    return result;
 }

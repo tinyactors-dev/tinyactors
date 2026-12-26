@@ -301,6 +301,40 @@ bool ta_tree_frame_room(ta_tree_lowering *lowering)
     return true;
 }
 
+uint32_t ta_tree_assert_binding(ta_tree_lowering *lowering, uint32_t binding, uint32_t value)
+{
+    if (value == 0 || binding == TA_RESOLVE_NONE) return value;
+    const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
+    if (entry->scalar_contract == 0) return value;
+    if (!entry->scalar_optional) return ta_tree_assert_scalar(lowering, value, entry->scalar_contract);
+    return ta_tree_assert_optional(lowering, value, entry->scalar_contract);
+}
+
+uint32_t ta_tree_assert_optional(ta_tree_lowering *lowering, uint32_t value, uint8_t want)
+{
+    if (value == 0) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint8_t type = ir->nodes[value].type;
+    if (type == TA_VOID) return ta_ir_box(ir, value, ir->nodes[value].site);
+    if (type != TA_DYNAMIC) return ta_tree_assert_scalar(lowering, value, want);
+    /* Optional parameters and fields also admit undefined, never null. */
+    uint32_t slot = ta_tree_take_temporary(lowering, TA_DYNAMIC);
+    if (slot == UINT32_MAX) return 0;
+    uint32_t site = ir->nodes[value].site;
+    uint32_t keep = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = value});
+    uint32_t read = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC});
+    uint32_t condition = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
+        .left = read, .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})});
+    uint32_t checked = ta_tree_assert_scalar(lowering,
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC}), want);
+    if (checked == 0) return 0;
+    uint32_t choice = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = condition,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_local_get(ir,
+            (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC})}, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {(uint32_t[]){ta_ir_box(ir, checked, site)}, 1}})});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){keep, choice}, 2}});
+}
+
 bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry)
 {
     if (lowering->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering), false;
@@ -420,13 +454,38 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
     return ta_tree_binding_name(lowering, binding);
 }
 
+static bool ta_tree_named_again(const ta_resolved_source *resolved, uint32_t binding);
+
+/* The scalar every value of a captured binding's cell meets once it is initialized, which each
+ * read checks: its required number or boolean annotation, when every write to it asserts that
+ * contract (ta_tree_assert_binding) and its initialization does too. Not a var or an uninitialized
+ * let (undefined first), an optional parameter, a name another declaration shares, or a binding a
+ * direct eval may assign without the contract. The value itself is read from the cell each time:
+ * calls, eval code and suspensions may change it. TA_DYNAMIC for none. */
+static uint8_t ta_tree_cell_contract(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    if (binding >= resolved->binding_count) return TA_DYNAMIC;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    uint8_t want = entry->scalar_contract;
+    if ((want != TA_NUMBER && want != TA_BOOLEAN) || entry->scalar_optional || entry->pattern || entry->for_head ||
+        entry->redeclared || ta_tree_named_again(resolved, binding)) return TA_DYNAMIC;
+    const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+    if (scope->function == TA_RESOLVE_NONE || scope->sees_eval || resolved->functions[scope->function].sees_eval) return TA_DYNAMIC;
+    if (entry->kind == TA_BIND_PARAMETER || entry->kind == TA_BIND_CONST) return want;
+    return entry->kind == TA_BIND_LET && entry->scalar_initializer ? want : TA_DYNAMIC;
+}
+
 ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
 {
     for (uint32_t i = 0; i < lowering->local_count; ++i) {
-        const ta_tree_local *local = &lowering->locals[i];
+        ta_tree_local *local = &lowering->locals[i];
         if (local->binding != binding) continue;
         if (local->shadow != 0) return (ta_tree_name){TA_TREE_NAME_LOCAL, local->shadow_type, local->shadow - 1, 0};
-        return (ta_tree_name){local->cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, local->type, local->slot, 0};
+        if (!local->cell) return (ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot, 0};
+        /* A cell's name carries the type of the values it holds: tagged, or its checked contract. */
+        if (local->cell_contract == 0) local->cell_contract = ta_tree_cell_contract(lowering, binding);
+        return (ta_tree_name){TA_TREE_NAME_CELL, local->cell_contract, local->slot, 0};
     }
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     if ((entry->kind != TA_BIND_FUNCTION && entry->kind != TA_BIND_IMPORT) ||
@@ -470,8 +529,59 @@ bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding)
     return false;
 }
 
+uint8_t ta_tree_result_contract(const ta_tree_lowering *lowering)
+{
+    const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
+    return source->result_contract;
+}
+
+uint32_t ta_tree_assert_result(ta_tree_lowering *lowering, uint32_t value)
+{
+    const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
+    if (value == 0) return 0;
+    if (source->result_contract) return ta_tree_assert_scalar(lowering, value, source->result_contract);
+    if (!source->result_optional) return value;
+    uint32_t checked = ta_tree_assert_optional(lowering, value, source->result_optional);
+    if (checked == 0 || lowering->ir.nodes[checked].type == TA_DYNAMIC) return checked;
+    return ta_ir_box(&lowering->ir, checked, lowering->ir.nodes[value].site);
+}
+
+uint32_t ta_tree_assert_scalar(ta_tree_lowering *lowering, uint32_t value, uint8_t want)
+{
+    ta_ir *ir = &lowering->ir;
+    if (value == 0 || (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING)) return 0;
+    uint8_t type = ir->nodes[value].type;
+    if (type == want) return value;
+    if (type == TA_IR_NEVER)
+        return ta_ir_block(ir, (ta_ir_block_fields){.type = want, .body = {&value, 1}});
+    if (type != TA_DYNAMIC) {
+        uint32_t steps[2] = {value, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0})};
+        /* A typed block supplies a polymorphic result register even though its body traps. */
+        return ta_ir_block(ir, (ta_ir_block_fields){.type = want, .body = {steps, 2}});
+    }
+    uint32_t slot = ta_tree_take_temporary(lowering, TA_DYNAMIC);
+    if (slot == UINT32_MAX) return 0;
+    uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = value});
+    uint32_t masked = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_AND, .type = TA_DYNAMIC,
+        .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC}),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.type = TA_DYNAMIC,
+            .i64 = want == TA_NUMBER ? UINT64_C(0xffffff0000000000) : UINT64_C(0xffffffff00000000)})});
+    uint32_t condition = ta_ir_binary(ir, (ta_ir_binary_fields){.type = TA_BOOLEAN,
+        .opcode = want == TA_NUMBER ? TA_IR_OP_I64_EQ : TA_IR_OP_I64_NE, .left = masked,
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.type = TA_DYNAMIC,
+            .i64 = ta_tag_prefix(want == TA_NUMBER ? 0 : want)})});
+    uint32_t unboxed = ta_ir_unary(ir, (ta_ir_unary_fields){.type = want,
+        .opcode = want == TA_NUMBER ? TA_IR_OP_F64_REINTERPRET_I64 : TA_IR_OP_I32_WRAP_I64,
+        .operand = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC})});
+    uint32_t trap = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
+    uint32_t checked = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = condition,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&trap, 1}})});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = want, .body = {(uint32_t[]){set, checked, unboxed}, 3}});
+}
+
 bool ta_tree_widen_result(ta_tree_lowering *lowering)
 {
+    if (ta_tree_result_contract(lowering)) return false;
     if (lowering->widening->result) return false;
     lowering->widening->result = true;
     lowering->widening->asked = true;
@@ -570,14 +680,6 @@ static bool ta_tree_refuse(ta_tree_lowering *lowering, const tinyparse_tree_curs
         lowering->refused = *node;
         lowering->has_refused = true;
     }
-    return false;
-}
-
-bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name)
-{
-    if (name->kind != TA_TREE_NAME_LOCAL) return false;
-    for (uint32_t i = 0; i < lowering->local_count; ++i)
-        if (lowering->locals[i].slot == name->index && !lowering->locals[i].cell) return ta_tree_widen(lowering, lowering->locals[i].binding);
     return false;
 }
 
@@ -980,6 +1082,16 @@ static bool ta_tree_find(const ta_syntax *syntax, uint32_t offset, tinyparse_tre
     }
 }
 
+/* A proven incoming lane is an ABI fact, not a declared contract. Its mutable
+ * binding may still widen to a boxed local without changing callers already lowered. */
+static bool ta_tree_proven_parameter(const ta_function *function, uint32_t index)
+{
+    const ta_function_summary *summary = function->summary;
+    if (!summary || !summary->closed || index >= function->parameter_count || index >= TA_MAX_PARAMETERS) return false;
+    uint8_t type = summary->parameters[index];
+    return type == TA_NUMBER || type == TA_BOOLEAN || type == TA_STRING;
+}
+
 /* Builds the function's tree: its parameters bound to their slots, its body, and what ends it. */
 static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *declaration)
 {
@@ -1007,10 +1119,13 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
      * a generic entry's (ta_build_dispatch) after its receiver, each a tagged value. */
     const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : function;
     uint32_t base = lowering->body->generic_source ? 1 : 0;
+    bool parameter_forms = false;
+    for (uint32_t index = 0; index < source->parameter_count; ++index)
+        parameter_forms = parameter_forms || ta_tree_parameter_form(source, index);
     /* An exported async function called by its name gets its promise from the generic entry. */
     if (((source->names_arguments && !source->generator) || (source->async && function->exported)) && !base) {
         /* The generic entry's result, which alone has the lanes an arguments object needs. */
-        function->result_type = TA_DYNAMIC;
+        if (!source->result_contract || source->async) function->result_type = TA_DYNAMIC;
         return ta_tree_dispatch_entry(lowering);
     }
     if (source->generator && !base && !function->exported) {
@@ -1042,11 +1157,37 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         while (index < source->parameter_count && !ta_equal(source->parameters[index], entry->name)) ++index;
         if (index == source->parameter_count) return 0;
         if (ta_tree_parameter_form(source, index)) continue;
-        /* A generic entry's parameters are tagged already; a definition's inferred one may be widened.
-         * An annotated one keeps its representation, which its callers pass: its binding moves to a
-         * tagged local the body fills from it first. */
+        /* A generic entry still receives tagged lanes. Check the annotation before its body or
+         * any capture can observe the parameter, without changing the call's representation. */
+        uint8_t incoming = base ? TA_DYNAMIC : function->parameter_types[index];
+        if (!parameter_forms && entry->scalar_contract != 0 && incoming == TA_DYNAMIC) {
+            ta_ir *ir = &lowering->ir;
+            uint32_t value = ta_tree_assert_binding(lowering, binding,
+                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index + base, .type = incoming}));
+            if (value == 0) return 0;
+            /* A required number or boolean carries the checked value in a local of its type, as the
+             * typed entry's parameter: its reads take typed arithmetic, its writes assert the same
+             * contract. The lane keeps the tagged value the check accepted. */
+            uint8_t want = entry->scalar_contract;
+            uint32_t carried = !entry->scalar_optional && (want == TA_NUMBER || want == TA_BOOLEAN) &&
+                !ta_tree_widened(lowering, binding) && !ta_tree_named_again(resolved, binding) ? ta_tree_slot(lowering, want) : UINT32_MAX;
+            if (carried != UINT32_MAX) {
+                if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = carried, .type = want})) return 0;
+                uint32_t carry = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = carried, .variable = want, .value = value});
+                uint32_t steps[2] = {copied, carry};
+                copied = copied == 0 ? carry : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}});
+                continue;
+            }
+            uint32_t check = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = index + base, .variable = incoming,
+                .value = ta_ir_box(ir, value, entry->start + 1)});
+            uint32_t steps[2] = {copied, check};
+            copied = copied == 0 ? check : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}});
+        }
+        /* A generic entry's parameters are tagged already; a speculative lane may widen.
+         * An annotated or source-proven lane keeps the representation callers pass:
+         * only its binding moves to a tagged local, filled from the incoming lane. */
         if (!base && ta_tree_widened(lowering, binding) && function->parameter_types[index] != TA_DYNAMIC &&
-            !(function->inferred_parameters & (1u << index))) {
+            (!(function->inferred_parameters & (1u << index)) || ta_tree_proven_parameter(function, index))) {
             uint8_t type = function->parameter_types[index];
             uint32_t slot = ta_tree_declare_binding(lowering, binding, TA_DYNAMIC);
             if (slot == UINT32_MAX) return 0;
@@ -1088,9 +1229,12 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
      * undefined below ends it, as a block that runs off its end does. */
     if (expression && (body_type == TA_VOID || body_type == TA_IR_NEVER)) expression = false;
     if (expression) {
-        /* The value is returned as a return statement's is (lower-tree-statement.c): it settles an
-         * inferred result, and a tagged one widens an annotated scalar result. */
-        if (function->infer_result) lowering->returns = lowering->returns == 0 || lowering->returns == body_type ? body_type : TA_DYNAMIC;
+        /* A concise body's result obeys the same contract as a return statement. */
+        const ta_function *annotated = lowering->body->generic_source ? lowering->body->generic_source : function;
+        if (annotated->result_contract || annotated->result_optional) {
+            statements = ta_tree_assert_result(lowering, statements);
+            if (statements == 0) return 0;
+        } else if (function->infer_result) lowering->returns = lowering->returns == 0 || lowering->returns == body_type ? body_type : TA_DYNAMIC;
         else if (body_type == TA_DYNAMIC && function->result_type != TA_DYNAMIC) {
             (void)ta_tree_widen_result(lowering);
             return 0;
@@ -1125,11 +1269,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         if (!ends && type != TA_VOID) type = TA_DYNAMIC;
         if (type == TA_NULL) type = TA_DYNAMIC;
         function->result_type = type;
-    } else if (!ends && function->result_type != TA_VOID && function->result_type != TA_DYNAMIC) {
-        /* A body typed to give a number, a string or a boolean that can end without a return gives
-         * undefined there, which its type cannot hold: it is lowered again with a tagged result, as a
-         * tagged return value widens it. An exhaustive switch whose cases all return is one (tsc
-         * accepts it). */
+    } else if (!ends && !ta_tree_result_contract(lowering) && function->result_type != TA_VOID && function->result_type != TA_DYNAMIC) {
         (void)ta_tree_widen_result(lowering);
         return 0;
     }
@@ -1148,6 +1288,10 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     if (!ends) {
         uint32_t undefined = lowering->completes ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->completion, .type = TA_DYNAMIC}) :
             ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+        if (ta_tree_result_contract(lowering)) {
+            undefined = ta_tree_assert_scalar(lowering, undefined, ta_tree_result_contract(lowering));
+            if (undefined == 0) return 0;
+        }
         ta_ir_attach(ir, root, ta_ir_return(ir, (ta_ir_return_fields){.value = ta_tree_generator_result(lowering, undefined)}));
     }
     /* After a body's last return, as every body ends: the call inliner reads it. */
@@ -1427,7 +1571,8 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         /* An unannotated parameter is tried as a number first; then as any value (d-summaries). */
         if (!widened_all && function->inferred_parameters) {
             for (uint32_t j = 0; j < function->parameter_count; ++j)
-                if (function->inferred_parameters & (1u << j)) function->parameter_types[j] = TA_DYNAMIC;
+                if ((function->inferred_parameters & (1u << j)) && !ta_tree_proven_parameter(function, j))
+                    function->parameter_types[j] = TA_DYNAMIC;
             widened_all = true;
             continue;
         }
@@ -1441,15 +1586,16 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         if (!tried_dynamic) {
             tried_dynamic = true;
             widening.all = true;
-            widening.result = true;
+            widening.result = ta_tree_result_contract(&lowering) == 0;
             widening.generic_math = true;
             widening.self_result = 0;
             generic.all = true;
-            generic.result = true;
+            generic.result = ta_tree_result_contract(&lowering) == 0;
             generic.generic_math = true;
             for (uint32_t j = 0; j < function->parameter_count; ++j)
-                if (function->inferred_parameters & (1u << j)) function->parameter_types[j] = TA_DYNAMIC;
-            function->result_type = TA_DYNAMIC;
+                if ((function->inferred_parameters & (1u << j)) && !ta_tree_proven_parameter(function, j))
+                    function->parameter_types[j] = TA_DYNAMIC;
+            function->result_type = ta_tree_result_contract(&lowering) ? result : TA_DYNAMIC;
             continue;
         }
         break;

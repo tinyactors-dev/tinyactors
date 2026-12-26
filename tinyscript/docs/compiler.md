@@ -47,8 +47,8 @@ The compiler exists to serve five concrete goals:
    over 99% pass rate on strict-mode test262, 191/191 W3C SCXML fixtures,
    and unmodified real-world packages (`zod`, `xstate`, Pi), with
    compilation transparent to guest code: no observable behavioral
-   difference between ahead-of-time and runtime compilation, and valid
-   erasable TypeScript never fails because of a type annotation.
+   difference between ahead-of-time and runtime compilation. Both enforce
+   the same scalar contracts at run time.
 4. **Fast, freestanding runtime compilation.** The same compiler runs
    inside live invocations (`eval`, `new Function`, dynamic `import()`,
    `tinyscript:compiler`) using only a caller-supplied workspace arena with
@@ -171,9 +171,10 @@ JavaScript and TypeScript where both grammars have the name, and a table
 per grammar from the ids its trees report to the constants. A grammar
 change that renames a symbol the compiler uses fails the build.
 
-TypeScript's types are read for the facts they give, such as an
-annotation, a record's fields or a literal type. They are then erased:
-they never reach the image.
+Tinyscript assumes the application has already typechecked its TypeScript.
+It reads declarations from the same syntax tree as the program. It needs
+no checker output. The declarations disappear, but the operations they
+select and the checks they require remain in the image.
 
 Imports are found as each module is read. A specifier such as `./util.js`
 is matched against the sources the compiler already has, and otherwise
@@ -267,15 +268,31 @@ is *boxing*. Moving it back is *unboxing*.
 The compiler decides a representation for each variable, each parameter
 and each function's result:
 
-- TypeScript annotations give it directly.
+- An explicit `number`, `boolean` or `string` annotation establishes a
+  contract independent of storage. A captured number can live in a tagged
+  cell. A direct numeric result travels as `f64`. The same contract comes
+  from an alias of one, an enum whose members are all numbers or all
+  strings, and a union of literals of one kind (`1 | 2`, `"paid" | "open"`);
+  it checks the kind, not the literal. Adding `| undefined` admits
+  `undefined` as well, and the value stays tagged. Parameters, locals,
+  fields and results read an annotation the same way. A type parameter, an
+  inner alias or interface of the same name hides an enum. A union of two
+  kinds, `null`, an intersection, a mixed or `declare` enum, an enum member
+  initialized from anything but literals, arithmetic and its own earlier
+  members (a call, another enum's member), or a member type such as
+  `Level.Low` gives no contract.
 - A function with no annotations has its parameters and result inferred.
   An unannotated parameter is first tried as a number; a function whose
   returns are all numbers returns `f64`.
 - When a guess turns out wrong, the value is widened to dynamic and the
   function is compiled again ("Compiling a function").
 
-The run time must work whichever choice the compiler made: a wrong guess
-costs speed, never a wrong answer.
+An incorrect guess costs speed. A broken contract traps. For example,
+`function price(x: any): number { return x; }` checks the tag of `x`
+before returning the number. Passing `"5"` traps even when the caller
+discards the result. There is no conversion or catchable JavaScript error.
+A `finally` that replaces the return changes which value must pass the
+check. A value already proven numeric needs no tag check.
 
 ## Resolving names
 
@@ -358,7 +375,7 @@ time, never a wrong answer.
 
 A shape is an ordered list of at most 32 field names, and for each field,
 the shape of its own value when that is known. The compiler gets these
-lists from three places:
+lists from four places:
 
 - **TypeScript types.** An object type `{ id: string; total: number }`, a
   `type` alias or an `interface` that names one, an intersection `A & B`
@@ -371,7 +388,18 @@ lists from three places:
   narrowing of the binding by a discriminant (the consequence of
   `if (event.type === "paid")`, or `case "paid":` of
   `switch (event.type)`), by the member whose discriminant field has
-  that string literal type; a union in a union's member answers nothing.
+  that string literal type. This predicts a slot. A getter can change
+  the object between the discriminant test and the next read.
+- **Classes.** Instance fields, constructor parameter properties and
+  visible assignments to `this` supply candidate names for `new` and
+  `this`. Only explicit field types impose scalar contracts. Assigning
+  `this.total = 0` alone does not constrain later writes. A name the
+  class does not declare with a type is looked up in the class it
+  extends, when that is a class declaration of the same source, so a
+  write of a base class's field through `this` or `super` meets its
+  contract (a read through `super` reads the prototype and has none).
+  A class declaration's name supplies its static fields, with their
+  contracts, for `Rates.base` and `Rates.base = v`.
 - **Object literals.** `{ id, total: 0 }` lists its fields in order, up
   to the first computed key, spread or `__proto__`. A field whose value is
   another literal has a nested shape.
@@ -380,8 +408,26 @@ lists from three places:
   SCXML describes `_event` this way. A host layout has no nested shapes,
   and it wins over a TypeScript type for the same read.
 
-A class's constructor is not a source: the fields it assigns to `this` do
-not give `new Order()` a shape.
+The slot and the field type answer independent questions. Two interfaces
+can put `total: number` at different ordinals. A read through their union
+still checks for a number after ordinary lookup. Conversely, `total: any`
+can use a predicted slot without checking the value. An optional field
+admits `undefined`. An uninitialized class field can also read as
+`undefined`; this does not license an explicit write of the wrong type.
+So can a field that code may read before its initializer runs: one of
+a class whose base constructor might call a method the class overrides
+(any base that is not a class of the same source whose constructor and
+field initializers use `this` only to read or write that class's own
+fields, outside any nested function), of a class with a decorated
+member, or one at or after an initializer that uses `this` otherwise,
+as in an arrow or a method call; and a static field at or
+after a static initializer or block that names the class, `this` or
+`super`, or of a class with a decorated static member. The decision is made
+from the source; nothing is recorded per instance. An array element
+read by number keeps its contract when the index is missing, a
+rest parameter's elements included; a Record's or an index
+signature's value read by a string key admits `undefined`, since the
+key may name no entry.
 
 A shape attaches to a binding (a `let`, `const` or `var` with a type
 annotation or an object literal as its whole initializer), to a parameter
@@ -398,15 +444,17 @@ The resolve pass has three tables for shapes:
 
 | Table | One entry per | Holds |
 |---|---|---|
-| shapes | shape source | its kind (type, literal or host), its tree node, and the host's layout for a host shape |
+| shapes | shape source | its kind (type, literal, constructor or host), its tree node, and the host's layout for a host shape |
 | bindings | binding | among the binding's facts, its shape, or none |
 | members | member expression whose receiver has a shape | the field's ordinal, and the nested shape for the next step of the chain |
 
 An ordinal is the index of a name in the shape's field list, computed by
 walking the shape's source with an explicit stack of at most 32 entries
-and a step budget, so a cyclic or diamond-shaped type ends. Lowering reads
-the members table at a member expression and writes the prediction. It
-does not compute shapes itself.
+and a step budget, so a cyclic or diamond-shaped type ends. Lowering uses
+the resolved ordinal and asks `hints.c` for the contract at the actual
+use, including destructuring, computed keys and array elements. A read
+checks the retrieved value once, after any getter or prototype lookup.
+It never scans the object on entry. A later read checks its own result.
 
 In the IR a predicted read is a call of the intrinsic `shape_read` with
 the receiver, the field's name and the slot; a predicted write is
@@ -421,6 +469,23 @@ lookup by name. When a binding has both a host layout and a TypeScript
 type, the host's layout wins, and the type is the fallback. In a chain
 such as `o.a.b = v`, each step before the last reads by slot when its
 receiver's shape lists the name.
+
+## Specialization across calls
+
+Before lowering bodies, the compiler follows direct references and joins
+argument and result facts across callers until they stop changing or the
+analysis budget runs out. A function that escapes can have unknown
+callers. Its callers cannot collectively prove its parameter types.
+An explicit scalar contract still applies at a dynamic entry.
+
+At a direct call the compiler keeps scalar arguments available to the
+inliner before boxing for a generic parameter. It evaluates arguments
+once in source order, even when the body does not use them. In the shared
+IR, a test on a saved value can refine arithmetic on that value. A test
+on one property read cannot prove the result of a second read. When all
+uses of a fresh record are private field reads, the optimizer can replace
+the record with its fields. Returning the record to an unknown caller or
+passing it to an unknown function preserves its identity and allocation.
 
 ## Lowering from the tree
 

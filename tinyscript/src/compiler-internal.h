@@ -637,6 +637,9 @@ bool ta_build_own_value_driver(ta_program *program);
 bool ta_build_iterable_driver(ta_program *program);
 bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program);
 struct ta_tree_unit;
+/* Source-only fixed point, before any function emits code. ta_function.summary exposes
+ * scalar and escape facts, never declared contracts. A budget opt-out leaves it NULL. */
+bool ta_analyze_functions(const struct ta_tree_unit *unit, ta_program *program);
 /* The generic entries: each addressed definition's, lowered from the tree when it covers one
  * (lower-tree.h), else by the token compiler. */
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program);

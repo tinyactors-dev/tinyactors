@@ -73,6 +73,9 @@ typedef struct {
     uint32_t scope, next;
     uint32_t shape; /* One-based entry of shapes, or 0. */
     uint8_t kind; /* ta_binding_kind */
+    uint8_t scalar_contract; /* Explicit scalar annotation (ta_hint_annotation_scalar); 0 otherwise. */
+    bool scalar_optional; /* Its contract also accepts undefined: an optional parameter, or `| undefined`. */
+    bool scalar_initializer; /* A scalar declaration has an initializer, so its cell does not start undefined. */
     bool pattern; /* Declared inside a destructuring pattern. */
     bool for_head; /* Declared by a for-in or for-of head. */
     bool captured; /* A function other than its own refers to it. */
@@ -148,7 +151,9 @@ typedef struct {
 
 /* A member read or write by name whose receiver has a shape: the property's start, its ordinal
  * in the shape (below TA_LITERAL_FIELDS), and the shape of the field's value for the next member
- * of the chain. Only a member whose name the shape lists has an entry, in document order. */
+ * of the chain. A union's common ordinal alone does not establish its value's shape or a scalar
+ * contract; syntax hints retain those facts separately. Only a member whose name the shape lists
+ * has an entry, in document order. */
 typedef struct {
     uint32_t start;
     uint32_t ordinal;

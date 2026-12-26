@@ -86,8 +86,11 @@ uint32_t ta_tree_name_read(ta_tree_lowering *lowering, const ta_tree_name *name)
     if (name->kind == TA_TREE_NAME_GLOBAL) return ta_tree_global_value(lowering, name);
     if (name->kind != TA_TREE_NAME_CELL) return 0;
     uint32_t handle = ta_tree_cell_handle(lowering, name->index);
-    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
+    uint32_t value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
         .arguments = {&handle, 1}});
+    /* A cell whose every value meets its binding's contract (ta_tree_binding_name): each read checks
+     * the value it reads, never one kept from before. */
+    return name->type == TA_NUMBER || name->type == TA_BOOLEAN ? ta_tree_assert_scalar(lowering, value, name->type) : value;
 }
 
 uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value)
@@ -791,16 +794,29 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
             if (value == 0 || !ta_tree_bind(lowering, &(ta_tree_bind_request){.target = parameters, .value = value,
                 .kind = TA_TREE_BIND_PARAMETER})) return false;
             ta_tree_prologue_add(lowering, prologue, lowering->values[--lowering->value_count]);
-        } else if (tinyparse_tree_cursor_start_byte(cursor) >= lowering->parameter_zone) {
-            /* A simple parameter after the first non-simple one, captured: its cell leaves its dead zone. */
+        } else {
+            /* In a non-simple list the checks stay in parameter order, among the defaults. */
             tinyparse_tree_cursor_storage name = parameters;
-            if (!ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return false;
+            if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_pattern, &name)) {
+                name = parameters;
+                if (!ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return false;
+            }
             if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_binding_target &&
                 !ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return false;
-            const ta_tree_local *local = ta_tree_local_of(lowering, ta_tree_declared(lowering, &name));
+            uint32_t binding = ta_tree_declared(lowering, &name);
+            const ta_tree_local *local = ta_tree_local_of(lowering, binding);
             /* The parameter's slot holds its own type (a generic entry's, tagged values): boxed for the cell. */
             uint8_t type = base ? TA_DYNAMIC : body_of->function->parameter_types[index];
-            if (local != NULL && local->cell)
+            if (binding != TA_RESOLVE_NONE && lowering->resolved->bindings[binding].scalar_contract != 0 && type == TA_DYNAMIC) {
+                ta_ir *ir = &lowering->ir;
+                uint32_t checked = ta_tree_assert_binding(lowering, binding,
+                    ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index + base, .type = type}));
+                if (checked == 0) return false;
+                ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = index + base,
+                    .variable = type, .value = ta_ir_box(ir, checked, ta_tree_site(lowering, &name))}));
+            }
+            /* A captured simple parameter after the first non-simple one leaves its dead zone. */
+            if (local != NULL && local->cell && tinyparse_tree_cursor_start_byte(cursor) >= lowering->parameter_zone)
                 ta_tree_prologue_add(lowering, prologue, ta_tree_cell_store(lowering, &(ta_tree_store){local->slot,
                     ta_ir_box(&lowering->ir, ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = index + base,
                         .type = type}), 0), TA_INTRINSIC_CELL_INIT}));
@@ -1167,7 +1183,8 @@ static uint32_t ta_tree_resumed(ta_tree_lowering *lowering, const ta_ir_local_ge
     /* A host generator's return resume carries any value the host sends: a result typed narrower is
      * lowered again with a dynamic one, as a return of a tagged value is. */
     const ta_function *function = lowering->body->function;
-    if (lowering->body->generator == 0 && function->result_type != TA_DYNAMIC && function->result_type != TA_VOID)
+    if (lowering->body->generator == 0 && !ta_tree_result_contract(lowering) &&
+        function->result_type != TA_DYNAMIC && function->result_type != TA_VOID)
         return ta_tree_widen_result(lowering), 0;
     uint32_t thrown = ta_ir_box(ir, ta_ir_local_get(ir, *value), site);
     lowering->program->exception_tag = true;
@@ -1492,8 +1509,12 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
             ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index, .type = function->parameter_types[index]}), 0);
     uint32_t result = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
         .arguments = {arguments, function->parameter_count + 2}});
+    if ((function->result_contract || function->result_optional) && !function->async) {
+        result = ta_tree_assert_result(lowering, result);
+        if (result == 0) return 0;
+    }
     uint32_t returned = ta_ir_return(ir, (ta_ir_return_fields){.value = result});
-    ir->result = TA_DYNAMIC;
+    ir->result = function->result_type;
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {&returned, 1}});
 }
 

@@ -1,0 +1,530 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="field-contracts">
+  <case id="field-contract-shape-plan">
+    <description>Destructured scalar fields, aliased array elements, optional nested unions, parameter properties, and reversed literal order retain their separate contracts and guarded slot predictions.</description>
+    <file name="orders.ts">
+interface Line { price: number; qty: number; }
+class Item implements Line { constructor(public price: number, public qty: number) {} }
+type Discount = {kind: 'flat'; cents: number} | {kind: 'rate'; percent: number};
+interface Order { lines: Line[]; discount?: Discount; paid: boolean; }
+export function amount({price, qty}: Line): number { return price * qty; }
+function due(order: Order): number {
+  if (order.paid) return 0;
+  let sum = 0;
+  const lines = order.lines;
+  for (let i = 0; i &lt; lines.length; i++) sum += amount(lines[i]);
+  const discount = order.discount;
+  if (!discount) return sum;
+  return discount.kind === 'flat' ? sum - discount.cents : sum * (100 - discount.percent) / 100;
+}
+export function main() {
+  return due({paid: false, lines: [new Item(500, 2), {qty: 4, price: 200}], discount: {kind: 'rate', percent: 10}});
+}
+</file>
+    <command args="run orders.ts"><stdout>1620</stdout></command>
+    <command args="run --target wasm orders.ts"><stdout>1620</stdout></command>
+    <command args="inspect --target wasm orders.ts"><contains function="amount">f64.mul</contains></command>
+  </case>
+  <case id="field-contract-getter-proxy-once">
+    <description>A guarded read falls back to ordinary Get for getters and proxies, and the scalar check does not read the field again or eagerly read other fields.</description>
+    <file name="reads.ts">
+interface Order { paid: boolean; amount: number; }
+function read(order: Order) { return order.amount + 1; }
+function destructure({amount}: Order) { return amount * 2; }
+export function main() {
+  let reads = '';
+  const getter = {get paid() { reads += 'p'; return true; }, get amount() { reads += 'a'; return 20; }};
+  const proxy = new Proxy({amount: 21, paid: false}, {get(target, key, receiver) {
+    reads += String(key) + ';'; return Reflect.get(target, key, receiver);
+  }});
+  return [read(getter), destructure(proxy), reads];
+}
+</file>
+    <command args="run reads.ts"><stdout>[21,42,"aamount;"]</stdout></command>
+    <command args="run --target wasm reads.ts"><stdout>[21,42,"aamount;"]</stdout></command>
+  </case>
+  <case id="field-contract-accessor-mismatch">
+    <description>The actual getter result is checked, not the declared layout's slot, without guest coercion or catchable exceptions.</description>
+    <file name="bad.ts">
+interface Order { amount: number; }
+function read(order: Order) { return order.amount; }
+export function main() {
+  try { return read({get amount() { console.log('read'); return 'bad'; }} as any); }
+  catch (error) { console.log('caught'); return 0; }
+}
+</file>
+    <command args="run bad.ts"><exit>failure</exit><contains>read</contains><contains absent="true">caught</contains></command>
+    <command args="run --target wasm bad.ts"><exit>failure</exit><contains>read</contains><contains absent="true">caught</contains></command>
+  </case>
+  <case id="field-contract-proxy-mismatch">
+    <description>A proxy cannot bypass a scalar field contract by returning a different tag.</description>
+    <file name="bad.ts">
+interface Order { amount: number; }
+function read(order: Order) { return order.amount; }
+export function main() { return read(new Proxy({amount: 1}, {get() { return 'bad'; }})); }
+</file>
+    <command args="run bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-value-without-common-slot">
+    <description>A union's common scalar contract survives disagreement about the physical field ordinal, including nested union projections and aliases.</description>
+    <file name="union.ts">
+type Money = number;
+type Order = {amount: Money; id: string} | {id: string; amount: Money};
+type Envelope = {order: {amount: Money; id: string}} | {order: {id: string; amount: Money}};
+export function read(order: Order) { return order.amount + 1; }
+export function nested(envelope: Envelope) { const order = envelope.order; return order.amount * 2; }
+export function main() { return [read({id: 'A', amount: 20}), nested({order: {id: 'B', amount: 21}})]; }
+</file>
+    <command args="run union.ts"><stdout>[21,42]</stdout></command>
+    <command args="run --target wasm union.ts"><stdout>[21,42]</stdout></command>
+    <command args="inspect --target wasm union.ts"><contains function="read">f64.add</contains><contains function="nested">f64.mul</contains></command>
+    <file name="bad-union.ts">
+type Order = {amount: number; id: string} | {id: string; amount: number};
+function read(order: Order) { return order.amount; }
+export function main() { return read({id: 'A', amount: 'bad'} as any); }
+</file>
+    <command args="run bad-union.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-union.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-nested-array-alias">
+    <description>Nested, renamed destructuring and aliased array element types retain explicit scalar contracts.</description>
+    <file name="nested.ts">
+type Money = number;
+interface Line { price: Money; qty: number; }
+interface Order { lines?: Line[]; }
+export function amount({price: cost, qty}: Line) { return cost * qty; }
+function due(order: Order) { const lines = order.lines; return lines ? amount(lines[0]) : 0; }
+export function nested({order: {lines}}: {order: {lines: Line[]}}) { return lines[0].price + 1; }
+export function main() { return [due({lines: [{qty: 2, price: 20}]}), nested({order: {lines: [{price: 41, qty: 1}]}})]; }
+</file>
+    <command args="run nested.ts"><stdout>[40,42]</stdout></command>
+    <command args="run --target wasm nested.ts"><stdout>[40,42]</stdout></command>
+    <command args="inspect --target wasm nested.ts"><contains function="amount">f64.mul</contains><contains function="nested">f64.add</contains></command>
+  </case>
+  <case id="field-contract-class-instance-this">
+    <description>Class field declarations and parameter properties supply instance contracts, including this reads; constructor assignments only predict layout.</description>
+    <file name="class.ts">
+class Order {
+  amount: number = 20;
+  paid: boolean = false;
+  static amount = 'static';
+  constructor(public qty: number) { this.details = {id: 'A', amount: 21}; }
+  total() { return this.amount * this.qty; }
+  static read() { return this.amount + 1; }
+  nested() { return {amount: 'inner', read() { return this.amount + 1; }}.read(); }
+}
+export function main() { const order = new Order(2); const alias = order; return [order.amount + 1, alias.total(), alias.details.amount + 1, Order.read(), order.nested()]; }
+</file>
+    <command args="run class.ts"><stdout>[21,40,22,"static1","inner1"]</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>[21,40,22,"static1","inner1"]</stdout></command>
+  </case>
+  <case id="field-contract-class-alias-mutation">
+    <description>An unchecked alias can mutate an instance, but the next read checks the declared class field contract.</description>
+    <file name="class.ts">
+class Order { amount: number = 1; }
+export function main() { const order = new Order(); const alias: any = order; alias.amount = 'bad'; return order.amount; }
+</file>
+    <command args="run class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-optional">
+    <description>Optional scalar contracts permit undefined while preserving dynamically represented reads.</description>
+    <file name="optional.ts">
+interface Order { amount?: number; paid: boolean | undefined; }
+function read(order: Order) { return [order.amount, order.paid]; }
+class Invoice { amount?: number; }
+export function main() { return [read({paid: undefined}), read({amount: 20, paid: false}), new Invoice().amount === undefined]; }
+</file>
+    <command args="run optional.ts"><stdout>[[null,null],[20,false],true]</stdout></command>
+    <command args="run --target wasm optional.ts"><stdout>[[null,null],[20,false],true]</stdout></command>
+  </case>
+  <case id="field-contract-optional-mismatch">
+    <description>Optional is not unchecked: a present scalar field of another tag is refused.</description>
+    <file name="optional.ts">
+interface Order { amount?: number; }
+function read(order: Order) { return order.amount; }
+export function main() { return read({amount: 'bad'} as any); }
+</file>
+    <command args="run optional.ts"><exit>failure</exit></command>
+    <command args="run --target wasm optional.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-union-mutation-reread">
+    <description>A branch's predicted slot never licenses a scalar contract when the union's field types differ and a getter mutates the object before the reread.</description>
+    <file name="union.ts">
+type Order = {kind: 'number'; amount: number} | {kind: 'text'; amount: string};
+function read(order: Order) { if (order.kind === 'number') return order.amount + 1; return ''; }
+export function main() { const order = {get kind() { this.amount = 'changed'; return 'number'; }, amount: 1}; return read(order as any); }
+</file>
+    <command args="run union.ts"><stdout>"changed1"</stdout></command>
+    <command args="run --target wasm union.ts"><stdout>"changed1"</stdout></command>
+  </case>
+  <case id="field-contract-js-values-are-not-contracts">
+    <description>JS source values and a mixed source array predict layouts only, not scalar contracts or field representations.</description>
+    <file name="dynamic.ts">
+class Item { amount: number = 1; }
+function read(lines: any) { return lines[1].amount + 1; }
+export function main() {
+  const order = {amount: 1}; order.amount = 'changed';
+  const lines = [new Item(), {amount: 'text'}];
+  const nested = {line: new Item()}; nested.line = {amount: 'shape'} as any;
+  let replaced = new Item(); replaced = {amount: 'replacement'} as any;
+  return [order.amount + 1, read(lines), lines[1].amount + 1, nested.line.amount + 1, replaced.amount + 1];
+}
+</file>
+    <command args="run dynamic.ts"><stdout>["changed1","text1","text1","shape1","replacement1"]</stdout></command>
+    <command args="run --target wasm dynamic.ts"><stdout>["changed1","text1","text1","shape1","replacement1"]</stdout></command>
+  </case>
+  <case id="field-contract-computed-key">
+    <description>A computed string-literal union supplies only the contract common to all selected fields; an arbitrary key variable's spelling supplies no field contract.</description>
+    <file name="key.ts">
+interface Order { amount: number; qty: number; key: number; }
+export function read(order: Order, key: 'amount' | 'qty') { return order[key] + 1; }
+function unknown(order: Order, key: any) { return order[key] + 1; }
+export function main() { return [read({qty: 20, amount: 41, key: 0}, 'amount'), unknown({other: 'text', key: 0} as any, 'other')]; }
+</file>
+    <command args="run key.ts"><stdout>[42,"text1"]</stdout></command>
+    <command args="run --target wasm key.ts"><stdout>[42,"text1"]</stdout></command>
+    <command args="inspect --target wasm key.ts"><contains function="read">f64.add</contains></command>
+  </case>
+  <case id="field-contract-array-destructuring">
+    <description>Object field contracts survive an array or tuple binding path without replacing the iterator protocol.</description>
+    <file name="array.ts">
+interface Line { amount: number; }
+export function first([{amount}]: Line[]) { return amount + 1; }
+export function second([, {amount}]: [string, Line]) { return amount * 2; }
+export function main() { return [first([{amount: 41}]), second(['order', {amount: 21}])]; }
+</file>
+    <command args="run array.ts"><stdout>[42,42]</stdout></command>
+    <command args="run --target wasm array.ts"><stdout>[42,42]</stdout></command>
+    <command args="inspect --target wasm array.ts"><contains function="first">f64.add</contains><contains function="second">f64.mul</contains></command>
+  </case>
+  <case id="field-contract-primitive-array-read">
+    <description>A primitive numeric element contract checks the retrieved value on the typed array fast path.</description>
+    <file name="array.ts">
+function cost(values: number[]) { return values[0] + 1; }
+export function main() { return cost(['5'] as any); }
+</file>
+    <command args="run array.ts"><exit>failure</exit></command>
+    <command args="run --target wasm array.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-dynamic-array-read">
+    <description>A numeric element contract survives a typed nested array member and checks ordinary property lookup too.</description>
+    <file name="array.ts">
+interface Order { amounts: number[][]; }
+function cost(order: Order) { const rows = order.amounts; return rows[0][0]; }
+export function main() { return cost({amounts: [['bad']]} as any); }
+</file>
+    <command args="run array.ts"><exit>failure</exit></command>
+    <command args="run --target wasm array.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-array-lookup-once">
+    <description>Element checks preserve prototype lookup through holes, numeric expression keys, optional elements and getter order.</description>
+    <file name="array.ts">
+export function cost(values: number[], index: number) { return values[index + 0] + 1; }
+function absent(values: (number | undefined)[]) { return values[0] === undefined; }
+function dynamic(order: {amounts: number[]}) { return order.amounts[0] + 1; }
+export function main() {
+  let reads = 0;
+  const values = new Array(1);
+  Object.setPrototypeOf(values, {get 0() { reads++; return 41; }});
+  return [cost(values, 0), dynamic({amounts: values}), absent(new Array(1)), reads];
+}
+</file>
+    <command args="run array.ts"><stdout>[42,42,true,2]</stdout></command>
+    <command args="run --target wasm array.ts"><stdout>[42,42,true,2]</stdout></command>
+    <command args="inspect --target wasm array.ts"><contains function="cost">f64.add</contains></command>
+  </case>
+  <case id="field-contract-union-arm-value">
+    <description>A field absent from another closed union arm permits undefined, but a present wrong-tag result still violates its explicit scalar contract.</description>
+    <file name="union.ts">
+type Discount = {kind: 'flat'; cents: number} | {kind: 'rate'; percent: number};
+function cost(discount: Discount) { return discount.kind === 'flat' ? discount.cents : discount.percent; }
+export function main() { return cost({kind: 'rate', percent: 'bad'} as any); }
+</file>
+    <command args="run union.ts"><exit>failure</exit></command>
+    <command args="run --target wasm union.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-discriminant-read">
+    <description>A string-literal discriminant annotation checks the retrieved scalar tag, not the predicted layout or an assumed literal value.</description>
+    <file name="union.ts">
+type Discount = {kind: 'flat'; cents: number} | {kind: 'rate'; percent: number};
+function kind(discount: Discount) { return discount.kind; }
+export function main() { return kind({kind: false, cents: 1} as any); }
+</file>
+    <command args="run union.ts"><exit>failure</exit></command>
+    <command args="run --target wasm union.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-union-absent-reread">
+    <description>A discriminant getter cannot establish that a subsequent mutable field read is present; unknown union arms do not establish a scalar contract either.</description>
+    <file name="union.ts">
+type Discount = {kind: 'flat'; cents: number} | {kind: 'rate'; percent: number};
+function cost(discount: Discount) { return discount.kind === 'flat' ? discount.cents : discount.percent; }
+function unknown(order: {amount: number} | unknown) { return order.amount; }
+export function main() {
+  const discount = {get kind() { delete this.cents; return 'flat'; }, cents: 1};
+  return [cost(discount as any) === undefined, unknown({amount: 'dynamic'})];
+}
+</file>
+    <command args="run union.ts"><stdout>[true,"dynamic"]</stdout></command>
+    <command args="run --target wasm union.ts"><stdout>[true,"dynamic"]</stdout></command>
+  </case>
+  <case id="field-contract-uninitialized-class-read">
+    <description>Uninitialized class declarations permit undefined on reads for all scalar contracts, including destructuring.</description>
+    <file name="class.ts">
+class Order { amount: number; paid: boolean; id: string; }
+export function main() {
+  const order = new Order(); const {amount, paid, id} = order;
+  return [order.amount === undefined, order.paid === undefined, order.id === undefined,
+    amount === undefined, paid === undefined, id === undefined];
+}
+</file>
+    <command args="run class.ts"><stdout>[true,true,true,true,true,true]</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>[true,true,true,true,true,true]</stdout></command>
+  </case>
+  <case id="field-contract-uninitialized-class-present-tag">
+    <description>Allowing an uninitialized class field's undefined read does not permit a present value with another scalar tag.</description>
+    <file name="class.ts">
+class Order { amount: number; }
+export function main() { const order = new Order(); (order as any).amount = 'bad'; return order.amount; }
+</file>
+    <command args="run class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-parameter-property-reread">
+    <description>A constructor parameter property's scalar contract survives an unchecked alias mutation and is checked on the next read.</description>
+    <file name="class.ts">
+class Line { constructor(public price: number) {} }
+export function main() { const line = new Line(1); (line as any).price = 'bad'; return line.price; }
+</file>
+    <command args="run class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-nested-array-member-tag">
+    <description>Typed nested array object fields remain contracted through a local alias.</description>
+    <file name="array.ts">
+interface Line { price: number; qty: number; }
+interface Order { lines: Line[]; }
+function cost(order: Order) { const lines = order.lines; return lines[0].price; }
+export function main() { return cost({lines: [{price: 'bad', qty: 1}]} as any); }
+</file>
+    <command args="run array.ts"><exit>failure</exit></command>
+    <command args="run --target wasm array.ts"><exit>failure</exit></command>
+  </case>
+
+  <case id="field-contract-shadow-collections">
+    <description>Local generic aliases shadow built-in Array and Record element contracts.</description>
+    <file name="order.ts">export {}; type Array&lt;T&gt; = {[index:number]:string}; type Record&lt;K,V&gt; = {[index:number]:string}; export function main() { const a:Array&lt;number&gt; = {0:"array"}; const r:Record&lt;number,number&gt; = {0:"record"}; return [a[0],r[0]]; }</file>
+    <command args="run order.ts">
+      <stdout>["array","record"]</stdout>
+    </command>
+  </case>
+  <case id="field-contract-optional-tuple-partial-union">
+    <description>Optional tuple elements and Partial union fields permit undefined, including a quoted tuple index.</description>
+    <file name="order.ts">type Order = {total:number;paid:boolean}|{total:number;id:string}; export function main() { const tuple:[number?] = []; const named:[total?:number] = []; const order:Partial&lt;Order&gt; = {}; return [tuple[0] === undefined, tuple["0"] === undefined, named[0] === undefined, order.total === undefined]; }</file>
+    <command args="run order.ts">
+      <stdout>[true,true,true,true]</stdout>
+    </command>
+  </case>
+  <case id="field-contract-quoted-array-index">
+    <description>A canonical quoted array index checks the actual scalar tag.</description>
+    <file name="order.ts">export function main() { const totals:number[] = ["wrong"] as any; return totals["0"]; }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="field-contract-noncanonical-array-keys">
+    <description>Noncanonical index spellings remain ordinary named properties.</description>
+    <file name="order.ts">export function main() { const totals:number[] = [1]; (totals as any)["01"] = "leading"; (totals as any)["4294967295"] = "limit"; return [(totals as any)["01"], totals["01"], totals["4294967295"]]; }</file>
+    <command args="run order.ts">
+      <stdout>["leading","leading","limit"]</stdout>
+    </command>
+  </case>
+  <case id="field-contract-numeric-first-field">
+    <description>A numeric object key cannot end the search for a later scalar field.</description>
+    <file name="order.ts">export function main() { const order:{0:string;total:number} = {0:"id",total:"wrong"} as any; return order.total; }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="field-contract-numeric-first-reordered">
+    <description>A later field keeps ordinary lookup rather than assuming a slot after numeric keys.</description>
+    <file name="order.ts">export function main() { const order:{0:string;total:number} = {total:42,0:"id"}; return order.total; }</file>
+    <command args="run order.ts">
+      <stdout>42</stdout>
+    </command>
+  </case>
+  <case id="field-contract-array-pattern-scalar">
+    <description>An array pattern checks a scalar element even when it is only returned.</description>
+    <file name="order.ts">export function main() { const [total]:number[] = ["wrong"] as any; return total; }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="field-contract-array-pattern-default-valid">
+    <description>Array pattern scalar checks follow defaults and preserve iterator and initializer counts.</description>
+    <file name="order.ts">export function main() { let calls = 0, nexts = 0, closes = 0; function fallback() { calls++; return 42; } const source = {[Symbol.iterator]() { return {next() { nexts++; return {done:false,value:undefined}; }, return() { closes++; return {}; }}; }}; const [total = fallback()]:number[] = source as any; const [optional]:[number?] = []; const [,second = fallback()]:number[] = [1]; return [total, optional === undefined, second, calls, nexts, closes]; }</file>
+    <command args="run order.ts">
+      <stdout>[42,true,42,2,1,1]</stdout>
+    </command>
+  </case>
+  <case id="field-contract-array-pattern-default-tag">
+    <description>A default value cannot bypass an array pattern scalar contract.</description>
+    <file name="order.ts">export function main() { const [total = "wrong"]:number[] = []; return total; }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="field-contract-prediction-controls">
+    <description>Ordinary JS destructuring and source predictions do not gain scalar contracts.</description>
+    <file name="order.ts">class Order {total:number=1;} function get(){return new Order();} export function main() { const [total = "default"] = ["plain"]; get=():any=&gt;({total:"wrong"}); return [total,get().total,(get() as any).total]; }</file>
+    <command args="run order.ts">
+      <stdout>["plain","wrong","wrong"]</stdout>
+    </command>
+  </case>
+  <case id="field-contract-quoted-numeric-first-field">
+    <description>A quoted numeric object key does not hide a later scalar contract.</description>
+    <file name="order.ts">export function main() { const order:{"0":string;total:number} = {"0":"id",total:"wrong"} as any; return order.total; }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="field-contract-optional-tuple-present-tag">
+    <description>Tuple optionality permits undefined but not an incorrect present tag.</description>
+    <file name="order.ts">export function main() { const order:[number?] = ["wrong"] as any; return order["0"]; }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="field-contract-partial-union-present-tag">
+    <description>Partial over a union retains the scalar check on a present value.</description>
+    <file name="order.ts">type Order = {total:number;paid:boolean}|{total:number;id:string}; export function main() { const order:Partial&lt;Order&gt; = {total:"wrong"} as any; return order.total; }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="field-contract-ordinary-js-pattern-control">
+    <description>Ordinary JavaScript retains dynamic field reads, quoted element reads and pattern defaults.</description>
+    <file name="order.js">export function main() { const order = {0:"id", total:1}; order.total = "wrong"; const [total = "default"] = []; const values = [1]; values[0] = "plain"; return [order.total, total, values["0"]]; }</file>
+    <command args="run order.js">
+      <stdout>["wrong","default","plain"]</stdout>
+    </command>
+  </case>
+
+  <case id="field-contract-escaped-array-index">
+    <description>Escaped canonical index strings retain checks through an explicit literal-key union.</description>
+    <file name="order.ts">function read(totals:number[], key:"0"|"\x31") { return totals[key]; } export function main() { return read([1,"wrong"] as any, "1"); }</file>
+    <command args="run order.ts"><exit>failure</exit><contains stream="stderr">execution trapped or output failed</contains></command>
+  </case>
+  <case id="field-contract-class-read-before-initializer">
+    <description>A typed field read before its initializer runs, from a base constructor's virtual call, an earlier field's initializer, or an arrow it calls, reads undefined.</description>
+    <file name="class.ts">let seen = '';
+class Base { constructor() { this.init(); } init() {} }
+class Payment extends Base { total: number = 0; reason: string = 'late'; init() { seen = String(this.total) + '|' + typeof this.reason; } }
+class Invoice { label = this.describe(); total: number = 1; describe() { return String(this.total); } }
+class Ledger { f = () =&gt; this.total; first = this.f(); total: number = 1; }
+class Refund extends Base { constructor(public amount: number) { super(); } init() { seen = seen + '|' + typeof this.amount; } }
+export function main() {
+  const payment = new Payment(); new Refund(5); const ledger = new Ledger();
+  return [seen, payment.total, new Invoice().label, String(ledger.first), ledger.f()];
+}
+</file>
+    <command args="run --target bytecode class.ts"><stdout>["undefined|undefined|undefined",0,"undefined","undefined",1]</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>["undefined|undefined|undefined",0,"undefined","undefined",1]</stdout></command>
+  </case>
+  <case id="field-contract-decorated-class-read-before-initializer">
+    <description>A field decorator's initializer runs user code with the object before the later fields are defined: their typed reads admit undefined.</description>
+    <file name="class.ts">let seen = '';
+function watch(_value: undefined, _context: unknown) { return function (this: any, value: number) { seen = this.describe(); return value; }; }
+class Order { @watch first: number = 1; total: number = 2; describe() { return String(this.total); } }
+export function main() { new Order(); return seen; }
+</file>
+    <command args="run --target bytecode class.ts"><stdout>"undefined"</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>"undefined"</stdout></command>
+  </case>
+  <case id="field-contract-class-read-before-initializer-present-tag">
+    <description>A field that can be read before its initializer admits undefined only: a present value of another scalar tag still fails the read.</description>
+    <file name="class.ts">class Base { constructor() { this.init(); } init() {} }
+class Order extends Base { total: number = 1; init() {} read() { return this.total; } }
+export function main() { const order = new Order(); (order as any).total = 'bad'; return order.read(); }
+</file>
+    <command args="run --target bytecode class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-class-initialized-read-stays-checked">
+    <description>A field no code can read before its initializer (no base, or a base whose constructor only uses its own fields, and initializers that use only earlier fields) keeps its checked read.</description>
+    <file name="class.ts">class Base { id: number = 0; constructor() { this.id = 7; } }
+class Account extends Base { constructor() { super(); } }
+class Order extends Account { first: number = 1; total: number = this.first + 1; read() { return this.total; } }
+export function main() { const order = new Order(); (order as any).total = undefined; return order.read(); }
+</file>
+    <command args="run --target bytecode class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-static-write">
+    <description>A static field's explicit scalar contract checks writes through the class's name.</description>
+    <file name="class.ts">class Rates { static base: number = 1; }
+export function main() { const value: any = 'bad'; Rates.base = value; return 'unchecked'; }
+</file>
+    <command args="run --target bytecode class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-static-read">
+    <description>A static field's explicit scalar contract checks reads through the class's name, and admits undefined before its initializer runs.</description>
+    <file name="class.ts">class Rates { static first = String(Rates.base); static base: number = 1; }
+class Fees { static base: number = 1; }
+export function main() { const fees: any = Fees; fees.base = 'bad'; return Rates.first + Fees.base; }
+</file>
+    <command args="run --target bytecode class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-static-before-initializer">
+    <description>An earlier static initializer that names the class reads a later typed static field as undefined.</description>
+    <file name="class.ts">class Rates { static first = String(Rates.base); static base: number = 1; }
+export function main() { return Rates.first + '|' + Rates.base; }
+</file>
+    <command args="run --target bytecode class.ts"><stdout>"undefined|1"</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>"undefined|1"</stdout></command>
+  </case>
+  <case id="field-contract-inherited-write">
+    <description>A base class's typed field is the derived object's field: writes through this and super in the derived class meet its contract.</description>
+    <file name="class.ts">class Account { total: number = 0; }
+class Savings extends Account { set(value: any) { super.total = value; } }
+export function main() { new Savings().set('bad'); return 'unchecked'; }
+</file>
+    <command args="run --target bytecode class.ts"><exit>failure</exit></command>
+    <command args="run --target wasm class.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-inherited-valid">
+    <description>Valid writes through this and super, and reads through this, of a base class's typed field.</description>
+    <file name="class.ts">class Account { total: number = 0; }
+class Savings extends Account { set(value: number) { super.total = value; this.total += 1; return this.total; } }
+export function main() { return new Savings().set(5); }
+</file>
+    <command args="run --target bytecode class.ts"><stdout>6</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>6</stdout></command>
+  </case>
+  <case id="field-contract-rest-element">
+    <description>A rest parameter's array annotation checks its elements on reads, as a parameter's does.</description>
+    <file name="rest.ts">function total(...amounts: number[]) { return amounts[0] + 1; }
+export function main() { const amount: any = 'bad'; return String(total(amount)); }
+</file>
+    <command args="run --target bytecode rest.ts"><exit>failure</exit></command>
+    <command args="run --target wasm rest.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-index-signature">
+    <description>A string key's read of a Record or an index signature checks a present value against the value type, and admits an absent key's undefined.</description>
+    <file name="index.ts">function count(totals: Record&lt;string, number&gt;, key: string) { totals[key] = (totals[key] ?? 0) + 1; return totals[key]; }
+function fee(fees: { [currency: string]: number }, key: string) { return fees[key] + 1; }
+export function main() { const first = count({}, 'eur'); return [first, fee(JSON.parse('{"eur":"bad"}'), 'eur')]; }
+</file>
+    <command args="run --target bytecode index.ts"><exit>failure</exit></command>
+    <command args="run --target wasm index.ts"><exit>failure</exit></command>
+  </case>
+</cases>

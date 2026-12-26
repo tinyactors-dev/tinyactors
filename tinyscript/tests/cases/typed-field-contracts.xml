@@ -1,0 +1,511 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="typed-field-contracts">
+  <case id="field-contract-initialize-number">
+    <description>An explicit number field contract rejects a mismatched initialize without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">type Value = number; class Order { value: Value = '42' as any; } export function main() { try { new Order(); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-write-number">
+    <description>An explicit number field contract rejects a mismatched write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">class Order { value: number = 42; } export function main() { const order = new Order(); try { order.value = '42' as any; } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-interface-write-number">
+    <description>An explicit number field contract rejects a mismatched interface-write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">interface Order { value: number; } function write(order: Order) { order.value = '42' as any; } export function main() { try { write({value: 42}); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-computed-write-number">
+    <description>An explicit number field contract rejects a mismatched computed-write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">class Order { value: number = 42; } export function main() { const order = new Order(); try { order['value'] = '42' as any; } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-initialize-boolean">
+    <description>An explicit boolean field contract rejects a mismatched initialize without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">type Value = boolean; class Order { value: Value = 1 as any; } export function main() { try { new Order(); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-write-boolean">
+    <description>An explicit boolean field contract rejects a mismatched write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">class Order { value: boolean = true; } export function main() { const order = new Order(); try { order.value = 1 as any; } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-interface-write-boolean">
+    <description>An explicit boolean field contract rejects a mismatched interface-write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">interface Order { value: boolean; } function write(order: Order) { order.value = 1 as any; } export function main() { try { write({value: true}); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-computed-write-boolean">
+    <description>An explicit boolean field contract rejects a mismatched computed-write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">class Order { value: boolean = true; } export function main() { const order = new Order(); try { order['value'] = 1 as any; } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-initialize-string">
+    <description>An explicit string field contract rejects a mismatched initialize without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">type Value = string; class Order { value: Value = 42 as any; } export function main() { try { new Order(); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-write-string">
+    <description>An explicit string field contract rejects a mismatched write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">class Order { value: string = 'paid'; } export function main() { const order = new Order(); try { order.value = 42 as any; } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-interface-write-string">
+    <description>An explicit string field contract rejects a mismatched interface-write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">interface Order { value: string; } function write(order: Order) { order.value = 42 as any; } export function main() { try { write({value: 'paid'}); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-computed-write-string">
+    <description>An explicit string field contract rejects a mismatched computed-write without coercion or a catchable guest exception, even when the value is unused.</description>
+    <file name="order.ts">class Order { value: string = 'paid'; } export function main() { const order = new Order(); try { order['value'] = 42 as any; } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-compound-result">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount: number; } function update(order: Order) { order.amount += 'bad' as any; } export function main() { update({amount: 1}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-compound-read">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount: number; } function update(order: Order) { order.amount -= 1; } export function main() { update({amount: '2'} as any); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-postfix-read">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount: number; } function update(order: Order) { return order.amount++; } export function main() { update({amount: '2'} as any); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-prefix-result">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { label: string; } function update(order: Order) { return ++order.label; } export function main() { update({label: '2'}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-logical-write">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { paid: boolean; } function update(order: Order) { order.paid ||= 1 as any; } export function main() { update({paid: false}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-optional-initialize">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">class Order { amount?: number = '2' as any; } export function main() { new Order(); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-optional-write">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount?: number; } function update(order: Order) { order.amount = '2' as any; } export function main() { update({}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-optional-logical-write">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount?: number; } function update(order: Order) { order.amount ??= '2' as any; } export function main() { update({}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-array-pattern-write">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount: number; } function update(order: Order) { [order.amount] = ['2' as any]; } export function main() { update({amount: 1}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-object-pattern-write">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount: number; } function update(order: Order) { ({amount: order.amount} = {amount: '2' as any}); } export function main() { update({amount: 1}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-for-of-write">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount: number; } function update(order: Order) { for (order.amount of ['2' as any]) {} } export function main() { update({amount: 1}); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-static-initialize">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">class Order { static amount: number = '2' as any; } export function main() { return 0; }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-setter-before-body">
+    <description>Typed member updates check the read and stored result, and mismatches do not enter a setter.</description>
+    <file name="order.ts">interface Order { amount: number; } function update(order: Order) { order.amount = '2' as any; } export function main() { update({set amount(value) { console.log('SETTER'); }} as any); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="field-contract-valid-updates">
+    <description>Scalar initialization, assignment, compound and prefix/postfix updates preserve their values; logical right sides run only when assigned.</description>
+    <file name="order.ts">type Amount = number; class Order { amount: Amount = 2; paid: boolean = false; label: string = 'a'; static count: number = 1; } export function main() { const order = new Order(); order.amount = 3; const before = order.amount++; const after = ++order.amount; order.amount *= 2; order.paid ||= true; order.paid ||= 'bad' as any; order.paid &amp;&amp;= false; order.paid &amp;&amp;= 'bad' as any; order.amount ??= 'bad' as any; order.label += 'b'; console.log(before, after, order.amount, order.paid, order.label, Order.count); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <stdout>3 5 10 false ab 1</stdout>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <stdout>3 5 10 false ab 1</stdout>
+    </command>
+  </case>
+  <case id="field-contract-key-once">
+    <description>Member updates evaluate the receiver and key expression exactly once and preserve getter, right-side and setter order.</description>
+    <file name="order.ts">let log = ''; let amount = 1; interface Order { amount: number; } const order = {get amount() { log += 'g'; return amount; }, set amount(value) { log += 's'; amount = value; }}; function receiver(): Order { log += 'o'; return order; } function key() { log += 'k'; return 'amount'; } function rhs() { log += 'r'; return 2; } export function main() { const old = receiver()[key()]++; const next = ++receiver()[key()]; receiver()[key()] += rhs(); receiver()[key()] ||= rhs(); receiver()[key()] &amp;&amp;= rhs(); receiver()[key()] ??= rhs(); console.log(old, next, amount, log); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <stdout>1 3 2 okgsokgsokgrsokgokgrsokg</stdout>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <stdout>1 3 2 okgsokgsokgrsokgokgrsokg</stdout>
+    </command>
+  </case>
+  <case id="field-contract-typed-reference-once">
+    <description>Adding a scalar assertion never duplicates a typed receiver, getter, right side or setter.</description>
+    <file name="order.ts">let log = ''; let amount = 1; interface Order { amount: number; } const order = {get amount() { log += 'g'; return amount; }, set amount(value) { log += 's'; amount = value; }}; function receiver(): Order { log += 'o'; return order; } function rhs() { log += 'r'; return 2; } export function main() { const old = receiver().amount++; const next = ++receiver()['amount']; receiver().amount += rhs(); receiver().amount ||= rhs(); receiver().amount &amp;&amp;= rhs(); receiver().amount ??= rhs(); console.log(old, next, amount, log); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <stdout>1 3 2 ogsogsogrsogogrsog</stdout>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <stdout>1 3 2 ogsogsogrsogogrsog</stdout>
+    </command>
+  </case>
+  <case id="field-contract-dynamic-and-missing">
+    <description>Missing initializers remain undefined, optional fields allow undefined, and unannotated or any fields remain dynamic.</description>
+    <file name="order.ts">class Order { amount: number; paid: boolean; label: string; optional?: number = 1; dynamic = 1; anything: any = 1; } export function main() { const order = new Order(); const raw: any = order; order.optional = undefined; order.optional ??= 2; order.optional = undefined; order.dynamic = 'changed' as any; order.anything = false; console.log(raw.amount === undefined, raw.paid === undefined, raw.label === undefined, order.optional === undefined, order.dynamic, order.anything); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <stdout>true true true true changed false</stdout>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <stdout>true true true true changed false</stdout>
+    </command>
+  </case>
+  <case id="field-contract-finite-key-control">
+    <description>A finite dynamic key update preserves the key and prefix result, including structurally equivalent objects with reversed layouts.</description>
+    <file name="order.ts">interface Line { price: number; qty: number; } function bump(line: Line, key: 'price' | 'qty'): number { return ++line[key]; } export function main() { const first = {price: 4, qty: 2}; const second = {qty: 3, price: 5}; console.log(bump(first, 'price'), bump(second, 'qty'), first.qty, second.price); }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <stdout>5 4 2 5</stdout>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <stdout>5 4 2 5</stdout>
+    </command>
+  </case>
+  <case id="field-contract-shape-read-receivers">
+    <description>A predicted field read gives the same values for the declared and the reversed layout once both are cached, and still calls a getter defined later, reads a record whose field was deleted and goes through a proxy.</description>
+    <file name="order.ts">interface Line { price: number; qty: number; } function amount(line: Line): number { return line.price * line.qty; } export function main() { const lines: Line[] = []; for (let i = 0; i &lt; 8; i++) lines.push(i % 2 ? {price: i, qty: 2} : {qty: 3, price: i}); let sum = 0; for (let i = 0; i &lt; 64; i++) sum += amount(lines[i &amp; 7]); const watched: Line = {price: 5, qty: 2}; let reads = 0; Object.defineProperty(watched, 'price', {get() { reads++; return 7; }}); const removed: any = {price: 4, qty: 1, note: 'x'}; delete removed.note; const proxied = new Proxy({price: 2, qty: 3}, {get(target: any, key) { reads++; return target[key] * 10; }}); sum += amount(watched) + amount(lines[1]) + amount(removed) + amount(proxied) + amount(lines[1]); console.log(sum, reads); }</file>
+    <command args="inspect order.ts">
+      <contains>shape_read d=</contains>
+    </command>
+    <command args="run --target bytecode order.ts">
+      <stdout>1166 3</stdout>
+    </command>
+  </case>
+  <case id="field-contract-destructured-copies">
+    <description>Destructured typed fields share one register with the reads they copy, and an if on either of two comparisons branches on each, yet the reads keep their uncatchable assertions, signed zero and NaN, a throwing getter's catch sees the last completed read, and a null or undefined parameter is still a TypeError.</description>
+    <file name="selection.ts">interface Line { price: number; qty: number }
+type Order = { total: number; paid: boolean; shipping: number };
+type Reading = { v: number };
+export function amount({price, qty}: Line): number { return price * qty; }
+export function settle({total, paid, shipping}: Order) { return paid ? total + shipping : total + 3 * shipping; }
+function signs({price, qty}: Line) { return [Object.is(price, -0), Number.isNaN(qty)]; }
+function lastRead(readings: Reading[]) {
+  let last = -1, caught = 0;
+  for (let i = 0; i &lt; readings.length; i++) {
+    try { const {v} = readings[i]; last = v; } catch (error) { caught++; }
+  }
+  return [last, caught];
+}
+export function main() {
+  const refused = [null, undefined].map(value =&gt; { try { return amount(value as any); } catch (error) { return error instanceof TypeError; } });
+  return [amount({price: 2.5, qty: 4}), settle({total: 10, paid: true, shipping: 2}), settle({total: 10, paid: false, shipping: 2}),
+    ...signs({price: -0, qty: NaN}), ...lastRead([{v: 1}, {get v(): number { throw new Error('read'); }}, {v: 3}]), ...refused];
+}
+</file>
+    <file name="missing.ts">interface Line { price: number; qty: number }
+function amount({price, qty}: Line): number { return price * qty; }
+export function main() { try { return amount({price: 2} as any as Line); } catch (error) { console.log('CAUGHT'); } }
+</file>
+    <command args="run selection.ts"><stdout>[10,12,16,true,true,3,1,true,true]</stdout></command>
+    <command args="inspect selection.ts">
+      <matches function="amount" pattern="^ +[0-9]+ +mov " count="0"/>
+      <matches function="amount" pattern="^ +[0-9]+ +(i64_eq|i32_arith) " count="0"/>
+      <matches function="amount" pattern="^ +[0-9]+ +trap " count="2"/>
+      <matches function="settle" pattern="^ +[0-9]+ +mov " count="0"/>
+      <matches function="settle" pattern="^ +[0-9]+ +trap " count="3"/>
+    </command>
+    <command args="run missing.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+</cases>

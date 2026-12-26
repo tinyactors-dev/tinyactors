@@ -1,11 +1,32 @@
-<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="lowering-totality"><case id="main-args-string-array-general"><description>main(xs: string[]) with general array operations receives CLI arguments as a JS string[] array.</description><file name="general.ts">
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="lowering-totality"><case id="main-args-string-array-general"><description>main(xs: string[]) with general array operations receives CLI arguments as a JS string[] array. The typed read is guarded against an empty array.</description><file name="general.ts">
+export function main(xs: string[]) {
+  const copy = [...xs];
+  let out = xs.length + ":" + (xs.length ? xs[0] : "") + ":" + copy.join(",");
+  for (const item of xs) out += "|" + item;
+  console.log(out);
+}
+    </file><command args="run general.ts -- alpha beta"><stdout>2:alpha:alpha,beta|alpha|beta</stdout></command><command args="run general.ts"><stdout>0::</stdout></command></case><case id="main-args-dynamic-array-general"><description>A dynamically typed array keeps the original empty element lookup and nullish fallback, while still receiving CLI arguments.</description><file name="general.ts">
+export function main(xs: any[]) {
+  const copy = [...xs];
+  let out = xs.length + ":" + (xs[0] ?? "") + ":" + copy.join(",");
+  for (const item of xs) out += "|" + item;
+  console.log(out);
+}
+    </file><command args="run general.ts -- alpha beta"><stdout>2:alpha:alpha,beta|alpha|beta</stdout></command><command args="run general.ts"><stdout>0::</stdout></command><command args="build -g --target wasm --no-link -o general.wasm general.ts"/><command args="general.wasm"><stdout>0::</stdout></command></case><case id="main-args-typed-empty-element-trap"><description>An empty CLI array has an undefined element; a required string element contract traps before nullish fallback rather than coercing it. The dynamic counterpart keeps the fallback.</description><file name="general.ts">
 export function main(xs: string[]) {
   const copy = [...xs];
   let out = xs.length + ":" + (xs[0] ?? "") + ":" + copy.join(",");
   for (const item of xs) out += "|" + item;
   console.log(out);
 }
-    </file><command args="run general.ts -- alpha beta"><stdout>2:alpha:alpha,beta|alpha|beta</stdout></command><command args="run general.ts"><stdout>0::</stdout></command></case><case id="main-args-unannotated"><description>export function main(args) without annotation receives CLI arguments as a JS string[] array.</description><file name="plain.js">
+    </file><command args="run general.ts"><exit>failure</exit><stderr>tinyscript: execution trapped or output failed</stderr><stdout/></command><command args="build -g --target wasm --no-link -o general.wasm general.ts"/><command args="general.wasm"><exit>failure</exit><stdout/><contains stream="stderr">unreachable</contains></command></case><case id="main-args-optional-array-general"><description>An optional string element contract permits the empty CLI array's undefined element and nullish fallback.</description><file name="general.ts">
+export function main(xs: (string | undefined)[]) {
+  const copy = [...xs];
+  let out = xs.length + ":" + (xs[0] ?? "") + ":" + copy.join(",");
+  for (const item of xs) out += "|" + item;
+  console.log(out);
+}
+    </file><command args="run general.ts -- alpha beta"><stdout>2:alpha:alpha,beta|alpha|beta</stdout></command><command args="run general.ts"><stdout>0::</stdout></command><command args="build -g --target wasm --no-link -o general.wasm general.ts"/><command args="general.wasm"><stdout>0::</stdout></command></case><case id="main-args-unannotated"><description>export function main(args) without annotation receives CLI arguments as a JS string[] array.</description><file name="plain.js">
 export function main(args) {
   console.log(Array.isArray(args), args.length, args[0], args[1]);
 }

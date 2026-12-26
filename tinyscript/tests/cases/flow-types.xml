@@ -1,0 +1,160 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Flow-sensitive saved value types">
+  <case id="flow-types-operations">
+    <description>Runtime guards specialize exact saved dynamic values in both targets; property rereads remain dynamic. Explicit scalar field contracts have separate acceptance and refusal coverage.</description>
+    <file name="payments.ts">
+export function checked(order: {total: any}) {
+  const total = order.total;
+  return typeof total === 'number' ? total + 1 : total + 1;
+}
+export function narrowed(order: {total: any}) {
+  const total = order.total;
+  if (typeof total !== 'number') return 0;
+  return total + 1;
+}
+export function aliased(total: any) {
+  const kind = typeof total;
+  const saved = kind;
+  if (saved !== 'number') return 0;
+  return total + 1;
+}
+export function switched(total: any) {
+  switch (typeof total) {
+    case 'number': return total + 1;
+    case 'string': return '[' + total + ']';
+    default: return '';
+  }
+}
+export function renderChild(node: string | number | null) {
+  if (typeof node === 'string') return '&lt;td&gt;' + node + '&lt;/td&gt;';
+  return '';
+}
+export function unchecked(order: {total: any}) { return order.total + 1; }
+export function reread(order: any) {
+  if (typeof order.total === 'number') return order.total + 1;
+  return 0;
+}
+export function relations(total: any, other: any) {
+  if (typeof total !== 'number' || typeof other !== 'number') return false;
+  return total + other &gt; total - other;
+}
+export function main() {
+  return [checked({total: 2}), checked({total: '2'} as any), narrowed({total: 2}),
+    narrowed({total: '2'} as any), aliased(2), aliased('2'), switched(2), switched('paid'),
+    renderChild('paid'), renderChild(2), unchecked({total: '2'} as any), relations(5, 2)];
+}
+    </file>
+    <command args="run payments.ts"><stdout>[3,"21",3,0,3,0,3,"[paid]","&lt;td&gt;paid&lt;/td&gt;","","21",true]</stdout></command><command args="run --target wasm payments.ts"><stdout>[3,"21",3,0,3,0,3,"[paid]","&lt;td&gt;paid&lt;/td&gt;","","21",true]</stdout></command>
+    <command args="inspect payments.ts">
+      <contains function="narrowed">f64_add</contains>
+      <contains function="aliased">f64_add</contains>
+      <contains function="switched">f64_add</contains>
+      <contains function="checked" count="1">value_add</contains>
+      <contains function="unchecked">value_add</contains>
+      <contains function="reread">value_add</contains>
+      <calls in="renderChild" to="string_part_default" count="0"/>
+      <calls in="switched" to="string_part_default" count="0"/>
+    </command>
+    <command args="inspect --target wasm payments.ts">
+      <contains function="narrowed">f64.add</contains>
+      <contains function="aliased">f64.add</contains>
+      <contains function="switched">f64.add</contains>
+      <calls in="narrowed" to="value_add" count="0"/>
+      <calls in="checked" to="value_add" count="1"/>
+      <calls in="unchecked" to="value_add" count="1"/>
+      <calls in="reread" to="value_add" count="1"/>
+      <calls in="renderChild" to="string_part_default" count="0"/>
+    </command>
+  </case>
+  <case id="flow-types-kills-and-effects">
+    <description>Writes, stale aliases, joins, loop backedges, catches, getters and cells cannot extend a saved-value proof.</description>
+    <file name="payments.ts">
+function stale(value: any, replacement: any) {
+  const kind = typeof value;
+  value = replacement;
+  return kind === 'number' ? value + 1 : 0;
+}
+function aliasWrite(value: any, replacement: any) {
+  let kind = typeof value;
+  kind = replacement;
+  return kind === 'number' ? value + 1 : 0;
+}
+function joined(value: any, flag: boolean) {
+  if (typeof value === 'number' &amp;&amp; flag) value = 'paid';
+  return value + 1;
+}
+function loop(value: any) {
+  const results = [];
+  if (typeof value === 'number') {
+    for (let i = 0; i &lt; 3; ++i) { results.push(value + 1); value = 'paid'; }
+  }
+  return results.join(',');
+}
+function caught(value: any, flag: boolean) {
+  if (typeof value !== 'number') return 0;
+  try { if (flag) throw 'before'; value = 'paid'; throw 'after'; } catch (_) {}
+  return value + 1;
+}
+function cell(value: any) {
+  const change = () =&gt; { value = 'paid'; };
+  if (typeof value !== 'number') return 0;
+  change();
+  return value + 1;
+}
+function render(value: any) {
+  if (typeof value === 'string') return '[' + value + ']';
+  return '[' + value + ']';
+}
+export function main() {
+  let reads = 0;
+  const order = {get total() { return ++reads === 1 ? 2 : 'paid'; }};
+  const reread = typeof order.total === 'number' ? order.total + 1 : 0;
+  let conversions = 0;
+  const payment = {valueOf() { ++conversions; return 'paid'; }};
+  let symbols = false;
+  try { render(Symbol('payment')); } catch (_) { symbols = true; }
+  return [stale(2, 'paid'), aliasWrite('paid', 'number'), joined(2, true), joined('paid', false),
+    loop(2), caught(2, true), caught(2, false), cell(2), reread, reads,
+    render(payment), conversions, symbols];
+}
+    </file>
+    <command args="run payments.ts"><stdout>["paid1","paid1","paid1","paid1","3,paid1,paid1",3,"paid1","paid1","paid1",2,"[paid]",1,true]</stdout></command>
+  </case>
+  <case id="flow-types-javascript">
+    <description>A number guard selects numeric addition on the saved parameter in an exported JavaScript function.</description>
+    <file name="dynamic.js">
+export function charge(x) {
+  if (typeof x !== 'number') return 0;
+  return x + 2;
+}
+export function main() {
+  const items = [5, '2', true, null, 30, 2.5, 9, 0];
+  let sum = 0;
+  for (let i = 0; i &lt; 32000; ++i) sum += charge(items[i &amp; 7]);
+  return sum;
+}
+</file>
+    <command args="run dynamic.js"><stdout>226000</stdout></command>
+    <command args="inspect dynamic.js"><contains function="charge">f64_add</contains></command>
+    <command args="inspect --target wasm dynamic.js">
+      <calls in="charge" to="value_add" count="0"/>
+      <contains function="charge">f64.add</contains>
+      <contains function="main">f64.add</contains>
+    </command>
+    <command args="build --target wasm --no-link -o dynamic.wasm dynamic.js"/>
+    <command args="dynamic.wasm"><stdout>226000</stdout></command>
+  </case>
+<case id="flow-types-explicit-field-contract"><description>Explicit field contracts check a retrieved value before a typeof guard can select a fallback; accepted scalar values still feed numeric code generation.</description><file name="contract.ts">
+export function guarded(order: {total: number}) {
+  const total = order.total;
+  if (typeof total !== 'number') return 0;
+  return total + 1;
+}
+export function unchecked(order: {total: number}) { return order.total + 1; }
+export function main() { return [guarded({total: 2}), unchecked({total: 2})]; }
+</file><file name="bad-guard.ts">
+import {guarded} from './contract.ts';
+export function main() { return guarded({total: '2'} as any); }
+</file><file name="bad-read.ts">
+import {unchecked} from './contract.ts';
+export function main() { return unchecked({total: '2'} as any); }
+</file><command args="run contract.ts"><stdout>[3,3]</stdout></command><command args="run --target wasm contract.ts"><stdout>[3,3]</stdout></command><command args="inspect contract.ts"><contains function="guarded">f64_add</contains><contains function="unchecked">f64_add</contains><calls in="guarded" to="value_add" count="0"/><calls in="unchecked" to="value_add" count="0"/></command><command args="inspect --target wasm contract.ts"><contains function="guarded">f64.add</contains><contains function="unchecked">f64.add</contains><calls in="guarded" to="value_add" count="0"/><calls in="unchecked" to="value_add" count="0"/></command><command args="run bad-guard.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm bad-guard.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command><command args="run bad-read.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm bad-read.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case></cases>

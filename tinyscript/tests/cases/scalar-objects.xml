@@ -1,0 +1,168 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Private plain-object scalar replacement">
+  <case id="scalar-object-known-reads">
+    <description>Known own-field reads through locals, aliases and immediate expressions remove the literal allocation in the shared IR, on both targets.</description>
+    <file name="scalar.ts"><![CDATA[
+export function quote(n: number) { const row = {id: 'A', total: n}; return row.total; }
+export function immediate(n: number) { return ({id: 'A', total: n}).total; }
+export function alias(n: number) { const row = {id: 'A', total: n}; const copy = row; return copy.total + row.total; }
+export function untyped(value) { const row = {total: value}; return row.total; }
+export function main() { const value = {payment: 1}; return [quote(7), immediate(8), alias(9), untyped('paid'), untyped(value) === value]; }
+]]></file>
+    <command args="run scalar.ts"><stdout>[7,8,18,"paid",true]</stdout></command>
+    <command args="compile --out bc/ scalar.ts"/>
+    <command args="run bc/scalar.tsb"><stdout>[7,8,18,"paid",true]</stdout></command>
+    <command args="inspect scalar.ts">
+      <matches pattern="^func [0-9]+ quote$"/>
+      <matches function="quote" pattern=" shape_literal | shape_read " absent="true"/>
+      <matches function="immediate" pattern=" shape_literal | shape_read " absent="true"/>
+      <matches function="alias" pattern=" shape_literal | shape_read " absent="true"/>
+      <matches function="untyped" pattern=" shape_literal | shape_read " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o scalar.wasm scalar.ts"/>
+    <command args="scalar.wasm"><stdout>[7,8,18,"paid",true]</stdout></command>
+    <command args="disassemble scalar.wasm">
+      <calls in="quote" to="shape_literal" count="0"/><calls in="quote" to="shape_read" count="0"/>
+      <calls in="immediate" to="shape_literal" count="0"/><calls in="immediate" to="shape_read" count="0"/>
+      <calls in="alias" to="shape_literal" count="0"/><calls in="alias" to="shape_read" count="0"/>
+    </command>
+  </case>
+  <case id="scalar-object-inline-producing-leaf">
+    <description>A small record-producing leaf is eligible for inlining; the caller can then remove the private record read by an inlined price body, without deriving any field contract from its initializer.</description>
+    <file name="quote.ts"><![CDATA[
+function make(total: number) { return {id: 'A', total}; }
+function price(o: {total: number}): number { return o.total; }
+export function quote(n: number) { return price(make(n)); }
+export function main() {
+  let sum = 0;
+  for (let i = 0; i < 8000; ++i) sum += quote(i);
+  return sum;
+}
+]]></file>
+    <command args="run quote.ts"><stdout>31996000</stdout></command>
+    <command args="inspect quote.ts">
+      <matches pattern="^func [0-9]+ quote$"/>
+      <matches function="quote" pattern=" shape_literal | shape_read | call_guest " absent="true"/>
+      <matches function="main" pattern=" shape_literal | shape_read " absent="true"/>
+      <matches function="main" pattern=" f64_add "/>
+    </command>
+    <command args="build -g --target wasm --no-link -o quote.wasm quote.ts"/>
+    <command args="quote.wasm"><stdout>31996000</stdout></command>
+    <command args="disassemble quote.wasm">
+      <calls in="quote" to="shape_literal" count="0"/><calls in="quote" to="shape_read" count="0"/>
+      <calls in="quote" to="make" count="0"/>
+      <calls in="main" to="shape_literal" count="0"/><calls in="main" to="shape_read" count="0"/>
+    </command>
+  </case>
+  <case id="scalar-object-inline-field-contract-trap">
+    <description>Inlining a typed field read keeps its scalar assertion after replacing the allocation, without coercion or a catchable exception.</description>
+    <file name="contract.ts"><![CDATA[
+function make(total: any) { return {id: 'A', total}; }
+function price(o: {total: number}): number { return o.total; }
+export function quote(value: any) { return price(make(value)); }
+export function main() {
+  const value = {valueOf() { console.log('COERCED'); return 7; }};
+  console.log('before');
+  try { return quote(value); } catch (error) { console.log('CAUGHT'); }
+}
+]]></file>
+    <command args="run contract.ts">
+      <exit>failure</exit><stdout>before</stdout><contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="inspect contract.ts">
+      <matches function="quote" pattern=" shape_literal | shape_read | call_guest " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o contract.wasm contract.ts"/>
+    <command args="contract.wasm">
+      <exit>failure</exit><stdout>before</stdout><matches stream="stderr" pattern="trap|unreachable"/>
+    </command>
+    <command args="disassemble contract.wasm">
+      <calls in="quote" to="shape_literal" count="0"/><calls in="quote" to="shape_read" count="0"/>
+      <calls in="quote" to="price" count="0"/>
+    </command>
+  </case>
+  <case id="scalar-object-effects-and-exceptions">
+    <description>All initializers run once in order at construction, including unused fields and throwing fields; repeated reads keep the original value and nested object identity.</description>
+    <file name="effects.js"><![CDATA[
+function mark(log, name, value) { log.push(name); return value; }
+function fail(log) { log.push('fail'); throw new Error('declined'); }
+export function effects(n) {
+  const log = [];
+  const row = {unused: mark(log, 'unused', n++), total: mark(log, 'total', n++)};
+  log.push('after'); n = 100;
+  return [row.total, row.total, log.join(','), n];
+}
+export function throwing(late) {
+  const log = [];
+  try {
+    if (late) { const row = {total: mark(log, 'total', 7), unused: fail(log)}; return row.total; }
+    const row = {unused: fail(log), total: mark(log, 'total', 7)};
+    return row.total;
+  } catch (error) { return [log.join(','), error.message]; }
+}
+export function nested(n) { const row = {total: {value: n}}; const value = row.total; return value === row.total; }
+export function loop() { const out = []; for (let i = 0; i < 3; ++i) { const row = {total: i}; out.push(row.total); } return out; }
+export function main() { return [effects(7), throwing(false), throwing(true), nested(9), loop()]; }
+]]></file>
+    <command args="run effects.js"><stdout>[[8,8,"unused,total,after",100],["fail","declined"],["total,fail","declined"],true,[0,1,2]]</stdout></command>
+    <command args="inspect effects.js"><matches function="effects" pattern=" shape_literal | shape_read " absent="true"/></command>
+    <command args="build -g --target wasm --no-link -o effects.wasm effects.js"/>
+    <command args="effects.wasm"><stdout>[[8,8,"unused,total,after",100],["fail","declined"],["total,fail","declined"],true,[0,1,2]]</stdout></command>
+    <command args="disassemble effects.wasm"><calls in="effects" to="shape_literal" count="0"/><calls in="effects" to="shape_read" count="0"/></command>
+  </case>
+  <case id="scalar-object-observable-controls">
+    <description>Unknown consumers, mutations through aliases, escaping identity, getters, inherited getters, duplicate or computed fields, spread, prototype changes and direct eval keep ordinary object semantics.</description>
+    <file name="controls.js"><![CDATA[
+export function unknown(consume, n) { const row = {total: n}; consume(row); return row.total; }
+export function mutation(n) { const row = {total: n}; const copy = row; copy.total += 2; return row.total; }
+export function escape(n) { return {total: n}; }
+export function identity(n) { const row = {total: n}; return row === row && row !== {total: n}; }
+export function getter(n) { let reads = 0; const row = {get total() { return n + ++reads; }}; return [row.total, row.total, reads]; }
+export function inherited(n) { const row = {total: n}; const extra = row.extra; return [extra, row.total]; }
+export function evaluated(n) { const row = {total: n}; eval('row.total = 55'); return row.total; }
+export function main() {
+  const first = escape(7), second = escape(7);
+  const out = [unknown(row => { row.total = 91; }, 7), mutation(7), first !== second, identity(7), getter(7), evaluated(7)];
+  Object.defineProperty(Object.prototype, 'extra', {configurable: true, get() { this.total = 93; return 1; }});
+  try { out.push(inherited(7)); } finally { delete Object.prototype.extra; }
+  let calls = 0;
+  const key = {toString() { ++calls; return 'total'; }};
+  out.push(({[key]: 3}).total, calls, ({total: 1, total: 4}).total, ({...{total: 5}}).total);
+  const prototype = {get total() { return 6; }};
+  out.push(({__proto__: prototype}).total);
+  return out;
+}
+]]></file>
+    <command args="run controls.js"><stdout>[91,9,true,true,[8,9,2],55,[1,93],3,1,4,5,6]</stdout></command>
+    <command args="build -g --target wasm --no-link -o controls.wasm controls.js"/>
+    <command args="controls.wasm"><stdout>[91,9,true,true,[8,9,2],55,[1,93],3,1,4,5,6]</stdout></command>
+    <command args="disassemble controls.wasm">
+      <calls in="unknown" to="shape_literal" min="1"/><calls in="mutation" to="shape_literal" min="1"/>
+      <calls in="escape" to="shape_literal" min="1"/><calls in="identity" to="shape_literal" min="1"/>
+      <calls in="inherited" to="shape_literal" min="1"/>
+    </command>
+  </case>
+  <case id="scalar-object-inline-argument-order">
+    <description>Inlining a newly eligible record producer snapshots earlier arguments before later arguments write their locals, and preserves argument effects and exceptions.</description>
+    <file name="arguments.ts"><![CDATA[
+function receipt(first: number, ignored: number) { return {total: first, ignored}; }
+function mark(log, name, value: number): number { log.push(name); return value; }
+function fail(log): number { log.push('fail'); throw new Error('declined'); }
+export function ordered(n: number) { const row = receipt(n, n = 9); return [row.total, n]; }
+export function updated(n: number) { const row = receipt(n, n++); return [row.total, n]; }
+export function calls() {
+  const log = [];
+  const row = receipt(mark(log, 'first', 1), mark(log, 'second', 2));
+  return [row.total, log.join(',')];
+}
+export function throwing() {
+  const log = [];
+  try { return receipt(mark(log, 'first', 1), fail(log)).total; }
+  catch (error) { return [log.join(','), error.message]; }
+}
+export function main() { return [ordered(7), updated(7), calls(), throwing()]; }
+]]></file>
+    <command args="run arguments.ts"><stdout>[[7,9],[7,8],[1,"first,second"],["first,fail","declined"]]</stdout></command>
+    <command args="build --target wasm --no-link -o arguments.wasm arguments.ts"/>
+    <command args="arguments.wasm"><stdout>[[7,9],[7,8],[1,"first,second"],["first,fail","declined"]]</stdout></command>
+  </case>
+</cases>

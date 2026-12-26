@@ -48,6 +48,7 @@ typedef struct {
     uint16_t first;
     uint16_t second;
     uint16_t third;
+    bool reachable;
     uint32_t auxiliary; /* A jump's target or a pooled constant's index: 32 bits until written. */
 } ta_bc_raw_op;
 
@@ -139,6 +140,9 @@ typedef struct {
     uint32_t eval_count;
     uint32_t local_count; /* The locals in registers: at most TA_BC_WIDE_LOCALS. */
     uint32_t total_locals; /* All of them: the ones past local_count are wide slots. */
+    /* Each local's copy chain (ta_bc_coalesce): the local whose register its value lives in, or NULL
+     * when no chain shares one (a function written as several trees). */
+    const uint16_t *coalesced;
     uint32_t temp_top;
     uint32_t max_temp;
     /* The most temporaries live where the function suspends (a generator's start, yield or yield*,
@@ -149,6 +153,7 @@ typedef struct {
     uint32_t temp_reserve;
     /* A function of more instructions than a jump's aux addresses: its jumps are far ones. */
     bool far;
+    bool flow_ended;
     bool declined;
 } ta_bc_emitter;
 
@@ -195,6 +200,15 @@ static uint16_t ta_bc_alloc_temp(ta_bc_emitter *emitter)
 static uint16_t ta_bc_choose_destination(ta_bc_emitter *emitter, uint16_t hint)
 {
     return hint != TA_BC_NO_REG ? hint : ta_bc_alloc_temp(emitter);
+}
+
+/* The register a local in the window lives in: the one its copy chain shares (ta_bc_coalesce)
+ * while both are in the window, else its own. */
+static uint16_t ta_bc_local_register(const ta_bc_emitter *emitter, uint32_t local)
+{
+    if (emitter->coalesced == NULL || local >= emitter->local_count) return (uint16_t)local;
+    uint16_t shared = emitter->coalesced[local];
+    return shared < emitter->local_count ? shared : (uint16_t)local;
 }
 
 static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op);
@@ -350,24 +364,20 @@ static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op)
     }
     if (far) op.opcode = (uint8_t)(op.opcode - TA_BC_JMP + TA_BC_JMP_FAR);
     op.cost = ta_bc_op_cost(&op);
+    op.reachable = !emitter->flow_ended;
+    if (op.opcode == TA_BC_RETURN || op.opcode == TA_BC_THROW || op.opcode == TA_BC_TRAP ||
+        op.opcode == TA_BC_JMP || op.opcode == TA_BC_JMP_FAR || op.opcode == TA_BC_JMP_TABLE)
+        emitter->flow_ended = true;
     uint32_t index = emitter->op_count++;
     emitter->ops[index] = op;
     if (far) emitter->ops[emitter->op_count++] = (ta_bc_raw_op){.opcode = TA_BC_FAR_TARGET, .cost = 1u};
     return index;
 }
 
-/* Whether the last instruction ends the flow: a return, a throw, a trap or a jump that always goes. */
+/* Flow stays ended through dead instructions, until a reachable branch lands here. */
 static bool ta_bc_flow_ended(const ta_bc_emitter *emitter)
 {
-    if (emitter->op_count == 0) return false;
-    uint8_t last = emitter->ops[emitter->op_count - 1u].opcode;
-    if (last == TA_BC_FAR_TARGET) {
-        /* The jump the target belongs to: a far jump, or a table before its run of targets. */
-        uint32_t head = emitter->op_count - 1u;
-        while (emitter->ops[head].opcode == TA_BC_FAR_TARGET) --head;
-        return emitter->ops[head].opcode == TA_BC_JMP_FAR || emitter->ops[head].opcode == TA_BC_JMP_TABLE;
-    }
-    return last == TA_BC_RETURN || last == TA_BC_JMP || last == TA_BC_THROW || last == TA_BC_TRAP;
+    return emitter->flow_ended;
 }
 
 /* An operand list's offset in the function's lists. A list written before with the same registers is
@@ -467,6 +477,8 @@ static void ta_bc_resolve_patches(ta_bc_emitter *emitter, uint32_t label_index, 
     for (uint32_t head = emitter->labels[label_index].patch_head; head != 0;) {
         const ta_bc_patch *patch = &emitter->patches[head - 1u];
         emitter->ops[patch->op_index].auxiliary = target_pc;
+        if (target_pc == emitter->op_count && emitter->ops[patch->op_index].reachable)
+            emitter->flow_ended = false;
         head = patch->next;
     }
     for (uint32_t index = emitter->handler_count; index > 0; --index) {
@@ -474,6 +486,9 @@ static void ta_bc_resolve_patches(ta_bc_emitter *emitter, uint32_t label_index, 
         if (handler->resolved || handler->label_index != label_index) continue;
         handler->target = target_pc;
         handler->resolved = true;
+        if (target_pc == emitter->op_count && handler->start < handler->end &&
+            emitter->ops[handler->start].reachable)
+            emitter->flow_ended = false;
     }
 }
 
@@ -505,15 +520,18 @@ static bool ta_bc_subtree_writes_local(const ta_ir *ir, uint32_t root)
  * slot (or the walk outgrows its stack). Used to preserve left-to-right evaluation when an
  * earlier operand evaluated directly to that local's register: only a write to the same slot
  * can change it before it is read. */
-static bool ta_bc_siblings_write_slot(const ta_ir *ir, uint32_t first_sibling, uint16_t slot)
+static bool ta_bc_siblings_write_slot(const ta_bc_emitter *emitter, uint32_t first_sibling, uint16_t slot)
 {
+    const ta_ir *ir = emitter->ir;
     for (uint32_t sibling = first_sibling; sibling != 0; sibling = ir->nodes[sibling].next) {
         uint32_t work[TA_BC_MAY_WRITE_LIMIT];
         uint32_t count = 0;
         work[count++] = sibling;
         while (count > 0) {
             const ta_ir_node *node = &ir->nodes[work[--count]];
-            if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) && node->index == slot) return true;
+            if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) &&
+                ta_bc_local_register(emitter, node->index) == slot)
+                return true;
             for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
                 if (count >= TA_BC_MAY_WRITE_LIMIT) return true;
                 work[count++] = child;
@@ -526,12 +544,238 @@ static bool ta_bc_siblings_write_slot(const ta_ir *ir, uint32_t first_sibling, u
 static uint16_t ta_bc_protect_local(ta_bc_emitter *emitter, uint16_t slot, uint32_t next_sibling)
 {
     if (slot >= emitter->local_count || next_sibling == 0) return slot;
-    if (!ta_bc_siblings_write_slot(emitter->ir, next_sibling, slot)) return slot;
+    if (!ta_bc_siblings_write_slot(emitter, next_sibling, slot)) return slot;
     uint16_t copy = ta_bc_alloc_temp(emitter);
     ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = TA_BC_MOV, .cost = 1u, .destination = copy, .first = slot,
     });
     return copy;
+}
+
+/* A copy chain's working state (ta_bc_coalesce). */
+typedef struct {
+    const ta_ir *ir;
+    uint16_t *shared; /* Each local's chain: the local whose register it lives in. */
+    uint8_t *defs;    /* Each local's local.set and local.tee nodes, counted up to 2. */
+    uint32_t parameters;
+    uint32_t total_locals;
+} ta_bc_chains;
+
+enum {
+    /* The statements a chain's window spans before it closes. */
+    TA_BC_CHAIN_WINDOW = 16u,
+};
+
+/* What ta_bc_subtree_is asks of a subtree: the kinds its nodes may have, and a local none of them
+ * reads or writes. */
+typedef struct {
+    bool (*allowed)(uint8_t kind);
+    uint32_t local;
+} ta_bc_subtree_test;
+
+/* Whether every node of subtree passes test; false, conservatively, when the walk outgrows its stack. */
+static bool ta_bc_subtree_is(const ta_ir *ir, uint32_t subtree, ta_bc_subtree_test test)
+{
+    uint32_t work[TA_BC_MAY_WRITE_LIMIT];
+    uint32_t count = 0;
+    work[count++] = subtree;
+    while (count > 0) {
+        const ta_ir_node *node = &ir->nodes[work[--count]];
+        if (!test.allowed(node->kind)) return false;
+        if ((node->kind == TA_IR_LOCAL_GET || node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) &&
+            node->index == test.local)
+            return false;
+        for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
+            if (count >= TA_BC_MAY_WRITE_LIMIT) return false;
+            work[count++] = child;
+        }
+    }
+    return true;
+}
+
+/* A value a chain starts from: one instruction writes it, last, and nothing in it branches,
+ * writes a local or stops to wait. */
+static bool ta_bc_chain_value_kind(uint8_t kind)
+{
+    return kind == TA_IR_LOCAL_GET || kind == TA_IR_GLOBAL_GET || kind == TA_IR_I32_CONST ||
+           kind == TA_IR_I64_CONST || kind == TA_IR_F64_CONST || kind == TA_IR_UNARY || kind == TA_IR_BINARY ||
+           kind == TA_IR_LOAD || kind == TA_IR_CALL_INTRINSIC || kind == TA_IR_CALL_DEFINITION ||
+           kind == TA_IR_CALL_INDIRECT;
+}
+
+/* A statement a chain's window can span: it cannot throw, branch, call or wait, and ends only in
+ * a trap, which no handler catches (a scalar assertion: if (...) unreachable). */
+static bool ta_bc_chain_quiet_kind(uint8_t kind)
+{
+    return kind == TA_IR_LOCAL_GET || kind == TA_IR_LOCAL_SET || kind == TA_IR_I32_CONST ||
+           kind == TA_IR_I64_CONST || kind == TA_IR_F64_CONST || kind == TA_IR_UNARY || kind == TA_IR_BINARY ||
+           kind == TA_IR_IF || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_UNREACHABLE;
+}
+
+/* One step of straight-line code, in the order it runs: a statement, or the local.set a value
+ * sequence ends in, after the sequence's statements, with the sequence's last child as its value. */
+typedef struct {
+    uint32_t statement;
+    uint32_t value; /* The value the local.set takes, or 0 for a statement. */
+} ta_bc_chain_step;
+
+/* A sequence whose last child is the value of the local.set it is in. */
+static bool ta_bc_value_sequence(const ta_ir *ir, uint32_t node)
+{
+    return ir->nodes[node].kind == TA_IR_SEQUENCE && ir->nodes[ir->nodes[node].parent].kind == TA_IR_LOCAL_SET;
+}
+
+/* A node whose children are statements, run one after another. */
+static bool ta_bc_statement_list(const ta_ir *ir, uint32_t node)
+{
+    uint8_t kind = ir->nodes[node].kind;
+    return (kind == TA_IR_SEQUENCE && !ta_bc_value_sequence(ir, node)) || kind == TA_IR_BLOCK ||
+           kind == TA_IR_LOOP || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_TRY_TABLE;
+}
+
+/* The first step statement runs: inside the sequences it opens, or {0, 0} where the walk stops. */
+static ta_bc_chain_step ta_bc_chain_enter(const ta_ir *ir, uint32_t statement)
+{
+    for (uint32_t depth = 0; statement != 0 && depth < TA_BC_CHAIN_WINDOW; ++depth) {
+        const ta_ir_node *node = &ir->nodes[statement];
+        if (node->kind == TA_IR_SEQUENCE && !ta_bc_value_sequence(ir, statement)) {
+            statement = node->first;
+        } else if (node->kind == TA_IR_LOCAL_SET && node->first != 0 && ir->nodes[node->first].kind == TA_IR_SEQUENCE) {
+            uint32_t first = ir->nodes[node->first].first;
+            if (first == 0 || ir->nodes[first].next == 0) return (ta_bc_chain_step){first ? statement : 0, first};
+            statement = first;
+        } else {
+            return (ta_bc_chain_step){statement, 0};
+        }
+    }
+    return (ta_bc_chain_step){0, 0};
+}
+
+/* The step that runs after step, when no branch or end of a label is between them; else {0, 0}. */
+static ta_bc_chain_step ta_bc_chain_next(const ta_ir *ir, ta_bc_chain_step step)
+{
+    uint32_t statement = step.statement;
+    for (uint32_t depth = 0; statement != 0 && depth < TA_BC_CHAIN_WINDOW; ++depth) {
+        const ta_ir_node *node = &ir->nodes[statement];
+        if (ta_bc_value_sequence(ir, node->parent)) {
+            if (node->next == 0) break;
+            if (ir->nodes[node->next].next == 0) return (ta_bc_chain_step){ir->nodes[node->parent].parent, node->next};
+            return ta_bc_chain_enter(ir, node->next);
+        }
+        if (!ta_bc_statement_list(ir, node->parent)) break;
+        if (node->next != 0) return ta_bc_chain_enter(ir, node->next);
+        if (ir->nodes[node->parent].kind != TA_IR_SEQUENCE) break;
+        statement = node->parent;
+    }
+    return (ta_bc_chain_step){0, 0};
+}
+
+/* The node of step a walk of its reads and writes starts from: a statement, or the value. */
+static uint32_t ta_bc_chain_subtree(ta_bc_chain_step step)
+{
+    return step.value ? step.value : step.statement;
+}
+
+/* The local step copies, as local.set M (local.get X) or through a reinterpret, into a local
+ * that can join X's chain: set only there, not a parameter, and its register not yet shared. */
+static bool ta_bc_chain_copy(const ta_bc_chains *chains, ta_bc_chain_step step, uint32_t *source)
+{
+    const ta_ir *ir = chains->ir;
+    const ta_ir_node *node = &ir->nodes[step.statement];
+    if (node->kind != TA_IR_LOCAL_SET || node->first == 0 || node->index < chains->parameters ||
+        node->index >= chains->total_locals || chains->defs[node->index] != 1u ||
+        chains->shared[node->index] != node->index)
+        return false;
+    const ta_ir_node *value = &ir->nodes[step.value ? step.value : node->first];
+    if (value->kind == TA_IR_UNARY && value->first != 0 &&
+        (ta_ir_runtime_operation(value->opcode) == TA_OP_F64_REINTERPRET_I64 ||
+         ta_ir_runtime_operation(value->opcode) == TA_OP_I64_REINTERPRET_F64))
+        value = &ir->nodes[value->first];
+    if (value->kind != TA_IR_LOCAL_GET || value->index >= chains->total_locals || value->index == node->index)
+        return false;
+    *source = value->index;
+    return true;
+}
+
+/* A chain's window: the statements after the write that starts it, from window on. Copies of a
+ * member join the chain while the window lasts; it spans quiet statements (ta_bc_chain_quiet_kind)
+ * and closes at any other. A copy joins only when neither the starting value nor a statement
+ * before it in the window reads its local. Every member's value is then the register's wherever
+ * one is read: only the start writes it, each copy follows the start before anything can observe
+ * the members, and a member read before its copy ever ran reads the zero every slot starts with.
+ * start is the starting local.set, or 0 for the function's entry, whose chains start at the
+ * parameters, written by the call. */
+static void ta_bc_chain_window(ta_bc_chains *chains, ta_bc_chain_step window, uint32_t start)
+{
+    const ta_ir *ir = chains->ir;
+    uint32_t start_value = start ? ir->nodes[start].first : 0;
+    ta_bc_chain_step spanned[TA_BC_CHAIN_WINDOW];
+    uint32_t count = 0;
+    for (ta_bc_chain_step step = window; step.statement != 0 && count < TA_BC_CHAIN_WINDOW;
+         step = ta_bc_chain_next(ir, step)) {
+        uint32_t source = 0;
+        if (ta_bc_chain_copy(chains, step, &source)) {
+            uint16_t shared = chains->shared[source];
+            bool open = start ? shared == ir->nodes[start].index : shared < chains->parameters && chains->defs[shared] == 0;
+            uint32_t local = ir->nodes[step.statement].index;
+            bool unread = open && (start_value == 0 ||
+                                   ta_bc_subtree_is(ir, start_value, (ta_bc_subtree_test){ta_bc_chain_value_kind, local}));
+            for (uint32_t before = 0; unread && before < count; ++before)
+                unread = ta_bc_subtree_is(ir, ta_bc_chain_subtree(spanned[before]),
+                                          (ta_bc_subtree_test){ta_bc_chain_quiet_kind, local});
+            if (unread) chains->shared[local] = shared;
+        }
+        if (!ta_bc_subtree_is(ir, ta_bc_chain_subtree(step), (ta_bc_subtree_test){ta_bc_chain_quiet_kind, UINT32_MAX}))
+            return;
+        spanned[count++] = step;
+    }
+}
+
+/* Shares one register among each chain of copies (ta_bc_chain_window), so that the copies are no
+ * instructions: a temporary local.set from a value, then copied, often through a reinterpret, into
+ * the locals a destructuring or a narrowed read names, around the assertions that check them.
+ * shared and defs have a slot per local; work, a slot per node of the tree. */
+static void ta_bc_coalesce(ta_bc_chains *chains, uint32_t root, uint32_t *work)
+{
+    const ta_ir *ir = chains->ir;
+    for (uint32_t local = 0; local < chains->total_locals; ++local) {
+        chains->shared[local] = (uint16_t)local;
+        chains->defs[local] = 0;
+    }
+    uint32_t count = 0;
+    work[count++] = root;
+    while (count > 0) {
+        const ta_ir_node *node = &ir->nodes[work[--count]];
+        if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) && node->index < chains->total_locals &&
+            chains->defs[node->index] < 2u)
+            ++chains->defs[node->index];
+        for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) work[count++] = child;
+    }
+    /* The entry's chains: the root runs once a call, its first steps right after the parameters
+     * are written. */
+    uint8_t root_kind = ir->nodes[root].kind;
+    if (root_kind == TA_IR_SEQUENCE || root_kind == TA_IR_BLOCK)
+        ta_bc_chain_window(chains, ta_bc_chain_enter(ir, root_kind == TA_IR_BLOCK ? ir->nodes[root].first : root), 0);
+    count = 0;
+    work[count++] = root;
+    while (count > 0) {
+        uint32_t at = work[--count];
+        const ta_ir_node *node = &ir->nodes[at];
+        if (node->kind == TA_IR_LOCAL_SET && node->first != 0 && node->parent != 0 &&
+            (ta_bc_statement_list(ir, node->parent) || ta_bc_value_sequence(ir, node->parent)) &&
+            node->index >= chains->parameters && node->index < chains->total_locals && chains->defs[node->index] == 1u &&
+            chains->shared[node->index] == node->index && ir->nodes[node->first].kind != TA_IR_LOCAL_GET &&
+            ta_bc_subtree_is(ir, node->first, (ta_bc_subtree_test){ta_bc_chain_value_kind, node->index}))
+            ta_bc_chain_window(chains, ta_bc_chain_next(ir, (ta_bc_chain_step){at, 0}), at);
+        /* In document order: a chain claims its copies before a copy can start a chain of its own. */
+        uint32_t pushed = count;
+        for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) work[count++] = child;
+        for (uint32_t low = pushed, high = count; low + 1u < high; ++low, --high) {
+            uint32_t swap = work[low];
+            work[low] = work[high - 1u];
+            work[high - 1u] = swap;
+        }
+    }
 }
 
 static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
@@ -699,6 +943,57 @@ static uint32_t ta_bc_emit_condition_jump(ta_bc_emitter *emitter, uint32_t cond_
     return ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = jmp_op, .cost = 1u, .first = value,
     });
+}
+
+/* A node whose value is in a register without an instruction that could fail: a local in the
+ * window or a constant. */
+static bool ta_bc_is_leaf(const ta_bc_emitter *emitter, uint32_t leaf)
+{
+    const ta_ir_node *node = &emitter->ir->nodes[leaf];
+    return node->kind == TA_IR_I32_CONST || node->kind == TA_IR_I64_CONST || node->kind == TA_IR_F64_CONST ||
+           (node->kind == TA_IR_LOCAL_GET && node->index < emitter->local_count);
+}
+
+/* The register a leaf (ta_bc_is_leaf) is in, as the walk gives it. */
+static uint16_t ta_bc_leaf_register(ta_bc_emitter *emitter, uint32_t leaf)
+{
+    const ta_ir_node *node = &emitter->ir->nodes[leaf];
+    if (node->kind == TA_IR_LOCAL_GET) return ta_bc_local_register(emitter, node->index);
+    if (node->kind == TA_IR_I32_CONST)
+        return ta_bc_add_constant(emitter, ta_ir_double_bits((double)(int32_t)(uint32_t)node->bits));
+    return ta_bc_add_constant(emitter, node->bits);
+}
+
+/* An if's condition i32.or of two comparisons of locals and constants: each a compare-and-branch,
+ * the first to the then arm when it holds, the second past it when it does not, in place of
+ * computing both, or-ing them and testing the result. Skipping the second comparison when the
+ * first holds is unobservable: it reads registers only. Returns the second jump, which the else
+ * or the end resolves, or UINT32_MAX when the condition is not of that form (nothing emitted). */
+static uint32_t ta_bc_emit_either_jump(ta_bc_emitter *emitter, uint32_t cond_node)
+{
+    const ta_ir *ir = emitter->ir;
+    const ta_ir_node *cond = &ir->nodes[cond_node];
+    if (cond->kind != TA_IR_BINARY || ta_ir_runtime_operation(cond->opcode) != TA_OP_I32_OR || cond->first == 0 ||
+        ir->nodes[cond->first].next == 0 || emitter->eval_count + 2u > emitter->limit)
+        return UINT32_MAX;
+    uint32_t sides[2] = {cond->first, ir->nodes[cond->first].next};
+    uint32_t leaves[2][2];
+    for (uint32_t side = 0; side < 2u; ++side) {
+        bool negated = false;
+        uint32_t compare = ta_bc_branch_compare(ir, sides[side], &negated);
+        if (compare == 0) return UINT32_MAX;
+        leaves[side][0] = ir->nodes[compare].first;
+        leaves[side][1] = ir->nodes[leaves[side][0]].next;
+        if (!ta_bc_is_leaf(emitter, leaves[side][0]) || !ta_bc_is_leaf(emitter, leaves[side][1])) return UINT32_MAX;
+    }
+    uint32_t jumps[2];
+    for (uint32_t side = 0; side < 2u; ++side) {
+        emitter->eval_registers[emitter->eval_count++] = ta_bc_leaf_register(emitter, leaves[side][0]);
+        emitter->eval_registers[emitter->eval_count++] = ta_bc_leaf_register(emitter, leaves[side][1]);
+        jumps[side] = ta_bc_emit_condition_jump(emitter, sides[side], side == 0);
+    }
+    emitter->ops[jumps[0]].auxiliary = emitter->op_count;
+    return jumps[1];
 }
 
 static uint16_t ta_bc_emit_intrinsic_node(ta_bc_emitter *emitter, const ta_ir_node *node, uint16_t hint)
@@ -962,7 +1257,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 break;
             case TA_IR_LOCAL_GET:
                 if (node->index >= emitter->total_locals) { emitter->declined = true; break; }
-                last_result = (uint16_t)node->index;
+                last_result = ta_bc_local_register(emitter, node->index);
                 if (node->index >= emitter->local_count) { /* A wide slot: read into a register. */
                     last_result = ta_bc_choose_destination(emitter, frame->hint);
                     ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_WIDE_GET, .destination = last_result,
@@ -989,7 +1284,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
-                        .node = node->first, .hint = node->index < emitter->local_count ? (uint16_t)node->index : TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
+                        .node = node->first, .hint = node->index < emitter->local_count ? ta_bc_local_register(emitter, node->index) : TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else if (node->index >= emitter->local_count) { /* A wide slot: written from a register. */
                     if (last_result != TA_BC_NO_REG)
@@ -1005,14 +1300,15 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     } else last_result = TA_BC_NO_REG;
                     --depth;
                 } else {
-                    if (last_result != (uint16_t)node->index && last_result != TA_BC_NO_REG) {
+                    uint16_t slot = ta_bc_local_register(emitter, node->index);
+                    if (last_result != slot && last_result != TA_BC_NO_REG) {
                         ta_bc_emit_op(emitter, (ta_bc_raw_op){
                             .opcode = TA_BC_MOV, .cost = 1u,
-                            .destination = (uint16_t)node->index, .first = last_result,
+                            .destination = slot, .first = last_result,
                         });
                     }
                     emitter->temp_top = frame->saved_temp;
-                    last_result = node->kind == TA_IR_LOCAL_TEE ? (uint16_t)node->index : TA_BC_NO_REG;
+                    last_result = node->kind == TA_IR_LOCAL_TEE ? slot : TA_BC_NO_REG;
                     --depth;
                 }
                 break;
@@ -1292,6 +1588,13 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 if (frame->phase == 0) {
                     if (cond_node == 0 || then_node == 0) { emitter->declined = true; break; }
                     if (depth >= emitter->limit) { emitter->declined = true; break; }
+                    uint32_t either = ta_bc_emit_either_jump(emitter, cond_node);
+                    if (either != UINT32_MAX) {
+                        frame->flags = 3u; /* two compare-and-branches, emitted */
+                        frame->else_jump = either;
+                        frame->phase = 1u;
+                        break;
+                    }
                     bool negated = false;
                     uint32_t compare = ta_bc_branch_compare(ir, cond_node, &negated);
                     const ta_ir_node *cond = &ir->nodes[compare ? compare : cond_node];
@@ -1325,10 +1628,12 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         .node = frame->child, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else if (frame->phase == 1u) {
-                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
-                    emitter->eval_registers[emitter->eval_count++] = last_result;
                     emitter->temp_top = frame->saved_temp;
-                    frame->else_jump = ta_bc_emit_condition_jump(emitter, cond_node, false);
+                    if (frame->flags != 3u) {
+                        if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
+                        emitter->eval_registers[emitter->eval_count++] = last_result;
+                        frame->else_jump = ta_bc_emit_condition_jump(emitter, cond_node, false);
+                    }
                     if (emitter->label_count >= emitter->limit) { emitter->declined = true; break; }
                     bool has_result = ta_bc_is_value_type(node->type);
                     /* The value goes where its parent wants it (a local it is assigned to): each arm's last
@@ -1361,10 +1666,13 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     }
                     emitter->temp_top = frame->saved_temp;
                     if (else_node != 0) {
-                        uint32_t end_jump = ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_JMP, .cost = 1u});
-                        ta_bc_add_patch(emitter, frame->label_index, end_jump);
+                        if (!ta_bc_flow_ended(emitter)) {
+                            uint32_t end_jump = ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_JMP, .cost = 1u});
+                            ta_bc_add_patch(emitter, frame->label_index, end_jump);
+                        }
                         if (emitter->op_count >= ta_bc_op_limit(emitter)) { emitter->declined = true; break; }
                         emitter->ops[frame->else_jump].auxiliary = emitter->op_count;
+                        emitter->flow_ended = !emitter->ops[frame->else_jump].reachable;
                         if (depth >= emitter->limit) { emitter->declined = true; break; }
                         frame->phase = 3u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
@@ -1373,6 +1681,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     } else {
                         if (emitter->op_count >= ta_bc_op_limit(emitter)) { emitter->declined = true; break; }
                         emitter->ops[frame->else_jump].auxiliary = emitter->op_count;
+                        if (emitter->ops[frame->else_jump].reachable) emitter->flow_ended = false;
                         ta_bc_resolve_patches(emitter, frame->label_index, emitter->op_count);
                         uint16_t out = label->result_register;
                         --emitter->label_count;
@@ -1483,9 +1792,9 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 break;
             }
             case TA_IR_UNREACHABLE: {
-                if (!ta_bc_flow_ended(emitter)) {
+                /* A branch landing revives flow even immediately after another arm's return. */
+                if (!ta_bc_flow_ended(emitter))
                     ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_TRAP, .cost = 1u});
-                }
                 emitter->temp_top = frame->saved_temp;
                 last_result = TA_BC_NO_REG;
                 --depth;
@@ -1556,6 +1865,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     for (uint32_t c = frame->child; c != 0; c = ir->nodes[c].next) ++case_count;
                     /* Many cases: a table of their targets rather than a comparison and a constant each. */
                     if (case_count > TA_BC_COMPARED_CASES) {
+                        bool reachable = !ta_bc_flow_ended(emitter);
                         ta_bc_emit_op(emitter, (ta_bc_raw_op){
                             .opcode = TA_BC_JMP_TABLE, .first = index_reg, .auxiliary = case_count,
                         });
@@ -1565,6 +1875,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                             uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
                                 .opcode = TA_BC_FAR_TARGET, .auxiliary = label->is_loop ? label->start_pc : 0,
                             });
+                            emitter->ops[op_index].reachable = reachable;
                             if (!label->is_loop) ta_bc_add_patch(emitter, label_index, op_index);
                         }
                     } else for (uint32_t c = frame->child; c != 0 && !emitter->declined; c = ir->nodes[c].next, ++case_ordinal) {
@@ -1883,6 +2194,10 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
                     .first = has_result ? 1u : 0u,
                 });
             }
+        } else if (emitter.op_count != 0 && !emitter.ops[emitter.op_count - 1u].reachable) {
+            /* A trapping operand can leave dead stores or calls after the terminator. Flow
+             * remains ended, but the portable payload must also end in a terminal instruction. */
+            ta_bc_emit_op(&emitter, (ta_bc_raw_op){.opcode = TA_BC_TRAP, .cost = 1u});
         }
     }
 
@@ -2169,6 +2484,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         op_capacity * sizeof(ta_bc_raw_op), arg_capacity * sizeof(uint16_t), TA_BC_MAX_FRAME * sizeof(uint64_t),
         call_capacity * sizeof(ta_bc_pending_call), site_capacity * sizeof(ta_bc_pending_site),
         limit * sizeof(ta_bc_raw_handler), limit * sizeof(uint64_t), ta_bc_pool_slots(limit) * sizeof(uint32_t),
+        total_locals * sizeof(uint16_t), total_locals * sizeof(uint8_t),
     };
     enum { TA_BC_BUFFERS = sizeof sizes / sizeof sizes[0], TA_BC_WALK_BUFFERS = 4 };
     uint32_t buffer_count = series ? TA_BC_WALK_BUFFERS : TA_BC_BUFFERS;
@@ -2230,6 +2546,15 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         if (emitter.local_count < series->emitter.local_count) emitter.local_count = series->emitter.local_count;
     }
     emitter.total_locals = total_locals;
+    if (!series) {
+        ta_bc_chains chains = {
+            .ir = ir, .shared = buffers[12], .defs = buffers[13],
+            .parameters = function->parameter_count, .total_locals = total_locals,
+        };
+        /* The walk stack is still empty. Each frame has room for a node index. */
+        ta_bc_coalesce(&chains, root, buffers[0]);
+        emitter.coalesced = chains.shared;
+    }
     emitter.temp_top = TA_BC_TEMP_BASE;
     if (!series) ta_bc_pool_index(&emitter, emitter.pool_slots, emitter.pool_mask + 1);
     ta_bc_emitter fresh = emitter;

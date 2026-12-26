@@ -3,17 +3,20 @@
 #ifndef TA_TINYSCRIPT_HINTS_H
 #define TA_TINYSCRIPT_HINTS_H
 
-#include "compiler-internal.h"
+#include "resolve.h"
 
 /* Result of a member shape query: slot ordinal in 0..TA_LITERAL_FIELDS-1 (UINT32_MAX when unknown),
  * and the field's primitive representation when annotated (TA_NUMBER, TA_BOOLEAN, TA_STRING, or 0). */
 typedef struct {
     uint32_t slot;
     uint8_t value_type;
+    bool optional; /* Undefined is allowed; the checked value remains dynamically represented. */
+    bool uninitialized; /* A class field without an initializer permits undefined on reads only. */
 } ta_hint_field;
 
 /* Member access in a member_or_call chain: the source's tree, resolve tables and text, plus the
- * chain node, the call_tail node of this member access, and its property identifier_name node. */
+ * chain node, the call_tail node of this member access, and its property identifier_name node
+ * or computed index expression. The same query serves read and assignment targets. */
 typedef struct {
     const ta_syntax *syntax;
     const ta_resolved_source *resolved;
@@ -21,6 +24,8 @@ typedef struct {
     const tinyparse_tree_cursor_storage *chain;
     const tinyparse_tree_cursor_storage *tail;
     const tinyparse_tree_cursor_storage *property;
+    bool numeric_index; /* The lowering already knows the computed key has number representation. */
+    bool written; /* An assignment target: super.name written lands on this, so this's class answers. */
 } ta_hint_member_query;
 
 /* Node query for TypeScript annotations (e.g. a variable_declarator). */
@@ -33,11 +38,22 @@ typedef struct {
 
 /* Predicts the shaped record slot of a member access, propagating object shapes across function
  * return types, local/const initializers, typed array/tuple/Record indexing, for-of iterables,
- * method return types, and `satisfies`/`as const`. Never predicts shapes for classes or `as T`. */
+ * method return types, classes, and `satisfies`/`as const`. Unchecked `as T` supplies no contract.
+ * value_type is an explicit scalar contract independent of slot: UINT32_MAX does not clear it,
+ * and a known slot never establishes it. No guest value is read by this query. */
 ta_hint_field ta_hint_member_field(const ta_hint_member_query *query);
 
-/* Returns TA_NUMBER or TA_BOOLEAN when a variable_declarator carries an explicit TypeScript type
- * annotation resolving to number or boolean (including through type aliases); 0 otherwise. */
-uint8_t ta_hint_declarator_primitive(const ta_hint_node_query *query);
+/* The scalar contract of the explicit annotation on a declarator, formal parameter, class field
+ * (its type) or function (its result): value_type TA_NUMBER, TA_BOOLEAN, TA_STRING or 0, through
+ * aliases, enums whose members share a scalar, literal types of one tag and unions of them;
+ * optional when the union also admits undefined. The same reading as a field's contract. Never
+ * infers from an initializer; slot is UINT32_MAX. */
+ta_hint_field ta_hint_annotation_scalar(const ta_hint_node_query *query);
+
+/* A class field's explicit scalar annotation, as ta_hint_annotation_scalar reads it, optional
+ * also when the field is marked `?`. No annotation or a non-scalar annotation gives value_type 0. */
+ta_hint_field ta_hint_field_annotation(const ta_hint_node_query *query);
+/* An object pattern_property: its source's predicted slot and explicit scalar field contract. */
+ta_hint_field ta_hint_pattern_field(const ta_hint_node_query *query);
 
 #endif

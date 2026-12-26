@@ -427,6 +427,127 @@ static bool ta_test_typeof_sharing(ta_test_pair *pair)
     return passed;
 }
 
+/* The deliberately wrong slot checks that scalar replacement uses the construction's actual
+ * own name, not the read's type-derived hint. */
+static uint32_t ta_test_scalar_read(ta_ir *ir, uint32_t receiver, uint32_t key)
+{
+    uint32_t arguments[] = {ta_ir_box(ir, receiver, 0),
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_STRING}),
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 31, .type = TA_BOOLEAN})};
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SHAPE_READ,
+        .type = TA_DYNAMIC, .arguments = {arguments, 3}});
+}
+
+static bool ta_test_scalar_objects(ta_test_pair *pair)
+{
+    enum { IMMEDIATE, LOCAL, ALIAS, ESCAPE, MISSING, BEFORE, CONDITIONAL, OVERWRITTEN,
+        BUDGET, AGGREGATE, LAYOUTS, SCENARIOS };
+    bool passed = true;
+    for (uint32_t scenario = 0; scenario < SCENARIOS; ++scenario) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        pair->function = (ta_function){.parameter_count = 2, .local_count = 2,
+            .parameter_types = {TA_DYNAMIC, TA_DYNAMIC}, .local_types = {TA_RECORD, TA_RECORD}};
+        ir->function = &pair->function;
+        ir->program = &pair->tree.program;
+        ta_image_layout *layout = ta_allocate(ir->arena, sizeof *layout + 2 * sizeof(uint32_t), _Alignof(ta_image_layout));
+        if (layout == NULL) return false;
+        *layout = (ta_image_layout){.count = 2};
+        layout->names[0] = 8;
+        layout->names[1] = 16;
+        pair->tree.program.layouts = layout;
+        /* Layout lookup is part of the same function budget, not an unbounded program walk
+         * repeated for each otherwise tiny candidate. The matching layout stays at the tail. */
+        if (scenario == LAYOUTS)
+            for (uint32_t index = 1; index <= 4096; ++index) {
+                ta_image_layout *other = ta_allocate(ir->arena, sizeof *other + sizeof(uint32_t), _Alignof(ta_image_layout));
+                if (other == NULL) return false;
+                *other = (ta_image_layout){.previous = pair->tree.program.layouts, .index = index, .count = 1};
+                other->names[0] = 8;
+                pair->tree.program.layouts = other;
+            }
+        /* An unused first initializer can call a getter or throw. It must stay before the
+         * second initializer, and at construction rather than at either consuming read. */
+        uint32_t effect_arguments[] = {ta_test_local(ir, 0, TA_DYNAMIC),
+            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 8, .type = TA_STRING})};
+        uint32_t effect = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_VALUE_READ_FIELD, .type = TA_DYNAMIC, .site = TA_TEST_SITE,
+            .arguments = {effect_arguments, 2}});
+        uint32_t second = ta_test_local(ir, 1, TA_DYNAMIC);
+        uint32_t arguments[] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}), effect, second};
+        uint32_t literal = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_ALL_INTRINSICS + 1, .type = TA_RECORD, .arguments = {arguments, 3}});
+        uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC});
+        uint32_t read, last_candidate = 0;
+        if (scenario == IMMEDIATE) read = ta_test_scalar_read(ir, literal, 16);
+        else {
+            uint32_t store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_RECORD, .value = literal});
+            if (scenario == BEFORE) {
+                uint32_t early = ta_test_scalar_read(ir, ta_test_local(ir, 2, TA_RECORD), 16);
+                ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = early}));
+            }
+            if (scenario == CONDITIONAL) {
+                uint32_t input = ta_test_local(ir, 0, TA_DYNAMIC);
+                uint32_t condition = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                    .intrinsic = TA_INTRINSIC_VALUE_TRUTH, .type = TA_BOOLEAN, .arguments = {&input, 1}});
+                store = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = condition,
+                    .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&store, 1}})});
+            }
+            ta_ir_attach(ir, root, store);
+            if (scenario == ALIAS) {
+                ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 3, .variable = TA_RECORD,
+                    .value = ta_test_local(ir, 2, TA_RECORD)}));
+                uint32_t repeated = ta_test_scalar_read(ir, ta_test_local(ir, 3, TA_RECORD), 16);
+                ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = repeated}));
+            }
+            if (scenario == ESCAPE) {
+                uint32_t input = ta_ir_box(ir, ta_test_local(ir, 2, TA_RECORD), 0);
+                uint32_t observe = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                    .intrinsic = TA_INTRINSIC_VALUE_TO_STRING, .type = TA_STRING, .arguments = {&input, 1}});
+                ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = observe}));
+            }
+            if (scenario == OVERWRITTEN)
+                ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_RECORD,
+                    .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 17, .type = TA_RECORD})}));
+            /* The proof exhausts its budget among uses: no scalar temporary or detached
+             * initializer may be left behind by the abandoned candidate. */
+            if (scenario == BUDGET)
+                for (uint32_t index = 0; index < 32; ++index) {
+                    uint32_t repeated = ta_test_scalar_read(ir, ta_test_local(ir, 2, TA_RECORD), 16);
+                    ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = repeated}));
+                }
+            if (scenario == AGGREGATE || scenario == LAYOUTS)
+                for (uint32_t index = 0; index < (scenario == AGGREGATE ? 64u : 16u); ++index) {
+                    uint32_t fields[] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}),
+                        ta_test_local(ir, 0, TA_DYNAMIC), ta_test_local(ir, 1, TA_DYNAMIC)};
+                    last_candidate = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                        .intrinsic = TA_ALL_INTRINSICS + 1, .type = TA_RECORD, .arguments = {fields, 3}});
+                    uint32_t immediate = ta_test_scalar_read(ir, last_candidate, 16);
+                    ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = immediate}));
+                }
+            read = ta_test_scalar_read(ir, ta_test_local(ir, scenario == ALIAS ? 3u : 2u, TA_RECORD), scenario == MISSING ? 24u : 16u);
+        }
+        ta_ir_attach(ir, root, read);
+        /* Keep later box sharing from obscuring the optimizer's temporary count on refusal. */
+        bool checked = ta_ir_optimize(ir, &root) && ta_ir_prepare(ir, &root, false) && ta_ir_verify(ir, root);
+        bool replaced = scenario == IMMEDIATE || scenario == LOCAL || scenario == ALIAS ||
+            scenario == AGGREGATE || scenario == LAYOUTS;
+        checked = checked && (ir->nodes[literal].parent == 0) == replaced && ir->nodes[effect].parent != 0 &&
+            ir->nodes[effect].site == TA_TEST_SITE;
+        if (scenario == BUDGET) checked = checked && pair->function.local_count == 2;
+        if (last_candidate != 0) checked = checked && ir->nodes[last_candidate].parent != 0;
+        if (replaced) {
+            uint32_t parent = ir->nodes[effect].parent;
+            /* Dead-store elimination can drop the unused first value, but never its call. */
+            checked = checked && ir->nodes[parent].kind == TA_IR_DROP && ir->nodes[parent].next != 0;
+        }
+        if (!checked) fprintf(stderr, "ir-test: scalar object scenario %u failed\n", scenario);
+        passed &= checked;
+        ta_ir_end(ir);
+    }
+    return passed;
+}
+
 /* Mid-level IR optimizer (src/ir-opt.c, build/ir-rewrite.inc): verifies constant box folding,
  * handle tag-pack folding, chained arithmetic folds, double-eqz cancellation, drop cleanup,
  * and dominated TDZ check elimination. */
@@ -743,6 +864,168 @@ static bool ta_test_optimize(ta_test_pair *pair)
     }
     ta_ir_end(ir);
 
+    return passed;
+}
+
+/* Both fact sources use the same selector: runtime operation constants, exact intrinsic families,
+ * no lost operand/selector effects, and no allocation while flow scratch borrows the arena. */
+static bool ta_test_scalar_specialization(ta_test_pair *pair)
+{
+    static const struct { uint32_t intrinsic; uint8_t operation, scalar; } cases[] = {
+        {TA_INTRINSIC_VALUE_ADD, 0, TA_IR_OP_F64_ADD},
+        {TA_INTRINSIC_VALUE_EQUAL, 0, TA_IR_OP_F64_EQ},
+        {TA_INTRINSIC_VALUE_LOOSE_EQUAL, 0, TA_IR_OP_F64_EQ},
+        {TA_INTRINSIC_VALUE_ARITHMETIC, TA_OP_F64_SUB, TA_IR_OP_F64_SUB},
+        {TA_INTRINSIC_VALUE_ARITHMETIC, TA_OP_F64_MUL, TA_IR_OP_F64_MUL},
+        {TA_INTRINSIC_VALUE_ARITHMETIC, TA_OP_F64_DIV, TA_IR_OP_F64_DIV},
+        {TA_INTRINSIC_VALUE_RELATIONAL, TA_OP_F64_LT, TA_IR_OP_F64_LT},
+        {TA_INTRINSIC_VALUE_RELATIONAL, TA_OP_F64_GT, TA_IR_OP_F64_GT},
+        {TA_INTRINSIC_VALUE_RELATIONAL, TA_OP_F64_LE, TA_IR_OP_F64_LE},
+        {TA_INTRINSIC_VALUE_RELATIONAL, TA_OP_F64_GE, TA_IR_OP_F64_GE},
+        {TA_INTRINSIC_VALUE_ARITHMETIC, TA_NUMERIC_REMAINDER, 0},
+        {TA_INTRINSIC_VALUE_ARITHMETIC, TA_NUMERIC_POWER, 0},
+        {TA_INTRINSIC_VALUE_ARITHMETIC, TA_OP_I32_AND, 0},
+        {TA_INTRINSIC_VALUE_ARITHMETIC, TA_OP_F64_LT, 0},
+        {TA_INTRINSIC_VALUE_RELATIONAL, TA_OP_F64_SUB, 0},
+    };
+    bool passed = true;
+    for (unsigned at = 0; at < sizeof cases / sizeof cases[0]; ++at) {
+        for (unsigned variant = 0; variant < 4; ++variant) {
+            if (variant == 3 && cases[at].operation == 0) continue;
+            ta_test_begin(pair);
+            ta_ir *ir = &pair->ir;
+            uint8_t lane = variant == 0 ? TA_NUMBER : TA_DYNAMIC;
+            uint32_t left = ta_test_local(ir, 0, lane), right = ta_test_local(ir, 1, lane);
+            uint32_t operation = cases[at].operation ? ta_ir_i32_const(ir,
+                (ta_ir_i32_const_fields){.i32 = cases[at].operation, .type = TA_BOOLEAN}) : 0;
+            if (variant == 3)
+                operation = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = 2,
+                    .variable = TA_BOOLEAN, .value = operation});
+            uint32_t arguments[] = {left, right, operation};
+            uint32_t root = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                .intrinsic = cases[at].intrinsic,
+                .type = cases[at].intrinsic == TA_INTRINSIC_VALUE_ARITHMETIC ||
+                    cases[at].intrinsic == TA_INTRINSIC_VALUE_ADD ? TA_DYNAMIC : TA_BOOLEAN,
+                .site = TA_TEST_SITE, .arguments = {arguments, operation ? 3u : 2u}});
+            uint32_t count = ir->count;
+            size_t used = ir->arena->used, capacity = ir->arena->capacity;
+            ta_ir_specialize_scalar(ir, root, (ta_ir_scalar_facts){
+                variant == 2 ? TA_DYNAMIC : TA_NUMBER, TA_NUMBER});
+            bool expected = cases[at].scalar != 0 && variant < 2;
+            bool checked = ir->nodes[root].kind == (expected ? TA_IR_BINARY : TA_IR_CALL_INTRINSIC) &&
+                ir->nodes[root].first == left && ir->nodes[left].next == right &&
+                ir->nodes[left].parent == root && ir->nodes[right].parent == root &&
+                ir->nodes[root].site == TA_TEST_SITE && ir->nodes[left].type == lane &&
+                ir->count == count && ir->arena->used == used && ir->arena->capacity == capacity;
+            if (expected) {
+                checked &= ir->nodes[root].opcode == cases[at].scalar && ir->nodes[root].last == right &&
+                    ir->nodes[right].next == 0 && (operation == 0 || ir->nodes[operation].parent == 0);
+                checked &= ta_ir_prepare(ir, &root, false);
+            } else if (operation != 0) {
+                checked &= ir->nodes[right].next == operation && ir->nodes[operation].parent == root;
+            }
+            if (!checked) fprintf(stderr, "ir-test: scalar specialization case %u variant %u failed\n", at, variant);
+            passed &= checked;
+            ta_ir_end(ir);
+        }
+    }
+    return passed;
+}
+
+/* Runtime typeof facts refine saved values without changing the locals' tagged representation. */
+static bool ta_test_flow_types(ta_test_pair *pair)
+{
+    enum { ARM, EARLY, ALIAS, STALE_ALIAS, WRITE, JOIN, LOOP_WRITE, STRING, SHORT,
+        REVERSED, EXCEPTION_WRITE, EXCEPTION_KEEP, ALIAS_WRITE, NUMERIC_EQUAL,
+        NUMERIC_UNEQUAL, NUMERIC_ELSE, SCENARIOS };
+    bool passed = true;
+    for (unsigned scenario = 0; scenario < SCENARIOS; ++scenario) {
+        ta_test_begin(pair);
+        ta_ir *ir = &pair->ir;
+        ir->result = TA_DYNAMIC;
+        uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+        uint32_t read = ta_test_local(ir, 0, TA_DYNAMIC);
+        bool numeric = scenario == NUMERIC_EQUAL || scenario == NUMERIC_UNEQUAL || scenario == NUMERIC_ELSE;
+        uint32_t type = numeric ? ta_ir_unary(ir, (ta_ir_unary_fields){
+            .opcode = TA_IR_OP_F64_REINTERPRET_I64, .operand = read}) : ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING, .arguments = {&read, 1}});
+        bool alias = scenario == ALIAS || scenario == STALE_ALIAS || scenario == ALIAS_WRITE;
+        if (alias) {
+            ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 1,
+                .variable = TA_STRING, .value = type}));
+            type = ta_test_local(ir, 1, TA_STRING);
+        }
+        if (scenario == STALE_ALIAS || scenario == ALIAS_WRITE)
+            ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){
+                .local = scenario == STALE_ALIAS ? 0u : 1u,
+                .variable = scenario == STALE_ALIAS ? TA_DYNAMIC : TA_STRING,
+                .value = ta_test_local(ir, 2, scenario == STALE_ALIAS ? TA_DYNAMIC : TA_STRING)}));
+        uint32_t name = numeric ? ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2}) : ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
+            .i32 = TA_NAME_REFERENCE + (scenario == STRING ? TA_NAME_STRING : TA_NAME_NUMBER), .type = TA_STRING});
+        bool early = scenario == EARLY || scenario == EXCEPTION_WRITE || scenario == EXCEPTION_KEEP ||
+            scenario == NUMERIC_UNEQUAL;
+        uint32_t condition = ta_ir_binary(ir, (ta_ir_binary_fields){
+            .opcode = numeric ? (scenario == NUMERIC_EQUAL ? TA_IR_OP_F64_EQ : TA_IR_OP_F64_NE) :
+                (early ? TA_IR_OP_I32_NE : TA_IR_OP_I32_EQ),
+            .left = scenario == REVERSED ? name : type, .right = scenario == REVERSED ? type : name});
+        uint32_t arm = ta_ir_then(ir, (ta_ir_then_fields){0});
+        if (early)
+            ta_ir_attach(ir, arm, ta_ir_return(ir, (ta_ir_return_fields){
+                .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID)})}));
+        ta_ir_attach(ir, root, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = condition, .consequent = arm}));
+        uint32_t container = early || scenario == JOIN ? root : arm;
+        if (scenario == WRITE)
+            ta_ir_attach(ir, container, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0,
+                .variable = TA_DYNAMIC, .value = ta_test_local(ir, 2, TA_DYNAMIC)}));
+        if (scenario == EXCEPTION_WRITE || scenario == EXCEPTION_KEEP) {
+            uint32_t caught = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+            uint32_t attempt = ta_ir_try_table(ir, (ta_ir_try_table_fields){.type = TA_VOID, .tag = 0, .label = caught});
+            ta_ir_attach(ir, caught, attempt);
+            for (unsigned call = 0; call < 2; ++call) {
+                uint32_t value = ta_test_local(ir, 2, TA_DYNAMIC);
+                uint32_t effect = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                    .intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING, .arguments = {&value, 1}});
+                ta_ir_attach(ir, attempt, ta_ir_drop(ir, (ta_ir_drop_fields){.value = effect}));
+                if (call == 0 && scenario == EXCEPTION_WRITE)
+                    ta_ir_attach(ir, attempt, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0,
+                        .variable = TA_DYNAMIC, .value = ta_test_local(ir, 2, TA_DYNAMIC)}));
+            }
+            ta_ir_attach(ir, container, caught);
+        }
+        uint32_t cycle = 0;
+        if (scenario == LOOP_WRITE) {
+            cycle = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+            ta_ir_attach(ir, container, cycle);
+            container = cycle;
+        }
+        uint32_t value = ta_test_local(ir, 0, TA_DYNAMIC);
+        uint32_t one = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1});
+        uint32_t operation = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = scenario == STRING ? TA_INTRINSIC_STRING_PART_DEFAULT : TA_INTRINSIC_VALUE_ADD,
+            .type = TA_DYNAMIC, .arguments = {(uint32_t[]){value, one}, scenario == STRING ? 1u : 2u}});
+        ta_ir_attach(ir, container, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0,
+            .variable = TA_DYNAMIC, .value = operation}));
+        if (scenario == LOOP_WRITE) {
+            ta_ir_attach(ir, cycle, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0,
+                .variable = TA_DYNAMIC, .value = ta_test_local(ir, 2, TA_DYNAMIC)}));
+            ta_ir_attach(ir, cycle, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = cycle,
+                .condition = ta_test_local(ir, 3, TA_BOOLEAN)}));
+        }
+        size_t capacity = ir->arena->capacity, used = ir->arena->used;
+        if (scenario == SHORT) ir->arena->capacity = used;
+        bool optimized = ta_ir_optimize(ir, &root);
+        ir->arena->capacity = capacity;
+        bool expected = scenario == ARM || scenario == EARLY || scenario == ALIAS || scenario == STRING ||
+            scenario == REVERSED || scenario == EXCEPTION_KEEP || scenario == NUMERIC_EQUAL || scenario == NUMERIC_UNEQUAL;
+        bool refined = scenario == STRING ? ir->nodes[operation].kind != TA_IR_CALL_INTRINSIC :
+            ir->nodes[operation].kind == TA_IR_BINARY && ir->nodes[operation].opcode == TA_IR_OP_F64_ADD;
+        bool checked = optimized && refined == expected && ir->arena->used == used &&
+            ir->nodes[value].type == TA_DYNAMIC && ta_ir_prepare(ir, &root, false);
+        if (!checked) fprintf(stderr, "ir-test: flow types scenario %u failed (refined %u, expected %u)\n",
+            scenario, (unsigned)refined, (unsigned)expected);
+        passed &= checked;
+        ta_ir_end(ir);
+    }
     return passed;
 }
 
@@ -3677,6 +3960,11 @@ int main(int argc, char **argv)
 {
     ta_test_pair *pair = calloc(1, sizeof *pair);
     if (pair == NULL) return 1;
+    if (argc == 2 && strcmp(argv[1], "--flow-types") == 0) {
+        bool passed = ta_test_flow_types(pair);
+        free(pair);
+        return passed ? 0 : 1;
+    }
     if (argc == 2 && strcmp(argv[1], "--capture-loads") == 0) {
         bool passed = ta_test_capture_loads(pair);
         free(pair);
@@ -3703,6 +3991,9 @@ int main(int argc, char **argv)
     passed &= ta_test_depth(pair);
     passed &= ta_test_typeof_sharing(pair);
     passed &= ta_test_optimize(pair);
+    passed &= ta_test_scalar_specialization(pair);
+    passed &= ta_test_flow_types(pair);
+    passed &= ta_test_scalar_objects(pair);
     passed &= ta_test_capture_loads(pair);
     passed &= ta_test_cfg_stores(pair);
     passed &= ta_test_cfg_transfers(pair);

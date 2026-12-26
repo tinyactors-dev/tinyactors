@@ -1,0 +1,94 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="summary-facts">
+  <case id="summary-recursive-scalars">
+    <description>Source call facts settle numeric, boolean and string lanes across a mutually recursive dependency before either backend emits a body.</description>
+    <file name="invoice.js"><![CDATA[
+function invoice(count, paid, label) {
+  if (count <= 0) return paid ? label + "!" : label;
+  return payment(count - 1, paid, label);
+}
+function payment(count, paid, label) { return invoice(count, paid, label); }
+export function main() { return payment(3, true, "paid"); }
+    ]]></file>
+    <command args="build -g -o invoice.tsb invoice.js"/>
+    <command args="invoice.tsb"><stdout>"paid!"</stdout></command>
+    <command args="disassemble invoice.tsb">
+      <matches pattern="^func [0-9]+ string_concat$" count="1"/>
+      <matches pattern="dispatch_call|value_add|value_number|value_truth" count="0"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o invoice.wasm invoice.js"/>
+    <command args="invoice.wasm"><stdout>"paid!"</stdout></command>
+    <command args="disassemble invoice.wasm">
+      <calls to="string_concat" count="1"/>
+      <matches pattern="^func [0-9]+ (value_add|value_number|value_truth|call_native_frame|dispatch_slot)$" count="0"/>
+    </command>
+  </case>
+  <case id="summary-recursive-numbers">
+    <description>A recursive result and its callers retain numeric arithmetic rather than generic dispatch.</description>
+    <file name="total.js"><![CDATA[
+function invoice(count) { if (count <= 0) return 40; return payment(count - 1) + 1; }
+function payment(count) { if (count <= 0) return 40; return invoice(count - 1) + 1; }
+export function main() { return invoice(2); }
+    ]]></file>
+    <command args="build -g -o total.tsb total.js"/>
+    <command args="total.tsb"><stdout>42</stdout></command>
+    <command args="disassemble total.tsb">
+      <matches pattern="f64_add" count="2"/>
+      <matches pattern="value_add|dispatch_call" count="0"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o total.wasm total.js"/>
+    <command args="total.wasm"><stdout>42</stdout></command>
+    <command args="disassemble total.wasm">
+      <matches pattern="f64\.add" count="2"/>
+      <matches pattern="^func [0-9]+ (value_add|value_number|call_native_frame|dispatch_slot)$" count="0"/>
+    </command>
+  </case>
+  <case id="summary-conservative-callers">
+    <description>Mixed, address-taken, unknown, missing, spread, reassigned, captured and exported callers preserve ordinary JavaScript values.</description>
+    <file name="controls.js"><![CDATA[
+function mixed(value) { return value; }
+function escaped(value) { return value; }
+function unknown(value) { return value; }
+function absent(value) { return value; }
+function spread(value) { return value; }
+function changed(value) { value = "changed"; return value; }
+function transitioned(value) { value = 7; return value; }
+function captured(value) { function update() { value = "captured"; } update(); return value; }
+function rebound(value) { return value; }
+export function external(value) { return value; }
+export function main() {
+  const alias = escaped;
+  rebound = value => "rebound";
+  return [mixed(1), mixed("paid"), mixed(true), alias("alias"),
+    unknown(JSON.parse('"unknown"')), absent() === undefined, spread(...["spread"]),
+    changed(1), transitioned("paid"), captured(1), rebound(1), external("external")].join("|");
+}
+    ]]></file>
+    <command args="build -o controls.tsb controls.js"/>
+    <command args="controls.tsb"><stdout>"1|paid|true|alias|unknown|true|spread|changed|7|captured|rebound|external"</stdout></command>
+    <command args="build --target wasm --no-link -o controls.wasm controls.js"/>
+    <command args="controls.wasm"><stdout>"1|paid|true|alias|unknown|true|spread|changed|7|captured|rebound|external"</stdout></command>
+  </case>
+  <case id="summary-conservative-results">
+    <description>Mixed recursive results, fallthrough, BigInt, coercion and the full source parameter count retain JavaScript semantics.</description>
+    <file name="results.js"><![CDATA[
+function invoice(count, paid) {
+  if (count <= 0) return paid ? 7 : "paid";
+  return payment(count - 1, paid);
+}
+function payment(count, paid) { return invoice(count, paid); }
+function optional(paid) { if (paid) return 7; }
+function increment(value) { return value + 1n; }
+function concatenate(value) { return value + 1; }
+function boundary(a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z,last) { return last; }
+export function main() {
+  return [invoice(2, true), invoice(2, false), optional(false) === undefined,
+    optional(true), String(increment(2n)), concatenate("paid"),
+    boundary(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,"last")].join("|");
+}
+    ]]></file>
+    <command args="build -o results.tsb results.js"/>
+    <command args="results.tsb"><stdout>"7|paid|true|7|3|paid1|last"</stdout></command>
+    <command args="build --target wasm --no-link -o results.wasm results.js"/>
+    <command args="results.wasm"><stdout>"7|paid|true|7|3|paid1|last"</stdout></command>
+  </case>
+</cases>

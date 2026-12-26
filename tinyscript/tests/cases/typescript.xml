@@ -78,8 +78,8 @@ console.log(Priority.High);
     <command args="run tests/enum-initializers.ts"><stdout file="tests/enum-initializers.expected" exact="true"/></command>
   </case>
   <case id="enum-types">
-    <description>Enum types, as tsc's emit gives them under Node (tests/enum-types.expected).</description>
-    <command args="run tests/enum-types.ts"><stdout file="tests/enum-types.expected" exact="true"/></command>
+    <description>Enum representations retain typed members and reverse mappings; a genuinely dynamic control preserves intentional string concatenation.</description>
+    <command args="run tests/enum-types.ts"><stdout file="tests/enum-types.expected" exact="true"/></command><command args="run --target wasm tests/enum-types.ts"><stdout file="tests/enum-types.expected" exact="true"/></command>
   </case>
   <case id="enum-folding">
     <description>Enum constant folding, as tsc's emit gives it under Node (tests/enum-folding.expected).</description>
@@ -177,8 +177,18 @@ console.log(square.describe(), square.scale(2).area(), Object.getOwnPropertyName
     <command args="run method-signatures.ts"><stdout>area 9 36 constructor,area,scale</stdout></command>
   </case>
   <case id="parameter-property-order">
-    <description>TypeScript parameter properties (p2-parameter-properties): the program prints what tsc's ES2022 emit (useDefineForClassFields) prints under Node, recorded from Node.</description>
+    <description>Parameter properties keep ES2022 initialization order. Explicit dynamic receiver bindings observe fields before parameter-property initialization without imposing a scalar field contract.</description>
     <command args="run tests/parameter-property-order.ts"><stdout exact="true">
+before super 7 0
+base field early undefined
+base field late undefined
+base default
+base body 3 total|label|early|late
+refund field undefined
+refund field2 undefined
+after super late 6 total|label|early|late|reason|amount|first|second
+total,label,early,late,reason,amount,first,second
+</stdout></command><command args="run --target wasm tests/parameter-property-order.ts"><stdout exact="true">
 before super 7 0
 base field early undefined
 base field late undefined
@@ -191,8 +201,18 @@ total,label,early,late,reason,amount,first,second
 </stdout></command>
   </case>
   <case id="parameter-properties">
-    <description>TypeScript parameter properties (p2-parameter-properties): the program prints what tsc's ES2022 emit prints under Node, recorded from Node.</description>
+    <description>Parameter properties keep defaults, captures, descriptors, inheritance, and ES2022 field order. A dynamic receiver reads the intentionally uninitialized field.</description>
     <command args="run tests/parameter-properties.ts"><stdout exact="true">
+body o1 10 eu undefined 99
+id,total,region,tags {"id":"o1","total":10,"region":"eu"}
+1 3
+b false
+5 price
+anon x
+{"base":4,"doubled":null}
+1 2 4 7
+{"a":1,"b":2}
+</stdout></command><command args="run --target wasm tests/parameter-properties.ts"><stdout exact="true">
 body o1 10 eu undefined 99
 id,total,region,tags {"id":"o1","total":10,"region":"eu"}
 1 3
@@ -312,7 +332,7 @@ console.log(new Order().price(), new Rush().price(), Object.getPrototypeOf(Order
   <command args="run tests/tree-erasure.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-return-widen">
-  <description>tests/tree-return-widen.ts runs and prints what it should.</description>
+  <description>Explicit scalar result contracts accept matching dynamic values without widening their result.</description>
   <command args="run tests/tree-return-widen.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-types">
@@ -340,8 +360,8 @@ console.log(new Order().price(), new Rush().price(), Object.getPrototypeOf(Order
   <command args="run tests/decimal.ts"><stdout>0</stdout></command>
   </case>
   <case id="math-annotated">
-  <description>tests/math-annotated.ts runs and prints what it should.</description>
-  <command args="run tests/math-annotated.ts"><stdout>0</stdout></command>
+  <description>A dynamic result preserves replacement Math.abs behavior; a typed result is tested separately as a hard contract.</description>
+  <command args="run tests/math-annotated.ts"><stdout>0</stdout></command><command args="run --target wasm tests/math-annotated.ts"><stdout>0</stdout></command>
   </case>
   <case id="class-fields-2">
   <description>tests/class-fields.ts runs and prints what it should.</description>
@@ -396,8 +416,8 @@ console.log(new Order().price(), new Rush().price(), Object.getPrototypeOf(Order
   <command args="run tests/optional-chaining.ts"><stdout>0</stdout></command>
   </case>
   <case id="shape-writes">
-  <description>tests/shape-writes.ts runs and prints what it should.</description>
-  <command args="run tests/shape-writes.ts"><stdout>0</stdout></command>
+  <description>Typed numeric updates and dynamic replacement retain lookup, prototype, setter, and JavaScript exception behavior.</description>
+  <command args="run tests/shape-writes.ts"><stdout>0</stdout></command><command args="run --target wasm tests/shape-writes.ts"><stdout>0</stdout></command>
   </case>
   <case id="generic-shapes">
   <description>tests/generic-shapes.ts runs and prints what it should.</description>
@@ -422,29 +442,31 @@ const o: any = {};
 console.log(a, o.x, o.y);</file><command args="run asserted.ts"><stdout>2 4 5</stdout></command></case><case id="asserted-pattern-target"><description>An asserted pattern is no assignment target: an early error, as tsc gives one.</description><file name="pattern.ts">let a: any;
 [([a] as any)] = [[1]];</file><command args="compile --out build/ pattern.ts"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command></case>
   <case id="annotated-parameter-written">
-    <description>An annotated number parameter that is assigned a value of any type keeps taking a number from its callers; its binding is a tagged local the body fills from it first, so the assignment's string or number result reads right on both targets.</description>
+    <description>Matching writes keep scalar parameter contracts. Genuinely dynamic parameters retain string concatenation and dynamic assignment results.</description>
     <file name="written.ts">function add(total: number, e: any): number { total += e; return total; }
 function field(total: number, e: { lines: number }): number { total += e.lines; return total; }
-const arrow = (a: number, e: any) =&gt; (a = a + e, a);
-export function main() { return [add(1, 2), add(1, "x"), field(1, { lines: 2 }), arrow(2, 3), arrow(2, "y")].join(","); }
+function dynamicAdd(total: any, e: any): any { total += e; return total; }
+const arrow = (a: any, e: any) =&gt; (a = a + e, a);
+export function main() { return [add(1, 2), dynamicAdd(1, "x"), field(1, { lines: 2 }), arrow(2, 3), arrow(2, "y")].join(","); }
 </file>
-    <command args="run written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
+    <command args="run written.ts"><stdout>"3,1x,3,5,2y"</stdout></command><command args="run --target wasm written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
   </case>
-  <case id="annotated-module-binding-erased">
-    <description>A module's annotated bindings hold whatever JavaScript stores in them: a value cast to any, a call returning any, a definite assignment, a write from a function; the annotation is erased as a function's is.</description>
-    <file name="module.ts">const x: number = "s" as any;
-let y: number = 1; y = "q" as any;
+  <case id="dynamic-module-bindings">
+    <description>Dynamic module bindings preserve arbitrary JavaScript values; matching scalar annotations still cover dynamic numeric inputs, definite assignment and writes from a function.</description>
+    <file name="module.ts">const x: any = "s";
+let y: any = 1; y = "q";
 let z: number = 1; z = JSON.parse("2");
 const r: number = Math.sqrt(4);
 function f(): any { return "s"; }
-let n: number = f();
+let n: any = f();
 let d!: string;
-function g() { d = "late"; y = 5 as any; }
+function g() { d = "late"; y = 5; }
 g();
 const c: number = 7;
 console.log(x, y, z, r, n, d, c + 1);
 </file>
     <command args="run module.ts"><stdout>s 5 2 2 s late 8
+</stdout></command><command args="run --target wasm module.ts"><stdout>s 5 2 2 s late 8
 </stdout></command>
   </case>
   <case id="typed-recursion-overflow-caught">
@@ -459,9 +481,9 @@ console.log(chain(3500));
 </stdout></command>
   </case>
   <case id="module-array-consts">
-    <description>A module const whose initializer is an array literal is read as that array, its elements and length by index (array_read, array_length), whatever its annotation says: a string pushed into a number[], a getter defined on an element, a hole read through a Proxy on its prototype, a shortened length and a read in its dead zone all give what JavaScript gives. From source and from an image of either target.</description>
-    <file name="arrays.ts">const xs: number[] = [];
-const ys: number[] = [];
+    <description>Module array constants retain indexed access, getters, prototype holes, shortening and TDZ behavior. Intentionally heterogeneous or missing elements use dynamic element annotations, not number contracts.</description>
+    <file name="arrays.ts">const xs: any[] = [];
+const ys: any[] = [];
 function total(a: number[]): number { let s = 0; for (let i = 0; i &lt; a.length; i++) s += a[i]; return s; }
 function early(): number { return zs.length; }
 let tdz = '';
@@ -606,7 +628,7 @@ export function main() {
   const lying = ((reordered as unknown) as LineItem).price;
   return [normal, dyn, getterHits, lying].join(",");
 }
-</file><command args="run shapes.ts"><stdout>"148,87,1,3"</stdout></command><command args="inspect shapes.ts"><matches pattern=" shape_read "/><matches pattern=" shape_write "/></command></case><case id="guarded-typed-calls"><description>Calls to explicitly TypeScript-annotated functions with dynamic arguments (from shape_read or any) tag-guard and dispatch directly to the typed entry (or inline it), falling back to generic dispatch on tag mismatch while evaluating every argument once.</description><file name="guarded.ts">interface Line { price: number; qty: number; }
+</file><command args="run shapes.ts"><stdout>"148,87,1,3"</stdout></command><command args="inspect shapes.ts"><matches pattern=" shape_read "/><matches pattern=" shape_write "/></command></case><case id="guarded-typed-calls"><description>Required annotated scalars assert their runtime contracts and retain typed results; array predictions still retry generic dispatch on tag mismatch, with every argument evaluated once.</description><file name="guarded.ts">interface Line { price: number; qty: number; }
 interface Basket { items: Line[]; taxRate: number; express: boolean; code: string; }
 
 function sumLines(items: readonly Line[]): number {
@@ -631,14 +653,14 @@ export function main() {
   function nextVal(v: any): any { side++; return v; }
   const fakeArr: any = { length: 2, 0: { price: 3, qty: 4 }, 1: { price: 2, qty: 5 } };
   const dynArr = sumLines(nextVal(fakeArr));
-  const dynNum = applyTax(nextVal("20"), nextVal(0.5), nextVal(1));
-  const dynStr = tagCode(nextVal({ length: 7 }));
+  const dynNum = applyTax(nextVal(20), nextVal(0.5), nextVal(true));
+  const dynStr = tagCode(nextVal("PAYMENT"));
   const proxyArr: any = new Proxy([{ price: 6, qty: 2 }], {});
   const dynProxy = sumLines(proxyArr);
   return [Math.round(ok * 10), evals, dynArr, dynNum, dynStr, dynProxy, side].join(",");
 }
 </file><command args="run guarded.ts"><stdout>"432,1,22,35,7,12,5"</stdout></command><command args="inspect guarded.ts"><matches pattern=" call_guest "/></command></case>
-<case id="unboxed-typed-locals"><description>Definitely-assigned uninitialized let locals annotated with number or boolean (including through top-level type aliases) stay unboxed without widening callers, while partially assigned, read-before-write, self-referencing, or dynamically widened locals preserve JavaScript undefined and runtime values.</description><file name="locals.ts">type Dollars = number;
+<case id="unboxed-typed-locals"><description>Definitely assigned explicit scalars stay unboxed. Uninitialized scalars retain undefined until their first write, including partial assignment and self reads. A genuinely dynamic local preserves intentional string widening; its typed counterpart traps.</description><file name="locals.ts">type Dollars = number;
 type Line = { unitPrice: number; qty: number };
 type Lines = Line[];
 
@@ -701,7 +723,7 @@ function selfReadRhs(): number {
 }
 
 function widened(flag: boolean): any {
-  let x: number;
+  let x: any;
   if (flag) {
     x = "override" as any;
   } else {
@@ -735,7 +757,7 @@ export function main() {
     shadowedAlias(true),
   ].join(",");
 }
-</file><command args="run locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command></case>
+</file><command args="run locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command><command args="run --target wasm locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command></case>
   <case id="type-namespaces-erased">
     <description>A namespace of types only is erased: nested, exported, inside a function, ambient, and beside a declare statement; its types are read through it.</description>
     <file name="type-namespaces.ts">
@@ -760,17 +782,15 @@ namespace Shop { export const rate = 1; }
     <command args="run value-namespace.ts"><exit>failure</exit><contains stream="output">a namespace with values, which erasable TypeScript leaves out</contains></command>
   </case>
   <case id="scalar-result-without-ending-return">
-    <description>A function typed to return a number, a string or a boolean whose body can end without a return gives undefined there, as JavaScript does: an exhaustive switch, an if, an arrow, a method with a loop.</description>
-    <file name="scalar-end.ts">
-type Tier = "gold" | "silver";
+    <description>Explicit scalar results keep exhaustive returning paths, and trap if control reaches the end without a result.</description>
+    <file name="scalar-end.ts">type Tier = "gold" | "silver";
 function discount(tier: Tier): number { switch (tier) { case "gold": return 20; case "silver": return 10; } }
 function label(n: number): string { if (n &gt; 0) return "paid"; }
 const ok = (n: number): boolean =&gt; { if (n) return true; };
 class Cart { first(items: number[]): number { for (const i of items) return i; } }
-console.log(discount("gold"), discount("silver"), label(1), label(0), ok(1), ok(0), new Cart().first([4]), new Cart().first([]), label(0) + "!");
-    </file>
-    <command args="run scalar-end.ts"><stdout>20 10 paid undefined true undefined 4 undefined undefined!
-</stdout></command>
+console.log(discount("gold"), discount("silver"), label(1), ok(1), new Cart().first([4]));
+label(0);</file>
+    <command args="run --target bytecode scalar-end.ts"><exit>failure</exit><stdout>20 10 paid true 4</stdout></command><command args="run --target wasm scalar-end.ts"><exit>failure</exit><stdout>20 10 paid true 4</stdout></command>
   </case>
   <case id="enum-member-after-string">
     <description>tsc's error: an enum member without an initializer after a string member.</description>
@@ -816,5 +836,102 @@ console.log(cb());
     <command args="run void-parameter.ts"><stdout>undefined1
 2
 </stdout></command>
+  </case>
+
+  <case id="enum-scalar-parameter-trap">
+    <description>A numeric enum parameter rejects a string forced through any, without coercion, with no result annotation to check it later.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } function next(level: Level) { return level + 1; } console.log("contract"); next("2" as any);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="parameter-property-number-before-init-trap">
+    <description>A typed number property read before parameter-property initialization traps rather than yielding undefined.</description>
+    <file name="contract.ts">class Order { later = this.total; constructor(public total: number) {} } console.log("contract"); new Order(3);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="parameter-property-string-before-init-trap">
+    <description>A derived typed string property read before parameter-property initialization traps.</description>
+    <file name="contract.ts">class Base {} class Refund extends Base { later = this.reason; constructor(public reason: string) { super(); } } console.log("contract"); new Refund("late");</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="math-annotated-result-trap">
+    <description>A replaced Math.abs returning a string violates an explicit number result instead of coercing it.</description>
+    <file name="contract.ts">function magnitude(input: number): number { return Math.abs(input); } Math.abs = () =&gt; "guest value" as any; console.log("contract"); magnitude(-8);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="shape-write-scalar-trap">
+    <description>An explicit numeric field rejects a dynamic string assignment.</description>
+    <file name="contract.ts">interface Entry { score: number } function replace(target: Entry, value: any) { return target.score = value; } console.log("contract"); replace({score: 1}, "ok");</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="annotated-parameter-compound-trap">
+    <description>A dynamic compound assignment cannot widen an explicit number parameter.</description>
+    <file name="contract.ts">function add(total: number, value: any): any { total += value; return total; } console.log("contract"); add(1, "x");</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="annotated-arrow-assignment-trap">
+    <description>Assignment to an explicit scalar arrow parameter rejects a string result.</description>
+    <file name="contract.ts">const arrow = (a: number, value: any) =&gt; (a = a + value, a); console.log("contract"); arrow(2, "y");</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-scalar-const-initializer-trap">
+    <description>A module const scalar initializer rejects a string forced through any.</description>
+    <file name="contract.ts">console.log("contract"); const amount: number = "s" as any; console.log(amount);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-scalar-write-trap">
+    <description>A module let scalar write rejects a string forced through any.</description>
+    <file name="contract.ts">let amount: number = 1; console.log("contract"); amount = "s" as any; console.log(amount);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-scalar-call-initializer-trap">
+    <description>A module scalar initializer checks the result of a dynamic call.</description>
+    <file name="contract.ts">function value(): any { return "s"; } console.log("contract"); let amount: number = value(); console.log(amount);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-scalar-captured-write-trap">
+    <description>A captured module scalar write rejects a mismatched dynamic value.</description>
+    <file name="contract.ts">let amount: number = 1; function set(value: any) { amount = value; } console.log("contract"); set("s");</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-array-scalar-element-trap">
+    <description>A typed array element read rejects a dynamically pushed string.</description>
+    <file name="contract.ts">const amounts: number[] = []; (amounts as any[]).push("5"); console.log("contract"); console.log(amounts[0]);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-array-scalar-getter-trap">
+    <description>A typed array element read checks a getter result without coercion.</description>
+    <file name="contract.ts">const amounts: number[] = [1]; Object.defineProperty(amounts, 0, {get() { return "5"; }}); console.log("contract"); console.log(amounts[0]);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-array-scalar-prototype-trap">
+    <description>A typed array element read checks prototype lookup through a hole.</description>
+    <file name="contract.ts">const amounts: number[] = []; amounts.length = 1; Object.setPrototypeOf(amounts, new Proxy([], {get() { return "p"; }})); console.log("contract"); console.log(amounts[0]);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="module-array-scalar-missing-trap">
+    <description>A typed array element read rejects undefined after shortening.</description>
+    <file name="contract.ts">const amounts: number[] = [1]; amounts.length = 0; console.log("contract"); console.log(amounts[0]);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
+  </case>
+  <case id="typed-local-widening-trap">
+    <description>A dynamic string assignment cannot widen an explicit scalar local.</description>
+    <file name="contract.ts">function read(flag: boolean): any { let amount: number; if (flag) amount = "override" as any; else amount = 5; return amount; } console.log("contract"); read(true);</file>
+    <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
   </case>
 </cases>

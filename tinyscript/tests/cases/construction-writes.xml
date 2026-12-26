@@ -1,0 +1,67 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="construction-writes">
+  <case id="construction-write-selection">
+    <description>Constructor insertions use ordinary writes while method updates and class read predictions remain specialized.</description>
+    <file name="order.ts">class Order { constructor() { this.amount = 1; } update() { this.amount = 2; this.amount += 1; } read() { return this.amount; } } export function main() { const order = new Order(); order.update(); return order.read(); }</file>
+    <command args="inspect order.ts">
+      <contains count="4">property_write d=</contains>
+      <contains count="2">shape_write d=</contains>
+      <contains>shape_read d=</contains>
+    </command>
+    <command args="run order.ts">
+      <stdout>3</stdout>
+    </command>
+  </case>
+  <case id="construction-write-contract-number">
+    <description>A constructor's ordinary write still checks its explicit scalar contract before storing.</description>
+    <file name="order.ts">class Order { amount: number; constructor(value: any) { this.amount = value; } } export function main() { try { new Order('bad'); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="construction-write-contract-boolean">
+    <description>A constructor's ordinary write still checks its explicit scalar contract before storing.</description>
+    <file name="order.ts">class Order { amount: boolean; constructor(value: any) { this.amount = value; } } export function main() { try { new Order(42); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="construction-write-contract-string">
+    <description>A constructor's ordinary write still checks its explicit scalar contract before storing.</description>
+    <file name="order.ts">class Order { amount: string; constructor(value: any) { this.amount = value; } } export function main() { try { new Order(42); } catch (error) { console.log('CAUGHT'); } }</file>
+    <command args="run order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="construction-write-contract-valid">
+    <description>Valid constructor writes preserve number, boolean and string contracts without coercion.</description>
+    <file name="order.ts">class Order { amount: number; paid: boolean; label: string; constructor(amount: any, paid: any, label: any) { this.amount = amount; this.paid = paid; this.label = label; } } export function main() { const order = new Order(7, true, 'paid'); return [order.amount, order.paid, order.label]; }</file>
+    <command args="run order.ts">
+      <stdout>[7,true,"paid"]</stdout>
+    </command>
+  </case>
+  <case id="construction-write-inherited-setter">
+    <description>Ordinary constructor assignments retain inherited setters and evaluate a computed key and right side once in order.</description>
+    <file name="order.ts">let log = ''; class Base { set amount(value) { log += 's' + value; } } function key() { log += 'k'; return 'amount'; } function value() { log += 'v'; return 7; } class Order extends Base { constructor() { super(); this.amount = value(); this['amount'] = value(); this[key()] = value(); } } export function main() { new Order(); return log; }</file>
+    <command args="run order.ts">
+      <stdout>"vs7vs7kvs7"</stdout>
+    </command>
+  </case>
+  <case id="construction-write-other-receivers">
+    <description>Constructor writes to another receiver or a nested object retain predicted writes; compound updates keep their read and write path.</description>
+    <file name="order.ts">interface Line { amount: number; } class Order { line = {amount: 1}; constructor(other: Line) { other.amount = 2; this.line.amount = 3; this.total = 4; this.total += 1; } } export function main() { const line = {amount: 1}; const order = new Order(line); return line.amount + order.line.amount + order.total; }</file>
+    <command args="inspect order.ts">
+      <contains count="4">property_write d=</contains>
+      <contains count="3">shape_write d=</contains>
+      <contains>shape_read d=</contains>
+    </command>
+    <command args="run order.ts">
+      <stdout>10</stdout>
+    </command>
+  </case>
+</cases>

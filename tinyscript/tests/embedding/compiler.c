@@ -518,8 +518,9 @@ static int computed_import_rounds(regions memory)
 
 static int literal_images(regions memory)
 {
+    /* Return the record so scalar replacement cannot erase the descriptor under test. */
     ta_tinyscript_source input = {ta_text("record.js"), ta_text(
-        "export function main(){const row={a:1,b:2,c:3}; return Number(row.a);}")};
+        "export function main(){return {a:1,b:2,c:3};}")};
     ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
         .target = TA_TINYSCRIPT_TARGET_WASM};
@@ -564,7 +565,8 @@ static int literal_images(regions memory)
     ta_tinyscript_step outcome;
     /* A listing has no register code: it prepares, and does not run. */
     return check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
-                 ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED, "a listing does not run");
+                 ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED &&
+                 ta_tinyscript_session_close(state) == TA_TINYSCRIPT_OK, "a listing does not run");
 }
 
 /* Both WASM and TSM sections start after their eight-byte header. Return a custom section's
@@ -1195,6 +1197,7 @@ static int native_scalar_case(regions memory, ta_tinyscript_module *module, cons
          .b = (uint8_t)(roots + 1u), .c = test->code, .aux = test->arity},
         {.opcode = TA_BC_RETURN, .cost = 1, .dst = (uint8_t)roots, .a = 1}
     };
+    size_t ops_at = bytes.length;
     for (size_t k = 0; k < sizeof ops / sizeof *ops; ++k) {
         const ta_bc_op *op = &ops[k];
         ta_write_byte(&writer, op->opcode); ta_write_byte(&writer, op->cost);
@@ -1205,10 +1208,26 @@ static int native_scalar_case(regions memory, ta_tinyscript_module *module, cons
     function->bc = NULL;
     module->bc_records = (ta_bytes){bytes.data, bytes.length};
     ta_arena arena = {.data = (uint8_t *)memory.compilation + 4096, .capacity = COMPILE_BYTES - 4096};
+    if (test->code == TA_OP_I64_AND) {
+        const struct { uint8_t offset, value; } invalid[] = {
+            {1, 0}, {2, (uint8_t)(roots + 2u)}, {3, (uint8_t)(roots + 2u)},
+            {4, (uint8_t)(roots + 2u)}, {6, 1}
+        };
+        for (size_t k = 0; k < sizeof invalid / sizeof *invalid; ++k) {
+            uint8_t *at = bytes.data + ops_at + invalid[k].offset;
+            uint8_t saved = *at;
+            *at = invalid[k].value;
+            ta_tinyscript_status rejected = ta_load_bc_section(module, &arena, 0);
+            *at = saved;
+            arena.used = 0;
+            if (!check(rejected == TA_TINYSCRIPT_INVALID,
+                       "mask rejects zero cost, invalid registers and wrong arity")) return 0;
+        }
+    }
     ta_tinyscript_status loaded = ta_load_bc_section(module, &arena, 0);
     if (!test->arity) return check(loaded == TA_TINYSCRIPT_INVALID, "non-scalar opcode refused");
     if (!check(!writer.failed && loaded == TA_TINYSCRIPT_OK, "full native scalar set loads")) return 0;
-    const uint64_t budgets[] = {1, 3, 64};
+    const uint64_t budgets[] = {1, 2, 3, 4, 64};
     for (size_t k = 0; k < sizeof budgets / sizeof *budgets; ++k) {
         /* Both source registers may also be the destination, including raw f32/i64 lanes. */
         ta_bc_op *loaded_ops = (ta_bc_op *)(void *)function->bc;
@@ -1236,6 +1255,26 @@ static int native_scalar_case(regions memory, ta_tinyscript_module *module, cons
         ta_tinyscript_session_close(session);
         if (!check(ok, "native scalar result, trap and fuel")) return 0;
     }
+    if (test->code == TA_OP_I64_AND) {
+        /* Masking must not absorb the next instruction, even a trap. Stop exactly between
+         * them, including a zero-fuel resume, and observe the trap at its own position. */
+        ta_bc_op *loaded_ops = (ta_bc_op *)(void *)function->bc;
+        loaded_ops[1] = (ta_bc_op){.opcode = TA_BC_TRAP, .cost = 1};
+        ta_tinyscript_session *session = NULL;
+        call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+        if (!check(open_call(module, &call, &session) == TA_TINYSCRIPT_OK, "open mask before trap")) return 0;
+        ta_tinyscript_step out = {0};
+        bool ok = ta_tinyscript_run(session, 3, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 3;
+        ta_tinyscript_executor *state = session->executor;
+        ok = ok && ta_frame_top(state)->position == 1 &&
+            (!test->check_result || ta_frame_top(state)->locals[loaded_ops[0].dst].bits == test->result.bits) &&
+            ta_tinyscript_run(session, 0, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 0 &&
+            ta_frame_top(state)->position == 1 &&
+            ta_tinyscript_run(session, 1, &out) == TA_TINYSCRIPT_TRAP && out.instructions == 1 &&
+            ta_frame_top(state)->position == 2;
+        ta_tinyscript_session_close(session);
+        if (!check(ok, "mask preserves the following trap's position and fuel boundary")) return 0;
+    }
     return 1;
 }
 
@@ -1261,6 +1300,13 @@ static int native_register_scalars(regions memory)
         if (!native_scalar_case(memory, module, &test)) return 0;
     }
     static const native_scalar_test cases[] = {
+        /* Raw masking, not numeric conversion: cover tagged payloads, signed zero and NaNs.
+         * native_scalar_case also aliases each operand and checks the exact accumulated cost. */
+        {TA_OP_I64_AND, 2, {.bits = UINT64_C(0xfff9000012345678)}, {.bits = UINT64_C(0xffffff0000000000)}, {.bits = UINT64_C(0xfff9000000000000)}, false, true},
+        {TA_OP_I64_AND, 2, {.bits = UINT64_C(0x8000000000000000)}, {.bits = UINT64_MAX}, {.bits = UINT64_C(0x8000000000000000)}, false, true},
+        {TA_OP_I64_AND, 2, {.bits = UINT64_C(0x7ff8000012345678)}, {.bits = UINT64_MAX}, {.bits = UINT64_C(0x7ff8000012345678)}, false, true},
+        {TA_OP_I64_AND, 2, {.bits = UINT64_MAX}, {.bits = 0}, {.bits = 0}, false, true},
+        {TA_OP_I64_AND, 2, {.bits = UINT64_C(0xaaaaaaaaaaaaaaaa)}, {.bits = UINT64_C(0x5555555555555555)}, {.bits = 0}, false, true},
         {TA_OP_I32_DIV_S, 2, {.number = -2147483648.0}, {.number = -1}, {0}, true, true},
         {TA_OP_I32_REM_S, 2, {.number = -2147483648.0}, {.number = -1}, {.number = 0}, false, true},
         {TA_OP_I64_DIV_S, 2, {.bits = UINT64_C(0x8000000000000000)}, {.bits = UINT64_MAX}, {0}, true, true},

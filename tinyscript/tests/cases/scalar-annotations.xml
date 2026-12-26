@@ -1,0 +1,280 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="scalar-annotations">
+  <case id="scalar-annotation-enum-parameter-trap">
+    <description>A numeric enum parameter rejects a string even when the body and the result ignore it.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } function next(level: Level) { return 0; } console.log("contract"); next("2" as any);</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-enum-parameter-used-trap">
+    <description>A numeric enum parameter without a result annotation rejects a string before arithmetic can concatenate it.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } function next(level: Level) { return level + 1; } console.log("contract"); console.log(next("2" as any));</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-string-enum-parameter-trap">
+    <description>A string enum parameter rejects a number.</description>
+    <file name="contract.ts">enum Tag { Paid = "paid", Open = "open" } function label(tag: Tag) { return 0; } console.log("contract"); label(5 as any);</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-computed-enum-parameter-trap">
+    <description>An enum whose members are constant arithmetic over earlier members is numeric.</description>
+    <file name="contract.ts">enum Flag { None = 0, Paid = 1 &lt;&lt; 0, Shipped = 1 &lt;&lt; 1, Done = Paid | Shipped, Back = -(Done) } function has(flag: Flag) { return 0; } console.log("contract"); has("1" as any);</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-enum-local-trap">
+    <description>A numeric enum local rejects a string assignment.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } function read(value: any) { let level: Level = Level.Low; level = value; return 0; } console.log("contract"); read("s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-enum-field-read-trap">
+    <description>An interface field of a numeric enum type checks the value it reads.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } interface Order { level: Level } function read(order: Order) { const level = order.level; return 0; } console.log("contract"); read(JSON.parse('{"level":"s"}'));</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-enum-class-field-write-trap">
+    <description>A class field of a numeric enum type rejects a string write.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } class Order { level: Level = Level.Low; } function write(order: Order, value: any) { order.level = value; } console.log("contract"); write(new Order(), "s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-enum-result-trap">
+    <description>A numeric enum result rejects a string.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } function level(value: any): Level { return value; } console.log("contract"); level("s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-literal-parameter-trap">
+    <description>A number literal union parameter checks the tag, not the literal.</description>
+    <file name="contract.ts">function pick(choice: 1 | 2) { return 0; } console.log("contract"); pick("s" as any);</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-string-literal-parameter-trap">
+    <description>A string literal union parameter rejects a number.</description>
+    <file name="contract.ts">function pick(status: "paid" | "open") { return 0; } console.log("contract"); pick(5 as any);</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-literal-local-trap">
+    <description>A literal union local rejects a value of another tag.</description>
+    <file name="contract.ts">function read(value: any) { let choice: 1 | 2 = 1; choice = value; return 0; } console.log("contract"); read("s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-literal-result-trap">
+    <description>A literal union result rejects a value of another tag.</description>
+    <file name="contract.ts">function pick(value: any): 1 | 2 { return value; } console.log("contract"); pick("s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-optional-parameter-trap">
+    <description>A number | undefined parameter rejects a string.</description>
+    <file name="contract.ts">function total(amount: number | undefined) { return 0; } console.log("contract"); total("s" as any);</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-optional-local-trap">
+    <description>A number | undefined local rejects a string.</description>
+    <file name="contract.ts">function read(value: any) { let amount: number | undefined = 1; amount = value; return 0; } console.log("contract"); read("s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-optional-field-write-trap">
+    <description>A number | undefined field rejects a string write.</description>
+    <file name="contract.ts">interface Order { total: number | undefined } function write(order: Order, value: any) { order.total = value; } console.log("contract"); write({total: 1}, "s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-optional-result-trap">
+    <description>A number | undefined result rejects a string even when the caller ignores it.</description>
+    <file name="contract.ts">function total(value: any): number | undefined { return value; } console.log("contract"); total("s");</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-enum-default-trap">
+    <description>A default that gives the wrong tag fails the parameter's contract after it is evaluated.</description>
+    <file name="contract.ts">enum Level { Low = 1, High = 3 } function next(level: Level = "s" as any) { return 0; } console.log("contract"); next();</file>
+    <command args="run --target bytecode contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm contract.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-optional-undefined">
+    <description>Each position of a number | undefined annotation admits undefined and keeps the number.</description>
+    <file name="annotation.ts">interface Order { total: number | undefined } function param(amount: number | undefined) { return amount; } function result(flag: boolean): number | undefined { if (flag) return 2; return undefined; } function local(): any { let amount: number | undefined = 1; amount = undefined; return amount; } const order: Order = {total: 1}; order.total = undefined; console.log(param(undefined), param(4), result(false), result(true), local(), order.total);</file>
+    <command args="run --target bytecode annotation.ts">
+      <stdout>undefined 4 undefined 2 undefined undefined</stdout>
+    </command>
+    <command args="run --target wasm annotation.ts">
+      <stdout>undefined 4 undefined 2 undefined undefined</stdout>
+    </command>
+  </case>
+  <case id="scalar-annotation-enum-default-once">
+    <description>A parameter default is evaluated once, in order, before the enum contract checks it.</description>
+    <file name="annotation.ts">enum Level { Low = 1, High = 3 } let calls = 0; function fallback(): Level { calls++; return Level.High; } function next(level: Level = fallback()) { return level + 1; } console.log(next(), next(Level.Low), next(undefined), calls);</file>
+    <command args="run --target bytecode annotation.ts">
+      <stdout>4 2 4 2</stdout>
+    </command>
+    <command args="run --target wasm annotation.ts">
+      <stdout>4 2 4 2</stdout>
+    </command>
+  </case>
+  <case id="scalar-annotation-shadowed-enum">
+    <description>A type parameter, an inner alias and an inner interface hide an enum of the same name.</description>
+    <file name="annotation.ts">enum Level { Low = 1 } function generic&lt;Level&gt;(value: Level) { return value; } function inner(value: any) { type Level = string; function take(level: Level) { return level; } return take(value); } function shape(value: any) { interface Level { total: number } function take(level: Level) { return level; } return take(value); } console.log(generic("a"), inner("b"), shape("c"));</file>
+    <command args="run --target bytecode annotation.ts">
+      <stdout>a b c</stdout>
+    </command>
+    <command args="run --target wasm annotation.ts">
+      <stdout>a b c</stdout>
+    </command>
+  </case>
+  <case id="scalar-annotation-mixed-unions">
+    <description>A heterogeneous enum, a union of two tags and a union with null carry no scalar contract.</description>
+    <file name="annotation.ts">enum Mixed { Count = 1, Name = "n" } function mixed(value: Mixed) { return value; } function either(value: 1 | "a") { return value; } function nullable(value: number | null) { return value; } console.log(mixed("x" as any), either("a"), either(1), nullable(null));</file>
+    <command args="run --target bytecode annotation.ts">
+      <stdout>x a 1 null</stdout>
+    </command>
+    <command args="run --target wasm annotation.ts">
+      <stdout>x a 1 null</stdout>
+    </command>
+  </case>
+</cases>

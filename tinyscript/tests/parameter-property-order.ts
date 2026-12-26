@@ -7,7 +7,7 @@ class Base {
   constructor(public total: number, readonly label = note("base default")) {
     note("base body " + this.total + " " + Object.keys(this).join("|"));
   }
-  late = note("base field late " + this.total);
+  late = (() => { const before: any = this; return note("base field late " + before.total); })();
 }
 class Refund extends Base {
   first = note("refund field " + (this as any).reason);
@@ -16,7 +16,7 @@ class Refund extends Base {
     super(total);
     note("after super " + this.reason + " " + this.amount + " " + Object.keys(this).join("|"));
   }
-  second = note("refund field2 " + this.reason);
+  second = (() => { const before: any = this; return note("refund field2 " + before.reason); })();
 }
 const r = new Refund("late", 3, { id: 7 });
 console.log(log.join("\n"));

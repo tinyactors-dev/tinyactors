@@ -1,0 +1,112 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="scalar call contracts"><case id="scalar-calls-typed-results"><description>Dynamic required scalars assert once after argument evaluation, preserving direct number, boolean, string and void results and leaf inlining without a generic retry.</description><file name="orders.ts">type Total = number;
+let seen = 0;
+function quote(total: Total, active: boolean, label: string): number {
+  let result = total;
+  for (let i = 0; i &lt; 2; i++) result += active ? label.length : 0;
+  return result;
+}
+function enabled(active: boolean): boolean { return !active; }
+function receipt(label: string): string { return label; }
+function record(total: number): void { seen += total; }
+export function numberCall(value: any): number { return quote(value, true, "ok") + 1; }
+export function booleanCall(value: any): boolean { return enabled(value); }
+export function stringCall(value: any): string { return receipt(value); }
+export function voidCall(value: any): void { record(value); }
+export function main() {
+  const negativeZero: any = -0;
+  const notNumber: any = NaN;
+  voidCall(3);
+  return [numberCall(5), booleanCall(false), stringCall("paid"), seen,
+    Object.is(numberCall(negativeZero), 5), Number.isNaN(numberCall(notNumber))];
+}</file><command args="run orders.ts"><stdout>[10,true,"paid",3,true,true]</stdout></command><command args="build -g --target wasm --no-link -o orders.wasm orders.ts"/><command args="orders.wasm"><stdout>[10,true,"paid",3,true,true]</stdout></command><command args="inspect orders.wasm"><matches function="numberCall" pattern="unreachable"/><matches function="numberCall" pattern="i64.reinterpret_f64" absent="true"/><matches function="numberCall" pattern=" (?:return_)?call [0-9]+$" count="1"/><matches function="booleanCall" pattern=" (?:return_)?call [0-9]+$" count="0"/><matches function="stringCall" pattern=" (?:return_)?call [0-9]+$" count="1"/><matches function="voidCall" pattern=" (?:return_)?call [0-9]+$" count="1"/></command></case><case id="scalar-calls-all-arguments-first"><description>A later argument throws before an earlier dynamic scalar mismatch is asserted, including when the typed leaf ignores every argument. Successful arguments run exactly once left to right.</description><file name="order.ts">let order = "";
+function take(first: number, second: number): number { return first + second; }
+function ignored(first: number, second: number): number { return 7; }
+function first(value: any): any { order += "first,"; return value; }
+function later(): any { order += "later,"; throw new Error("later argument"); }
+function next(value: any): any { order += value + ","; return value; }
+export function main() {
+  const messages = [];
+  try { take(first("wrong"), later()); } catch (error) { messages.push(error.message); }
+  try { ignored(first("wrong"), later()); } catch (error) { messages.push(error.message); }
+  const total = take(next(2), next(3));
+  const unused = ignored(next(4), next(5));
+  return [messages.join("|"), order, total, unused];
+}</file><command args="run order.ts"><stdout>["later argument|later argument","first,later,first,later,2,3,4,5,",5,7]</stdout></command><command args="build -g --target wasm --no-link -o order.wasm order.ts"/><command args="order.wasm"><stdout>["later argument|later argument","first,later,first,later,2,3,4,5,",5,7]</stdout></command></case><case id="scalar-calls-reject-number"><description>A dynamic number mismatch traps instead of retrying the generic body, even when an inlined leaf ignores the parameter; the later argument is evaluated first.</description><file name="invalid.ts">function ignored(value: number, later: number): number { return 7; }
+function marker(): number { console.log("arguments evaluated"); return 1; }
+export function check(value: any): number { return ignored(value, marker()); }
+export function main() { return check("20"); }</file><command args="run invalid.ts"><exit>failure</exit><stdout>arguments evaluated</stdout></command><command args="build -g --target wasm --no-link -o invalid.wasm invalid.ts"/><command args="invalid.wasm"><exit>failure</exit><stdout>arguments evaluated</stdout></command></case><case id="scalar-calls-reject-boolean"><description>A dynamic boolean mismatch traps instead of retrying the generic body, even when an inlined leaf ignores the parameter; the later argument is evaluated first.</description><file name="invalid.ts">function ignored(value: boolean, later: number): number { return 7; }
+function marker(): number { console.log("arguments evaluated"); return 1; }
+export function check(value: any): number { return ignored(value, marker()); }
+export function main() { return check(1); }</file><command args="run invalid.ts"><exit>failure</exit><stdout>arguments evaluated</stdout></command><command args="build -g --target wasm --no-link -o invalid.wasm invalid.ts"/><command args="invalid.wasm"><exit>failure</exit><stdout>arguments evaluated</stdout></command></case><case id="scalar-calls-reject-string"><description>A dynamic string mismatch traps instead of retrying the generic body, even when an inlined leaf ignores the parameter; the later argument is evaluated first.</description><file name="invalid.ts">function ignored(value: string, later: number): number { return 7; }
+function marker(): number { console.log("arguments evaluated"); return 1; }
+export function check(value: any): number { return ignored(value, marker()); }
+export function main() { return check({ length: 7 }); }</file><command args="run invalid.ts"><exit>failure</exit><stdout>arguments evaluated</stdout></command><command args="build -g --target wasm --no-link -o invalid.wasm invalid.ts"/><command args="invalid.wasm"><exit>failure</exit><stdout>arguments evaluated</stdout></command></case><case id="scalar-calls-fallback-controls"><description>Optional omission, defaults, rest and non-scalar predictions keep their existing paths, including duck-typed arrays; inferred JavaScript parameters do not assert annotations they do not have.</description><file name="controls.ts">function optional(value?: number): any { return value; }
+function defaulted(value: number = 7): any { return value; }
+function rest(...values: number[]): any { return values[0]; }
+function arrayTotal(values: number[]): number { let result = 0; for (let i = 0; i &lt; values.length; i++) result += values[i]; return result; }
+export function arrayCall(value: any): number { return arrayTotal(value); }
+export function main() {
+  const wrong: any = "paid";
+  return [optional(9), optional(), defaulted(8), defaulted(), rest(6),
+    arrayCall({ length: 2, 0: 3, 1: 4 })];
+}</file><file name="inferred.js">function add(value) { return value + 1; }
+export function main() { return add("20"); }</file><command args="run controls.ts"><stdout>[9,null,8,7,6,7]</stdout></command><command args="run inferred.js"><stdout>"201"</stdout></command><command args="build -g --target wasm --no-link -o controls.wasm controls.ts"/><command args="controls.wasm"><stdout>[9,null,8,7,6,7]</stdout></command><command args="build -g --target wasm --no-link -o inferred.wasm inferred.js"/><command args="inferred.wasm"><stdout>"201"</stdout></command><command args="inspect controls.wasm"><matches function="arrayCall" pattern=" (?:return_)?call [0-9]+$" count="2"/></command></case><case id="scalar-calls-destructured-direct"><description>The typed entry keeps its object and iterator destructuring prologues, property getters, defaults inside patterns, captures, and null failures, including a mixed dynamic scalar contract beside a pattern.</description><file name="lines.ts">interface Line { price: number; qty: number }
+let reads = 0;
+class Item implements Line { constructor(public price: number, public qty: number) {} }
+export function amount({price, qty}: Line): number { return price * qty; }
+export function discounted({price, qty}: Line, discount: number): number { return price * qty - discount; }
+function defaults({price = 7, qty = 2}: any): number { return price * qty; }
+function pair([price, qty]: any): number { return price * qty; }
+function captured({price}: any): any { return () =&gt; price; }
+export function direct(value: any): number { return amount(value) + 1; }
+export function mixed(value: any, discount: any): number { return discounted(value, discount) + 1; }
+export function main() {
+  const getter = { get price() { reads++; return 5; }, qty: 4 };
+  const values = [direct(new Item(3, 2)), direct({qty: 3, price: 4}), direct(getter),
+    defaults({}), pair([3, 4]), captured({price: 9})(), mixed({price: 8, qty: 2}, 3)];
+  const iterable = { [Symbol.iterator]() { return [2, 5][Symbol.iterator](); } };
+  values.push(pair(iterable));
+  let error = "";
+  try { direct(null); } catch (caught) { error = caught.constructor.name; }
+  return [values.join(","), reads, error];
+}</file><command args="run lines.ts"><stdout>["7,13,21,14,12,9,14,10",1,"TypeError"]</stdout></command><command args="build -g --target wasm --no-link -o lines.wasm lines.ts"/><command args="lines.wasm"><stdout>["7,13,21,14,12,9,14,10",1,"TypeError"]</stdout></command><command args="inspect lines.wasm"><calls in="direct" to="amount" count="1"/><calls in="mixed" to="discounted" count="1"/><matches function="direct" pattern=" (?:return_)?call [0-9]+$" count="1"/><matches function="mixed" pattern=" (?:return_)?call [0-9]+$" count="1"/></command></case><case id="scalar-calls-guarded-result-contract"><description>A guarded array prediction keeps explicit scalar results in both branches: only the dynamic fallback is checked and unboxed, so subsequent arithmetic, boolean branches and string lengths stay typed. Known plain dispatched calls preserve the same explicit result fact.</description><file name="pipeline.ts">interface Line { price: number; qty: number }
+function subtotal(items: readonly Line[]): number {
+  let total = 0;
+  for (let i = 0; i &lt; items.length; i++) total += items[i].price * items[i].qty;
+  return total;
+}
+function present(items: number[]): boolean { return items.length &gt; 0; }
+function label(items: number[]): string { return items.length &gt; 0 ? "paid" : "empty"; }
+function defaultTotal(value: number = 5): number { return value; }
+function defaultFlag(value: boolean = true): boolean { return value; }
+function defaultLabel(value: string = "paid"): string { return value; }
+export function guarded(value: any): number { return subtotal(value) * 2 + 1; }
+export function guardedFlag(value: any): number { return present(value) ? 7 : 9; }
+export function guardedLabel(value: any): number { return label(value).length; }
+export function dispatched(): number { return defaultTotal() * 2 + 1; }
+export function main() {
+  const array = [{price: 3, qty: 2}, {price: 5, qty: 1}];
+  const record: any = {length: 2, 0: {price: 3, qty: 2}, 1: {price: 5, qty: 1}};
+  return [guarded(array), guarded(record), guardedFlag([1]), guardedFlag({length: 0}),
+    guardedLabel([1]), guardedLabel({length: 0}), dispatched(), defaultFlag(), defaultLabel()];
+}</file><command args="run pipeline.ts"><stdout>[23,23,7,9,4,5,11,true,"paid"]</stdout></command><command args="inspect pipeline.ts"><matches function="guarded" pattern=" value_(?:number|add|arith) " absent="true"/><matches function="guarded" pattern=" f64_mul "/><matches function="guarded" pattern=" f64_add "/><matches function="guardedFlag" pattern=" value_truth " absent="true"/><matches function="guardedLabel" pattern=" value_read_field " absent="true"/><matches function="dispatched" pattern=" value_(?:number|add|arith) " absent="true"/><matches function="dispatched" pattern=" f64_mul "/></command><command args="build -g --target wasm --no-link -o pipeline.wasm pipeline.ts"/><command args="pipeline.wasm"><stdout>[23,23,7,9,4,5,11,true,"paid"]</stdout></command><command args="inspect pipeline.wasm"><matches function="guarded" pattern="f64.mul"/><matches function="guarded" pattern="f64.add"/><matches function="guarded" pattern="i64.reinterpret_f64" absent="true"/><matches function="guarded" pattern=" (?:return_)?call [0-9]+$" count="2"/><matches function="dispatched" pattern="f64.mul"/><matches function="dispatched" pattern="i64.reinterpret_f64" absent="true"/></command></case><case id="scalar-calls-string-length-contract"><description>A contracted string's length counts UTF-16 units as a number on direct, guarded and defaulted calls. A dynamic object's length still performs its getter once.</description><file name="length.ts">function label(items: number[]): string { return items.length ? "\uD83E\uDDFE" : ""; }
+function defaultLabel(value: string = "paid"): string { return value; }
+export function length(value: any): number { return label(value).length + 0.5; }
+function dynamic(value: any) { return value.length; }
+export function main() {
+  let reads = 0;
+  const value = {get length() { reads++; return "dynamic"; }};
+  return [length([1]), length({length: 1}), length([]), length({length: 0}),
+    defaultLabel().length, defaultLabel("").length, dynamic(value), reads];
+}</file><command args="run length.ts"><stdout>[2.5,2.5,0.5,0.5,4,0,"dynamic",1]</stdout></command><command args="inspect length.ts"><matches function="length" pattern=" value_read_field " absent="true"/></command><command args="inspect --target wasm length.ts"><calls in="length" to="string_length" count="1"/><calls in="length" to="value_read_field" count="0"/></command><command args="build -g --target wasm --no-link -o length.wasm length.ts"/><command args="length.wasm"><stdout>[2.5,2.5,0.5,0.5,4,0,"dynamic",1]</stdout></command></case><case id="scalar-calls-string-length-reject-result"><description>Reading length must not bypass a string result contract or coerce a number returned through any.</description><file name="length.ts">function label(items: number[]): string { return JSON.parse("9"); }
+export function main() { const value: any = {length: 0}; return label(value).length; }</file><command args="run length.ts"><exit>failure</exit><stderr>tinyscript: execution trapped or output failed</stderr><stdout/></command><command args="build -g --target wasm --no-link -o length.wasm length.ts"/><command args="length.wasm"><exit>failure</exit><stdout/><contains stream="stderr">unreachable</contains></command></case><case id="scalar-calls-result-contract-boundaries"><description>A scalar annotation on an async or generator body does not contract the promise or iterator returned by its call. Rebound names and unannotated results do not acquire scalar result assumptions.</description><file name="boundaries.ts">function* stream(value: number = 3): number { yield value; return 4; }
+async function deferred(value: number = 5): number { return value; }
+function replaced(value: number = 1): number { return value; }
+replaced = function () { return "paid"; };
+function inferred(value: any) { return value; }
+export function generatorCall() { return stream().next().value; }
+export async function asyncCall() { return await deferred(); }
+export function reboundCall() { return replaced(); }
+export function noContract(value: any) { return inferred(value) + 1; }
+export async function main() { return [generatorCall(), await asyncCall(), reboundCall(), noContract("20")]; }
+</file><command args="run boundaries.ts"><stdout>[3,5,"paid","201"]</stdout></command><command args="build -g --target wasm --no-link -o boundaries.wasm boundaries.ts"/><command args="boundaries.wasm"><stdout>[3,5,"paid","201"]</stdout></command></case></cases>

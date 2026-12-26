@@ -484,6 +484,15 @@ typedef struct ta_frame_live {
     uint8_t locals[];
 } ta_frame_live;
 
+/* Source-only facts, completed before either backend lowers a body. Zero is bottom (no
+ * contribution yet), TA_DYNAMIC is top; only number, boolean and string are scalar proofs.
+ * These are not declared contracts and must never be used as entry guards. */
+typedef struct {
+    uint8_t parameters[TA_MAX_PARAMETERS];
+    uint8_t result;
+    bool escapes, closed, result_proven;
+} ta_function_summary;
+
 typedef struct {
     ta_bytes name;
     ta_bytes parameters[TA_MAX_PARAMETERS];
@@ -503,6 +512,10 @@ typedef struct {
     uint32_t body; /* The start byte of its body: a block's brace, or a concise arrow body. */
     uint32_t end; /* The byte its function ends at. */
     uint8_t result_type;
+    uint8_t result_contract; /* Explicit scalar annotation, independent of a generic entry's ABI. */
+    /* An explicit scalar result that also admits undefined (`number | undefined`): every return
+     * checks it as result_contract would, and the result stays tagged. 0 for none. */
+    uint8_t result_optional;
     bool exported;
     /* Explicit dispatch policy, supplied by the protocol builder, never inferred from code. */
     bool dispatch_bypass, dispatch_native;
@@ -535,6 +548,7 @@ typedef struct {
     /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
     const void *inline_nodes; /* ta_ir_node (ir.h), in preorder. */
     uint32_t inline_count;
+    ta_function_summary *summary; /* Compilation-arena facts; never serialized into an image. */
 } ta_function;
 
 /* The compiler and final emitter must agree before either selects a continuation body. The

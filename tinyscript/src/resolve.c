@@ -7,6 +7,7 @@
  * second walk opens the same scopes and functions in the same order as the first, so each is found
  * by counting. */
 #include "resolve.h"
+#include "hints.h"
 
 /* A binding context: what an identifier under a binding target declares. */
 enum { TA_CONTEXT_NONE = 0 };
@@ -700,7 +701,12 @@ static bool ta_union_fields(const ta_shape_listing *listing, const tinyparse_tre
         if (members++ == 0) {
             ordinal = asked.ordinal;
             value = asked.value;
-        } else if (asked.ordinal != ordinal) alike = false;
+        } else {
+            if (asked.ordinal != ordinal) alike = false;
+            /* Equal physical ordinals do not make the arms' value types or nested layouts equal.
+             * The syntax hint query preserves their alternatives independently of this slot. */
+            if (asked.value.start != value.start || asked.value.symbol != value.symbol) value = (ta_node_key){0};
+        }
     } while (tinyparse_tree_cursor_goto_next_sibling(member));
     if (alike && ordinal != TA_RESOLVE_NONE) {
         search->ordinal = ordinal;
@@ -1016,6 +1022,32 @@ static uint32_t ta_name_bucket(const ta_resolve_walk *walk, ta_bytes name, uint3
         hash = (hash ^ point) * 16777619u;
     }
     return (hash ^ (hash >> 15)) & walk->bucket_mask;
+}
+
+/* Record only the binding's written scalar annotation, never an inferred type or a shape's
+ * fallback. A pattern's enclosing annotation describes its input, not each name it binds. */
+static void ta_binding_scalar(const ta_resolve_walk *walk, const ta_node_view *view, ta_resolved_binding *binding)
+{
+    if (view->parent != TA_GRAMMAR_binding_target) return;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    if (!tinyparse_tree_cursor_goto_parent(cursor) || !tinyparse_tree_cursor_goto_parent(cursor)) return;
+    ta_grammar_symbol declaration = ta_symbol(syntax, cursor);
+    if (declaration != TA_GRAMMAR_variable_declarator && declaration != TA_GRAMMAR_formal_parameter) return;
+    ta_hint_field contract = ta_hint_annotation_scalar(&(ta_hint_node_query){.syntax = syntax,
+        .resolved = walk->out, .text = walk->text, .node = &storage});
+    binding->scalar_contract = contract.value_type;
+    binding->scalar_optional = contract.value_type != 0 && contract.optional;
+    if (binding->scalar_contract == 0) return;
+    if (declaration == TA_GRAMMAR_variable_declarator) {
+        binding->scalar_initializer = ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_value);
+        return;
+    }
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return;
+    do {
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_TOKEN_QUESTION) binding->scalar_optional = true;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
 }
 
 static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_declared declared)
@@ -1494,6 +1526,12 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
             ++walk->out->bindings[walk->out->binding_count - 1].start;
         }
         return;
+    }
+    /* All declarations are now known, including aliases written after this binding. Populate
+     * contracts through the same primitive alias lookup that field hints use, not inference. */
+    if (declared != TA_CONTEXT_NONE) {
+        uint32_t binding = ta_resolve_find((ta_resolve_table){out->bindings, out->binding_count, sizeof *out->bindings}, view->start);
+        if (binding != TA_RESOLVE_NONE) ta_binding_scalar(walk, view, &out->bindings[binding]);
     }
     /* A later declaration of an enum refers to the first's binding; a const enum's name to nothing. */
     if (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_enum_declaration) {

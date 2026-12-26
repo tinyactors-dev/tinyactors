@@ -120,6 +120,607 @@ static bool ta_size_definitions(ta_program *program)
     return ta_reserve_functions(program, program->function_count);
 }
 
+/* A transient, compact source graph. Subtrees occupy [index, after), so the walk and
+ * evaluation need neither recursive C calls nor a retained IR for every function. */
+typedef struct {
+    uint32_t start, end, after, parent, owner;
+    uint16_t symbol, field;
+    uint8_t value;
+    bool exits;
+} ta_summary_node;
+
+typedef struct {
+    const ta_resolved_source *resolved;
+    uint32_t *definitions, *targets;
+    uint8_t *bindings;
+    bool *called, *direct;
+    ta_summary_node *nodes;
+    ta_bytes text;
+    uint32_t count;
+} ta_summary_source;
+
+/* Optional optimization budgets, not source limits. Admit whole cost buckets from
+ * smallest to largest, so a large dependency cannot crowd out a small caller and
+ * admission does not depend on source order. Unadmitted sources are unknown boundaries. */
+enum { TA_SUMMARY_BYTES = 131072, TA_SUMMARY_NODES = 32768, TA_SUMMARY_ROUNDS = 64,
+    TA_SUMMARY_MEMORY = 8388608, TA_SUMMARY_SOURCES = 4096, TA_SUMMARY_BUCKETS = 24 };
+
+typedef struct { size_t memory, bytes; uint32_t nodes, bucket; } ta_summary_budget;
+
+static ta_summary_budget ta_summary_cost(const ta_tree_unit *unit, const ta_program *program, uint32_t source)
+{
+    const ta_source_facts *facts = program->sources[source];
+    size_t bytes = unit->compilation->sources[source].text.length;
+    ta_summary_budget cost = {0};
+    if (!facts->tree_facts || bytes > TA_SUMMARY_BYTES) return cost;
+    const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+    if (resolved->function_count > TA_SUMMARY_NODES || resolved->binding_count > TA_SUMMARY_NODES ||
+        resolved->call_count > TA_SUMMARY_NODES || resolved->reference_count > TA_SUMMARY_NODES) return cost;
+    /* A conservative quota, not an assumption about grammar expansion. A source
+     * that exceeds it while flattening is skipped without spending another source's quota. */
+    cost.nodes = bytes >= (TA_SUMMARY_NODES - 32) / 8 ? TA_SUMMARY_NODES : (uint32_t)bytes * 8 + 32;
+    cost.bytes = bytes;
+    cost.memory = (size_t)cost.nodes * sizeof(ta_summary_node) + bytes +
+        ((size_t)resolved->function_count + 4) * (sizeof(ta_function_summary) + 2 * sizeof(uint32_t)) +
+        ((size_t)resolved->binding_count + 1) * (sizeof(uint32_t) + 1) +
+        (size_t)resolved->call_count + resolved->reference_count + 64;
+    /* The name table uses less than four slots per possible function/import. */
+    cost.memory += ((size_t)resolved->function_count + resolved->binding_count + 4) * 4 *
+        (sizeof(ta_bytes) + 2 * sizeof(uint32_t));
+    if (cost.memory > TA_SUMMARY_MEMORY) return (ta_summary_budget){0};
+    size_t rounded = 1;
+    while (rounded < cost.memory) { rounded *= 2; ++cost.bucket; }
+    return cost;
+}
+
+typedef struct {
+    ta_program *program;
+    ta_summary_source *source;
+    ta_bytes text;
+    ta_summary_node *nodes;
+    uint32_t node_limit;
+    bool changed;
+} ta_summary_walk;
+
+static bool ta_summary_scalar(uint8_t type)
+{
+    return type == TA_NUMBER || type == TA_BOOLEAN || type == TA_STRING;
+}
+
+static uint8_t ta_summary_join(uint8_t left, uint8_t right)
+{
+    return left == 0 ? right : right == 0 || left == right ? left : TA_DYNAMIC;
+}
+
+static void ta_summary_add(ta_summary_walk *walk, uint8_t *destination, uint8_t value)
+{
+    uint8_t joined = ta_summary_join(*destination, value);
+    if (joined != *destination) walk->changed = true;
+    *destination = joined;
+}
+
+static uint32_t ta_summary_child(const ta_summary_walk *walk, uint32_t index, uint16_t field)
+{
+    const ta_summary_node *nodes = walk->nodes;
+    for (uint32_t child = index + 1; child < nodes[index].after; child = nodes[child].after)
+        if (nodes[child].field == field) return child;
+    return UINT32_MAX;
+}
+
+static uint32_t ta_summary_reference(const ta_summary_walk *walk, uint32_t start)
+{
+    const ta_resolved_source *resolved = walk->source->resolved;
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, start);
+    return reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
+}
+
+static uint8_t ta_summary_read(const ta_summary_walk *walk, uint32_t binding)
+{
+    const ta_resolved_source *resolved = walk->source->resolved;
+    if (binding == TA_RESOLVE_NONE) return TA_DYNAMIC;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (entry->assigned || entry->captured || entry->pattern || entry->redeclared) return TA_DYNAMIC;
+    uint32_t function = resolved->scopes[entry->scope].function;
+    uint32_t definition = function == TA_RESOLVE_NONE ? UINT32_MAX : walk->source->definitions[function];
+    if (entry->kind == TA_BIND_PARAMETER && definition != UINT32_MAX) {
+        const ta_function *owner = &walk->program->functions[definition];
+        for (uint32_t p = 0; p < owner->parameter_count; ++p)
+            if (ta_resolve_same_name(entry->name, owner->parameters[p])) {
+                uint8_t type = owner->summary->parameters[p];
+                /* A declaration is not a source proof, and a mismatching call does not
+                 * change its representation or become a new declared contract. */
+                return !(owner->inferred_parameters & (1u << p)) && type != owner->parameter_types[p] ? TA_DYNAMIC : type;
+            }
+    }
+    /* Only immutable function-local initializers: module evaluation order and temporal
+     * dead zones are not a scalar proof, nor is a var's eventual initializer. */
+    return entry->kind == TA_BIND_CONST && function != TA_RESOLVE_NONE ? walk->source->bindings[binding] : TA_DYNAMIC;
+}
+
+static uint32_t ta_summary_call_target(const ta_summary_walk *walk, uint32_t start)
+{
+    const ta_resolved_source *resolved = walk->source->resolved;
+    uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
+        sizeof *resolved->calls}, start);
+    if (call == TA_RESOLVE_NONE || resolved->calls[call].construct || resolved->calls[call].optional ||
+        resolved->calls[call].tagged || resolved->calls[call].reference >= resolved->reference_count) return UINT32_MAX;
+    walk->source->called[call] = true;
+    uint32_t binding = resolved->references[resolved->calls[call].reference].binding;
+    return binding == TA_RESOLVE_NONE ? UINT32_MAX : walk->source->targets[binding];
+}
+
+static uint8_t ta_summary_call(ta_summary_walk *walk, uint32_t index)
+{
+    ta_summary_node *nodes = walk->nodes;
+    uint32_t arguments = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_arguments);
+    if (nodes[index].symbol == TA_GRAMMAR_member_or_call) {
+        uint32_t tails = 0;
+        for (uint32_t child = index + 1; child < nodes[index].after; child = nodes[child].after)
+            if (nodes[child].symbol == TA_GRAMMAR_call_tail) {
+                ++tails;
+                arguments = ta_summary_child(walk, child, TA_GRAMMAR_FIELD_arguments);
+            }
+        if (tails == 0) {
+            uint32_t head = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_head);
+            return head == UINT32_MAX ? TA_DYNAMIC : nodes[head].value;
+        }
+        if (tails != 1) return TA_DYNAMIC;
+    }
+    if (arguments == UINT32_MAX) return TA_DYNAMIC;
+    uint32_t target = ta_summary_call_target(walk, nodes[index].start);
+    if (target == UINT32_MAX || arguments == UINT32_MAX) return TA_DYNAMIC;
+    ta_function *callee = &walk->program->functions[target];
+    uint32_t ordinal = 0;
+    bool spread = false;
+    for (uint32_t child = arguments + 1; child < nodes[arguments].after; child = nodes[child].after) {
+        ta_grammar_symbol symbol = (ta_grammar_symbol)nodes[child].symbol;
+        if (symbol == TA_GRAMMAR_spread_element) spread = true;
+        if (ta_trivia_symbol(symbol) || nodes[child].end == nodes[child].start) continue;
+        ta_bytes text = {walk->text.data + nodes[child].start, nodes[child].end - nodes[child].start};
+        if (ta_equal(text, ta_text("(")) || ta_equal(text, ta_text(")")) || ta_equal(text, ta_text(","))) continue;
+        if (ordinal < callee->parameter_count)
+            ta_summary_add(walk, &callee->summary->parameters[ordinal], nodes[child].value);
+        ++ordinal;
+    }
+    if (spread || ordinal != callee->parameter_count)
+        for (uint32_t p = 0; p < callee->parameter_count; ++p)
+            ta_summary_add(walk, &callee->summary->parameters[p], TA_DYNAMIC);
+    return callee->summary->result;
+}
+
+static uint8_t ta_summary_binary(ta_summary_walk *walk, uint32_t index)
+{
+    const ta_summary_node *nodes = walk->nodes;
+    uint8_t value = 0;
+    ta_bytes operation = {0};
+    for (uint32_t child = index + 1; child < nodes[index].after; child = nodes[child].after) {
+        uint16_t field = nodes[child].field;
+        if (field == TA_GRAMMAR_FIELD_operator) {
+            operation = (ta_bytes){walk->text.data + nodes[child].start, nodes[child].end - nodes[child].start};
+        } else if (field == TA_GRAMMAR_FIELD_left) value = nodes[child].value;
+        else if (field == TA_GRAMMAR_FIELD_right) {
+            uint8_t right = nodes[child].value;
+            if (ta_equal(operation, ta_text("===")) || ta_equal(operation, ta_text("!==")) ||
+                ta_equal(operation, ta_text("==")) || ta_equal(operation, ta_text("!=")) ||
+                ta_equal(operation, ta_text("<")) || ta_equal(operation, ta_text(">")) ||
+                ta_equal(operation, ta_text("<=")) || ta_equal(operation, ta_text(">=")) ||
+                ta_equal(operation, ta_text("in")) || ta_equal(operation, ta_text("instanceof"))) value = TA_BOOLEAN;
+            else if (ta_equal(operation, ta_text("&&")) || ta_equal(operation, ta_text("||")) || ta_equal(operation, ta_text("??")))
+                value = ta_summary_join(value, right);
+            else if (value == TA_DYNAMIC || right == TA_DYNAMIC) value = TA_DYNAMIC;
+            else if (value == 0 || right == 0) value = 0;
+            else if (ta_equal(operation, ta_text("+")) && value == TA_STRING && right == TA_STRING) value = TA_STRING;
+            else value = value == TA_NUMBER && right == TA_NUMBER ? TA_NUMBER : TA_DYNAMIC;
+        }
+    }
+    return value;
+}
+
+/* Unknown syntax contributes top, never a guessed numeric representation. Operators
+ * with coercion or BigInt alternatives prove Number only from two proven Numbers. */
+static uint8_t ta_summary_value(ta_summary_walk *walk, uint32_t index)
+{
+    ta_summary_node *nodes = walk->nodes, *node = &nodes[index];
+    switch (node->symbol) {
+    case TA_GRAMMAR_number: {
+        ta_bytes text = {walk->text.data + node->start, node->end - node->start};
+        return text.length && text.data[text.length - 1] == 'n' ? TA_DYNAMIC : TA_NUMBER;
+    }
+    case TA_GRAMMAR_kw_true: case TA_GRAMMAR_kw_false: return TA_BOOLEAN;
+    case TA_GRAMMAR_string: return TA_STRING;
+    case TA_GRAMMAR_identifier: return ta_summary_read(walk, ta_summary_reference(walk, node->start));
+    case TA_GRAMMAR_call_expression: case TA_GRAMMAR_member_or_call: return ta_summary_call(walk, index);
+    case TA_GRAMMAR_parenthesized_expression: case TA_GRAMMAR_expression_sequence: {
+        uint8_t value = TA_DYNAMIC;
+        for (uint32_t child = index + 1; child < node->after; child = nodes[child].after) {
+            ta_grammar_symbol symbol = (ta_grammar_symbol)nodes[child].symbol;
+            if (!ta_trivia_symbol(symbol) && symbol != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS &&
+                symbol != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS && symbol != TA_GRAMMAR_TOKEN_COMMA) value = nodes[child].value;
+        }
+        return value;
+    }
+    case TA_GRAMMAR_additive_expression: case TA_GRAMMAR_multiplicative_expression:
+    case TA_GRAMMAR_exponent_expression: case TA_GRAMMAR_shift_expression:
+    case TA_GRAMMAR_relational_expression: case TA_GRAMMAR_equality_expression:
+    case TA_GRAMMAR_bitwise_and_expression: case TA_GRAMMAR_bitwise_or_expression:
+    case TA_GRAMMAR_bitwise_xor_expression: case TA_GRAMMAR_logical_and_expression:
+    case TA_GRAMMAR_logical_or_expression: case TA_GRAMMAR_nullish_expression:
+        return ta_summary_binary(walk, index);
+    case TA_GRAMMAR_assignment_expression: {
+        uint32_t left = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_left);
+        return left == UINT32_MAX || ta_summary_child(walk, index, TA_GRAMMAR_FIELD_operator) != UINT32_MAX ?
+            TA_DYNAMIC : nodes[left].value;
+    }
+    case TA_GRAMMAR_ternary_expression: {
+        uint32_t yes = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_consequence);
+        uint32_t no = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_alternative);
+        if (yes != UINT32_MAX && no != UINT32_MAX) return ta_summary_join(nodes[yes].value, nodes[no].value);
+        uint32_t condition = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_condition);
+        return condition == UINT32_MAX ? TA_DYNAMIC : nodes[condition].value;
+    }
+    default: return TA_DYNAMIC;
+    }
+}
+
+static void ta_summary_evaluate(ta_summary_walk *walk, uint32_t count)
+{
+    ta_summary_node *nodes = walk->nodes;
+    const ta_resolved_source *resolved = walk->source->resolved;
+    while (count != 0) {
+        uint32_t index = --count;
+        ta_summary_node *node = &nodes[index];
+        node->exits = false;
+        node->value = ta_summary_value(walk, index);
+        ta_function *function = node->owner == UINT32_MAX ? NULL : &walk->program->functions[node->owner];
+        if (node->symbol == TA_GRAMMAR_return_statement) {
+            uint8_t value = TA_DYNAMIC;
+            for (uint32_t child = index + 1; child < node->after; child = nodes[child].after) {
+                ta_bytes text = {walk->text.data + nodes[child].start, nodes[child].end - nodes[child].start};
+                if (!ta_equal(text, ta_text("return")) && !ta_equal(text, ta_text(";")) &&
+                    !ta_trivia_symbol((ta_grammar_symbol)nodes[child].symbol)) value = nodes[child].value;
+            }
+            if (function) ta_summary_add(walk, &function->summary->result, value);
+            node->exits = true;
+        } else if (node->symbol == TA_GRAMMAR_throw_statement) node->exits = true;
+        else if (node->symbol == TA_GRAMMAR_statement_block || node->symbol == TA_GRAMMAR_else_clause) {
+            for (uint32_t child = index + 1; child < node->after; child = nodes[child].after)
+                node->exits = node->exits || nodes[child].exits;
+        } else if (node->symbol == TA_GRAMMAR_if_statement) {
+            uint32_t yes = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_consequence);
+            uint32_t no = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_alternative);
+            node->exits = yes != UINT32_MAX && no != UINT32_MAX && nodes[yes].exits && nodes[no].exits;
+        } else if (node->symbol == TA_GRAMMAR_variable_declarator) {
+            uint32_t name = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_name);
+            uint32_t value = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_value);
+            if (name != UINT32_MAX && value != UINT32_MAX && nodes[name].symbol == TA_GRAMMAR_identifier) {
+                uint32_t binding = ta_resolve_find((ta_resolve_table){resolved->bindings, resolved->binding_count,
+                    sizeof *resolved->bindings}, nodes[name].start);
+                if (binding != TA_RESOLVE_NONE) ta_summary_add(walk, &walk->source->bindings[binding], nodes[value].value);
+            }
+        }
+        if (function && node->start == function->body &&
+            (node->symbol == TA_GRAMMAR_statement_block || node->field == TA_GRAMMAR_FIELD_body)) {
+            if (node->symbol != TA_GRAMMAR_statement_block) ta_summary_add(walk, &function->summary->result, node->value);
+            else if (!node->exits) ta_summary_add(walk, &function->summary->result, TA_DYNAMIC);
+        }
+    }
+}
+
+/* Materialize each source once; the global graph has a strict node budget. All of it
+ * is returned before lowering, whether analysis succeeds or conservatively opts out. */
+static bool ta_summary_scan(const ta_tree_unit *unit, ta_summary_walk *walk, uint32_t source)
+{
+    if (!ta_tree_hold(unit, source)) return false;
+    const ta_tree_source *tree = ta_tree_held(unit);
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    uint32_t count = 0;
+    tinyparse_tree_cursor_init(&storage, tree->syntax.tree);
+    do {
+        if (count == walk->node_limit) return false;
+        ++count;
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) continue;
+        while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) goto counted;
+    } while (true);
+counted:;
+    ta_arena *arena = walk->program->scratch;
+    walk->nodes = ta_allocate(arena, (size_t)count * sizeof *walk->nodes, _Alignof(ta_summary_node));
+    if (!walk->nodes) return false;
+    walk->text = tree->text;
+    ta_summary_node *nodes = walk->nodes;
+    tinyparse_tree_cursor_init(&storage, tree->syntax.tree);
+    uint32_t index = 0, parent = UINT32_MAX;
+    for (;;) {
+        uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
+        uint16_t symbol = (uint16_t)ta_symbol(&tree->syntax, cursor);
+        uint32_t owner = parent == UINT32_MAX ? UINT32_MAX : nodes[parent].owner;
+        const ta_resolved_source *resolved = walk->source->resolved;
+        uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+            sizeof *resolved->functions}, start);
+        if (own != TA_RESOLVE_NONE && resolved->functions[own].symbol == symbol) owner = walk->source->definitions[own];
+        uint32_t current = index++;
+        nodes[current] = (ta_summary_node){.start = start, .end = tinyparse_tree_cursor_end_byte(cursor),
+            .parent = parent, .owner = owner, .symbol = symbol, .field = (uint16_t)ta_field(&tree->syntax, cursor)};
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) { parent = current; continue; }
+        for (;;) {
+            nodes[current].after = index;
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) goto flattened;
+            current = parent;
+            parent = nodes[current].parent;
+        }
+    }
+flattened:
+    walk->source->nodes = walk->nodes;
+    walk->source->count = count;
+    walk->source->text = walk->text;
+    return true;
+}
+
+typedef struct { ta_bytes name; uint32_t source, target; } ta_summary_name;
+typedef struct { ta_summary_name *entries; uint32_t capacity; } ta_summary_names;
+
+static ta_summary_name *ta_summary_name_slot(ta_summary_names names, ta_summary_name key)
+{
+    uint32_t hash = key.source;
+    for (size_t b = 0; b < key.name.length; ++b) hash = (hash ^ key.name.data[b]) * 16777619u;
+    uint32_t slot = hash & (names.capacity - 1);
+    while (names.entries[slot].name.data && (names.entries[slot].source != key.source ||
+            !ta_equal(names.entries[slot].name, key.name))) slot = (slot + 1) & (names.capacity - 1);
+    return &names.entries[slot];
+}
+
+bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
+{
+    ta_compilation *compilation = unit->compilation;
+    ta_arena *arena = program->scratch;
+    uint32_t count = program->function_count;
+    if (program->script_entries || program->linked || compilation->source_count > TA_SUMMARY_SOURCES) return true;
+    size_t original = arena->used;
+    ta_summary_budget buckets[TA_SUMMARY_BUCKETS] = {0};
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        ta_summary_budget cost = ta_summary_cost(unit, program, s);
+        if (!cost.memory) continue;
+        ta_summary_budget *bucket = &buckets[cost.bucket];
+        /* Saturation keeps admission arithmetic bounded even for many sources. */
+        bucket->memory += cost.memory;
+        if (bucket->memory > TA_SUMMARY_MEMORY) bucket->memory = TA_SUMMARY_MEMORY + 1;
+        bucket->bytes += cost.bytes;
+        if (bucket->bytes > TA_SUMMARY_BYTES) bucket->bytes = TA_SUMMARY_BYTES + 1;
+        bucket->nodes += cost.nodes;
+        if (bucket->nodes > TA_SUMMARY_NODES) bucket->nodes = TA_SUMMARY_NODES + 1;
+    }
+    ta_summary_budget room = {.memory = TA_SUMMARY_MEMORY -
+        (size_t)compilation->source_count * sizeof(ta_summary_source) - 512,
+        .bytes = TA_SUMMARY_BYTES, .nodes = TA_SUMMARY_NODES};
+    size_t overhead = (size_t)compilation->source_count * sizeof(ta_summary_source) + 512;
+    size_t available = ta_arena_room(arena);
+    if (available <= overhead) return true;
+    if (room.memory > available - overhead) room.memory = available - overhead;
+    uint32_t admitted = 0, selected = 0;
+    for (uint32_t b = 0; b < TA_SUMMARY_BUCKETS; ++b) {
+        const ta_summary_budget *bucket = &buckets[b];
+        if (bucket->memory > room.memory || bucket->bytes > room.bytes || bucket->nodes > room.nodes) continue;
+        admitted |= 1u << b;
+        room.memory -= bucket->memory;
+        room.bytes -= bucket->bytes;
+        room.nodes -= bucket->nodes;
+    }
+    /* Count only admitted definitions: an oversized source must not consume summary
+     * storage proportional to its functions. Excluded functions keep a NULL summary. */
+    for (uint32_t f = 0; f < count; ++f) {
+        ta_function *function = &program->functions[f];
+        function->summary = NULL;
+        if (function->source >= compilation->source_count || f + 1 == program->start_function ||
+            f + 1 == program->module_body || function->evaluator || function->script || function->closure_entry ||
+            function->text_end <= function->text_start) continue;
+        ta_summary_budget cost = ta_summary_cost(unit, program, function->source);
+        if (cost.memory && (admitted & (1u << cost.bucket)) && function->parameter_count <= TA_MAX_PARAMETERS) ++selected;
+    }
+    if (!selected) return true;
+    ta_function_summary *summaries = ta_allocate(arena, (size_t)selected * sizeof *summaries, _Alignof(ta_function_summary));
+    size_t temporary = arena->used;
+    ta_summary_source *sources = ta_allocate(arena, (size_t)compilation->source_count * sizeof *sources, _Alignof(ta_summary_source));
+    uint32_t *functions = ta_allocate(arena, (size_t)selected * sizeof *functions, _Alignof(uint32_t));
+    if (!summaries || !sources || !functions) goto opt_out;
+    ta_zero(summaries, (size_t)selected * sizeof *summaries);
+    ta_zero(sources, (size_t)compilation->source_count * sizeof *sources);
+    uint32_t name_count = selected;
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        ta_summary_budget cost = ta_summary_cost(unit, program, s);
+        if (!cost.memory || !(admitted & (1u << cost.bucket))) continue;
+        ta_summary_source *source = &sources[s];
+        const ta_resolved_source *resolved = &program->sources[s]->tree_facts->resolved;
+        bool eval = false;
+        for (uint32_t c = 0; c < resolved->call_count; ++c) eval = eval || resolved->calls[c].direct_eval;
+        /* Eval invalidates only its own module's closed-world graph. */
+        if (eval) continue;
+        size_t mark = arena->used;
+        source->definitions = ta_allocate(arena, ((size_t)resolved->function_count + 1) * sizeof(uint32_t), _Alignof(uint32_t));
+        source->targets = ta_allocate(arena, ((size_t)resolved->binding_count + 1) * sizeof(uint32_t), _Alignof(uint32_t));
+        source->bindings = ta_allocate(arena, (size_t)resolved->binding_count + 1, 1);
+        source->called = ta_allocate(arena, (size_t)resolved->call_count + 1, 1);
+        source->direct = ta_allocate(arena, (size_t)resolved->reference_count + 1, 1);
+        if (!source->definitions || !source->targets || !source->bindings || !source->called || !source->direct) {
+            arena->used = mark;
+            continue;
+        }
+        source->resolved = resolved;
+        name_count += resolved->binding_count;
+        ta_zero(source->bindings, (size_t)resolved->binding_count + 1);
+        ta_zero(source->called, (size_t)resolved->call_count + 1);
+        ta_zero(source->direct, (size_t)resolved->reference_count + 1);
+        for (uint32_t r = 0; r < resolved->function_count; ++r) source->definitions[r] = UINT32_MAX;
+    }
+    uint32_t next = 0;
+    for (uint32_t f = 0; f < count; ++f) {
+        ta_function *function = &program->functions[f];
+        if (function->source >= compilation->source_count || !sources[function->source].resolved ||
+            f + 1 == program->start_function || f + 1 == program->module_body || function->evaluator ||
+            function->script || function->closure_entry || function->text_end <= function->text_start ||
+            function->parameter_count > TA_MAX_PARAMETERS) continue;
+        functions[next] = f;
+        function->summary = &summaries[next++];
+        function->summary->escapes = function->exported || function->rebound ||
+            function->generator || function->async || function->names_arguments || !ta_plain_parameters(function);
+    }
+    uint32_t capacity = 8;
+    while (capacity < name_count * 2) capacity *= 2;
+    ta_summary_names names = {.capacity = capacity,
+        .entries = ta_allocate(arena, (size_t)capacity * sizeof(ta_summary_name), _Alignof(ta_summary_name))};
+    if (!names.entries) goto opt_out;
+    ta_zero(names.entries, (size_t)capacity * sizeof *names.entries);
+    for (uint32_t f = 0; f < count; ++f) {
+        ta_function *function = &program->functions[f];
+        if (!function->summary) continue;
+        ta_summary_source *source = &sources[function->source];
+        const ta_resolved_source *resolved = source->resolved;
+        uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+            sizeof *resolved->functions}, function->text_start);
+        if (own != TA_RESOLVE_NONE) source->definitions[own] = f;
+        else function->summary->escapes = true;
+        if (!function->script && !function->rebound && !function->closure_entry && function->name.data) {
+            ta_summary_name entry = {function->name, function->source, f};
+            *ta_summary_name_slot(names, entry) = entry;
+        }
+    }
+    for (uint32_t i = 0; i < program->import_count; ++i) {
+        const ta_import *import = &program->imports[i];
+        if (!import->resolved.binding && import->resolved.function < count &&
+            program->functions[import->resolved.function].summary && import->source < compilation->source_count &&
+            sources[import->source].resolved) {
+            ta_summary_name entry = {import->name, import->source, import->resolved.function};
+            *ta_summary_name_slot(names, entry) = entry;
+        }
+    }
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        ta_summary_source *source = &sources[s];
+        const ta_resolved_source *resolved = source->resolved;
+        if (!resolved) continue;
+        for (uint32_t b = 0; b < resolved->binding_count; ++b) {
+            const ta_resolved_binding *binding = &resolved->bindings[b];
+            uint32_t target = UINT32_MAX;
+            if (binding->lifted) {
+                uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+                    sizeof *resolved->functions}, binding->lifted - 1);
+                if (own != TA_RESOLVE_NONE) target = source->definitions[own];
+            } else if (resolved->scopes[binding->scope].kind == TA_SCOPE_MODULE &&
+                    (binding->kind == TA_BIND_FUNCTION || binding->kind == TA_BIND_IMPORT)) {
+                const ta_summary_name *entry = ta_summary_name_slot(names, (ta_summary_name){binding->name, s, 0});
+                if (entry->name.data) target = entry->target;
+            }
+            source->targets[b] = target;
+            if (target != UINT32_MAX && (binding->assigned || binding->redeclared)) program->functions[target].summary->escapes = true;
+        }
+        for (uint32_t c = 0; c < resolved->call_count; ++c) {
+            const ta_resolved_call *call = &resolved->calls[c];
+            if (call->reference < resolved->reference_count && !call->construct && !call->optional && !call->tagged)
+                source->direct[call->reference] = true;
+        }
+        for (uint32_t r = 0; r < resolved->reference_count; ++r) {
+            uint32_t b = resolved->references[r].binding;
+            uint32_t target = b == TA_RESOLVE_NONE ? UINT32_MAX : source->targets[b];
+            if (target == UINT32_MAX) continue;
+            if (!source->direct[r]) program->functions[target].summary->escapes = true;
+        }
+    }
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        if (!sources[s].resolved) continue;
+        ta_summary_walk walk = {.program = program, .source = &sources[s],
+            .node_limit = ta_summary_cost(unit, program, s).nodes};
+        size_t mark = arena->used;
+        if (!ta_summary_scan(unit, &walk, s)) {
+            if (compilation->status != TA_TINYSCRIPT_OK) return false;
+            /* No callers or returns from this source will be visited. Its functions
+             * and the imports it can call must therefore become unknown boundaries. */
+            sources[s].resolved = NULL;
+            arena->used = mark;
+        }
+    }
+    for (uint32_t i = 0; i < program->import_count; ++i) {
+        const ta_import *import = &program->imports[i];
+        if (import->resolved.binding || import->resolved.function >= count ||
+            (import->source < compilation->source_count && sources[import->source].resolved)) continue;
+        ta_function_summary *summary = program->functions[import->resolved.function].summary;
+        if (summary) summary->escapes = true;
+    }
+    for (uint32_t i = 0; i < next; ++i) {
+        ta_function *function = &program->functions[functions[i]];
+        ta_function_summary *summary = function->summary;
+        if (!sources[function->source].resolved) {
+            summary->escapes = true;
+            summary->result = TA_DYNAMIC;
+        }
+        summary->closed = !summary->escapes;
+        if (!summary->closed)
+            for (uint32_t p = 0; p < function->parameter_count; ++p) summary->parameters[p] = TA_DYNAMIC;
+        if (!function->infer_result || function->generator || function->async)
+            summary->result = TA_DYNAMIC;
+    }
+    bool changed, finalized = false;
+    uint32_t rounds = 0;
+    do {
+        if (++rounds > TA_SUMMARY_ROUNDS) goto opt_out;
+        changed = false;
+        for (uint32_t s = 0; s < compilation->source_count; ++s) {
+            if (!sources[s].resolved) continue;
+            ta_summary_source *source = &sources[s];
+            ta_summary_walk walk = {.program = program, .source = source, .nodes = source->nodes, .text = source->text};
+            ta_summary_evaluate(&walk, source->count);
+            const ta_resolved_source *resolved = source->resolved;
+            for (uint32_t c = 0; c < resolved->call_count; ++c) {
+                const ta_resolved_call *call = &resolved->calls[c];
+                if (source->called[c] || call->reference >= resolved->reference_count) continue;
+                uint32_t binding = resolved->references[call->reference].binding;
+                uint32_t target = binding == TA_RESOLVE_NONE ? UINT32_MAX : source->targets[binding];
+                if (target != UINT32_MAX)
+                    for (uint32_t p = 0; p < program->functions[target].parameter_count; ++p)
+                        ta_summary_add(&walk, &program->functions[target].summary->parameters[p], TA_DYNAMIC);
+            }
+            changed = changed || walk.changed;
+        }
+        /* A dependency cycle with no concrete seed is not a scalar proof. Promote
+         * residual bottom to unknown and propagate that promotion before publishing. */
+        if (!changed && !finalized) {
+            finalized = true;
+            for (uint32_t i = 0; i < next; ++i) {
+                ta_function *function = &program->functions[functions[i]];
+                ta_function_summary *summary = function->summary;
+                if (summary->result == 0) { summary->result = TA_DYNAMIC; changed = true; }
+                for (uint32_t p = 0; p < function->parameter_count; ++p)
+                    if (summary->parameters[p] == 0) { summary->parameters[p] = TA_DYNAMIC; changed = true; }
+            }
+            for (uint32_t s = 0; s < compilation->source_count; ++s)
+                if (sources[s].resolved)
+                    for (uint32_t b = 0; b < sources[s].resolved->binding_count; ++b)
+                        if (sources[s].bindings[b] == 0) { sources[s].bindings[b] = TA_DYNAMIC; changed = true; }
+        }
+    } while (changed);
+    for (uint32_t i = 0; i < next; ++i) {
+        ta_function *function = &program->functions[functions[i]];
+        ta_function_summary *summary = function->summary;
+        for (uint32_t p = 0; p < function->parameter_count; ++p) {
+            if (summary->parameters[p] == 0) summary->parameters[p] = TA_DYNAMIC;
+            if (summary->closed && ta_summary_scalar(summary->parameters[p]) && (function->inferred_parameters & (1u << p)))
+                function->parameter_types[p] = summary->parameters[p];
+        }
+        if (summary->result == 0) summary->result = TA_DYNAMIC;
+        summary->result_proven = ta_summary_scalar(summary->result);
+        if (function->infer_result && summary->result_proven) {
+            function->result_type = summary->result;
+            function->infer_result = false;
+        }
+    }
+    arena->used = temporary;
+    return true;
+opt_out:
+    for (uint32_t f = 0; f < count; ++f) program->functions[f].summary = NULL;
+    arena->used = original;
+    return true;
+}
+
 typedef struct { uint32_t index; uint32_t position; } ta_pending_body;
 
 /* The resolve pass's tables of a definition's source, and its function's index there (TA_RESOLVE_NONE
@@ -217,6 +818,7 @@ static void ta_widen_parameters(const ta_compilation *compilation, const ta_prog
         for (uint32_t j = 0; j < function->parameter_count; ++j) {
             ta_bytes name = function->parameters[j];
             size_t after = (size_t)reference->start + name.length;
+            if (function->summary && function->summary->closed && ta_summary_scalar(function->summary->parameters[j])) continue;
             if (!(function->inferred_parameters & (1u << j)) || after > text.length ||
                 !ta_equal((ta_bytes){text.data + reference->start, name.length}, name)) continue;
             while (after < text.length && (text.data[after] == ' ' || text.data[after] == '\t' ||
@@ -904,7 +1506,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         b->bits |= offset;
     }
     const ta_tree_unit unit = {compilation, compiler};
-    bool lowered = ta_inventory_closures(compilation, program) && ta_size_definitions(program) &&
+    bool lowered = ta_inventory_closures(compilation, program) && ta_size_definitions(program) && ta_analyze_functions(&unit, program) &&
         ta_compile_functions(compilation, program, &unit) && ta_compile_initializers(compilation, program, &unit) &&
         ta_build_dispatch(compilation, &unit, program);
     if (!lowered || (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) ||

@@ -4719,6 +4719,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 }
                 goto slow_intrinsic;
             }
+            TA_BC_CASE(TA_BC_SHAPE_READ):
             TA_BC_CASE(TA_BC_VALUE_READ_FIELD): {
                 ta_binary64 receiver = locals[ip->a];
                 uint8_t rkind = ta_tag_kind(receiver.bits);
@@ -4742,10 +4743,41 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                     TA_BC_NEXT;
                                 }
                             }
+                            /* A shape read's predicted slot, after the layout cache: a record whose field
+                             * order differs from the declaration's then pays nothing for the guess. A hit
+                             * fills the layout cache, as the slow path's read does, for the next read. */
+                            if (ip->opcode == TA_BC_SHAPE_READ) {
+                                uint32_t slot = (uint32_t)(int32_t)locals[ip->c].number;
+                                const ta_record_shape *shape = record->compact.shape;
+                                if (slot < shape->count && shape->keys[slot].type == TA_STRING && shape->keys[slot].value == name) {
+                                    uint64_t value = ta_field_value(record, slot);
+                                    if (ta_tag_kind(value) != 0 && ta_tag_kind(value) != TA_ACCESSOR) {
+                                        if (ta_bc_static_string(name) && !ta_typed_indices(record)) {
+                                            invocation->layout_fields[slot_index].layout = identity;
+                                            invocation->layout_fields[slot_index].name = name;
+                                            invocation->layout_fields[slot_index].slot = slot;
+                                            invocation->layout_fields[slot_index].epoch = invocation->layout_epoch;
+                                        }
+                                        locals[ip->dst].bits = value;
+                                        remaining -= cost;
+                                        ++ip;
+                                        TA_BC_NEXT;
+                                    }
+                                }
+                            }
                             uint64_t site_value;
                             if (record->indices == TA_INDICES_NONE &&
                                 ta_bc_site_hit(&invocation->hot, &(ta_bc_site_query){ip, ta_pack_value(TA_STRING, name).bits, record}, &site_value)) {
                                 locals[ip->dst].bits = site_value;
+                                remaining -= cost;
+                                ++ip;
+                                TA_BC_NEXT;
+                            }
+                        } else if (record->field_count == TA_RECORD_TABLE && ip->opcode == TA_BC_SHAPE_READ) {
+                            /* A table's predicted slot; a small record's scan below is as cheap as a guess. */
+                            const uint64_t *field = ta_guarded_own_slot(record, (uint32_t)(int32_t)locals[ip->c].number, name);
+                            if (field != NULL && ta_tag_kind(*field) != TA_ACCESSOR) {
+                                locals[ip->dst].bits = *field;
                                 remaining -= cost;
                                 ++ip;
                                 TA_BC_NEXT;
@@ -4904,40 +4936,6 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     remaining -= cost;
                     ++ip;
                     TA_BC_NEXT;
-                }
-                goto slow_intrinsic;
-            }
-            TA_BC_CASE(TA_BC_SHAPE_READ): {
-                ta_binary64 receiver = locals[ip->a];
-                if (ta_tag_kind(receiver.bits) == TA_RECORD) {
-                    uint32_t ref = (uint32_t)receiver.bits;
-                    int32_t name = (int32_t)locals[ip->b].number;
-                    uint32_t slot = (uint32_t)(int32_t)locals[ip->c].number;
-                    const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
-                    if (obj != NULL) {
-                        /* ta_guarded_own_slot's guard on a shaped record, inline: the slot's key is the
-                         * name and its value is plain data (tag 0 is a raw getter). */
-                        const ta_record *record = obj->value.ordinary.record;
-                        if (__builtin_expect(record->field_count == TA_RECORD_SHAPED && slot < record->compact.shape->count, 1)) {
-                            const ta_key *key = &record->compact.shape->keys[slot];
-                            uint64_t value = ta_field_value(record, slot);
-                            if (__builtin_expect(key->type == TA_STRING && key->value == name && ta_tag_kind(value) != 0 &&
-                                                 ta_tag_kind(value) != TA_ACCESSOR, 1)) {
-                                locals[ip->dst].bits = value;
-                                remaining -= cost;
-                                ++ip;
-                                TA_BC_NEXT;
-                            }
-                            goto slow_intrinsic;
-                        }
-                        const uint64_t *field = ta_guarded_own_slot(record, slot, name);
-                        if (field != NULL && __builtin_expect(ta_tag_kind(*field) != TA_ACCESSOR, 1)) {
-                            locals[ip->dst].bits = *field;
-                            remaining -= cost;
-                            ++ip;
-                            TA_BC_NEXT;
-                        }
-                    }
                 }
                 goto slow_intrinsic;
             }
@@ -6091,6 +6089,17 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 return;
             }
             TA_BC_CASE(TA_BC_SCALAR):
+                /* Raw masks are common in scalar assertions. Keep the existing scalar encoding
+                 * and its own fuel boundary, but avoid materializing the generic slow step.
+                 * Read both lanes before writing dst, which may alias either operand. */
+                if (ip->c == TA_OP_I64_AND) {
+                    uint64_t masked = locals[ip->a].bits & locals[ip->b].bits;
+                    locals[ip->dst].bits = masked;
+                    remaining -= cost;
+                    ++ip;
+                    TA_BC_NEXT;
+                }
+                /* fall through */
             TA_BC_CASE(TA_BC_CALL_INDIRECT): {
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
                 ta_bc_step_result res = ta_bc_rare_slow(invocation, &step);

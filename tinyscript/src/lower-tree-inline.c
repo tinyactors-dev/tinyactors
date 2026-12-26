@@ -1,14 +1,15 @@
 /* Inlining of leaf callees (d-inline-leaves): a direct call of a small function of the same source
  * with no calls (but of intrinsics that read nothing of the frame: scalar ones, value operators,
- * property, array and string reads), cells, loops or locals of its own but scalar ones (its
- * switches' br_table included) is a copy of the callee's tree, its parameters bound to fresh
+ * property, array and string reads, and plain layout literals), cells or loops, and with only
+ * scalar or tagged locals of its own (its switches' br_table included) is a copy of the callee's
+ * tree, its parameters bound to fresh
  * locals of the caller and each return a branch out of a block around the body. The callee's tree
  * is kept, in preorder, in the compilation's arena once its function is lowered, and only when it
  * qualifies; each call site grafts a fresh copy, which the caller's representation pass and
  * emitter then treat as its own nodes. */
 #include "lower-tree.h"
 
-/* The most nodes a kept tree has, and the most scalar locals it may use; a larger callee is called. */
+/* The most nodes a kept tree has, and the most locals it may use; a larger callee is called. */
 enum { TA_TREE_INLINE_NODES = 96, TA_TREE_INLINE_LOCALS = 4 };
 
 /* Whether a node of this kind may be in a kept tree: straight-line scalar code, locals and branches. */
@@ -33,6 +34,10 @@ static bool ta_tree_inline_kind(uint8_t kind)
  * source (ta_tree_inline_call inlines a callee of the same source only). */
 static bool ta_tree_inline_intrinsic(uint32_t intrinsic)
 {
+    /* A layout literal only uses its operands and an image layout in this same program. Keeping
+     * it exposes a small record-producing leaf to the caller's shared-IR escape analysis; an
+     * escaping result still allocates normally. No accessor, spread or prototype path is added. */
+    if (intrinsic >= TA_ALL_INTRINSICS && intrinsic < TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return true;
     switch (intrinsic) {
     case TA_INTRINSIC_NUMBER_CASE_INDEX: case TA_INTRINSIC_NUMBER_REMAINDER:
     case TA_INTRINSIC_VALUE_NUMBER: case TA_INTRINSIC_VALUE_TRUTH: case TA_INTRINSIC_VALUE_TYPEOF:
@@ -74,6 +79,21 @@ static uint32_t ta_tree_inline_next(const ta_ir *ir, uint32_t root, uint32_t nod
     return 0;
 }
 
+/* A copied argument read must still name the value evaluated at the call, not one a later
+ * argument writes (make(first, first = next)). Calls are conservatively bound too: no assumption
+ * about an unknown callee's access to the caller's environment enters this proof. */
+static bool ta_tree_inline_stable_argument(const ta_ir *ir, ta_ir_children arguments, uint32_t index)
+{
+    uint32_t local = ir->nodes[arguments.nodes[index]].index;
+    for (uint32_t later = index + 1; later < arguments.count; ++later)
+        for (uint32_t at = arguments.nodes[later]; at != 0; at = ta_tree_inline_next(ir, arguments.nodes[later], at)) {
+            uint8_t kind = ir->nodes[at].kind;
+            if (kind == TA_IR_CALL_INTRINSIC || kind == TA_IR_CALL_DEFINITION || kind == TA_IR_CALL_INDIRECT ||
+                ((kind == TA_IR_LOCAL_SET || kind == TA_IR_LOCAL_TEE) && ir->nodes[at].index == local)) return false;
+        }
+    return true;
+}
+
 /* The position in kept of the node original, or UINT32_MAX when it is not kept (yet). */
 static uint32_t ta_tree_inline_position(const uint32_t *original, uint32_t count, uint32_t node)
 {
@@ -90,10 +110,13 @@ void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
     const ta_ir *ir = &lowering->ir;
     if (lowering->body->generic_source || lowering->body->library || function->local_count > TA_TREE_INLINE_LOCALS ||
         function->generator || function->async || function->names_arguments || function->rest_parameter ||
-        function->arguments_main || !(ta_tree_inline_scalar(function->result_type) || function->result_type == TA_DYNAMIC))
+        function->arguments_main || !(ta_tree_inline_scalar(function->result_type) || function->result_type == TA_DYNAMIC ||
+        function->result_type == TA_RECORD))
         return;
     for (uint32_t index = 0; index < function->local_count; ++index)
-        if (!ta_tree_inline_scalar(function->local_types[index])) return;
+        /* Tagged temporaries carry scalar contract checks too. Their reads/writes are copied
+         * with fresh indices; the assertion and its trap remain ordinary nodes in the copy. */
+        if (!ta_tree_inline_scalar(function->local_types[index]) && function->local_types[index] != TA_DYNAMIC) return;
     /* The body in preorder, the unreachable that ends it included (an if whose arms both return
      * is never, and a block must not end with it). A node's parent and a
      * branch's label come before it, so each is found among the nodes kept so far: a label that is
@@ -143,18 +166,23 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
     if (caller->parameter_count + caller->local_count + parameters + own_locals > TA_MAX_LOCALS) return 0;
     uint32_t statements[TA_MAX_PARAMETERS + TA_TREE_INLINE_LOCALS + 1];
     uint32_t locals[TA_MAX_PARAMETERS + TA_TREE_INLINE_LOCALS], made[TA_TREE_INLINE_NODES];
-    /* Each argument once, in order, into a local of the parameter's type; a constant or a read of a
-     * local is read again where an unwritten parameter is. */
+    uint8_t parameter_types[TA_MAX_PARAMETERS];
+    /* Each argument once, in order. An unwritten dynamic parameter can use the argument's proven
+     * primitive type in this copy alone. Save a local if a later argument can change it. */
     uint32_t bound = 0;
     for (uint32_t index = 0; index < parameters; ++index) {
         uint32_t argument = site.arguments.nodes[index];
         uint8_t kind = ir->nodes[argument].kind;
+        uint8_t type = callee->parameter_types[index], actual = ir->nodes[argument].type;
+        if (!parameter_written[index] && type == TA_DYNAMIC && (actual == TA_NUMBER || actual == TA_BOOLEAN))
+            type = actual;
+        parameter_types[index] = type;
         if (!parameter_written[index] &&
-            (kind == TA_IR_LOCAL_GET || kind == TA_IR_I32_CONST || kind == TA_IR_I64_CONST || kind == TA_IR_F64_CONST)) {
+            ((kind == TA_IR_LOCAL_GET && ta_tree_inline_stable_argument(ir, site.arguments, index)) ||
+            kind == TA_IR_I32_CONST || kind == TA_IR_I64_CONST || kind == TA_IR_F64_CONST)) {
             locals[index] = UINT32_MAX - argument;
             continue;
         }
-        uint8_t type = callee->parameter_types[index];
         locals[index] = caller->parameter_count + caller->local_count;
         if (!ta_append_local_type(lowering->program->scratch, caller, type)) return 0;
         statements[bound++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = locals[index], .variable = type,
@@ -165,6 +193,7 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
         locals[parameters + index] = caller->parameter_count + caller->local_count;
         if (!ta_append_local_type(lowering->program->scratch, caller, type)) return 0;
         uint32_t zero = type == TA_NUMBER ? ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0}) :
+            type == TA_DYNAMIC ? ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}) :
             ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = type});
         statements[bound++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = locals[parameters + index],
             .variable = type, .site = site.site, .value = zero});
@@ -218,7 +247,10 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
                 node = ir->nodes[argument];
                 node.parent = parent;
                 node.site = 0;
-            } else node.index = locals[node.index];
+            } else {
+                if (node.index < parameters) node.type = parameter_types[node.index];
+                node.index = locals[node.index];
+            }
         } else if (node.kind == TA_IR_LOCAL_SET || node.kind == TA_IR_LOCAL_TEE) {
             node.index = locals[node.index];
         }
@@ -227,8 +259,14 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
         if (index != first) ta_ir_attach(ir, made[node.parent], made[index]);
     }
     if (ir->failed || ir->count != mark + end - first) return 0;
+    for (uint32_t index = end; index-- > first;) {
+        uint32_t node = made[index], left = ir->nodes[node].first;
+        uint32_t right = left ? ir->nodes[left].next : 0;
+        ta_ir_specialize_scalar(ir, node, (ta_ir_scalar_facts){
+            left ? ir->nodes[left].type : TA_DYNAMIC, right ? ir->nodes[right].type : TA_DYNAMIC});
+    }
     if (bound == 0) return made[first];
     statements[bound] = made[first];
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = callee->result_type, .site = site.site,
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[made[first]].type, .site = site.site,
         .body = {statements, bound + 1}});
 }

@@ -125,6 +125,7 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
     tinyparse_tree_cursor_storage head = *target, tail = *target;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
     uint32_t object = ta_tree_reference_value(lowering, &head), key = 0;
+    bool direct_this = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_kw_this;
     int32_t slot = -1;
     if (object == 0 || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
     uint32_t site = ta_tree_site(lowering, target);
@@ -133,6 +134,7 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
             continue; /* x!.y = v and o.k! = v: the assertion erases. */
         /* Every tail before the last is read: o.a.b reads o.a, then b is the key; o.a by its slot when
          * o's shape lists a. */
+        if (key != 0) direct_this = false;
         if (key != 0 && slot >= 0) {
             uint32_t read[] = {object, key, ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_BOOLEAN})};
             object = ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SHAPE_READ,
@@ -148,7 +150,7 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
         if (key == 0 || object == 0) return false;
     } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
     if (key == 0) return false;
-    *reference = (ta_tree_reference){.object = object, .key = key};
+    *reference = (ta_tree_reference){.object = object, .key = key, .direct_this = direct_this};
     return true;
 }
 

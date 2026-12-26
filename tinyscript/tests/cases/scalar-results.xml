@@ -1,0 +1,425 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="scalar-results">
+  <case id="scalar-results-valid">
+    <description>Scalar result contracts accept exactly matching values on direct, indirect, closure, arrow and arguments paths, after finally overrides; inferred JavaScript results remain speculative.</description>
+    <command args="run --target bytecode tests/scalar-results.ts">
+      <stdout>0</stdout>
+    </command>
+    <command args="run --target wasm tests/scalar-results.ts">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="scalar-results-trap-number">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(value: any): number { console.log("once"); return value; } export function main() { try { result("4"); } catch (e) { console.log("caught"); } }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>once</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>once</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-boolean">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(value: any): boolean { return value; } export function main() { result(1); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-string">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(value: any): string { return value; } export function main() { result({toString() { console.log("coerced"); return "order"; }}); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-static">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(): number { return (console.log("effect"), "wrong"); } export function main() { result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>effect</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>effect</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-static-else">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(value: any): number { if (value) return 1; else return "wrong"; } export function main() { const call: any = result; call(false); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-missing">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(): number { console.log("body"); } export function main() { result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>body</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>body</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-bare">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(): string { return; } export function main() { result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-indirect">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(value: any): number { return value; } export function main() { const call: any = result; call(null); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-arrow">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">export function main() { const result = (value: any): boolean =&gt; value; result("false"); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-closure">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">export function main() { const result = function(value: any): string { return value; }; result(false); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-closure-missing">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">export function main() { const result = function(): boolean {}; result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-arrow-missing">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">export function main() { const result = (): number =&gt; {}; result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-method">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">class Invoice { amount(): number { return "wrong"; } } export function main() { new Invoice().amount(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-finally">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(): number { try { return 4; } finally { console.log("finally"); return "wrong"; } } export function main() { result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>finally</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>finally</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-finally-effect">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function result(): number { try { return "wrong"; } finally { console.log("finally"); } } export function main() { result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>finally</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>finally</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-trap-void-arrow">
+    <description>A mismatched scalar result traps at runtime, preserving effects and never coercing or becoming a catchable exception.</description>
+    <file name="result.ts">function effect() { console.log("effect"); } export function main() { const result = (): number =&gt; effect(); result(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>effect</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>effect</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-number-consumed">
+    <description>A statically mismatched asserted result loads and executes before trapping, whether the caller consumes or ignores it.</description>
+    <file name="result.ts">function check(): number { return "42" as any; } export function main() { console.log("main"); return check(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-number-unused">
+    <description>A statically mismatched asserted result loads and executes before trapping, whether the caller consumes or ignores it.</description>
+    <file name="result.ts">function check(): number { return "42" as any; } export function main() { console.log("main"); check(); return "survived"; }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-boolean-consumed">
+    <description>A statically mismatched asserted result loads and executes before trapping, whether the caller consumes or ignores it.</description>
+    <file name="result.ts">function check(): boolean { return "42" as any; } export function main() { console.log("main"); return check(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-boolean-unused">
+    <description>A statically mismatched asserted result loads and executes before trapping, whether the caller consumes or ignores it.</description>
+    <file name="result.ts">function check(): boolean { return "42" as any; } export function main() { console.log("main"); check(); return "survived"; }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-string-consumed">
+    <description>A statically mismatched asserted result loads and executes before trapping, whether the caller consumes or ignores it.</description>
+    <file name="result.ts">function check(): string { return 42 as any; } export function main() { console.log("main"); return check(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-string-unused">
+    <description>A statically mismatched asserted result loads and executes before trapping, whether the caller consumes or ignores it.</description>
+    <file name="result.ts">function check(): string { return 42 as any; } export function main() { console.log("main"); check(); return "survived"; }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-no-dead-traps">
+    <description>Successful returning functions, including two returning arms, do not acquire dead post-return traps anywhere in their bytecode image.</description>
+    <file name="result.ts">function choose(value: any): number { if (value) return 1; else return 2; } function direct(): number { return 3; } export function main() { return choose(true) + choose(false) + direct(); }</file>
+    <command args="run --target bytecode result.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="inspect --target bytecode result.ts">
+      <matches absent="true" pattern="\btrap\b"/>
+    </command>
+  </case>
+  <case id="scalar-results-branch-target-trap">
+    <description>A missing result on the false branch still traps at the branch target immediately following the other branch's return.</description>
+    <file name="result.ts">function check(value: any): number { if (value) return 1; } export function main() { console.log("main"); return check(false); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-local-operand">
+    <description>The shared scalar assertion remains number-typed in a local initializer and an arithmetic result operand, while evaluating its source once before trapping.</description>
+    <file name="result.ts">function check(): number { const value: number = (console.log("once"), "wrong"); return value + 1; } export function main() { return check(); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>once</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>once</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-throw-before-assertion">
+    <description>An abrupt result operand still throws once before its assertion, and catch-handler branch landings retain their return paths.</description>
+    <file name="result.ts">function fail(): never { console.log("once"); throw 7; } function check(): number { return fail(); } function caught(): number { try { return check(); } catch (error) { return error; } } export function main() { return caught(); }</file>
+    <command args="run --target bytecode result.ts">
+      <stdout>once
+7</stdout>
+    </command>
+    <command args="run --target wasm result.ts">
+      <stdout>once
+7</stdout>
+    </command>
+  </case>
+  <case id="scalar-results-branch-table-trap">
+    <description>A switch target whose scalar result mismatches retains its runtime trap after other cases return.</description>
+    <file name="result.ts">function check(value: any): number { switch (value) {<repeat count="40">case <i/>: return <i/>;</repeat>default: return "wrong"; } } export function main() { console.log("main"); return check(100); }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-local-number">
+    <description>A static local assertion uses a scalar-typed operand and produces an executable runtime trap rather than invalid bytecode.</description>
+    <file name="result.ts">export function main() { console.log("main"); let value: number = "42" as any; return value; }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-local-boolean">
+    <description>A static local assertion uses a scalar-typed operand and produces an executable runtime trap rather than invalid bytecode.</description>
+    <file name="result.ts">export function main() { console.log("main"); let value: boolean = "42" as any; return value; }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+  <case id="scalar-results-static-local-string">
+    <description>A static local assertion uses a scalar-typed operand and produces an executable runtime trap rather than invalid bytecode.</description>
+    <file name="result.ts">export function main() { console.log("main"); let value: string = 42 as any; return value; }</file>
+    <command args="run --target bytecode result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm result.ts">
+      <exit>failure</exit>
+      <stdout>main</stdout>
+      <contains stream="stderr">unreachable</contains>
+    </command>
+  </case>
+</cases>

@@ -1,0 +1,481 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="scalar-bindings">
+  <case id="scalar-binding-parameter-number">
+    <description>A dynamic string fails an explicit number parameter even when its body ignores the parameter.</description>
+    <file name="parameter-number.ts">function consume(total: number) { console.log("body"); } export function main() { consume(JSON.parse("\"42\"")); }</file>
+    <command args="run parameter-number.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-boolean">
+    <description>A dynamic number is not coerced to an explicit boolean parameter.</description>
+    <file name="parameter-boolean.ts">function consume(paid: boolean) { console.log("body"); } export function main() { consume(JSON.parse("1")); }</file>
+    <command args="run parameter-boolean.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-string">
+    <description>A dynamic number is not coerced to an explicit string parameter.</description>
+    <file name="parameter-string.ts">function consume(status: string) { console.log("body"); } export function main() { consume(JSON.parse("42")); }</file>
+    <command args="run parameter-string.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-no-coercion">
+    <description>A scalar contract does not invoke an objects valueOf or toString, and a guest catch cannot swallow the trap.</description>
+    <file name="parameter-no-coercion.ts">function consume(total: number) { console.log("body"); } export function main() { const input: any = { valueOf() { console.log("coerced"); return 42; }, toString() { console.log("stringified"); return "42"; } }; try { consume(input); } catch (error) { console.log("caught"); } }</file>
+    <command args="run parameter-no-coercion.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-indirect">
+    <description>An escaped top-level function enforces its scalar parameter in its generic entry.</description>
+    <file name="parameter-indirect.ts">function consume(total: number) { console.log("body"); } export function main() { const callbacks = [consume]; callbacks[0](JSON.parse("false")); }</file>
+    <command args="run parameter-indirect.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-closure">
+    <description>A closure enforces its own annotated parameter before executing its body.</description>
+    <file name="parameter-closure.ts">export function main() { const prefix = "order"; const consume = (total: number) =&gt; { console.log(prefix, total); }; consume(JSON.parse("\"42\"")); }</file>
+    <command args="run parameter-closure.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-required">
+    <description>A required annotated parameter does not accept a missing arguments undefined.</description>
+    <file name="parameter-required.ts">function consume(total: number) { console.log("body"); } export function main() { const callbacks = [consume]; callbacks[0](); }</file>
+    <command args="run parameter-required.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-default-supplied">
+    <description>A defaulted parameter checks a supplied dynamic value instead of applying its default to a mismatch.</description>
+    <file name="parameter-default-supplied.ts">function consume(total: number = 42) { console.log("body"); } export function main() { consume(JSON.parse("\"42\"")); }</file>
+    <command args="run parameter-default-supplied.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-default-value">
+    <description>A default expression is subject to the contract after it runs.</description>
+    <file name="parameter-default-value.ts">function consume(total: number = JSON.parse("false")) { console.log("body"); } export function main() { consume(); }</file>
+    <command args="run parameter-default-value.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-default-order">
+    <description>An earlier default runs before a later simple parameters contract is checked.</description>
+    <file name="parameter-default-order.ts">function initial() { console.log("default"); return 42; } function consume(first = initial(), paid: boolean) { console.log("body"); } export function main() { const callbacks = [consume]; callbacks[0](undefined, JSON.parse("1")); }</file>
+    <command args="run parameter-default-order.ts">
+      <exit>failure</exit>
+      <stdout>default</stdout>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-default-capture">
+    <description>A captured defaulted scalar parameter is checked as its binding is initialized.</description>
+    <file name="parameter-default-capture.ts">function consume(total: number = JSON.parse("false")) { const current = () =&gt; total; console.log(current()); } export function main() { consume(); }</file>
+    <command args="run parameter-default-capture.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-optional-null">
+    <description>Optional permits undefined but does not permit null for a scalar parameter.</description>
+    <file name="parameter-optional-null.ts">function consume(total?: number) { console.log("body"); } export function main() { consume(JSON.parse("null")); }</file>
+    <command args="run parameter-optional-null.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-number">
+    <description>An otherwise unused explicitly numeric local checks its dynamic initializer.</description>
+    <file name="local-number.ts">export function main() { let total: number = JSON.parse("\"42\""); console.log("body"); }</file>
+    <command args="run local-number.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-boolean">
+    <description>An explicitly boolean local does not coerce a dynamic numeric initializer.</description>
+    <file name="local-boolean.ts">export function main() { const paid: boolean = JSON.parse("1"); console.log("body"); }</file>
+    <command args="run local-boolean.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-string">
+    <description>An explicitly string local does not coerce a dynamic numeric initializer.</description>
+    <file name="local-string.ts">export function main() { const status: string = JSON.parse("42"); console.log("body"); }</file>
+    <command args="run local-string.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-static-mismatch">
+    <description>A statically different scalar initializer traps at execution rather than being silently accepted.</description>
+    <file name="local-static-mismatch.ts">export function main() { let paid: boolean = 1; console.log("body"); }</file>
+    <command args="run local-static-mismatch.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-var">
+    <description>A function-scoped annotated var checks its initializer too.</description>
+    <file name="local-var.ts">export function main() { var total: number = JSON.parse("false"); console.log("body"); }</file>
+    <command args="run local-var.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-write">
+    <description>A dynamic assignment cannot widen away an explicit scalar local contract.</description>
+    <file name="local-write.ts">export function main() { let total: number = 42; total = JSON.parse("\"43\""); console.log(total); }</file>
+    <command args="run local-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-captured-initializer">
+    <description>An annotated captured local checks its initializer before the cell is initialized.</description>
+    <file name="local-captured-initializer.ts">export function main() { let total: number = JSON.parse("false"); const current = () =&gt; total; console.log(current()); }</file>
+    <command args="run local-captured-initializer.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-captured-write">
+    <description>A write from a closure to a captured scalar local checks the owning bindings annotation.</description>
+    <file name="local-captured-write.ts">export function main() { let total: number = 42; const change = () =&gt; { total = JSON.parse("\"43\""); }; change(); console.log(total); }</file>
+    <command args="run local-captured-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-destructured-write">
+    <description>A destructuring assignment checks each existing scalar target rather than widening it.</description>
+    <file name="local-destructured-write.ts">export function main() { let total: number = 42; [total] = JSON.parse("[false]"); console.log(total); }</file>
+    <command args="run local-destructured-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-captured-destructured-write">
+    <description>A destructuring assignment from a closure checks captured scalar targets.</description>
+    <file name="local-captured-destructured-write.ts">export function main() { let total: number = 42; const change = () =&gt; { [total] = JSON.parse("[false]"); }; change(); console.log(total); }</file>
+    <command args="run local-captured-destructured-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-compound-write">
+    <description>A compound assignment checks the operation result, not just the original value.</description>
+    <file name="local-compound-write.ts">export function main() { let total: number = 42; total += JSON.parse("\"3\""); console.log(total); }</file>
+    <command args="run local-compound-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-logical-write">
+    <description>The taken arm of logical assignment checks a scalar local contract.</description>
+    <file name="local-logical-write.ts">export function main() { let total: number = 0; total ||= JSON.parse("false"); console.log(total); }</file>
+    <command args="run local-logical-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-captured-logical-write">
+    <description>The taken arm of logical assignment checks a captured scalar local contract.</description>
+    <file name="local-captured-logical-write.ts">export function main() { let paid: boolean = false; const change = () =&gt; { paid ||= JSON.parse("1"); }; change(); console.log(paid); }</file>
+    <command args="run local-captured-logical-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-local-update">
+    <description>A numeric update cannot replace an explicitly string binding with a number.</description>
+    <file name="local-update.ts">export function main() { let status: string = "42"; const old = status++; console.log(old, status); }</file>
+    <command args="run local-update.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-parameter-write">
+    <description>An annotated parameter retains its binding contract on later assignment.</description>
+    <file name="parameter-write.ts">function change(total: number) { total = JSON.parse("false"); console.log(total); } export function main() { change(42); }</file>
+    <command args="run parameter-write.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-alias-local-number">
+    <description>A local annotated with an unambiguous source number alias checks a dynamic initializer, including a forward alias chain.</description>
+    <file name="alias-local-number.ts">export function main() { let total: Total = JSON.parse("\"42\""); console.log("body"); } type Total = Amount; type Amount = number;</file>
+    <command args="run alias-local-number.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-alias-block-shadow">
+    <description>A block-local primitive alias shadows an outer alias and applies even when declared after its binding.</description>
+    <file name="alias-block-shadow.ts">type Total = string; export function main() { { let total: Total = JSON.parse("\"42\""); type Total = number; console.log("body"); } }</file>
+    <command args="run alias-block-shadow.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-alias-local-boolean">
+    <description>A boolean alias remains a contract on a captured local written by a closure.</description>
+    <file name="alias-local-boolean.ts">type Paid = boolean; export function main() { let paid: Paid = false; const change = () =&gt; { paid = JSON.parse("1"); }; change(); console.log(paid); }</file>
+    <command args="run alias-local-boolean.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-alias-local-string">
+    <description>A string alias is a contract on local initialization, not a request to stringify a number.</description>
+    <file name="alias-local-string.ts">type Status = string; export function main() { const status: Status = JSON.parse("42"); console.log("body"); }</file>
+    <command args="run alias-local-string.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-alias-parameter-default">
+    <description>A defaulted parameter uses its alias annotation after evaluating the default.</description>
+    <file name="alias-parameter-default.ts">type Total = number; function consume(total: Total = JSON.parse("false")) { console.log("body"); } export function main() { consume(); }</file>
+    <command args="run alias-parameter-default.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-alias-parameter-optional">
+    <description>An optional alias-annotated parameter permits undefined but not null.</description>
+    <file name="alias-parameter-optional.ts">type Total = number; function consume(total?: Total) { console.log("body"); } export function main() { consume(JSON.parse("null")); }</file>
+    <command args="run alias-parameter-optional.ts">
+      <exit>failure</exit>
+      <stdout/>
+      <contains stream="stderr">execution trapped or output failed</contains>
+    </command>
+  </case>
+  <case id="scalar-binding-alias-type-parameter-shadow">
+    <description>A same-named type parameter does not inherit an outer primitive aliases binding contract.</description>
+    <file name="alias-type-parameter-shadow.ts">type Total = number; function consume&lt;Total&gt;(total: Total) { console.log(total); } export function main() { consume(JSON.parse("\"settled\"")); }</file>
+    <command args="run alias-type-parameter-shadow.ts">
+      <stdout>settled</stdout>
+    </command>
+  <command args="build -g --target wasm --no-link -o shadow.wasm alias-type-parameter-shadow.ts"/><command args="shadow.wasm"><stdout>settled</stdout></command></case><case id="scalar-binding-type-parameter-scalar-signatures"><description>Generic parameters shadow outer number, boolean and string aliases in parameter and result representations and local contracts. Constraints do not create scalar contracts, and real aliases outside the generic scope retain theirs.</description><file name="shadow.ts">type Amount = number; type Paid = boolean; type Label = string;
+function amount&lt;Amount&gt;(value: Amount): Amount { let result: Amount = value; return result; }
+function paid&lt;Paid&gt;(value: Paid): Paid { return value; }
+function label&lt;Label&gt;(value: Label = JSON.parse("9")): Label { return value; }
+function constrained&lt;Amount extends number&gt;(value: Amount): Amount { return value; }
+function optional&lt;Paid&gt;(value?: Paid): Paid { return value; }
+function numeric(value: Amount = 5): Amount { return value; }
+export function main() { return [amount(JSON.parse('"settled"')), paid(7), label(false), label(),
+  constrained(JSON.parse('"dynamic"')), optional(), numeric()]; }</file><command args="run shadow.ts"><stdout>["settled",7,false,9,"dynamic",null,5]</stdout></command><command args="build -g --target wasm --no-link -o shadow.wasm shadow.ts"/><command args="shadow.wasm"><stdout>["settled",7,false,9,"dynamic",null,5]</stdout></command></case>
+  <case id="scalar-binding-alias-lexical-scope">
+    <description>A primitive alias chain resolves in the aliases declaration scope, not the bindings inner scope.</description>
+    <file name="alias-lexical-scope.ts">type Amount = number; type Total = Amount; export function main() { type Amount = boolean; const total: Total = JSON.parse("42"); console.log(total); }</file>
+    <command args="run alias-lexical-scope.ts">
+      <stdout>42</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-valid-aliases">
+    <description>Primitive alias contracts accept matching local initializers and optional undefined without checker integration.</description>
+    <file name="valid-aliases.ts">type Total = Amount; type Amount = number; type Paid = boolean; type Status = string; function optional(total?: Total) { console.log(total); } export function main() { const total: Total = JSON.parse("42"); let paid: Paid = JSON.parse("true"); var status: Status = JSON.parse("\"settled\""); optional(); console.log(total, paid, status); }</file>
+    <command args="run valid-aliases.ts">
+      <stdout>undefined
+42 true settled</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-ambiguous-alias-no-contract">
+    <description>Duplicate source aliases do not select an arbitrary primitive contract, and a union is not treated as a single primitive alias.</description>
+    <file name="ambiguous-alias-no-contract.ts">type Total = number; type Total = boolean; type Mixed = number | string; export function main() { let total: Total = JSON.parse("\"settled\""); let mixed: Mixed = JSON.parse("\"pending\""); console.log(total, mixed); }</file>
+    <command args="run ambiguous-alias-no-contract.ts">
+      <stdout>settled pending</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-valid-initializers">
+    <description>Matching dynamic initializers of all scalar types pass unchanged, including a captured local initialized exactly once.</description>
+    <file name="valid-initializers.ts">export function main() { let reads = 0; function input() { reads++; return JSON.parse("42"); } const total: number = input(); let paid: boolean = JSON.parse("true"); var status: string = JSON.parse("\"settled\""); const current = () =&gt; total; console.log(current(), paid, status, reads); }</file>
+    <command args="run valid-initializers.ts">
+      <stdout>42 true settled 1</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-valid-parameters">
+    <description>Direct dynamic arguments and indirect generic entry arguments of all three scalar types pass unchanged.</description>
+    <file name="valid-parameters.ts">function consume(total: number, paid: boolean, status: string) { console.log(total, paid, status); } export function main() { consume(JSON.parse("42"), JSON.parse("true"), JSON.parse("\"settled\"")); const callbacks = [consume]; callbacks[0](43, false, "pending"); }</file>
+    <command args="run valid-parameters.ts">
+      <stdout>42 true settled
+43 false pending</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-valid-defaults">
+    <description>Defaults run for omitted or undefined arguments before scalar validation, including a captured parameter.</description>
+    <file name="valid-defaults.ts">function consume(total: number = 42, paid: boolean = true, status: string = "settled") { const current = () =&gt; total; console.log(current(), paid, status); } export function main() { consume(); const callbacks = [consume]; callbacks[0](undefined, undefined, undefined); }</file>
+    <command args="run valid-defaults.ts">
+      <stdout>42 true settled
+42 true settled</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-valid-optional">
+    <description>Optional scalar parameters allow missing and explicit undefined, matching scalars, and later undefined writes.</description>
+    <file name="valid-optional.ts">function consume(total?: number) { console.log(total); total = undefined; } export function main() { consume(); consume(JSON.parse("{}").missing); consume(JSON.parse("42")); let total: number; console.log(total); }</file>
+    <command args="run valid-optional.ts">
+      <stdout>undefined
+undefined
+42
+undefined</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-valid-uninitialized">
+    <description>Uninitialized scalar declarations preserve undefined until their first assignment and then accept matching dynamic values.</description>
+    <file name="valid-uninitialized.ts">export function main() { let total: number; let paid: boolean; let status: string; var attempts: number; console.log(total, paid, status, attempts); total = JSON.parse("42"); paid = JSON.parse("true"); status = JSON.parse("\"settled\""); attempts = JSON.parse("43"); console.log(total, paid, status, attempts); }</file>
+    <command args="run valid-uninitialized.ts">
+      <stdout>undefined undefined undefined undefined
+42 true settled 43</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-valid-short-circuit">
+    <description>An untaken logical assignment neither evaluates its right side nor checks a mismatch; numeric updates and matching writes still work.</description>
+    <file name="valid-short-circuit.ts">export function main() { let unpaid: boolean = false; let paid: boolean = true; let total: number = 42; unpaid &amp;&amp;= JSON.parse("1"); paid ||= JSON.parse("0"); total ??= JSON.parse("false"); const current = () =&gt; { total ??= JSON.parse("false"); return total; }; console.log(unpaid, paid, current(), ++total, total += JSON.parse("1")); }</file>
+    <command args="run valid-short-circuit.ts">
+      <stdout>false true 42 43 44</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-unchanged-inferred-js">
+    <description>Unannotated JavaScript retains inferred-then-widened parameters, locals and captured writes without scalar contracts.</description>
+    <file name="unchanged-inferred-js.js">function consume(total) { return total; } export function main() { let status = 42; status = JSON.parse("\"settled\""); let captured = 1; const change = () =&gt; { captured = "pending"; }; change(); console.log(consume(status), captured, typeof captured); }</file>
+    <command args="run unchanged-inferred-js.js">
+      <stdout>settled pending string</stdout>
+    </command>
+  </case>
+  <case id="scalar-binding-carried-arithmetic">
+    <description>Checked number and boolean parameters of escaped entries, and captured numeric bindings every write checks, reach typed arithmetic on both backends; each read of a cell checks the value it reads after calls and suspensions.</description>
+    <file name="carried.ts">const add = (a: number, b: number): number =&gt; a + b;
+const scale = (price: number, qty: number, paid: boolean): number =&gt; paid ? price * qty : price * qty + 1;
+function account(start: number) {
+  let balance: number = start;
+  let fee: number;
+  return {
+    deposit: (amount: number): number =&gt; (balance += amount),
+    bump: (): number =&gt; balance++,
+    fee: () =&gt; typeof fee,
+    charge: (amount: number) =&gt; { fee = amount; balance -= fee; return balance; },
+    read: (): number =&gt; balance,
+  };
+}
+function stable() {
+  let total: number = 1;
+  const set = (value: number) =&gt; { total = value; };
+  const read = (): number =&gt; { const first = total; set(5); return first + total; };
+  return read();
+}
+function* ledger(start: number) {
+  let total: number = start;
+  const bump = () =&gt; { total += 10; };
+  yield total;
+  bump();
+  yield total + 1;
+}
+async function settle(start: number): Promise&lt;number&gt; {
+  let total: number = start;
+  const later = async () =&gt; { await null; total = total * 2; };
+  await later();
+  return total + 1;
+}
+export async function main() {
+  const callbacks: any[] = [add, scale];
+  const c = account(10);
+  const steps = [c.deposit(5), c.bump(), c.fee(), c.charge(2), c.fee(), c.read()];
+  return [callbacks[0](2, 3), callbacks[1](4, 5, true), callbacks[1](4, 5, false), steps, stable(), [...ledger(1)], await settle(3)];
+}
+</file>
+    <command args="run carried.ts"><stdout>[5,20,21,[15,15,"undefined",14,"number",14],6,[1,12],7]</stdout></command>
+    <command args="inspect carried.ts"><matches pattern=" value_(?:add|arith|update) " absent="true"/><matches pattern=" f64_add " count="11"/></command>
+    <command args="build -g --target wasm --no-link -o carried.wasm carried.ts"/>
+    <command args="carried.wasm"><stdout>[5,20,21,[15,15,"undefined",14,"number",14],6,[1,12],7]</stdout></command>
+    <command args="inspect carried.wasm"><calls to="value_add" count="0"/><calls to="value_update" count="0"/></command>
+  </case>
+  <case id="scalar-binding-carried-controls">
+    <description>A captured binding a direct eval may assign, a hoisted var, an optional parameter and a parameter a var redeclares keep tagged reads of what their cells hold.</description>
+    <file name="controls.ts">function evaluated() {
+  let total: number = 1;
+  const read = () =&gt; "" + total;
+  eval("total = 'paid'");
+  return read();
+}
+function hoisted() {
+  const read = () =&gt; typeof total;
+  const before = read();
+  var total: number = 2;
+  return [before, read()];
+}
+function optional(total?: number) {
+  const read = () =&gt; typeof total;
+  return read();
+}
+function redeclared(total: number) {
+  var total: number;
+  const read = () =&gt; total + 1;
+  return read();
+}
+export function main() {
+  return [evaluated(), hoisted(), optional(), redeclared(4)];
+}
+</file>
+    <command args="run controls.ts"><stdout>["paid",["undefined","number"],"undefined",5]</stdout></command>
+    <command args="run --target wasm controls.ts"><stdout>["paid",["undefined","number"],"undefined",5]</stdout></command>
+  </case>
+  <case id="scalar-binding-carried-traps">
+    <description>An escaped entry's carried boolean, and a captured parameter's cell, still trap on a mismatched tag before the body runs, on both backends.</description>
+    <file name="boolean.ts">const pick = (price: number, paid: boolean): number =&gt; { console.log("body"); return paid ? price : 0; };
+export function main() { const callbacks: any[] = [pick]; return callbacks[0](2, JSON.parse("1")); }
+</file>
+    <file name="captured.ts">function account(start: number) { let balance: number = start; return (amount: number): number =&gt; (balance += amount); }
+export function main() { const make: any = [account][0]; const deposit = make(JSON.parse("null")); console.log("made"); return deposit(1); }
+</file>
+    <command args="run boolean.ts"><exit>failure</exit><stdout/></command>
+    <command args="run --target wasm boolean.ts"><exit>failure</exit><stdout/></command>
+    <command args="run captured.ts"><exit>failure</exit><stdout/></command>
+    <command args="run --target wasm captured.ts"><exit>failure</exit><stdout/></command>
+  </case>
+</cases>

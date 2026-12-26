@@ -1,7 +1,7 @@
 interface Entry { left: number; score: number; right: number }
 type Score = {score: number};
 function update(target: Entry, amount: number) { return target.score += amount; }
-function replace(target: Entry, value: any) { return target.score = value; }
+function replace(target: any, value: any) { return target.score = value; }
 function swap(value: any) {
     let local: Entry = {left: 10, score: 2, right: -5};
     const initial = local.score;

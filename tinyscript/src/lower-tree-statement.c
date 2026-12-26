@@ -9,7 +9,6 @@
  * whose dispatch then goes on to the exit, through the next cleanup out if there is one: any number
  * of exits through any number of finally blocks. */
 #include "lower-tree.h"
-#include "hints.h"
 
 /* The completion kinds a finally's dispatch tests; each exit through it takes the next number. */
 enum { TA_TREE_NORMAL = 0, TA_TREE_THROWN = 1, TA_TREE_FIRST_EXIT = 2 };
@@ -319,8 +318,10 @@ static uint32_t ta_tree_jump(ta_tree_lowering *lowering, const ta_tree_exit *exi
         uint32_t cleanup = ta_tree_cleanup_between(lowering, level, exit->floor), node;
         uint32_t then = 0;
         if (cleanup == UINT32_MAX) {
+            uint32_t value = exit->value;
+            if (!exit->label && value != 0 && (value = ta_tree_assert_result(lowering, value)) == 0) return 0;
             node = exit->label ? ta_ir_br(ir, (ta_ir_br_fields){.label = exit->label}) :
-                ta_ir_return(ir, (ta_ir_return_fields){.site = exit->site, .value = ta_tree_generator_result(lowering, exit->value)});
+                ta_ir_return(ir, (ta_ir_return_fields){.site = exit->site, .value = ta_tree_generator_result(lowering, value)});
         } else {
             uint32_t entry = ta_tree_cleanup_entry(lowering, cleanup);
             uint32_t dispatch = entry + 1, code = TA_TREE_FIRST_EXIT;
@@ -346,9 +347,13 @@ static uint32_t ta_tree_jump(ta_tree_lowering *lowering, const ta_tree_exit *exi
 uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
-    if (!ta_tree_crosses(lowering, UINT32_MAX))
+    uint8_t contract = ta_tree_result_contract(lowering);
+    if (!ta_tree_crosses(lowering, UINT32_MAX)) {
+        if (value != 0 && (value = ta_tree_assert_result(lowering, value)) == 0) return 0;
         return ta_ir_return(ir, (ta_ir_return_fields){.site = site, .value = ta_tree_generator_result(lowering, value)});
-    uint8_t kept = lowering->body->function->result_type;
+    }
+    /* Keep the raw pending completion until every finally has had the chance to replace it. */
+    uint8_t kept = contract ? TA_DYNAMIC : lowering->body->function->result_type;
     uint32_t keep = kept == TA_VOID ? UINT32_MAX : ta_tree_temporary(lowering, kept);
     if (keep == UINT32_MAX) return 0;
     uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = keep, .variable = kept, .value = value});
@@ -684,10 +689,10 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
         value = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){value, ta_tree_undefined(ir)}, 2}});
         type = TA_DYNAMIC;
     }
+    if (ta_tree_result_contract(lowering) || returning->result_optional)
+        return ta_tree_push(lowering, ta_tree_returning(lowering, value, ta_tree_site(lowering, &frame->node)));
     const ta_function *function = lowering->body->function;
-    /* A tagged value under an annotated result widens the result: TypeScript's annotation cannot
-     * constrain what JavaScript returns (a property read, a replaced method), so the function is
-     * lowered again with a dynamic result and the value comes back unchanged. */
+    /* Non-scalar annotations remain representation hints, not contracts. */
     if (!function->infer_result && type == TA_DYNAMIC && function->result_type != TA_VOID && function->result_type != TA_DYNAMIC)
         return ta_tree_widen_result(lowering);
     bool crosses = ta_tree_crosses(lowering, UINT32_MAX);
@@ -957,8 +962,7 @@ static ta_definite_outcome ta_tree_definite_assign_check(const ta_tree_lowering 
 
 /* Unboxes an uninitialized `let x: number;` or `let ok: boolean;` when definitely assigned before
  * any read in its enclosing block, not captured, and not widened; 0 leaves it dynamic undefined. */
-static uint32_t ta_tree_uninitialized_typed_let(ta_tree_lowering *lowering, const ta_tree_frame *frame,
-    const tinyparse_tree_cursor_storage *target)
+static uint32_t ta_tree_uninitialized_typed_let(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *target)
 {
     if (lowering->function == TA_RESOLVE_NONE || lowering->frame_count < 3) return 0;
     const ta_resolved_source *resolved = lowering->resolved;
@@ -976,9 +980,8 @@ static uint32_t ta_tree_uninitialized_typed_let(ta_tree_lowering *lowering, cons
     const ta_tree_frame *parent = ta_tree_frame_at(lowering, lowering->frame_count - 2);
     const ta_tree_frame *block = ta_tree_frame_at(lowering, lowering->frame_count - 3);
     if (block->symbol != TA_GRAMMAR_statement_block) return 0;
-    uint8_t hint = ta_hint_declarator_primitive(&(ta_hint_node_query){
-        .syntax = lowering->syntax, .resolved = resolved, .text = lowering->text, .node = &frame->node});
-    if (hint == 0) return 0;
+    uint8_t hint = entry->scalar_contract;
+    if ((hint != TA_NUMBER && hint != TA_BOOLEAN) || entry->scalar_optional) return 0;
 
     uint32_t declaration_end = tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)&parent->node);
     bool has_reference = false;
@@ -1022,7 +1025,7 @@ static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *
     request.target = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &request.target)) return false;
     if (values.count == 0 && symbol == TA_GRAMMAR_kw_let)
-        request.value = ta_tree_uninitialized_typed_let(lowering, frame, &request.target);
+        request.value = ta_tree_uninitialized_typed_let(lowering, &request.target);
     return ta_tree_bind(lowering, &request);
 }
 

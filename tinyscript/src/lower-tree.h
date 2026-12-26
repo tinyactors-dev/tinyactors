@@ -42,7 +42,7 @@ typedef struct {
     uint32_t count;
     bool all;
     bool asked; /* A case asked for a widening the last lowering did not have. */
-    bool result; /* An annotated result returns a tagged value: it is lowered as dynamic (ta_tree_widen_result). */
+    bool result; /* A non-contract result is lowered as dynamic (ta_tree_widen_result). */
     bool generic_math; /* The function is no kernel: Math's methods are read and called as properties. */
     /* Direct recursion of a function whose result is inferred (d-summaries): the result its calls of
      * itself are taken to give, the one the lowering before inferred (0: none, they dispatch), kept
@@ -130,6 +130,9 @@ typedef struct {
      * local that holds its value too, which this function's reads take; 0 for none. */
     uint32_t shadow;
     uint8_t shadow_type;
+    /* A cell's: the scalar every value it holds meets (ta_tree_cell_contract), which a read of it
+     * checks and unboxes; TA_DYNAMIC for none, 0 before it is decided. */
+    uint8_t cell_contract;
 } ta_tree_local;
 
 /* The most vars of one function typed by their initializer (ta_tree_lowering.definite). */
@@ -301,13 +304,24 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
 bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *slot);
 /* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, chosen by the value's type; 0 when the type has no truth here. */
 uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
+/* Evaluates value once, accepts exactly want (NUMBER, BOOLEAN or STRING), and returns it
+ * unboxed. A mismatch traps through IR unreachable, never coerces or raises a guest exception.
+ * A statically wrong value still runs for its effects. Every nonzero node has type want,
+ * including a statically trapping expression; 0 reports lowering failure. */
+uint32_t ta_tree_assert_scalar(ta_tree_lowering *lowering, uint32_t value, uint8_t want);
+/* The source annotation, including while lowering a generic or closure body; 0 for none. */
+uint8_t ta_tree_result_contract(const ta_tree_lowering *lowering);
+/* A returned value checked against the source's result annotation: its scalar contract, or its
+ * optional one (undefined or the scalar, kept tagged); unchanged without either. 0 on failure. */
+uint32_t ta_tree_assert_result(ta_tree_lowering *lowering, uint32_t value);
+uint32_t ta_tree_assert_optional(ta_tree_lowering *lowering, uint32_t value, uint8_t want);
+/* Apply only an explicit scalar annotation recorded on the binding. Optional parameters keep
+ * undefined; a binding without a scalar contract leaves value unchanged. */
+uint32_t ta_tree_assert_binding(ta_tree_lowering *lowering, uint32_t binding, uint32_t value);
 /* Refuses for a binding that needs a type wider than the one it was given: returns false, and the
  * function is lowered again with the binding dynamic (a local ta_tree_declare makes, a parameter). */
 bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding);
-/* The same for the local a name ta_tree_resolve found: a value of another type is written to it. */
-bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name);
-/* The same for the function's annotated result, when a return gives a tagged value: the function is
- * lowered again with a dynamic result, so the value comes back as JavaScript gives it. */
+/* Widens a non-contract result to dynamic (for example an explicit void returning a value). */
 bool ta_tree_widen_result(ta_tree_lowering *lowering);
 /* Refuses with an early error (a SyntaxError, ECMA-262's early errors) at node: returns false, and
  * the compilation fails with message there. message is static text. */
@@ -576,6 +590,7 @@ uint32_t ta_tree_eval_importer(ta_tree_lowering *lowering, uint32_t site);
 /* A member target's object and key, each an IR node, evaluated object first. */
 typedef struct {
     uint32_t object, key;
+    bool direct_this;
 } ta_tree_reference;
 /* Whether node is a chain whose every tail is TypeScript's non-null assertion (x!, x!!), which
  * erases; its head in *head then. */
@@ -852,12 +867,19 @@ uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_c
 /* Leaf inlining (lower-tree-inline.c, d-inline-leaves). */
 /* Keeps a copy of the function's body when it is a leaf small enough to inline; clears it otherwise. */
 void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root);
-/* A direct call's arguments, each of its parameter's type, and its throw site. */
+/* A direct call's arguments before boxing dynamic parameters, and its throw site. */
 typedef struct {
     ta_ir_children arguments;
     uint32_t site;
 } ta_tree_inline_site;
 /* The callee's kept body grafted at the call, its parameters bound to fresh locals; 0 when it has none. */
 uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *callee, ta_tree_inline_site site);
+
+typedef struct { uint32_t slot; uint8_t value_type; bool optional; bool uninitialized; } ta_tree_field_contract;
+/* Checks a retrieved field value. uninitialized permits undefined only here, not on writes. */
+uint32_t ta_tree_check_field(ta_tree_lowering *lowering, uint32_t value, ta_tree_field_contract field);
+/* A member assignment target, including a pattern's target: its explicit contract and slot. */
+ta_tree_field_contract ta_tree_target_field(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *left);
+ta_tree_field_contract ta_tree_pattern_field(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 #endif

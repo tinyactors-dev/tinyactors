@@ -9,6 +9,7 @@
  * default one (15.7.14, step 14) whose body is the class node itself. Its generic entry throws a
  * TypeError when called without new (10.2.1, step 2). */
 #include "lower-tree.h"
+#include "hints.h"
 
 /* A frame local no binding names. UINT32_MAX when the frame is full. */
 static uint32_t ta_class_temporary(ta_tree_lowering *lowering, uint8_t type)
@@ -328,6 +329,22 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
                 ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC}), value};
             value = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsValue", {arguments, 3}, false});
             if (value == 0) return false;
+        }
+        /* No initializer means JavaScript undefined, not a failed initialization. For an explicit
+         * initializer check the final (possibly decorated) value before defining the field. */
+        if (field->initializer) {
+            tinyparse_tree_cursor_storage declaration;
+            uint32_t start = lowering->program->closures[field->initializer - 1]->source.text_start;
+            if (!ta_class_initializer_at(lowering->syntax, start, &declaration) ||
+                !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declaration)) return false;
+            ta_hint_field contract = ta_hint_field_annotation(&(ta_hint_node_query){.syntax = lowering->syntax,
+                .resolved = lowering->resolved, .text = lowering->text, .node = &declaration});
+            if (contract.value_type != 0) {
+                value = ta_tree_check_field(lowering, value,
+                    (ta_tree_field_contract){.slot = contract.slot, .value_type = contract.value_type, .optional = contract.optional});
+                if (value == 0) return false;
+                value = ta_ir_box(ir, value, ta_tree_site(lowering, &declaration));
+            }
         }
         uint32_t arguments[4] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC}),
             ta_class_list_read(ir, placement, 2 * field->index), value, ta_class_word(ir, ta_class_names_value(lowering, field))};

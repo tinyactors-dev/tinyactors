@@ -6,7 +6,7 @@
     <command args="fields.wasm"><stdout>[9,13,17,91,91,96,91,91,91,1,91,91,91,9,9,10,true,900,91,91]</stdout></command>
   </case>
   <case id="field-callable-identity">
-    <description>A fresh data-field read retains its actual initializer's identity: a native callback calling the extracted function is acyclic, without removing the runtime shape read.</description>
+    <description>Scalar replacement keeps the actual initializer's function identity: a native callback calling the extracted function stays acyclic after the private allocation and field read disappear.</description>
     <file name="field-proof.js">function charge() { return 7; }
 export function price() {
     const calculate = ({ quote: charge }).quote;
@@ -17,7 +17,7 @@ export function main() { return [1].map(price)[0]; }</file>
     <command args="build -g --target wasm --no-link -o proof.wasm field-proof.js"/>
     <command args="proof.wasm"><stdout>7</stdout></command>
     <command args="disassemble proof.wasm">
-      <calls in="price" to="shape_read" count="1"/>
+      <calls in="price" to="shape_read" count="0"/>
       <matches pattern="memory.copy" absent="true"/>
     </command>
   </case>
@@ -40,7 +40,7 @@ export function main() { return [1].map(price)[0]; }</file>
     </command>
   </case>
   <case id="field-callable-stable-binding">
-    <description>Resolver reference facts preserve a private constant object's field contents without a lowering-time source scan.</description>
+    <description>Resolver reference facts preserve a private constant object's actual field identity, also when shared-IR scalar replacement removes its allocation and field read.</description>
     <file name="field-stable.js">function charge() { return 7; }
 export function price() {
     const pricing = { quote: charge };
@@ -52,7 +52,7 @@ export function main() { return [1].map(price)[0]; }</file>
     <command args="build -g --target wasm --no-link -o stable.wasm field-stable.js"/>
     <command args="stable.wasm"><stdout>7</stdout></command>
     <command args="disassemble stable.wasm">
-      <calls in="price" to="shape_read" count="1"/>
+      <calls in="price" to="shape_read" count="0"/>
       <matches pattern="memory.copy" absent="true"/>
     </command>
   </case>

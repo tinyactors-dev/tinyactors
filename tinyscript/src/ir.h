@@ -104,6 +104,13 @@ void ta_ir_attach_all(ta_ir *ir, uint32_t parent, ta_ir_children children);
 void ta_ir_fix_global(ta_ir *ir, uint32_t global);
 /* A value boxed into a tagged word by its type. */
 uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
+typedef struct {
+    uint8_t left, right;
+} ta_ir_scalar_facts;
+/* Allocation-free, bottom-up scalar selection shared by copied argument types and flow facts.
+ * Facts describe operand values at their reads, not their storage lanes; representation inserts
+ * conversions when a selected scalar operation still has tagged children. */
+void ta_ir_specialize_scalar(ta_ir *ir, uint32_t node, ta_ir_scalar_facts facts);
 /* Mid-level IR optimization (src/ir-opt.c, build/ir-rewrite.inc): analysis plus spec-generated
  * bottom-up rewrite rules. ta_ir_rewrite runs the generated local rewrite pass alone. */
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root);
