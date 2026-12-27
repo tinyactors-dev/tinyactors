@@ -18,6 +18,7 @@
 
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1831,6 +1832,16 @@ static ta_status ecmascript_log_(void *datamodel, uint64_t handle,
     return status;
 }
 
+/* The <foreach> item copy is host memory outside the engine's heap, so it is
+ * checked against the same memory limit the engine enforces. */
+static ta_status foreach_memory_failure(ta_datamodel_ecmascript *ecmascript, JSContext *context,
+                                        JSValue array) {
+    JS_FreeValue(context, array);
+    ecmascript->failure = TA_DATAMODEL_FAILURE_MEMORY;
+    ecmascript->failure_length = 0;
+    return TA_ERROR_NO_MEMORY;
+}
+
 static ta_status ecmascript_foreach_begin_(void *datamodel, uint64_t handle,
                                            ta_datamodel_environment *environment, ta_expression arr,
                                            uint64_t *iter, uint32_t *n) {
@@ -1853,6 +1864,14 @@ static ta_status ecmascript_foreach_begin_(void *datamodel, uint64_t handle,
         JS_FreeValue(instance->context, a);
         return TA_ERROR_EXECUTION;
     }
+    size_t item_count = (size_t)length + 1;
+    size_t memory_limit = ecmascript->memory_limit ? ecmascript->memory_limit
+                                                   : TA_DATAMODEL_ECMASCRIPT_MEMORY_LIMIT_DEFAULT;
+    if (item_count > SIZE_MAX / sizeof(JSValue) ||
+        item_count * sizeof(JSValue) > memory_limit)
+        return foreach_memory_failure(ecmascript, instance->context, a);
+    JSValue *items = (JSValue *)malloc(item_count * sizeof(JSValue));
+    if (!items) return foreach_memory_failure(ecmascript, instance->context, a);
     uint32_t slot;
     if (ecmascript->iteration_free != NONE) {
         slot = ecmascript->iteration_free;
@@ -1863,8 +1882,8 @@ static ta_status ecmascript_foreach_begin_(void *datamodel, uint64_t handle,
             ecmascript->iterations, &ecmascript->iteration_capacity,
             ecmascript->iteration_count + 1, sizeof(ecmascript_iterator));
         if (!iterator) {
-            JS_FreeValue(instance->context, a);
-            return TA_ERROR_NO_MEMORY;
+            free(items);
+            return foreach_memory_failure(ecmascript, instance->context, a);
         }
         ecmascript->iterations = iterator;
         slot = ecmascript->iteration_count++;
@@ -1872,7 +1891,7 @@ static ta_status ecmascript_foreach_begin_(void *datamodel, uint64_t handle,
     ecmascript_iterator *iterator = &ecmascript->iterations[slot];
     iterator->context = instance->context;
     iterator->count = (uint32_t)length;
-    iterator->items = (JSValue *)malloc(sizeof(JSValue) * (iterator->count + 1));
+    iterator->items = items;
     for (uint32_t i = 0; i < iterator->count; i++) /* shallow copy */
         iterator->items[i] = JS_GetPropertyUint32(instance->context, a, i);
     JS_FreeValue(instance->context, a);
