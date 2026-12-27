@@ -296,6 +296,43 @@ test('an Actor of another host and a duck-typed {id} are refused', async () => {
   host2.close();
 });
 
+test('a store whose save rejects does not retry in the same idle cycle: idle() settles and each failure is reported once', async () => {
+  let saves = 0;
+  const errors = [];
+  const store = {
+    save(session, blob) { saves++; return Promise.reject(new Error('disk full')); },
+    load() { throw new Error('never'); },
+    delete() {},
+  };
+  const host = hostWith({ counter: COUNTER }, {
+    store, resident: 1,
+    onHandlerError: (error, effect) => errors.push([error.message, effect]),
+  });
+  const actors = [host.spawn('counter'), host.spawn('counter')];
+  const timeout = () => new Promise((resolve) => setTimeout(() => resolve(false), 1000));
+  const first = await Promise.race([host.idle().then(() => true), timeout()]);
+  const firstCounts = { saves, errors: errors.length };
+  equal(first, true, 'idle() settles');
+  equal(firstCounts.saves, 2, 'one save for each actor');
+  equal(firstCounts.errors, 2, 'each failure reported once');
+  equal(errors.map(([message]) => message).join(), 'disk full,disk full', 'the save errors');
+  equal(errors.every(([, effect]) => effect === undefined), true, 'reported as a handler error');
+  // a later idle cycle tries again, and settles the same way
+  const second = await Promise.race([host.idle().then(() => true), timeout()]);
+  const secondCounts = { saves, errors: errors.length };
+  equal(second, true, 'a later idle() settles too');
+  equal(secondCounts.saves, 4, 'one save for each actor again');
+  equal(secondCounts.errors, 4, 'each failure reported once again');
+  // the store lost no actor: both stayed resident with their state
+  actors[0].send('inc');
+  actors[1].send('inc');
+  await host.idle();
+  equal((await actors[0].context()).variables.n, 1, 'the first actor kept its state');
+  equal((await actors[1].context()).variables.n, 1, 'the second actor kept its state');
+  await host.idle(); // the turns the context calls made started saves: let them settle
+  host.close();
+});
+
 test('a store whose save throws wakes the actor back; one whose methods return promises is awaited', async () => {
   const errors = [];
   const failing = { save() { throw new Error('disk full'); }, load() { throw new Error('never'); }, delete() {} };

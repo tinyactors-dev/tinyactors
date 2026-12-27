@@ -565,9 +565,11 @@ export interface IOProcessor {
  * may return a value or a promise: the host waits for a promise (and so
  * does `idle()`); a save still pending when its actor's WAKE comes is
  * waited for first. A `save` that throws, or whose promise rejects, wakes
- * the actor back from its blob (it stays in memory until a later turn), a
- * `load` that throws leaves it hibernated; both are reported as a
- * handler's error. `MemoryStore` and `SQLiteStore` are synchronous. */
+ * the actor back from its blob (it stays in memory until a later turn, and
+ * a failed save is not retried in the same idle cycle, so `idle()` settles
+ * and each failure is reported once), a `load` that throws leaves it
+ * hibernated; both are reported as a handler's error. `MemoryStore` and
+ * `SQLiteStore` are synchronous. */
 export interface Store {
   save(session: bigint, blob: Uint8Array): void | PromiseLike<void>;
   load(session: bigint): Uint8Array | ArrayBuffer | PromiseLike<Uint8Array | ArrayBuffer>;

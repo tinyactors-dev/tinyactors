@@ -72,7 +72,9 @@ counter 2 is at 10
 A save that throws, or whose promise rejects, wakes the actor back from
 its blob, so no state is lost; the actor stays resident past the bound
 until a later turn, and the error is reported as a handler's
-([README](../../README.md#errors)). A load that has no blob is reported
+([README](../../README.md#errors)). A failed save is not tried again in
+the same idle cycle: `idle()` settles and each failure is reported once,
+and a later turn tries the save again. A load that has no blob is reported
 the same way, and the actor stays hibernated. A store's methods are
 called between the host's runs, never inside one, and a pending save is
 waited for before its session is loaded.

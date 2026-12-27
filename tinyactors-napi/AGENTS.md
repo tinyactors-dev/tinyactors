@@ -1005,13 +1005,17 @@ file.
   `test/actors.test.mjs: 'ask: the reply to _event.origin settles the
   promise with [event, data], past the application's transport'`.
 - **The store never loses an actor:** a save that throws or rejects wakes
-  the actor back from its blob, and an actor terminated while hibernated
-  is woken to end, its blob deleted. (A load that comes while the
-  session's save is pending waits for it: `loaded` in
-  `lib/convenience.mjs`; no test makes the two meet.) Tests: `test/actors.test.mjs: 'a store whose save throws
-  wakes the actor back; one whose methods return promises is awaited'`
-  and `'a store and a resident bound: the surplus hibernated after a
-  turn, a WAKE loads, wakes and deletes'`.
+  the actor back from its blob and is not retried in the same idle cycle
+  (`unsaved` in `lib/convenience.mjs`), so `idle()` settles and each
+  failure is reported once; an actor terminated while hibernated is woken
+  to end, its blob deleted. (A load that comes while the session's save is
+  pending waits for it: `loaded` in `lib/convenience.mjs`; no test makes
+  the two meet.) Tests: `test/actors.test.mjs: 'a store whose save throws
+  wakes the actor back; one whose methods return promises is awaited'`,
+  `'a store whose save rejects does not retry in the same idle cycle:
+  idle() settles and each failure is reported once'` and `'a store and a
+  resident bound: the surplus hibernated after a turn, a WAKE loads, wakes
+  and deletes'`.
 - **The application layer refuses what it replaced:** `wake`, a
   `systemID` or `ioProcessors` in `config`, a processor that is a plain
   function. Test: `test/actors.test.mjs: 'the options are the API's:

@@ -617,10 +617,12 @@ function trimmed(app) {
   const failed = (error) => {
     if (first === null) first = [error];
   };
-  // a session whose save failed was woken back, which made this turn: it
-  // stays resident now, or saving it again would turn without end
+  // a session whose save failed in this idle cycle was woken back, which
+  // made this turn: it stays resident now, or saving it again would turn
+  // without end. The set grows through the cycle (a failure adds to it
+  // while the sweep runs) and is cleared when the cycle ends, so a later
+  // turn tries again.
   const skip = app.unsaved;
-  app.unsaved = new Set();
   hibernateSurplus(app, waiting < app.resident ? app.resident - waiting : 0, { pending, failed, skip });
   while (app.deferred.size > 0 && residentCount.call(host) < app.resident) {
     const session = nextDeferred(app);
@@ -634,6 +636,7 @@ function trimmed(app) {
   }
   if (first !== null) throw first[0];
   if (pending.length > 0) return Promise.all(pending).then(() => undefined);
+  app.unsaved = new Set(); // the idle cycle ended: a later turn may try them again
   return undefined;
 }
 
