@@ -24,6 +24,14 @@ export function main() {
     <command args="run --target wasm orders.ts"><stdout>1620</stdout></command>
     <command args="inspect --target wasm orders.ts"><contains function="amount">f64.mul</contains></command>
   </case>
+  <case id="field-contract-parameter-property-layout"><description>Parameter properties occupy the first two slots even when the constructor follows an instance field. The prediction for total matches its actual position.</description><file name="order.ts">class Order {
+  total = 0;
+  constructor(private id: number, public active: boolean) {}
+  add(amount: number) { this.total = amount; return this.total; }
+}
+export function read(order: Order) { return order.total; }
+export function main() { const o = new Order(42, true); o.add(7); return [read(o), Object.keys(o).join(',')]; }
+</file><command args="run --target bytecode order.ts"><stdout>[7,"id,active,total"]</stdout></command><command args="run --target wasm order.ts"><stdout>[7,"id,active,total"]</stdout></command><command args="inspect --target wasm order.ts"><contains function="read">i32.const 2</contains></command></case>
   <case id="field-contract-getter-proxy-once">
     <description>A guarded read falls back to ordinary Get for getters and proxies, and the scalar check does not read the field again or eagerly read other fields.</description>
     <file name="reads.ts">

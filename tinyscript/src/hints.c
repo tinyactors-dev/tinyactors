@@ -1289,6 +1289,16 @@ typedef struct {
     ta_bytes name;
 } ta_hint_reach;
 
+static bool ta_hint_parameter_property(const ta_syntax_node *parameter, ta_syntax_node *key)
+{
+    *key = *parameter;
+    return ta_node_symbol(parameter) == TA_GRAMMAR_formal_parameter &&
+        (ta_hint_has_token(parameter, TA_GRAMMAR_accessibility_modifier) ||
+         ta_hint_has_token(parameter, TA_GRAMMAR_kw_readonly) || ta_hint_has_token(parameter, TA_GRAMMAR_kw_override)) &&
+        ta_hint_cursor_field(key, TA_GRAMMAR_FIELD_pattern) &&
+        (ta_node_symbol(key) != TA_GRAMMAR_binding_target || ta_node_first(key));
+}
+
 /* Whether klass declares wanted as an instance field (not an accessor) or a parameter property. */
 static bool ta_hint_declares_field(const ta_hint_reach *reach, ta_bytes wanted)
 {
@@ -1305,11 +1315,7 @@ static bool ta_hint_declares_field(const ta_hint_reach *reach, ta_bytes wanted)
         do {
             ta_syntax_node pattern = parameter;
             ta_bytes name;
-            if (ta_node_symbol(&parameter) == TA_GRAMMAR_formal_parameter &&
-                (ta_hint_has_token(&parameter, TA_GRAMMAR_accessibility_modifier) ||
-                 ta_hint_has_token(&parameter, TA_GRAMMAR_kw_readonly)) &&
-                ta_hint_cursor_field(&pattern, TA_GRAMMAR_FIELD_pattern) &&
-                (ta_node_symbol(&pattern) != TA_GRAMMAR_binding_target || ta_node_first(&pattern)) &&
+            if (ta_hint_parameter_property(&parameter, &pattern) &&
                 ta_hint_shape_key(reach->context, &pattern, &name) && ta_resolve_same_name(name, wanted)) return true;
         } while (ta_node_next(&parameter));
     } while (ta_node_next(&member));
@@ -1544,10 +1550,7 @@ static void ta_hint_class_field(const ta_hint_listing *listing, const ta_syntax_
             has_value = ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value);
         }
     } else if (symbol == TA_GRAMMAR_formal_parameter) {
-        if ((!ta_hint_has_token(node, TA_GRAMMAR_accessibility_modifier) &&
-             !ta_hint_has_token(node, TA_GRAMMAR_kw_readonly)) ||
-            !ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_pattern)) return;
-        if (ta_node_symbol(&key) == TA_GRAMMAR_binding_target && !ta_node_first(&key)) return;
+        if (!ta_hint_parameter_property(node, &key)) return;
         annotated = ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_type) &&
                     ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_type);
         has_value = annotated;
@@ -1595,11 +1598,23 @@ static void ta_hint_class_field(const ta_hint_listing *listing, const ta_syntax_
 
 static bool ta_hint_class_walk(const ta_hint_listing *listing, const ta_syntax_node *node)
 {
+    /* ta_class_instance_fields defines parameter properties before instance fields,
+     * regardless of where the constructor appears in the class body. */
+    ta_syntax_node member = *node;
+    if (ta_node_symbol(node) != TA_GRAMMAR_class_body && !ta_hint_cursor_field(&member, TA_GRAMMAR_FIELD_body)) return false;
+    for (bool more = ta_node_first(&member); more; more = ta_node_next(&member)) {
+        ta_syntax_node parameter = member;
+        if (!ta_hint_is_constructor(listing->context, &member) ||
+            !ta_hint_cursor_field(&parameter, TA_GRAMMAR_FIELD_parameters)) continue;
+        for (bool next = ta_node_first(&parameter); next; next = ta_node_next(&parameter))
+            if (ta_node_symbol(&parameter) == TA_GRAMMAR_formal_parameter) ta_hint_class_field(listing, &parameter);
+        break;
+    }
     ta_syntax_node child = *node;
     uint32_t depth = 0;
     for (uint32_t budget = TA_HINT_SHAPE_STEPS * TA_LITERAL_FIELDS; budget != 0; --budget) {
-        if (depth != 0) ta_hint_class_field(listing, &child);
         ta_grammar_symbol symbol = ta_node_symbol(&child);
+        if (depth != 0 && symbol != TA_GRAMMAR_formal_parameter) ta_hint_class_field(listing, &child);
         bool nested_class = depth != 0 && (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression);
         if (!nested_class && ta_node_first(&child)) {
             ++depth;
