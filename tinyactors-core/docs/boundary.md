@@ -310,8 +310,8 @@ reply and three records before it applies (`request_fits`), so
 `TA_ERROR_NO_MEMORY` means nothing was applied and no REPLY appended; a
 method that only reads, and a refusal after a method tried, reserve after
 writing. A message without an id is applied with no REPLY: its output is
-scratch over the same arena, growing through the host's allocator for the
-values the method stages (such as `actor.send`'s `data`), and nothing is
+scratch from the host's allocator for the values the method stages (such as
+`actor.send`'s `data`), freed before the call returns, and nothing is
 written back as a reply. One that is not a request is answered with
 `"id": null`; batches are refused (-32600). `TA_ERROR_STATE` in R/G.
 
@@ -339,7 +339,8 @@ socket, in the order the takes give them.
 | Object | Owner | Created | Read | Ends |
 |---|---|---|---|---|
 | the posted message | caller | before the call | parsed into tokens on the C stack during `ta_host_post` | the call returns |
-| the reply's first writing, or a notification's scratch | the host's output arena (scratch, never handed out) | during the call | copied into the effect pool at the end of the call (a reply only) | reused by the next output while nothing is lent; else the ack |
+| the reply's first writing | the host's output arena (scratch, never handed out) | during the call | copied into the effect pool at the end of the call | reused by the next output while nothing is lent; else the ack |
+| a notification's scratch | the host's allocator (scratch, never handed out) | during the call | by the method, for values it stages | `ta_output_free` before `ta_host_post` returns |
 | a REPLY or NOTIFICATION's WIRE | the effect pool | the post (REPLY), the end of a run (NOTIFICATION) | `ta_host_effect_bytes` in D | `ta_host_effects_ack` or `ta_host_free` |
 
 **Rejected.** Keeping `ta_host_request` beside `ta_host_post` (two ways;
@@ -428,8 +429,7 @@ until the ack (ADR 0012, decision 2: a take never widens the open batch).
 A caller that pulls metrics before a drain acks first, or the drain
 waits. Each output is a block of its own in an arena the ack empties,
 kept for reuse; internal scratch (a post's reply before it reaches the
-pool, or a notification's staged values) also comes from it and is reused
-at once while nothing is lent.
+pool) also comes from it and is reused at once while nothing is lent.
 
 ## 8. Images
 

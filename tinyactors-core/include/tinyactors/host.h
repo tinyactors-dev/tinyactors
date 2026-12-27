@@ -630,9 +630,9 @@ TA_API ta_status ta_host_snapshot_reader_request(const ta_host_snapshot_reader *
  * null when the message could not be read or is not a request (a batch is
  * one: -32600). A message without "id" is applied, with no REPLY and no
  * error reported; its output is scratch from the host's allocator for the
- * values the method stages, and nothing is written back as a reply. Trace
- * configuration, watches, stats, inspection, state values and decoded spans
- * are methods; docs/requests.md
+ * values the method stages, freed before the call returns, and nothing is
+ * written back as a reply. Trace configuration, watches, stats, inspection,
+ * state values and decoded spans are methods; docs/requests.md
  * lists every method, its params, defaults and errors.
  *
  * ta_host_effects publishes everything appended since the last ack, with or

@@ -35,7 +35,8 @@ the effect records read through accessors and CBOR, never a third.
   are not reported, including a method that does not exist and the host's
   allocator refusing. What the method stages for itself (such as
   `actor.send`'s `data`) is written into a scratch output that grows
-  through the host's allocator, and nothing is written back as a reply.
+  through the host's allocator and is freed before the call returns; nothing
+  is written back as a reply.
   Send an `id` to learn the outcome. A message that is not a request (the
   errors with code -32700 and -32600 below, and too many items) is
   answered even without an `id`.
@@ -519,7 +520,8 @@ binding gets the same answers.
    **Messages without an id** need no reply room either: a method runs the
    same with or without an `id`, its output is scratch that grows through
    the host's allocator for values the method stages (such as `actor.send`'s
-   `data`), and `ta_host_post` drops what it would write as a reply.
+   `data`) and is freed before the call returns, and `ta_host_post` drops
+   what it would write as a reply.
    A notification the host sends is a method name in the section above,
    appended as an effect where the host learns of it.
 7. **Vectors** in `tinyactors-test/suites/protocol/requests.txt`: the result, its defaults,

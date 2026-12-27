@@ -528,8 +528,9 @@ static size_t send_notification(unsigned char *bytes, size_t capacity, uint64_t 
 
 /* A notification (no "id") applies as the request with an id does: its data
  * is staged in a scratch output that grows through the host's allocator
- * (request_run_actor_send), nothing is appended as a reply, and a value
- * larger than the output's first block reaches the actor. */
+ * (request_run_actor_send) and is freed before the call returns, nothing is
+ * appended as a reply, a value larger than the output's first block reaches
+ * the actor, and no staging block is left behind. */
 static void test_actor_send_notification(void) {
     world w;
     world_open(&w, 0, NULL);
@@ -565,6 +566,21 @@ static void test_actor_send_notification(void) {
                            note);
     CHECK(written > 0 && (size_t)written < sizeof expected);
     CHECK(reply_is(a.text, expected));
+    /* no staging block is left behind: host.stats' allocatedBytes does not
+     * grow across notifications (a leaked block would add 64 or 256 bytes) */
+    (void)host_stat(w.host, "allocatedBytes"); /* the reply's pool and arena */
+    uint64_t before = host_stat(w.host, "allocatedBytes");
+    CHECK(before != UINT64_MAX);
+    for (int i = 0; i < 4; i++) {
+        length = send_notification(message, sizeof message, w.session, 7, (ta_string_view){(const char *)0, 0});
+        CHECK_EQUAL(ta_host_post(w.host, (ta_bytes){message, length}), TA_OK);
+        settle(&w);
+    }
+    length = send_notification(message, sizeof message, w.session, 0, (ta_string_view){note, 200});
+    CHECK_EQUAL(ta_host_post(w.host, (ta_bytes){message, length}), TA_OK);
+    settle(&w);
+    uint64_t after = host_stat(w.host, "allocatedBytes");
+    CHECK_EQUAL(after, before);
     world_close(&w);
 }
 

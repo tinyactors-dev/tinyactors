@@ -4,9 +4,10 @@
  * "params", "id"} in; {"id", "result"} or {"id", "error"} out, as the last
  * effect the post appends (TA_HOST_EFFECT_REPLY); a message without "id" is
  * applied with no reply, its output scratch that grows through the host's
- * allocator for what the method stages. It is decoded into tokens on the
- * stack, its params are checked here, and the reply is written into the
- * host's output, then copied once into the effect pool.
+ * allocator for what the method stages and is freed before the call returns.
+ * It is decoded into tokens on the stack, its params are checked here, and
+ * the reply is written into the host's output, then copied once into the
+ * effect pool.
  * A method that changes the host writes its reply first and applies itself
  * only once the reply fits and the effect pool holds room for it and for
  * the effects the method appends, so TA_ERROR_NO_MEMORY means nothing
@@ -1112,10 +1113,14 @@ int request_answer(request *r, request_methods methods) {
         uint32_t params = TA_NIL;
         const request_method *method = request_envelope(r, methods, &params);
         if (r->notification) { /* applied; nothing is written back, not even an error */
-            /* Scratch that grows through the allocator r->out was given (the
-             * host's), for the values a method stages (actor.send's data). */
-            r->out = ta_output_over((ta_buffer){0, 0, 0}, r->out.allocator);
+            /* Scratch that grows through the host's allocator for the values
+             * a method stages (actor.send's data), freed before the call
+             * returns. A snapshot reader has no host: its request's arena owns
+             * the bytes. */
+            const ta_allocator *allocator = r->host ? &r->host->config.allocator : r->out.allocator;
+            r->out = ta_output_over((ta_buffer){0, 0, 0}, allocator);
             if (method) method->run(r, params);
+            ta_output_free(&r->out);
             return 1;
         }
         if (method) {
