@@ -292,7 +292,9 @@ module Tinyscript
       end
       specification = git.entry(target, Spec::DOCUMENT)
       begin
-        write(Spec::DOCUMENT, Git::Entry.new(Spec.apply(specification.content, updates, sxml: Tinyscript.sxml(self)), specification.mode))
+        # Touching an unchanged specification invalidates every generated header on the next build.
+        applied = Git::Entry.new(Spec.apply(specification.content, updates, sxml: Tinyscript.sxml(self)), specification.mode)
+        write(Spec::DOCUMENT, applied) unless read(Spec::DOCUMENT) == applied
       rescue Spec::Failed => e
         conflicts << "#{Spec::DOCUMENT} (#{e.message})"
       end
