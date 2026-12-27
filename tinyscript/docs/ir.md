@@ -188,15 +188,20 @@ scratch and reclaims it when each analysis finishes:
   still run once in source order. Object assignments yield the value they
   store. Array holes, writes, unknown indices, length, iteration and other
   escapes keep the array ordinary.
-- **Flow-sensitive scalar refinement:** tracks the types of both source
-  locals and field temporaries across branches, loops and assignments.
-  A proven scalar can pass an explicit assertion without boxing and
-  checking it again. Other paths still trap on a mismatch. A private local
-  whose every reachable write and read holds only Number keeps an unboxed
-  f64 representation; the representation pass boxes it at any dynamic use,
-  and a path that can write another type keeps it tagged. The final
-  rewrite turns numeric `typeof` tests into tag comparisons after the
-  analysis has used them to narrow the type.
+- **Flow-sensitive scalar refinement:** tracks the current scalar types of
+  source locals, parameters and field temporaries across branches, loops,
+  assignments and exception paths. A proven scalar can pass an explicit
+  assertion without boxing and checking it again. Other paths still trap
+  on a mismatch. The facts select scalar operations: proven numbers use
+  numeric arithmetic and equality, proven strings use string concatenation,
+  equality, truth tests and `.length`, and proven booleans use boolean
+  truth and equality. A private local whose every reachable write and read
+  holds one scalar (Number, String or Boolean) keeps that scalar's
+  representation; the representation pass boxes it at any dynamic use, and
+  a path that can write another type keeps it tagged. Parameters keep the
+  calling convention their callers were lowered with, while reads of them
+  carry the same flow facts. The final rewrite turns numeric `typeof` tests
+  into tag comparisons after the analysis has used them to narrow the type.
 - **TDZ and guard elimination:** tracks module-binding initialization flags
   along dominating paths so repeated `module_initialized` checks inside loops
   collapse to one check before the loop.

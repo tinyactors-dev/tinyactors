@@ -270,4 +270,265 @@ export function main() { const x: number = 4; let a: any = x; const b: boolean =
     <command args="run mismatch.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command>
     <command args="run --target wasm mismatch.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command>
   </case>
+  <case id="flow-types-reassignment">
+    <description>Scalar facts follow locals and parameters through reassignment, loops, guards and exception paths: proven strings select string concat, equality, truth and length, proven booleans select boolean operations, and private locals keep their scalar representation. Divergent joins, captured writes and a catch that can see the old value keep the dynamic operations; method calls stay dynamic call selection; parameters keep the calling convention while their reads carry the facts.</description>
+    <file name="reassign.ts">
+export function parameterReassign(text: any, suffix: any): any {
+  text = "" + text;
+  suffix = "" + suffix;
+  return [text === suffix, text + suffix, text.length];
+}
+export function escapeTextForBrowser(text: any): any {
+  text = "" + text;
+  let html = "";
+  let match = 0;
+  if (text.length &gt; 0) {
+    match = text.charCodeAt(0);
+    html = text.slice(0, 1);
+  }
+  return [text.length, match, html];
+}
+export function localReassign(flag: boolean, suffix: any, x: any): any {
+  x = "" + x;
+  let text: any = x + x;
+  if (flag) text = "" + suffix;
+  text = text + "!";
+  return [text.length, text === suffix, (text + suffix).length];
+}
+export function divergent(flag: boolean, x: any, y: any): any {
+  let value: any = x;
+  if (flag) value = "paid"; else value = y;
+  return [value + value, value === value, value.length];
+}
+export function bothStrings(flag: boolean, x: any): any {
+  x = "" + x;
+  let value: any = x + x;
+  if (flag) value = "b"; else value = "c";
+  return [value + value, value === value, value.length];
+}
+export function loopStrings(n: number, suffix: any, x: any): any {
+  x = "" + x;
+  suffix = "" + suffix;
+  let out: any = x + x;
+  for (let i = 0; i &lt; n; i++) out = out + suffix;
+  return [out, out.length, out === suffix];
+}
+export function loopMixed(n: number, suffix: any): any {
+  suffix = "" + suffix;
+  let out: any = "";
+  for (let i = 0; i &lt; n; i++) {
+    if (i === 1) out = 1;
+    else out = out + suffix;
+  }
+  const joined = out + suffix;
+  return [joined, joined.length];
+}
+export function capturedWrite(x: any, flag: boolean): any {
+  let text: any = x;
+  const set = () =&gt; { text = "paid"; };
+  if (flag) set();
+  return [text + text, text.length];
+}
+export function caughtAfter(value: any, flag: boolean): any {
+  let text: any = value;
+  try {
+    if (flag) { text = "paid"; throw 1; }
+    text = "open";
+  } catch (e) {
+    text = "caught";
+  }
+  return [text + text, text === text, text.length];
+}
+export function caughtBefore(value: any, flag: boolean): any {
+  let text: any = value;
+  try {
+    if (flag) throw 1;
+    text = "open";
+  } catch (e) {
+  }
+  return [text + text, text === text, text.length];
+}
+function maybeThrow(flag: boolean): string {
+  if (flag) throw 1;
+  return "ok";
+}
+export function callThrow(value: any, flag: boolean): any {
+  let text: any = value;
+  try {
+    text = "paid";
+    maybeThrow(flag);
+    text = "open";
+  } catch (e) {
+    text = "caught";
+  }
+  return [text + text, text.length];
+}
+export function guardedLength(x: any): any {
+  if (typeof x === "string") return x.length;
+  return 0;
+}
+export function parameterLiteral(text: any): number {
+  text = "hello";
+  return text.length;
+}
+export function booleanReassign(x: any): any {
+  let ok: any = x;
+  ok = x === 1;
+  return [ok ? "yes" : "no", ok === true];
+}
+export function booleanMixed(flag: boolean, x: any): any {
+  let ok: any = flag ? x : x;
+  if (flag) ok = x; else ok = true;
+  return [ok ? "yes" : "no", ok === true];
+}
+export function main() {
+  return [
+    parameterReassign(1, "2"),
+    parameterReassign("a", "a"),
+    escapeTextForBrowser("&lt;div&gt;"),
+    localReassign(true, "x", 3),
+    localReassign(false, "x", 3),
+    divergent(true, 1, 2),
+    divergent(false, 1, 2),
+    divergent(true, "a", "b"),
+    bothStrings(true, 7),
+    bothStrings(false, 7),
+    loopStrings(3, "x", 2),
+    loopStrings(0, "x", 2),
+    loopMixed(3, "x"),
+    capturedWrite("a", true),
+    capturedWrite("a", false),
+    caughtAfter("a", true),
+    caughtAfter("a", false),
+    caughtBefore("x", true),
+    caughtBefore("x", false),
+    callThrow("x", true),
+    callThrow("x", false),
+    guardedLength("abc"),
+    guardedLength(7),
+    parameterLiteral(7),
+    booleanReassign(1),
+    booleanReassign(2),
+    booleanMixed(false, 0),
+    booleanMixed(true, 0)
+  ];
+}
+    </file>
+    <command args="run reassign.ts"><stdout>[[false,"12",1],[true,"aa",1],[5,60,"&lt;"],[2,false,3],[3,false,4],["paidpaid",true,4],[4,true,null],["paidpaid",true,4],["bb",true,1],["cc",true,1],["22xxx",5,false],["22",2,false],["1xx",3],["paidpaid",4],["aa",1],["caughtcaught",true,6],["openopen",true,4],["xx",true,1],["openopen",true,4],["caughtcaught",6],["openopen",4],3,0,5,["yes",true],["no",false],["yes",true],["no",false]]</stdout></command>
+    <command args="run --target wasm reassign.ts"><stdout>[[false,"12",1],[true,"aa",1],[5,60,"&lt;"],[2,false,3],[3,false,4],["paidpaid",true,4],[4,true,null],["paidpaid",true,4],["bb",true,1],["cc",true,1],["22xxx",5,false],["22",2,false],["1xx",3],["paidpaid",4],["aa",1],["caughtcaught",true,6],["openopen",true,4],["xx",true,1],["openopen",true,4],["caughtcaught",6],["openopen",4],3,0,5,["yes",true],["no",false],["yes",true],["no",false]]</stdout></command>
+    <command args="inspect reassign.ts">
+      <matches function="parameterReassign" pattern=" value_add " absent="true"/>
+      <matches function="parameterReassign" pattern=" value_equal " absent="true"/>
+      <matches function="parameterReassign" pattern=" value_read_field " absent="true"/>
+      <matches function="parameterReassign" pattern=" string_equal " count="1"/>
+      <matches function="escapeTextForBrowser" pattern=" value_add " absent="true"/>
+      <matches function="escapeTextForBrowser" pattern=" value_equal " absent="true"/>
+      <matches function="escapeTextForBrowser" pattern=" value_read_field " count="2"/>
+      <matches function="localReassign" pattern=" value_read_field " absent="true"/>
+      <matches function="localReassign" pattern=" value_add " count="1"/>
+      <matches function="localReassign" pattern=" value_equal " count="1"/>
+      <matches function="divergent" pattern=" value_add " count="1"/>
+      <matches function="divergent" pattern=" value_equal " count="1"/>
+      <matches function="divergent" pattern=" value_read_field " count="1"/>
+      <matches function="bothStrings" pattern=" value_add " absent="true"/>
+      <matches function="bothStrings" pattern=" value_equal " absent="true"/>
+      <matches function="bothStrings" pattern=" value_read_field " absent="true"/>
+      <matches function="bothStrings" pattern=" string_equal " count="1"/>
+      <matches function="loopStrings" pattern=" value_add " absent="true"/>
+      <matches function="loopStrings" pattern=" value_equal " absent="true"/>
+      <matches function="loopStrings" pattern=" value_read_field " absent="true"/>
+      <matches function="loopStrings" pattern=" string_equal " count="1"/>
+      <matches function="loopMixed" pattern=" value_add " count="2"/>
+      <matches function="loopMixed" pattern=" value_read_field " absent="true"/>
+      <matches function="capturedWrite" pattern=" value_add " count="1"/>
+      <matches function="capturedWrite" pattern=" value_read_field " count="1"/>
+      <matches function="caughtAfter" pattern=" value_add " absent="true"/>
+      <matches function="caughtAfter" pattern=" value_equal " absent="true"/>
+      <matches function="caughtAfter" pattern=" value_read_field " absent="true"/>
+      <matches function="caughtAfter" pattern=" string_equal " count="1"/>
+      <matches function="caughtBefore" pattern=" value_add " count="1"/>
+      <matches function="caughtBefore" pattern=" value_equal " count="1"/>
+      <matches function="caughtBefore" pattern=" value_read_field " count="1"/>
+      <matches function="callThrow" pattern=" value_add " absent="true"/>
+      <matches function="callThrow" pattern=" value_read_field " absent="true"/>
+      <matches function="guardedLength" pattern=" value_read_field " absent="true"/>
+      <matches function="parameterLiteral" pattern=" value_read_field " absent="true"/>
+      <matches function="booleanReassign" pattern=" value_truth " absent="true"/>
+      <matches function="booleanReassign" pattern=" value_equal " absent="true"/>
+      <matches function="booleanMixed" pattern=" value_truth " count="1"/>
+    </command>
+    <command args="inspect --target wasm reassign.ts">
+      <calls in="parameterReassign" to="string_concat" count="1"/>
+      <calls in="parameterReassign" to="string_equal" count="1"/>
+      <calls in="parameterReassign" to="string_length" count="1"/>
+      <calls in="parameterReassign" to="value_add" count="0"/>
+      <calls in="parameterReassign" to="value_equal" count="0"/>
+      <calls in="parameterReassign" to="value_read_field" count="0"/>
+      <calls in="escapeTextForBrowser" to="string_length" count="2"/>
+      <calls in="escapeTextForBrowser" to="value_read_field" count="2"/>
+      <calls in="escapeTextForBrowser" to="value_add" count="0"/>
+      <calls in="escapeTextForBrowser" to="value_equal" count="0"/>
+      <calls in="escapeTextForBrowser" to="string_concat" count="0"/>
+      <calls in="localReassign" to="string_concat" count="2"/>
+      <calls in="localReassign" to="string_length" count="2"/>
+      <calls in="localReassign" to="value_add" count="1"/>
+      <calls in="localReassign" to="value_equal" count="1"/>
+      <calls in="localReassign" to="value_read_field" count="0"/>
+      <calls in="divergent" to="value_add" count="1"/>
+      <calls in="divergent" to="value_equal" count="1"/>
+      <calls in="divergent" to="value_read_field" count="1"/>
+      <calls in="divergent" to="string_concat" count="0"/>
+      <calls in="divergent" to="string_equal" count="0"/>
+      <calls in="divergent" to="string_length" count="0"/>
+      <calls in="bothStrings" to="string_concat" count="2"/>
+      <calls in="bothStrings" to="string_equal" count="1"/>
+      <calls in="bothStrings" to="string_length" count="1"/>
+      <calls in="bothStrings" to="value_add" count="0"/>
+      <calls in="bothStrings" to="value_equal" count="0"/>
+      <calls in="bothStrings" to="value_read_field" count="0"/>
+      <calls in="loopStrings" to="string_concat" count="2"/>
+      <calls in="loopStrings" to="string_equal" count="1"/>
+      <calls in="loopStrings" to="string_length" count="1"/>
+      <calls in="loopStrings" to="value_add" count="0"/>
+      <calls in="loopStrings" to="value_equal" count="0"/>
+      <calls in="loopStrings" to="value_read_field" count="0"/>
+      <calls in="loopMixed" to="value_add" count="2"/>
+      <calls in="loopMixed" to="string_length" count="1"/>
+      <calls in="loopMixed" to="string_concat" count="0"/>
+      <calls in="loopMixed" to="value_read_field" count="0"/>
+      <calls in="loopMixed" to="value_equal" count="0"/>
+      <calls in="capturedWrite" to="value_add" count="1"/>
+      <calls in="capturedWrite" to="value_read_field" count="1"/>
+      <calls in="capturedWrite" to="string_concat" count="0"/>
+      <calls in="capturedWrite" to="string_length" count="0"/>
+      <calls in="capturedWrite" to="value_equal" count="0"/>
+      <calls in="caughtAfter" to="string_concat" count="1"/>
+      <calls in="caughtAfter" to="string_equal" count="1"/>
+      <calls in="caughtAfter" to="string_length" count="1"/>
+      <calls in="caughtAfter" to="value_add" count="0"/>
+      <calls in="caughtAfter" to="value_equal" count="0"/>
+      <calls in="caughtAfter" to="value_read_field" count="0"/>
+      <calls in="caughtBefore" to="value_add" count="1"/>
+      <calls in="caughtBefore" to="value_equal" count="1"/>
+      <calls in="caughtBefore" to="value_read_field" count="1"/>
+      <calls in="caughtBefore" to="string_concat" count="0"/>
+      <calls in="caughtBefore" to="string_equal" count="0"/>
+      <calls in="caughtBefore" to="string_length" count="0"/>
+      <calls in="callThrow" to="string_concat" count="1"/>
+      <calls in="callThrow" to="string_length" count="1"/>
+      <calls in="callThrow" to="value_add" count="0"/>
+      <calls in="callThrow" to="value_read_field" count="0"/>
+      <calls in="callThrow" to="value_equal" count="0"/>
+      <calls in="guardedLength" to="string_length" count="1"/>
+      <calls in="guardedLength" to="value_typeof" count="1"/>
+      <calls in="guardedLength" to="value_read_field" count="0"/>
+      <calls in="parameterLiteral" to="string_length" count="1"/>
+      <calls in="parameterLiteral" to="value_read_field" count="0"/>
+      <calls in="parameterLiteral" to="value_add" count="0"/>
+      <calls in="booleanReassign" to="value_truth" count="0"/>
+      <calls in="booleanReassign" to="value_equal" count="0"/>
+      <calls in="booleanReassign" to="value_add" count="0"/>
+      <calls in="booleanMixed" to="value_truth" count="1"/>
+    </command>
+  </case>
 </cases>

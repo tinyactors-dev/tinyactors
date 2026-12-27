@@ -150,4 +150,176 @@ export { main };
     <command args="build --target wasm --no-link -o evaled.wasm evaled.js"/>
     <command args="evaled.wasm"><stdout>"T1:open open/T1 T1:closed closed T2:closed"</stdout></command>
   </case>
+  <case id="closure-value-for-index">
+    <description>A classical for-let index whose only captures are reads in an immutable body is a plain local: each closure snapshots the iteration value, multiple closures in one iteration agree, continue reaches the update, and an async branch captures the same value, on both targets.</description>
+    <file name="loop-index.ts"><![CDATA[
+function capture(flag: boolean) {
+  const out: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    if (i === 2) continue;
+    if (flag) {
+      const a = () => i;
+      const b = () => i + 10;
+      out.push(a() + ':' + b());
+    } else {
+      out.push('s' + i);
+    }
+  }
+  return out.join(',');
+}
+function step() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 6; i += 2) fs.push(() => i);
+  return fs.map((f) => f()).join(',');
+}
+async function cold(flag: boolean) {
+  const out: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    if (flag) {
+      const f = async () => i;
+      out.push(String(await f()));
+    } else {
+      out.push(String(i));
+    }
+  }
+  return out.join(',');
+}
+export async function main() {
+  return capture(false) + ' ' + capture(true) + ' ' + step() + ' ' + (await cold(false)) + ' ' + (await cold(true));
+}
+]]></file>
+    <command args="run loop-index.ts"><stdout>"s0,s1,s3 0:10,1:11,3:13 0,2,4 0,1,2 0,1,2"</stdout></command>
+    <command args="build --target wasm --no-link -o loop-index.wasm loop-index.ts"/>
+    <command args="loop-index.wasm"><stdout>"s0,s1,s3 0:10,1:11,3:13 0,2,4 0,1,2 0,1,2"</stdout></command>
+  </case>
+  <case id="closure-value-for-index-controls">
+    <description>Writes in the body, destructuring writes, a write through a closure in the body or nested in the update, captures in the test or update, TDZ initializers, a direct eval in a nested closure, direct eval, and a pattern head all keep the existing per-iteration cell path, on both targets.</description>
+    <file name="loop-controls.ts"><![CDATA[
+function updateNestedWrite() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 3; (() => { i += 10; })(), i++) fs.push(() => i);
+  return fs.map((f) => f()).join(',');
+}
+function destructuringBodyWrite() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 3; i++) {
+    const f = () => i;
+    [i] = [i + 10];
+    fs.push(f);
+  }
+  return fs.map((f) => f()).join(',');
+}
+function objectDestructuringBodyWrite() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 3; i++) {
+    const f = () => i;
+    ({ x: i } = { x: i + 10 });
+    fs.push(f);
+  }
+  return fs.map((f) => f()).join(',');
+}
+function evalNestedWrite() {
+  const out: string[] = [];
+  for (let i = 0; i < 1; i++) {
+    const f = () => { eval('i = i + 10'); return i; };
+    out.push(String(f()) + ':' + i);
+  }
+  return out.join(',');
+}
+function evalNestedRead() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 3; i++) fs.push(() => eval('i'));
+  return fs.map((f) => f()).join(',');
+}
+function nestedBodyWrite() {
+  const out: string[] = [];
+  for (let i = 0; i < 1; i++) {
+    const f = () => { i += 10; return i; };
+    out.push(String(f()) + ':' + i);
+  }
+  return out.join(',');
+}
+function bodyWrite() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 3; i++) {
+    const f = () => i;
+    i += 10;
+    fs.push(f);
+  }
+  return fs.map((f) => f()).join(',');
+}
+function multiWrite() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 2; i++) {
+    const a = () => i;
+    i += 5;
+    const b = () => i;
+    fs.push(a, b);
+  }
+  return fs.map((f) => f()).join(',');
+}
+function testWrite() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i++ < 3; ) fs.push(() => i);
+  return fs.map((f) => f()).join(',');
+}
+function updateCapture() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 3; fs.push(() => i), i++) {}
+  return fs.map((f) => f()).join(',');
+}
+function testCapture() {
+  const fs: (() => number)[] = [];
+  for (let i = 0; i < 2 && (fs.push(() => i), true); i++) {}
+  return fs.map((f) => f()).join(',');
+}
+function tdzClosure() {
+  let f: any;
+  for (let x = (f = () => x, 5); false; ) {}
+  return String(f());
+}
+function tdzRead() {
+  try { for (let x = x; false; ) {} return 'no'; } catch (e: any) { return e.name; }
+}
+function evalLoop() {
+  const out: string[] = [];
+  for (let i = 0; i < 3; i++) out.push(eval('i'));
+  return out.join(',');
+}
+function patternLoop() {
+  const fs: (() => number)[] = [];
+  for (let [i] = [0]; i < 3; i++) fs.push(() => i);
+  return fs.map((f) => f()).join(',');
+}
+export function main() {
+  return [updateNestedWrite(), destructuringBodyWrite(), objectDestructuringBodyWrite(), evalNestedWrite(),
+    evalNestedRead(), nestedBodyWrite(), bodyWrite(), multiWrite(), testWrite(), updateCapture(), testCapture(),
+    tdzClosure(), tdzRead(), evalLoop(), patternLoop()].join(' | ');
+}
+]]></file>
+    <command args="run loop-controls.ts"><stdout>"0 | 10 | 10 | 10:10 | 0,1,2 | 10:10 | 10 | 5,5 | 1,2,3 | 1,2,3 | 0,1 | 5 | ReferenceError | 0,1,2 | 0,1,2"</stdout></command>
+    <command args="build --target wasm --no-link -o loop-controls.wasm loop-controls.ts"/>
+    <command args="loop-controls.wasm"><stdout>"0 | 10 | 10 | 10:10 | 0,1,2 | 10:10 | 10 | 5,5 | 1,2,3 | 1,2,3 | 0,1 | 5 | ReferenceError | 0,1,2 | 0,1,2"</stdout></command>
+  </case>
+  <case id="closure-value-for-index-allocation">
+    <description>A loop index captured only by a closure the optimizer removes allocates no cell at all on either target: the per-iteration cell_new of the old cell path would remain in the loop update.</description>
+    <file name="loop-alloc.ts"><![CDATA[
+export function main() {
+  const out: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    if (false) {
+      const f = () => i;
+      out.push(f());
+    }
+    out.push(i);
+  }
+  return out.join(',');
+}
+]]></file>
+    <command args="run loop-alloc.ts"><stdout>"0,1,2,3"</stdout></command>
+    <command args="inspect loop-alloc.ts"><contains absent="true">cell_new</contains></command>
+    <command args="build --target wasm --no-link -o loop-alloc.wasm loop-alloc.ts"/>
+    <command args="loop-alloc.wasm"><stdout>"0,1,2,3"</stdout></command>
+    <command args="inspect --target wasm loop-alloc.ts"><contains absent="true">cell_new</contains></command>
+  </case>
 </cases>

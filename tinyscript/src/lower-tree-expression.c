@@ -216,6 +216,22 @@ static uint32_t ta_tree_kept_value(ta_ir *ir, const ta_tree_kept *kept)
     return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept->local, .type = kept->type});
 }
 
+/* A value whose consumer only needs effects and exceptions: keep a void or never value as it is,
+ * and drop any value the statement would discard. */
+static uint32_t ta_tree_discard_value(ta_ir *ir, uint32_t value)
+{
+    if (value == 0 || ir->failed) return 0;
+    uint8_t type = ir->nodes[value].type;
+    return type == TA_VOID || type == TA_IR_NEVER ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
+}
+
+/* ToBoolean of a value used as a condition; a value that never completes stays never. */
+static uint32_t ta_tree_truth_result(ta_tree_lowering *lowering, uint32_t value, uint32_t site)
+{
+    if (value != 0 && lowering->ir.nodes[value].type == TA_IR_NEVER) return value;
+    return ta_tree_truth(lowering, value, site);
+}
+
 /* Whether a tagged value is undefined or null: first, its first read (a local.tee or local.get of
  * the local kept names), compared with undefined, then the kept local with null. */
 static uint32_t ta_tree_nullish(ta_ir *ir, uint32_t first, const ta_tree_kept *kept)
@@ -943,14 +959,12 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
     return kind != TA_BIND_CONST && kind != TA_BIND_IMPORT && kind != TA_BIND_SELF;
 }
 
-/* Whether the value of the node being left is dropped: an expression statement's whole expression,
- * unless it is eval code's completion value (ta_tree_completion_write). */
+/* Whether the value of the node being left is dropped: its consumer observes effects and exceptions
+ * only (ta_tree_use). */
 static bool ta_tree_discarded(const ta_tree_lowering *lowering)
 {
-    if (lowering->frame_count <= 1) return false;
-    const ta_tree_frame *parent = ta_tree_frame_at(lowering, lowering->frame_count - 2);
-    if (parent->symbol == TA_GRAMMAR_expression_statement) return !lowering->completes;
-    return parent->symbol == TA_GRAMMAR_for_classic && parent->state[0] != 1;
+    if (lowering->frame_count == 0) return false;
+    return (*ta_tree_frame_at(lowering, lowering->frame_count - 1)).use == TA_TREE_USE_DISCARD;
 }
 
 /* A write of value to the local: its value kept, or dropped when the expression's is. A value of
@@ -1044,9 +1058,10 @@ static uint32_t ta_tree_choose(ta_ir *ir, const ta_tree_choice *choice)
         .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {(uint32_t[]){alternative}, 1}})});
 }
 
-/* One step of a logical chain: left && right, left || right or left ?? right, by the operator's
- * symbol. The left value is kept while it is tested, unless it is a boolean whose short circuit
- * is a constant; the right is evaluated only in its arm. */
+/* One step of a value-used logical chain: left && right, left || right or left ?? right, by the
+ * operator's symbol. The left value is kept while it is tested, unless it is a boolean whose short
+ * circuit is a constant; the right is evaluated only in its arm. This is the exact operand-result
+ * path: both arms keep their JavaScript values, boxed only when their types differ. */
 typedef struct {
     ta_grammar_symbol symbol;
     uint32_t left, right, site;
@@ -1097,12 +1112,137 @@ static uint32_t ta_tree_logical(ta_tree_lowering *lowering, const ta_tree_logica
     return ta_tree_choose(ir, &(ta_tree_choice){test, ta_tree_kept_value(ir, &kept), right, input->site});
 }
 
-/* Whether a node has an operator child: a chain node the parser keeps around one operand that a
- * comment precedes (a || // why\n b keeps one around b) has none. */
-static bool ta_tree_has_operator(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+/* Checks a logical chain's operands and operator: ?? next to && or || unparenthesized is an early
+ * error (ECMA-262, 13.13), and a chain node has one operator. */
+static bool ta_tree_logical_check(ta_tree_lowering *lowering, const ta_tree_frame *frame, ta_grammar_symbol *operator)
 {
-    tinyparse_tree_cursor_storage operator = *node;
-    return ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator);
+    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    *operator = 0;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    do {
+        ta_grammar_symbol operand = ta_symbol(lowering->syntax, cursor);
+        if (ta_trivia_symbol(operand)) continue;
+        if ((frame->symbol == TA_GRAMMAR_nullish_expression) ?
+            (operand == TA_GRAMMAR_logical_and_expression || operand == TA_GRAMMAR_logical_or_expression) :
+            operand == TA_GRAMMAR_nullish_expression) {
+            if (ta_tree_has_operator(lowering, &child))
+                return ta_tree_early_error(lowering, &child, "?? mixed with && or || needs parentheses");
+        }
+        if (ta_field(lowering->syntax, cursor) != TA_GRAMMAR_FIELD_operator) continue;
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (*operator == 0) *operator = symbol;
+        else if (*operator != symbol) return false;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return *operator != 0;
+}
+
+/* A logical chain used as a condition or for its effects: its operands, operator, site, and
+ * whether the consumer asks for truth or only effects. */
+typedef struct {
+    ta_ir_children values;
+    ta_grammar_symbol symbol;
+    uint32_t site;
+    bool condition;
+} ta_tree_logical_use;
+
+/* The leaf value of a short-circuit chain by use: truth for a condition, effects only otherwise. */
+static uint32_t ta_tree_logical_operand(ta_tree_lowering *lowering, uint32_t value, const ta_tree_logical_use *use)
+{
+    if (lowering->ir.nodes[value].type == TA_IR_NEVER) return value;
+    return use->condition ? ta_tree_truth(lowering, value, use->site) :
+        ta_tree_discard_value(&lowering->ir, value);
+}
+
+/* A ?? chain used as a condition or for its effects: each left operand is evaluated once for its
+ * nullish test, the right continues only when it is nullish. */
+static uint32_t ta_tree_logical_short_nullish(ta_tree_lowering *lowering, const ta_tree_logical_use *use)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = use->values;
+    uint32_t site = use->site;
+    uint32_t tail = ta_tree_logical_operand(lowering, values.nodes[values.count - 1], use);
+    if (tail == 0) return 0;
+    for (uint32_t i = values.count - 1; i-- > 0;) {
+        uint32_t operand = values.nodes[i];
+        uint8_t type = ir->nodes[operand].type;
+        if (type == TA_IR_NEVER) {
+            tail = operand;
+            continue;
+        }
+        if (type == TA_NULL || type == TA_VOID) {
+            uint32_t left = type == TA_VOID ? operand : ta_tree_discard_value(ir, operand);
+            if (left == 0) return 0;
+            tail = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[tail].type, .site = site,
+                .body = {(uint32_t[]){left, tail}, 2}});
+            if (tail == 0) return 0;
+            continue;
+        }
+        if (type != TA_DYNAMIC) {
+            tail = ta_tree_logical_operand(lowering, operand, use);
+            if (tail == 0) return 0;
+            continue;
+        }
+        ta_tree_kept kept;
+        uint32_t keep = ta_tree_keep(lowering, operand, &kept);
+        if (keep == 0) return 0;
+        uint32_t test = ta_tree_nullish(ir, keep, &kept);
+        if (test == 0) return 0;
+        if (use->condition) {
+            uint32_t truth = ta_tree_truth(lowering, ta_tree_kept_value(ir, &kept), site);
+            if (truth == 0) return 0;
+            tail = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_BOOLEAN, .site = site, .condition = test,
+                .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&tail, 1}}),
+                .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&truth, 1}})});
+        } else {
+            tail = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = test,
+                .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&tail, 1}})});
+        }
+        if (tail == 0) return 0;
+    }
+    return tail;
+}
+
+/* A && or || chain used as a condition or for its effects: short-circuit control flow over truth
+ * tests, with a boolean result or none and no operand value merge or boxing. */
+static uint32_t ta_tree_logical_short(ta_tree_lowering *lowering, const ta_tree_logical_use *use)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_grammar_symbol symbol = use->symbol;
+    if (symbol == TA_GRAMMAR_TOKEN_QUESTION_QUESTION) return ta_tree_logical_short_nullish(lowering, use);
+    if (symbol != TA_GRAMMAR_TOKEN_AMPERSAND_AMPERSAND && symbol != TA_GRAMMAR_TOKEN_BAR_BAR) return 0;
+    ta_ir_children values = use->values;
+    uint32_t site = use->site;
+    uint32_t tail = ta_tree_logical_operand(lowering, values.nodes[values.count - 1], use);
+    if (tail == 0) return 0;
+    for (uint32_t i = values.count - 1; i-- > 0;) {
+        uint32_t operand = values.nodes[i];
+        if (ir->nodes[operand].type == TA_IR_NEVER) {
+            tail = operand;
+            continue;
+        }
+        uint32_t test = ta_tree_truth(lowering, operand, site);
+        if (test == 0) return 0;
+        if (use->condition) {
+            uint32_t edge = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = symbol == TA_GRAMMAR_TOKEN_BAR_BAR ? 1 : 0,
+                .type = TA_BOOLEAN, .site = site});
+            uint32_t consequent = symbol == TA_GRAMMAR_TOKEN_BAR_BAR ? edge : tail;
+            uint32_t alternative = symbol == TA_GRAMMAR_TOKEN_BAR_BAR ? tail : edge;
+            tail = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_BOOLEAN, .site = site, .condition = test,
+                .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&consequent, 1}}),
+                .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&alternative, 1}})});
+        } else {
+            if (symbol == TA_GRAMMAR_TOKEN_BAR_BAR) {
+                test = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN,
+                    .site = site, .operand = test});
+                if (test == 0) return 0;
+            }
+            tail = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = test,
+                .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&tail, 1}})});
+        }
+        if (tail == 0) return 0;
+    }
+    return tail;
 }
 
 /* A logical chain of one operator: the grammar keeps a && b && c flat, as the binary operators. */
@@ -1112,36 +1252,56 @@ static bool ta_tree_logical_chain(ta_tree_lowering *lowering, ta_tree_frame *fra
     /* One operand and no operator (a comment before the operand keeps the node): the operand. */
     if (values.count == 1 && !ta_tree_has_operator(lowering, &frame->node)) return ta_tree_push(lowering, values.nodes[0]);
     if (values.count < 2) return false;
+    ta_grammar_symbol symbol;
+    if (!ta_tree_logical_check(lowering, frame, &symbol)) return false;
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    if (frame->use == TA_TREE_USE_CONDITION || frame->use == TA_TREE_USE_DISCARD) {
+        ta_tree_logical_use use = {.values = values, .symbol = symbol, .site = site,
+            .condition = frame->use == TA_TREE_USE_CONDITION};
+        uint32_t result = ta_tree_logical_short(lowering, &use);
+        return result != 0 && ta_tree_push(lowering, result);
+    }
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     uint32_t result = values.nodes[0], next = 1;
     do {
-        /* ?? next to && or || unparenthesized is an early error (ECMA-262, 13.13). */
-        ta_grammar_symbol operand = ta_symbol(lowering->syntax, cursor);
-        if ((frame->symbol == TA_GRAMMAR_nullish_expression) ?
-            (operand == TA_GRAMMAR_logical_and_expression || operand == TA_GRAMMAR_logical_or_expression) :
-            operand == TA_GRAMMAR_nullish_expression) {
-            if (ta_tree_has_operator(lowering, &child))
-                return ta_tree_early_error(lowering, &child, "?? mixed with && or || needs parentheses");
-        }
         if (ta_field(lowering->syntax, cursor) != TA_GRAMMAR_FIELD_operator) continue;
         if (next == values.count) return false;
-        result = ta_tree_logical(lowering, &(ta_tree_logical_input){ta_symbol(lowering->syntax, cursor), result,
-            values.nodes[next++], ta_tree_site(lowering, &child)});
+        result = ta_tree_logical(lowering, &(ta_tree_logical_input){symbol, result, values.nodes[next++],
+            ta_tree_site(lowering, &child)});
         if (result == 0) return false;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     return next == values.count && ta_tree_push(lowering, result);
 }
 
-/* condition ? consequence : alternative. */
+/* condition ? consequence : alternative. A condition use tests both arms as booleans; a discarded
+ * use evaluates only the chosen arm for effects. The value use keeps each arm's exact result. */
 static bool ta_tree_conditional(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count != 3) return false;
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    uint32_t test = ta_tree_truth(lowering, values.nodes[0], site);
-    return ta_tree_push(lowering, ta_tree_choose(&lowering->ir, &(ta_tree_choice){test, values.nodes[1], values.nodes[2], site}));
+    uint32_t test = ta_tree_truth_result(lowering, values.nodes[0], site);
+    if (test == 0) return false;
+    if (frame->use == TA_TREE_USE_CONDITION || frame->use == TA_TREE_USE_DISCARD) {
+        bool condition = frame->use == TA_TREE_USE_CONDITION;
+        uint32_t consequent = condition ? ta_tree_truth_result(lowering, values.nodes[1], site) :
+            ta_tree_discard_value(ir, values.nodes[1]);
+        uint32_t alternative = condition ? ta_tree_truth_result(lowering, values.nodes[2], site) :
+            ta_tree_discard_value(ir, values.nodes[2]);
+        if (consequent == 0 || alternative == 0) return false;
+        uint8_t type = TA_BOOLEAN;
+        if (!condition)
+            type = ir->nodes[test].type == TA_IR_NEVER ||
+                (ir->nodes[consequent].type == TA_IR_NEVER && ir->nodes[alternative].type == TA_IR_NEVER) ?
+                TA_IR_NEVER : TA_VOID;
+        return ta_tree_push(lowering, ta_ir_if(ir, (ta_ir_if_fields){.type = type, .site = site, .condition = test,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&consequent, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&alternative, 1}})}));
+    }
+    return ta_tree_push(lowering, ta_tree_choose(ir, &(ta_tree_choice){test, values.nodes[1], values.nodes[2], site}));
 }
 
 /* The comma operator: each value but the last dropped. */
@@ -1150,14 +1310,27 @@ static bool ta_tree_comma(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count == 0) return false;
-    /* The last operand is the value: a call of a function that returns nothing is undefined, as
-     * its value is anywhere else. Minified code chains any number of operands. */
     uint32_t last = values.nodes[values.count - 1];
-    if (ir->nodes[last].type == TA_VOID) last = ta_ir_box(ir, last, ta_tree_site(lowering, &frame->node));
+    if (frame->use == TA_TREE_USE_DISCARD) {
+        uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[last].type == TA_IR_NEVER ?
+            TA_IR_NEVER : TA_VOID});
+        for (uint32_t index = 0; index < values.count; ++index) {
+            uint32_t discarded = ta_tree_discard_value(ir, values.nodes[index]);
+            if (discarded == 0) return false;
+            ta_ir_attach(ir, sequence, discarded);
+        }
+        return !ir->failed && ta_tree_push(lowering, sequence);
+    }
+    /* The last operand is the value: a call of a function that returns nothing is undefined, as
+     * its value is anywhere else. Minified code chains any number of operands. A condition use
+     * leaves a void result to its truth test instead of boxing undefined. */
+    if (frame->use != TA_TREE_USE_CONDITION && ir->nodes[last].type == TA_VOID)
+        last = ta_ir_box(ir, last, ta_tree_site(lowering, &frame->node));
     uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[last].type});
     for (uint32_t index = 0; index + 1 < values.count; ++index) {
-        uint32_t value = values.nodes[index];
-        ta_ir_attach(ir, sequence, ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
+        uint32_t discarded = ta_tree_discard_value(ir, values.nodes[index]);
+        if (discarded == 0) return false;
+        ta_ir_attach(ir, sequence, discarded);
     }
     ta_ir_attach(ir, sequence, last);
     return !ir->failed && ta_tree_push(lowering, sequence);
@@ -1463,9 +1636,11 @@ static uint32_t ta_tree_unary(ta_tree_lowering *lowering, const ta_tree_frame *f
     }
     case TA_GRAMMAR_TOKEN_EXCLAMATION:
         return ta_tree_negated(ir, ta_tree_truth(lowering, value, site), true);
-    case TA_GRAMMAR_kw_void:
-        return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){
-            type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}), ta_tree_undefined(ir)}, 2}});
+    case TA_GRAMMAR_kw_void: {
+        uint32_t discarded = ta_tree_discard_value(ir, value);
+        return discarded != 0 ? ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){
+            discarded, ta_tree_undefined(ir)}, 2}}) : 0;
+    }
     case TA_GRAMMAR_kw_typeof: {
         if (type == TA_DYNAMIC)
             return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING,
@@ -2522,7 +2697,7 @@ uint32_t ta_tree_spread_dispatch(ta_tree_lowering *lowering, const ta_tree_sprea
     return ir->failed ? 0 : root;
 }
 
-/* A known-count call keeps its receiver, callee and boxed arguments until selection.
+/* A known-count call keeps its receiver, callee and typed arguments until selection.
  * 0 refuses more arguments than the frame holds. */
 static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame *frame, ta_tree_dispatch_target target)
 {
@@ -2538,11 +2713,12 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = target.receiver;
     arguments[1] = target.callee;
+    /* Keep the arguments' types through inlining and refinement. Representation supplies
+     * the tagged operands for calls that still need the dispatch ABI. */
     for (uint32_t index = 0; index < values.count; ++index) {
         uint32_t value = values.nodes[index];
-        uint8_t type = ir->nodes[value].type;
-        if (!ta_tree_operand(type)) return 0;
-        arguments[2 + index] = type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site);
+        if (!ta_tree_operand(ir->nodes[value].type)) return 0;
+        arguments[2 + index] = value;
     }
     bool closure = target.closure != 0 && values.count < TA_CLOSURE_ADAPTERS &&
         ta_address_definition(lowering->program, lowering->program->definitions + target.closure - 1);
@@ -2564,27 +2740,25 @@ static bool ta_tree_direct_parameters(const ta_function *callee)
     return true;
 }
 
-/* Whether a direct call of callee takes these arguments: as many as its parameters, each of the
- * parameter's type or boxed into a dynamic one, and its code or its signature settled (a callee
- * whose result is still inferred, as in mutual recursion, has neither). */
-static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *callee, ta_ir_children values)
+/* The typed entry needs exactly its parameters, of their type or boxable into a dynamic one. */
+uint8_t ta_ir_call_refusal(const ta_ir *ir, const ta_function *callee, ta_ir_children values)
 {
-    /* A generator's or an async function's call makes its object or promise in its general entry. A
-     * function's call of itself is direct while the lowering assumes its result (self_result). */
-    bool self = callee == lowering->body->function && lowering->widening->self_result != 0;
-    if (values.count != callee->parameter_count || !ta_tree_direct_parameters(callee) || callee->generator || callee->async ||
-        (callee->infer_result && !ta_function_written(callee) && !self)) return false;
+    if (callee->callable_kind >= TA_JS_CLASS) return TA_CLASS_CALL;
+    if (callee->generator || callee->async) return TA_SUSPENDING;
+    if (values.count != callee->parameter_count) return TA_ARITY;
+    if (!ta_tree_direct_parameters(callee)) return TA_PARAMETER_FORM;
     for (uint32_t index = 0; index < values.count; ++index) {
-        uint8_t type = lowering->ir.nodes[values.nodes[index]].type, want = callee->parameter_types[index];
-        if (type != want && !(want == TA_DYNAMIC && ta_tree_operand(type))) return false;
+        uint8_t type = ir->nodes[values.nodes[index]].type, want = callee->parameter_types[index];
+        if (type != want && !(want == TA_DYNAMIC && ta_tree_operand(type))) return TA_ARGUMENT_TYPE;
     }
-    return true;
+    return TA_DIRECT;
 }
 
 /* A call of a const or let function lifted to a definition, or of a local or module alias whose
  * callable identity is carried, reads the name first, for its dead zone, as the call would read
- * its callee before the arguments: the read, dropped, then the call. Any other call as it is; 0
- * stays 0. */
+ * its callee before the arguments: the read, dropped, then the call. A linked import of an
+ * exported const (or its stable alias) reads its exporting binding the same way, before the
+ * arguments; a hoisted function export needs no read. Any other call as it is; 0 stays 0. */
 static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
 {
     if (call == 0) return 0;
@@ -2595,10 +2769,14 @@ static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head));
     uint32_t binding = reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
-    if (binding == TA_RESOLVE_NONE ||
-        (!resolved->bindings[binding].lifted && resolved->bindings[binding].alias == TA_RESOLVE_NONE) ||
-        resolved->bindings[binding].kind == TA_BIND_FUNCTION)
-        return call;
+    if (binding == TA_RESOLVE_NONE) return call;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    bool check;
+    if (entry->kind == TA_BIND_IMPORT && resolved->scopes[entry->scope].kind == TA_SCOPE_MODULE)
+        check = ta_module_name(lowering->program, lowering->place->source_index, entry->name) != NULL;
+    else
+        check = (entry->lifted != 0 || entry->alias != TA_RESOLVE_NONE) && entry->kind != TA_BIND_FUNCTION;
+    if (!check) return call;
     uint32_t read = ta_tree_read(lowering, &head);
     if (read == 0) return 0;
     ta_ir *ir = &lowering->ir;
@@ -2613,10 +2791,11 @@ static bool ta_tree_guardable_type(uint8_t type)
 }
 
 /* Only a stable ordinary function's explicit annotation contracts its call's result. An async or
- * generator entry returns its promise or iterator instead, and a rebound name can call anything. */
+ * generator entry returns its promise or iterator instead. A lifted definition is marked rebound
+ * only so no name finds it; a caller that proved the definition still knows its result. */
 static uint8_t ta_tree_call_contract(const ta_function *callee)
 {
-    if (callee->generator || callee->async || callee->rebound) return 0;
+    if (callee->generator || callee->async) return 0;
     uint8_t contract = callee->result_contract;
     return contract == TA_NUMBER || contract == TA_BOOLEAN || contract == TA_STRING ? contract : 0;
 }
@@ -2745,46 +2924,116 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = result_type, .body = {steps, values.count + 1}});
 }
 
-/* A call of a top-level function by its name: direct when the arguments fit its signature, else
- * guarded direct when dynamic arguments can be tag-checked into its typed entry, else its general
- * entry through the dispatch driver, with undefined as the receiver. */
-static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t definition)
+/* A call whose callee definition is proven: a bare call carries undefined as its receiver and
+ * the definition's function value as its callee; a member call carries the evaluated receiver
+ * and property read. One selector chooses direct, inline, guarded, or dynamic dispatch. */
+typedef struct {
+    const ta_tree_frame *frame;
+    uint32_t definition;
+    uint32_t receiver, callee;
+    ta_ir_children arguments; /* Unboxed argument values, in source order. */
+    uint32_t site, dispatch_site;
+    uint32_t closure;
+    bool member, optional;
+} ta_tree_call_selection;
+
+/* Keeps a member call's receiver evaluation and property read before the call or inlined body
+ * that follows, dropping their values once the proven definition makes them unnecessary. */
+static uint32_t ta_tree_member_effects(ta_tree_lowering *lowering, const ta_tree_call_selection *call, uint32_t result)
+{
+    if (!call->member || result == 0) return result;
+    ta_ir *ir = &lowering->ir;
+    if (call->receiver == 0 || call->callee == 0) return 0;
+    uint32_t body[3];
+    uint32_t count = 0;
+    body[count++] = ta_ir_drop(ir, (ta_ir_drop_fields){.value = call->receiver});
+    if (call->callee != call->receiver) body[count++] = ta_ir_drop(ir, (ta_ir_drop_fields){.value = call->callee});
+    body[count++] = result;
+    for (uint32_t index = 0; index < count; ++index)
+        if (body[index] == 0) return 0;
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[result].type, .body = {body, count}});
+}
+
+/* The one selector for bare and member calls with a proven definition. Direct and inlined calls
+ * use the typed entry; guarded calls tag-check dynamic arguments and fall back to the general
+ * entry; dynamic dispatch carries the evaluated receiver and callee. A member call is direct only
+ * when the definition is receiver-independent; its read stays before the arguments. Optional
+ * chains keep their guard and dispatch dynamically. */
+static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_call_selection *call)
 {
     ta_program *program = lowering->program;
-    const ta_function *callee = &program->functions[definition];
-    ta_ir_children values = ta_tree_values(lowering, frame);
+    const ta_function *callee = &program->functions[call->definition];
     ta_ir *ir = &lowering->ir;
-    uint32_t site = ta_tree_site(lowering, &frame->node);
+    ta_ir_children values = call->arguments;
+    uint32_t site = call->site;
+    uint32_t dispatch_site = call->dispatch_site ? call->dispatch_site : site;
+    bool member = call->member;
+    bool optional = call->optional;
+    bool by_list = ta_tree_by_list(lowering, &call->frame->node);
+    tinyparse_tree_cursor_storage arguments;
     bool self = callee == lowering->body->function && callee->infer_result;
-    if (ta_tree_by_list(lowering, &frame->node) || !ta_tree_direct(lowering, callee, values)) {
-        if (!self && !ta_tree_by_list(lowering, &frame->node)) {
-            uint32_t guarded = ta_tree_guarded_call(lowering, &(ta_tree_guarded_site){definition, site}, values);
-            if (lowering->ir.failed) return false;
-            if (guarded != 0) return ta_tree_push(lowering, ta_tree_callee_zone(lowering, guarded));
+    bool unsettled = callee->infer_result && !ta_function_written(callee) && !(self && lowering->widening->self_result);
+    uint8_t refusal = optional ? TA_OPTIONAL_CALL : unsettled ? TA_UNSETTLED :
+        by_list || !ta_tree_argument_node(lowering, &call->frame->node, &arguments) ? TA_CALL_SHAPE :
+        member && !ta_call_receiver_independent(program, call->definition) ? TA_RECEIVER :
+        ta_ir_call_refusal(ir, callee, values);
+    if (refusal == TA_DIRECT) {
+        uint32_t result = self ? 0 : ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){values, site});
+        if (ir->failed) return 0;
+        if (!result) {
+            result = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+                .definition = call->definition,
+                .type = self ? lowering->widening->self_result : callee->result_type,
+                .site = site,
+                .arguments = values});
         }
-        if (self) lowering->widening->self_called = true;
-        if (!ta_address_definition(program, definition)) return false;
-        uint32_t function = ta_ir_box(ir, ta_tree_definition_function(lowering, definition, site), site);
-        uint32_t dispatched = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function, 0, 0});
-        /* Selection uses a boxed ABI, but this stable plain call still returns its declared scalar.
-         * Spread/list calls, rebound names and async/generator callees keep the dispatch result as is. */
-        uint8_t contract = ta_tree_call_contract(callee);
-        if (contract && !ta_tree_by_list(lowering, &frame->node))
-            dispatched = ta_tree_assert_scalar(lowering, dispatched, contract);
-        return ta_tree_push(lowering, ta_tree_callee_zone(lowering, dispatched));
+        result = ta_tree_member_effects(lowering, call, result);
+        return ir->failed ? 0 : result;
     }
-    /* Keep argument facts for a leaf copy; only a real call needs the callee's boxed signature. */
-    uint32_t inlined = self ? 0 : ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){values, site});
-    if (inlined != 0) return ta_tree_push(lowering, ta_tree_callee_zone(lowering, inlined));
-    if (lowering->ir.failed) return false;
-    uint32_t arguments[TA_MAX_OPERANDS];
-    for (uint32_t index = 0; index < values.count; ++index) {
-        uint32_t value = values.nodes[index];
-        arguments[index] = ir->nodes[value].type == callee->parameter_types[index] ? value : ta_ir_box(ir, value, site);
+    if (refusal == TA_ARGUMENT_TYPE && !self) {
+        uint32_t guarded = ta_tree_guarded_call(lowering, &(ta_tree_guarded_site){call->definition, site}, values);
+        if (lowering->ir.failed) return 0;
+        if (guarded != 0) {
+            guarded = ta_tree_member_effects(lowering, call, guarded);
+            return lowering->ir.failed ? 0 : guarded;
+        }
     }
-    return ta_tree_push(lowering, ta_tree_callee_zone(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
-        .definition = definition, .type = self ? lowering->widening->self_result : callee->result_type, .site = site,
-        .arguments = {arguments, values.count}})));
+    if (self) lowering->widening->self_called = true;
+    uint32_t receiver = call->receiver, callee_value = call->callee;
+    if (!member) {
+        if (!ta_address_definition(program, call->definition)) return 0;
+        receiver = ta_tree_undefined(ir);
+        callee_value = ta_ir_box(ir, ta_tree_definition_function(lowering, call->definition, site), site);
+        if (receiver == 0 || callee_value == 0) return 0;
+    } else if (receiver == 0 || callee_value == 0) {
+        return 0;
+    }
+    uint32_t dispatched = ta_tree_dispatch(lowering, call->frame, (ta_tree_dispatch_target){
+        receiver, callee_value, dispatch_site, call->closure});
+    if (dispatched == 0) return 0;
+    if (ir->nodes[dispatched].kind == TA_IR_CALL_DEFINITION) ir->nodes[dispatched].refusal = refusal;
+    /* Selection uses a boxed ABI, but a proven definition still returns its declared scalar.
+     * Spread/list calls, optional chains and async/generator callees keep the dispatch result. */
+    uint8_t contract = ta_tree_call_contract(callee);
+    if (contract && !by_list && !optional) {
+        dispatched = ta_tree_assert_scalar(lowering, dispatched, contract);
+        if (dispatched == 0) return 0;
+    }
+    return dispatched;
+}
+
+/* A call of a top-level function by its name: the shared selector with undefined as receiver. */
+static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t definition)
+{
+    ta_tree_call_selection call = {
+        .frame = frame,
+        .definition = definition,
+        .arguments = ta_tree_values(lowering, frame),
+        .site = ta_tree_site(lowering, &frame->node),
+    };
+    uint32_t result = ta_tree_select_call(lowering, &call);
+    if (result == 0 || lowering->ir.failed) return false;
+    return ta_tree_push(lowering, ta_tree_callee_zone(lowering, result));
 }
 
 /* The call's tail walks its arguments only. */
@@ -2847,10 +3096,16 @@ static bool ta_tree_reference_tail(const ta_tree_lowering *lowering, const ta_tr
 }
 
 /* A read of key from a tagged receiver: by name (an interned string) or by a computed key. */
-static uint32_t ta_tree_member_read(ta_tree_lowering *lowering, const ta_tree_frame *chain, uint32_t site)
+static uint32_t ta_tree_member_read(ta_tree_lowering *lowering, ta_tree_frame *chain, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t receiver = lowering->values[chain->values], key = chain->state[0];
+    if (chain->member_slot) {
+        int32_t slot = chain->member_slot - 1;
+        chain->member_slot = 0;
+        return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SHAPE_READ,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){receiver, key, ta_tree_word(ir, slot)}, 3}});
+    }
     uint32_t read;
     if (ir->nodes[key].type == TA_STRING && ir->nodes[key].kind == TA_IR_I32_CONST)
         read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_READ_FIELD, .type = TA_DYNAMIC,
@@ -2871,6 +3126,7 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     int32_t slot = member.field.slot == UINT32_MAX ? -1 : (int32_t)member.field.slot;
     ta_tree_frame *chain = ta_tree_chain(lowering);
     if (chain == NULL || key == 0 || chain->state[0] != 0) return false;
+    chain->member_definition = 0;
     uint32_t receiver = lowering->values[chain->values];
     /* A receiver of a known type (a string's length, a closure's name) is read as a tagged one. */
     if (!ta_tree_operand(lowering->ir.nodes[receiver].type)) return false;
@@ -2929,13 +3185,20 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     receiver = ta_ir_box(&lowering->ir, receiver, ta_tree_site(lowering, &frame->node));
     lowering->values[chain->values] = receiver;
     chain->state[0] = key;
-    if (ta_tree_called(lowering, &frame->node) || ta_tree_reference_tail(lowering, chain, &frame->node)) return true;
+    chain->member_slot = (uint8_t)(member.field.slot + 1u);
+    if (ta_tree_called(lowering, &frame->node)) {
+        const ta_resolved_source *resolved = lowering->resolved;
+        uint32_t step = ta_resolve_find((ta_resolve_table){resolved->steps, resolved->step_count,
+            sizeof *resolved->steps}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node));
+        uint32_t definition = step == TA_RESOLVE_NONE ? UINT32_MAX : resolved->steps[step].definition;
+        chain->member_definition = definition == UINT32_MAX ? 0 : definition + 1;
+        return true;
+    }
+    if (ta_tree_reference_tail(lowering, chain, &frame->node)) return true;
     /* A read reports where V8 does: at a name's property (o.name), at a key's [ (the tail's start). */
     tinyparse_tree_cursor_storage property = frame->node;
     uint32_t site = ta_tree_site(lowering, ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ? &property : &frame->node);
-    lowering->values[chain->values] = slot < 0 ? ta_tree_member_read(lowering, chain, site) :
-        ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SHAPE_READ,
-            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){receiver, key, ta_tree_word(&lowering->ir, slot)}, 3}});
+    lowering->values[chain->values] = ta_tree_member_read(lowering, chain, site);
     if (member.field.value_type != 0)
         lowering->values[chain->values] = ta_tree_check_field(lowering, lowering->values[chain->values],
             (ta_tree_field_contract){.slot = member.field.slot, .value_type = member.field.value_type,
@@ -4150,6 +4413,8 @@ static uint32_t ta_tree_stable_call(ta_tree_lowering *lowering, const ta_tree_fr
 static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *chain, const ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
+    uint32_t member_definition = chain->member_definition;
+    chain->member_definition = 0;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     tinyparse_tree_cursor_storage opening = frame->node;
     ta_tree_dispatch_target target = {.site = ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&opening) &&
@@ -4184,8 +4449,8 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
         target.receiver = ta_tree_undefined(ir);
         target.callee = lowering->values[chain->values];
         if (!ta_tree_operand(ir->nodes[target.callee].type)) return 0;
-        if (ir->nodes[target.callee].type != TA_DYNAMIC) target.callee = ta_ir_box(ir, target.callee, site);
         if (ta_tree_direct_eval(lowering, chain) && ta_tree_first_call(lowering, chain, frame)) {
+            if (ir->nodes[target.callee].type != TA_DYNAMIC) target.callee = ta_ir_box(ir, target.callee, site);
             /* At a script's top level a direct eval sees what an indirect one does (strict: no frame,
              * the script's bindings by name, the global this): a call of eval as a value. At a
              * module's, its bindings are out of reach: refused where it runs. */
@@ -4203,6 +4468,21 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
                 return ta_tree_direct_eval_call(lowering, frame, target.callee);
         }
         target.closure = ta_tree_stable_call(lowering, chain, frame);
+    }
+    if (member_definition != 0) {
+        ta_tree_call_selection call = {
+            .frame = frame,
+            .definition = member_definition - 1,
+            .receiver = target.receiver,
+            .callee = target.callee,
+            .arguments = ta_tree_values(lowering, frame),
+            .site = site,
+            .dispatch_site = target.site,
+            .closure = target.closure,
+            .member = true,
+            .optional = chain->state[2] != 0,
+        };
+        return ta_tree_select_call(lowering, &call);
     }
     return ta_tree_dispatch(lowering, frame, target);
 }
@@ -5229,10 +5509,11 @@ static bool ta_tree_object_member(ta_tree_lowering *lowering, ta_tree_frame *fra
     ta_grammar_symbol kind = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&member);
     uint16_t intrinsic = TA_INTRINSIC_OBJECT_DEFINE;
     value = values.nodes[values.count - 1];
-    if (!ta_tree_operand(ir->nodes[value].type) || (value = ta_ir_box(ir, value, site)) == 0) return false;
-    /* With a layout, the value waits for the literal's shape_literal call; a string key's own value
-     * is the layout's. */
+    if (!ta_tree_operand(ir->nodes[value].type)) return false;
+    /* A layout retains its field values until representation. A private record may never
+     * need their tagged forms. */
     if (object->state[1] != 0) return values.count <= 2 && kind != TA_GRAMMAR_spread_element && ta_tree_push(lowering, value);
+    if ((value = ta_ir_box(ir, value, site)) == 0) return false;
     if (kind == TA_GRAMMAR_spread_element) {
         /* ...value copies its own enumerable properties (CopyDataProperties, 13.2.5.5). */
         object->state[2] = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_SPREAD,

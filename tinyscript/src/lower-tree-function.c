@@ -195,18 +195,6 @@ uint32_t ta_tree_new_target(ta_tree_lowering *lowering)
     return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = body->program->arity + 2, .type = TA_DYNAMIC});
 }
 
-/* The first reference at or after start. */
-static uint32_t ta_tree_first_reference(const ta_resolved_source *resolved, uint32_t start)
-{
-    uint32_t low = 0, high = resolved->reference_count;
-    while (low < high) {
-        uint32_t middle = low + (high - low) / 2;
-        if (resolved->references[middle].start < start) low = middle + 1;
-        else high = middle;
-    }
-    return low;
-}
-
 /* The closure made from its nested function at node, with the cells of this function's bindings it
  * refers to: their names are the captures its body binds (ta_compile_body's prologue). 0 refuses:
  * a binding it refers to that has no cell yet (declared after it in a block). */
@@ -475,6 +463,13 @@ static bool ta_tree_scope_cells(ta_tree_lowering *lowering, uint32_t scope, uint
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         if (!entry->captured || (entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST &&
             entry->kind != TA_BIND_CLASS && entry->kind != TA_BIND_FUNCTION)) continue;
+        if (entry->by_value) {
+            if (ta_tree_local_of(lowering, binding) == NULL) {
+                if (ta_tree_add_local(lowering, binding, false) == UINT32_MAX) return false;
+                ta_tree_local_of(lowering, binding)->by_value = true;
+            }
+            continue;
+        }
         uint32_t statement = 0;
         if (!ta_tree_cell_declare(lowering, binding, &statement)) return false;
         if (statement == 0) continue;

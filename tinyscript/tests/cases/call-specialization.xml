@@ -1,12 +1,12 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Call-site primitive specialization">
   <case id="call-specialization-primitives">
     <description>Unwritten any parameters use proven numeric and boolean arguments in bounded leaf copies. Results feed scalar caller operations, including a stable local arrow. Generic entries retain coercion, BigInt, NaN and signed-zero semantics.</description>
-    <file name="payments.ts"><![CDATA[
+    <file name="payments.ts">
 function identity(value: any): any { return value; }
 function add(left: any, right: any): any { return left + right; }
 function positive(value: any): any { return +value; }
 function calculate(left: any, right: any) { return (left - right) / (left * right); }
-function less(left: any, right: any) { return left < right; }
+function less(left: any, right: any) { return left &lt; right; }
 function mixed(total: number, fee: any) { return total + fee; }
 export function numeric(total: number, fee: number) { return add(identity(total), fee) * 2; }
 export function flag(value: boolean) { return !identity(value); }
@@ -16,16 +16,16 @@ export function comparison(total: number, fee: number) { return less(total, fee)
 export function guarded(receipt: any, fee: number) { return mixed(receipt.total, fee); }
 export function guardedDynamic(receipt: any, fee: number) { return add(receipt.total, fee); }
 export function local(total: number, fee: number) {
-  const combine = (left: any, right: any) => left + right;
+  const combine = (left: any, right: any) =&gt; left + right;
   return combine(total, fee) * 3;
 }
 export function main() {
   return [numeric(4, 3), flag(false), local(4, 3), add('paid', 1),
     String(add(2n, 3n)), add({valueOf() { return 8; }}, 1),
-    Object.is(add(-0, -0), -0) && Object.is(unary(-0), -0), Number.isNaN(add(NaN, 1)), ratio(8, 2),
+    Object.is(add(-0, -0), -0) &amp;&amp; Object.is(unary(-0), -0), Number.isNaN(add(NaN, 1)), ratio(8, 2),
     comparison(2, 3), comparison(NaN, 3), guarded({total: 4}, 3), guardedDynamic({total: 'paid'}, 3)];
 }
-]]></file>
+</file>
     <command args="run payments.ts"><stdout>[14,true,21,"paid1","5",9,true,true,0.375,true,false,7,"paid3"]</stdout></command>
     <command args="inspect --target wasm payments.ts">
       <calls in="numeric" to="value_add" count="0"/>
@@ -48,7 +48,7 @@ export function main() {
   </case>
   <case id="call-specialization-evaluation">
     <description>Arguments are snapshotted once in order, including unused arguments and values read before a getter. Writes, mutable closures and fields, TDZ checks, return annotations, conversions, recursion and throwing operands retain JavaScript semantics on direct and guarded paths.</description>
-    <file name="receipts.ts"><![CDATA[
+    <file name="receipts.ts">
 function first(total: any, ignored: any): any { return total; }
 function add(total: any, fee: any): any { return total + fee; }
 function replace(total: any, fee: any): any { total = fee; return total + 1; }
@@ -70,12 +70,12 @@ export function main() {
   const converted = add({valueOf() { conversions += 'L'; return 4; }},
     {valueOf() { conversions += 'R'; return 3; }});
   let caught = '';
-  try { add((effects += 'A', 1), (() => { effects += 'B'; throw new Error('declined'); })()); }
+  try { add((effects += 'A', 1), (() =&gt; { effects += 'B'; throw new Error('declined'); })()); }
   catch (error) { caught = error.message; }
-  let combine = (value: any) => value + 1;
-  combine = (value: any) => value + 'paid';
+  let combine = (value: any) =&gt; value + 1;
+  combine = (value: any) =&gt; value + 'paid';
   let fee: any = 3;
-  const captured = (value: any) => value + fee;
+  const captured = (value: any) =&gt; value + fee;
   const before = captured(2);
   fee = 'paid';
   let reads = 0;
@@ -83,28 +83,350 @@ export function main() {
   const fields = [add(receipt.total, 1), add(receipt.total, 1)];
   let dead = '';
   try { deferred(1); } catch (error) { dead = error.constructor.name; }
-  const deferred = (value: any) => value + 1;
+  const deferred = (value: any) =&gt; value + 1;
   function tail(count: number): any { if (count === 0) return 7; return tail(count - 1); }
   return [snapshot, total, numeric, text, unused, getter, saved, converted,
     conversions, replace(2, 'paid'), effects, caught, combine(2), before, captured(2),
     fields.join(','), reads, dead, deferred(2), claimed() + 1, tail(1000)];
 }
-]]></file>
+</file>
     <command args="run receipts.ts"><stdout>[1,2,7,"paid3",7,11,20,7,"LR","paid1","TFTFUAB","declined","2paid",5,"2paid","5,paid1",2,"ReferenceError",3,"paid1",7]</stdout></command>
     <command args="build --target wasm --no-link -o receipts.wasm receipts.ts"/>
     <command args="receipts.wasm"><stdout>[1,2,7,"paid3",7,11,20,7,"LR","paid1","TFTFUAB","declined","2paid",5,"2paid","5,paid1",2,"ReferenceError",3,"paid1",7]</stdout></command>
   </case>
-<case id="call-specialization-explicit-parameter-contract"><description>A dynamic argument cannot bypass an explicit scalar parameter contract; both arguments are evaluated in order before entry refusal.</description><file name="parameter.ts"><![CDATA[
+<case id="call-specialization-explicit-parameter-contract"><description>A dynamic argument cannot bypass an explicit scalar parameter contract; both arguments are evaluated in order before entry refusal.</description><file name="parameter.ts">
 function mixed(total: number, fee: any): any { return total + fee; }
 export function main() {
   return mixed((console.log('T'), 'paid') as any, (console.log('F'), 3));
 }
-]]></file><command args="run parameter.ts"><exit>failure</exit><stdout>T
+</file><command args="run parameter.ts"><exit>failure</exit><stdout>T
 F</stdout><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm parameter.ts"><exit>failure</exit><stdout>T
-F</stdout><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case><case id="call-specialization-explicit-result-contract"><description>An explicit scalar return contract refuses a wrong-tag result rather than coercing it or exposing a catchable guest exception.</description><file name="result.ts"><![CDATA[
+F</stdout><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case><case id="call-specialization-explicit-result-contract"><description>An explicit scalar return contract refuses a wrong-tag result rather than coercing it or exposing a catchable guest exception.</description><file name="result.ts">
 function claimed(): number { return 'paid' as any; }
 export function main() {
   try { return claimed() + 1; }
   catch (error) { console.log('caught'); return 0; }
 }
-]]></file><command args="run result.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm result.ts"><exit>failure</exit><stdout/><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case></cases>
+</file><command args="run result.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm result.ts"><exit>failure</exit><stdout/><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case>
+  <case id="call-form-equivalence">
+    <description>A typed fee function gives the same results through six call forms on both backends: a bare alias, a named import, an exported const arrow, a named re-export, a namespace member, and a private object field.</description>
+    <file name="pricing.ts">
+export function fee(amount: number): number { return amount * 2 + 1; }
+</file>
+    <file name="arrow.ts">
+export const fee = (amount: number): number =&gt; amount * 2 + 1;
+</file>
+    <file name="reexport.ts">
+export { fee as charge } from './pricing.js';
+</file>
+    <file name="main.ts">
+import { fee as pricingFee } from './pricing.js';
+import { fee as arrowFee } from './arrow.js';
+import { charge as reexportedFee } from './reexport.js';
+import * as pricing from './pricing.js';
+function fee(amount: number): number { return amount * 2 + 1; }
+export function viaAlias(amount: number): number {
+  const call = fee;
+  return call(amount);
+}
+export function viaImport(amount: number): number { return pricingFee(amount); }
+export function viaArrow(amount: number): number { return arrowFee(amount); }
+export function viaReexport(amount: number): number { return reexportedFee(amount); }
+export function viaNamespace(amount: number): number { return pricing.fee(amount); }
+export function viaField(amount: number): number {
+  const table = { fee: fee };
+  return table.fee(amount);
+}
+export function main(): number {
+  for (const amount of [0, 2, -3, 7]) {
+    console.log([viaAlias(amount), viaImport(amount), viaArrow(amount),
+      viaReexport(amount), viaNamespace(amount), viaField(amount)].join(' '));
+  }
+  return 0;
+}
+</file>
+    <command args="run main.ts"><stdout>
+1 1 1 1 1 1
+5 5 5 5 5 5
+-5 -5 -5 -5 -5 -5
+15 15 15 15 15 15
+0
+</stdout></command>
+    <command args="run --target wasm main.ts"><stdout>
+1 1 1 1 1 1
+5 5 5 5 5 5
+-5 -5 -5 -5 -5 -5
+15 15 15 15 15 15
+0
+</stdout></command>
+  </case>
+  <case id="call-form-proven-existing">
+    <description>Bare alias, named import, re-export and an inner closure calling a stable alias call a typed fee function without generic dispatch on both backends.</description>
+    <file name="pricing.ts">
+export function fee(amount: number): number { return amount * 2 + 1; }
+</file>
+    <file name="reexport.ts">
+export { fee as charge } from './pricing.js';
+</file>
+    <file name="existing.ts">
+import { fee as pricingFee } from './pricing.js';
+import { charge as reexportedFee } from './reexport.js';
+function fee(amount: number): number { return amount * 2 + 1; }
+export function viaAlias(amount: number): number {
+  const call = fee;
+  return call(amount);
+}
+export function viaImport(amount: number): number { return pricingFee(amount); }
+export function viaReexport(amount: number): number { return reexportedFee(amount); }
+export function main(): number {
+  return viaAlias(2) + viaImport(3) + viaReexport(4);
+}
+</file>
+    <file name="closure.ts">
+export function fee(x: number): number { return x * 3; }
+const alias = fee;
+export function viaClosure(x: number): number {
+  const inner = (value: number): number =&gt; alias(value);
+  return inner(x);
+}
+export function main(): number { return viaClosure(2); }
+</file>
+    <command args="inspect existing.ts">
+      <contains function="viaAlias" absent="true">dispatch_call</contains>
+      <contains function="viaImport" absent="true">dispatch_call</contains>
+      <contains function="viaReexport" absent="true">dispatch_call</contains>
+    </command>
+    <command args="inspect --target wasm existing.ts">
+      <matches function="viaAlias" pattern="return_call|f64\.mul"/>
+      <matches function="viaImport" pattern="return_call|f64\.mul"/>
+      <matches function="viaReexport" pattern="return_call|f64\.mul"/>
+    </command>
+    <command args="inspect closure.ts"><contains function="viaClosure" absent="true">dispatch_call</contains></command>
+    <command args="inspect --target wasm closure.ts"><matches function="viaClosure" pattern="return_call|f64\.mul"/></command>
+  </case>
+  <case id="call-form-proven-new">
+    <description>An exported const arrow, a namespace member and a private object field call a typed fee function without generic dispatch on both backends.</description>
+    <file name="pricing.ts">
+export function fee(amount: number): number { return amount * 2 + 1; }
+</file>
+    <file name="arrow.ts">
+export const fee = (amount: number): number =&gt; amount * 2 + 1;
+</file>
+    <file name="parameter.ts">
+export function fee(x: number): number { return x * 3; }
+function apply(fn: (x: number) =&gt; number, x: number): number { return fn(x); }
+export function viaParameter(x: number): number { const result = apply(fee, x); return result + 0; }
+export function main(): number { return viaParameter(2); }
+</file><file name="pattern.ts">
+export function fee(x: number): number { return x * 3; }
+export function viaPattern(x: number): number {
+  const pricing = { fee: fee };
+  const { fee: f } = pricing;
+  return f(x);
+}
+export function main(): number { return viaPattern(2); }
+</file><file name="new.ts">
+import { fee as arrowFee } from './arrow.js';
+import * as pricing from './pricing.js';
+function fee(amount: number): number { return amount * 2 + 1; }
+export function viaArrow(amount: number): number { return arrowFee(amount); }
+export function viaNamespace(amount: number): number { return pricing.fee(amount); }
+export function viaField(amount: number): number {
+  const table = { fee: fee };
+  return table.fee(amount);
+}
+export function main(): number {
+  return viaArrow(2) + viaNamespace(3) + viaField(4);
+}
+
+function applyFee(fn: (x: number) =&gt; number, x: number): number { return fn(x); }
+export function viaCallback(x: number): number { return applyFee(lateFee, x); }
+function lateFee(x: number): number { return x * 3; }
+const rates = { fee };
+export function viaModule(x: number): number { return rates.fee(x); }
+</file>
+    <file name="forward.js">export function quote(order) { return order.total; }
+function apply(fn, order) { return fn(order); }
+export function main() { const shipping = 5; return apply(quote, { total: 42 }) + shipping; }
+</file><command args="inspect new.ts">
+      <contains function="viaArrow" absent="true">dispatch_call</contains>
+      <contains function="viaNamespace" absent="true">dispatch_call</contains>
+      <contains function="viaField" absent="true">dispatch_call</contains>
+      <contains function="viaCallback" absent="true">dispatch_call</contains>
+    <contains function="viaModule" absent="true">dispatch_call</contains></command>
+    <command args="inspect --target wasm new.ts">
+      <matches function="viaArrow" pattern="return_call|f64\.mul"/>
+      <matches function="viaNamespace" pattern="return_call|f64\.mul"/>
+      <matches function="viaField" pattern="return_call|f64\.mul"/>
+      <matches function="viaCallback" pattern="return_call|f64\.mul"/>
+    <matches function="viaModule" pattern="return_call|f64\.mul"/></command>
+  <command args="inspect parameter.ts"><contains function="viaParameter" absent="true">dispatch_call</contains><contains function="viaParameter">call_guest</contains><contains function="viaParameter" absent="true">trap</contains><contains function="viaParameter">f64_add</contains></command><command args="inspect --target wasm parameter.ts"><calls in="viaParameter" to="fee" min="1"/></command><command args="inspect pattern.ts"><contains function="viaPattern" absent="true">dispatch_call</contains></command><command args="inspect --target wasm pattern.ts"><matches function="viaPattern" pattern="return_call|f64\.mul"/></command><command args="inspect forward.js"><contains function="main" absent="true">dispatch_call</contains><contains function="main">call_guest</contains></command><command args="inspect --target wasm forward.js"><calls in="main" to="quote" min="1"/></command><command args="run forward.js"><stdout>47</stdout></command><command args="run --target wasm forward.js"><stdout>47</stdout></command></case>
+  <case id="call-form-negatives">
+    <description>Receiver-sensitive methods, rebinding, a getter, an argument that mutates its callee and reassignments through parameters, destructuring, closures and arguments preserve JavaScript semantics on both backends instead of freezing a callable identity.</description>
+    <file name="receiver.ts">
+export function who(this: any): string { return this === undefined ? 'undefined' : 'object'; }
+</file>
+    <file name="negatives.ts">
+import * as receiver from './receiver.js';
+export function viaReceiver(amount: number): number {
+  const counter = { base: 10, fee(value: number): number { return value + this.base; } };
+  return counter.fee(amount);
+}
+export function viaNamespaceReceiver(): string { return receiver.who(); }
+let current = (amount: number): number =&gt; amount + 1;
+export function viaRebind(amount: number): string {
+  const before = current(amount);
+  current = (value: number) =&gt; value + 100;
+  return before + ',' + current(amount);
+}
+export function viaGetter(amount: number): string {
+  let reads = 0;
+  const table = {
+    get fee() { reads++; return (value: number): number =&gt; value + 1; }
+  };
+  const result = table.fee(amount);
+  return result + ':' + reads;
+}
+export function viaArgumentBinding(): number {
+  let mutable = (amount: number): number =&gt; amount + 1;
+  function mutateBinding(): number { mutable = (value: number) =&gt; value + 100; return 2; }
+  return mutable(mutateBinding());
+}
+export function viaArgumentField(): number {
+  const priced = { fee: (amount: number): number =&gt; amount + 1 };
+  function mutateField(): number { priced.fee = (value: number) =&gt; value + 100; return 2; }
+  return priced.fee(mutateField());
+}
+export function main(): string {
+  return [viaReceiver(2), viaNamespaceReceiver(), viaRebind(2), viaGetter(2),
+    viaArgumentBinding(), viaArgumentField()].join('|');
+}
+</file>
+    <file name="reassignments.ts">
+function fee(x: number): number { return x * 3; }
+const other = (x: number): number =&gt; x + 100;
+export function parameterUnconditional(x: number): number {
+  function apply(fn: (x: number) =&gt; number, y: number): number { fn = other; return fn(y); }
+  return apply(fee, x);
+}
+export function parameterConditional(x: number, change: boolean): number {
+  function apply(fn: (x: number) =&gt; number, y: number): number { if (change) fn = other; return fn(y); }
+  return apply(fee, x);
+}
+export function destructuredReassign(x: number): number {
+  let { fee: f } = { fee: fee };
+  f = other;
+  return f(x);
+}
+export function destructuredAssignment(x: number): number {
+  let f: (x: number) =&gt; number = fee;
+  ({ fee: f } = { fee: other });
+  return f(x);
+}
+export function capturedAlias(x: number): number {
+  let f = fee;
+  const inner = (): number =&gt; f(x);
+  f = other;
+  return inner();
+}
+let live = fee;
+export function liveClosure(x: number): number {
+  const inner = (): number =&gt; live(x);
+  live = other;
+  return inner();
+}
+let snapshot = fee;
+export function liveDestructured(x: number): number {
+  const { snapshot: f } = { snapshot: snapshot };
+  snapshot = other;
+  return f(x);
+}
+let current = fee;
+export function destructuredAfterRebind(x: number): number {
+  current = other;
+  const { current: f } = { current: current };
+  return f(x);
+}
+export function evalLocal(x: number): number {
+  let local = fee;
+  const inner = (): number =&gt; local(x);
+  eval("local = other");
+  return inner();
+}
+export function argumentMutatesAlias(x: number): number {
+  let f = fee;
+  function change(): number { f = other; return 2; }
+  return f(change());
+}
+export function argumentMutatesCallback(x: number): number {
+  function apply(fn: (x: number) =&gt; number, y: number): number { return fn(y); }
+  let currentFn: (x: number) =&gt; number = fee;
+  function change(): number { currentFn = other; return 2; }
+  return apply(currentFn, change());
+}
+export function main(): string {
+  return [parameterUnconditional(2), parameterConditional(2, true), parameterConditional(2, false),
+    destructuredReassign(2), destructuredAssignment(2), capturedAlias(2), liveClosure(2),
+    liveDestructured(2), destructuredAfterRebind(2), evalLocal(2),
+    argumentMutatesAlias(2), argumentMutatesCallback(2)].join('|');
+}
+</file>
+    <file name="records.js">function fee(x){return x+5}
+function other(x){return x-2}
+function change(){this.fee=other}
+const fixed={fee};
+const renamed={run:fee};
+const mutable={fee,change};
+const replaced={fee,...{fee:other}};
+const duplicate={fee,fee:other};
+const aliased={fee};
+const alias=aliased;
+export function a(x){return fixed.fee(x)}
+export function b(x){return renamed.run(x)}
+export function c(x){return mutable.fee(x)}
+export function main(){
+  mutable.change(); alias.fee=other;
+  return [a(4),b(4),c(4),replaced.fee(4),duplicate.fee(4),aliased.fee(4)].join(':');
+}
+</file><command args="run negatives.ts"><stdout>"12|object|3,102|3:1|3|3"</stdout></command>
+    <command args="run --target wasm negatives.ts"><stdout>"12|object|3,102|3:1|3|3"</stdout></command>
+    <command args="run reassignments.ts"><stdout>"102|102|6|102|102|102|102|6|102|102|6|6"</stdout></command>
+    <command args="run --target wasm reassignments.ts"><stdout>"102|102|6|102|102|102|102|6|102|102|6|6"</stdout></command>
+  <command args="run records.js"><stdout>"9:9:2:2:2:2"</stdout></command><command args="run --target wasm records.js"><stdout>"9:9:2:2:2:2"</stdout></command></case>
+  <case id="call-form-tdz-cycle">
+    <description>An exported const arrow reached through an import cycle before its initialization still throws ReferenceError, then works after initialization, on both backends.</description>
+    <file name="tdz/pricing.ts">
+import { probe } from './early.js';
+export const during = probe();
+export const fee = (amount: number): number =&gt; amount * 2 + 1;
+</file>
+    <file name="tdz/early.ts">
+import { fee } from './pricing.js';
+export function call(amount: number): number { return fee(amount); }
+export function probe(): string {
+  try { return String(call(2)); }
+  catch (error: any) { return error.constructor.name; }
+}
+</file>
+    <file name="tdz/main.ts">
+import { during } from './pricing.js';
+import { call, probe } from './early.js';
+export function main(): string {
+  return [during, probe(), call(3)].join(':');
+}
+</file>
+    <command args="run tdz/main.ts"><stdout>"ReferenceError:5:7"</stdout></command>
+    <command args="run --target wasm tdz/main.ts"><stdout>"ReferenceError:5:7"</stdout></command>
+  </case>
+<case id="call-form-eval-reassignment"><description>Direct eval reassigning an exported let holding a function is observed by an existing closure on both backends.</description><file name="evalreassign.ts">
+function fee(x: number): number { return x * 3; }
+const other = (x: number): number =&gt; x + 100;
+export let rate = fee;
+export function evalReassign(x: number): number {
+  const inner = (): number =&gt; rate(x);
+  eval("rate = other");
+  return inner();
+}
+export function main(): number { return evalReassign(2); }
+</file><command args="run evalreassign.ts"><stdout>102</stdout></command>
+    <command args="run --target wasm evalreassign.ts"><stdout>102</stdout></command></case></cases>

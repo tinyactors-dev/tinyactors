@@ -547,6 +547,26 @@ its binding is written (a live binding), when its module is the entry
 a namespace object, `import()`, `import defer` or a re-export, and in a
 program with scripts or a linked image, where nothing is summarized.
 
+An open set of callers does not make the callee unknown. For example,
+`pricing.fee(x)` can name one immutable export even when other code can
+call `fee` with arbitrary arguments. The resolver records the member path;
+the linker follows it through module namespaces before scheduling bodies.
+For a private module constant such as `const pricing = { fee }`, the
+resolver keeps the field's initializer only when it can list the whole
+literal. The linker checks every use of `pricing`. One write, escape,
+direct eval or method that can observe `this` disqualifies the record:
+that method could replace `fee` before another call.
+The scheduler follows function references too: `apply(fee, x)` may call
+`fee` directly once `apply` is inlined. Neither dependency proves that
+`fee` has no other callers.
+
+The call still evaluates its receiver and reads the property before the
+arguments. A cycle can make that read throw. A direct method call also
+requires proof that the function cannot observe its receiver. When
+inlining or replacing a private record exposes the function later, the IR
+uses the same argument checks. `ta_ir_print` shows why a remaining call
+uses dispatch, for example `dispatch=arity` or `dispatch=unknown-target`.
+
 At a direct call the compiler keeps scalar arguments available to the
 inliner before boxing for a generic parameter. It evaluates arguments
 once in source order, even when the body does not use them. In the shared
@@ -701,6 +721,14 @@ lowering is a walk over the function's subtree driven by a table of
 
 Cases share helpers the frame provides:
 
+- Each frame carries its consumer's use (`ta_tree_use`): value, condition,
+  or discarded. The walk derives it from the enclosing node before
+  entering a child; transparent wrappers pass it through, conditions ask
+  only for truth, and expression statements, discarded comma operands,
+  `for` heads and `void` operands drop values. Logical chains lower by use:
+  condition chains branch on truth into a boolean without boxing or merging
+  operand values; discarded chains keep short-circuit effects and exceptions
+  with no value; value chains keep exact operand results.
 - `ta_tree_resolve` says what a name means at that point: a local, a cell,
   or a top-level function called directly.
 - `ta_tree_declare` and `ta_tree_declare_binding` give a binding a frame
@@ -776,6 +804,11 @@ Statements (`src/lower-tree-statement.c`):
   (ECMA-262 14.7.4.4): `ta_tree_iteration_cells` gives each captured
   binding of the head a new cell after the initialization and before each
   update, so `for (let i = 0; i < 3; i++) fs.push(() => i)` gives 0, 1, 2.
+  When the resolver's write fact shows every write is in the update and
+  every capturing closure is made in the body, `ta_resolve_value_captures`
+  marks the binding `by_value`: it stays a plain local and each closure
+  snapshots its value into a cell of its own at closure creation, so a cold
+  closure branch allocates no cell on iterations that create no closure.
 - **Types are erased by OPAQUE rows.** A type alias or an interface
   declaration lowers to nothing, wherever it appears, and so do type
   arguments outside a call.

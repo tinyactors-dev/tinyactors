@@ -19,7 +19,9 @@ typedef struct {
     uint32_t index; /* A local, global, intrinsic, definition or tag. */
     uint32_t target; /* The node a branch leaves. Never used by calls. */
     uint32_t site; /* One-based token of a throw site, or 0. */
-    uint8_t kind, type, opcode, variable;
+    uint8_t kind, type;
+    union { uint8_t opcode, refusal; }; /* Dispatch calls have no opcode. */
+    uint8_t variable;
 } ta_ir_node;
 
 typedef struct {
@@ -122,6 +124,13 @@ typedef struct {
  * Facts describe operand values at their reads, not their storage lanes; representation inserts
  * conversions when a selected scalar operation still has tagged children. */
 void ta_ir_specialize_scalar(ta_ir *ir, uint32_t node, ta_ir_scalar_facts facts);
+/* A refusal belongs to the call that survives selection, not to a source
+ * expression which may subsequently be inlined or scalarized. */
+enum {
+    TA_DIRECT, TA_NO_ORIGIN, TA_RECEIVER, TA_ARGUMENT_TYPE, TA_ARITY, TA_PARAMETER_FORM,
+    TA_SUSPENDING, TA_CLASS_CALL, TA_UNSETTLED, TA_CALL_SHAPE, TA_OPTIONAL_CALL, TA_VOID_RESULT
+};
+uint8_t ta_ir_call_refusal(const ta_ir *ir, const ta_function *callee, ta_ir_children values);
 /* A pure leaf: a constant or local read; no effect, trap or branch. Shared by optimization and
  * WebAssembly selection. */
 bool ta_ir_is_pure(const ta_ir *ir, uint32_t node);

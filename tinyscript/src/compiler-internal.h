@@ -573,6 +573,7 @@ bool ta_add_export(const ta_module_reader *reader, ta_export_entry entry);
 bool ta_exported_type(const ta_module_reader *reader, const ta_syntax_node *declaration);
 ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_bytes name);
 ta_resolution ta_resolve_import(const ta_program *program, const ta_import *item);
+void ta_link_member_calls(const ta_compilation *compilation, const ta_program *program);
 bool ta_link_exports(ta_place *place, ta_program *program);
 bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module);
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
@@ -614,6 +615,16 @@ typedef struct ta_class_plan {
 } ta_class_plan;
 const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uint32_t offset);
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
+/* The import binding of source named name, or NULL. */
+const ta_import *ta_import_named(const ta_program *program, uint32_t source, ta_bytes name);
+/* The rebound definition a resolved binding's lifted arrow or function expression made
+ * (ta_module_lifted), or UINT32_MAX. */
+uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding);
+/* The definition a resolved export or import proves for good: an exported function declaration,
+ * or a lifted definition reached through stable aliases and imports. A const whose value is a
+ * factory call is stable but not callable proof; a written or rebound name, a class, a var, a
+ * mutable binding a direct eval can write, and a cycle have none either. UINT32_MAX for none. */
+uint32_t ta_export_definition(const ta_program *program, ta_resolution resolved);
 /* WebAssembly encoding, linking and instruction ordinals (ir-wasm.c). */
 bool ta_wasm_body_finish(ta_body *body);
 /* A short workspace or code buffer can be retried; format limits and unresolved targets cannot. */
@@ -634,6 +645,8 @@ bool ta_mark_token(ta_body *body, uint32_t offset);
 bool ta_body_written(ta_body *body);
 /* Whether the selected backend has produced a function body. */
 bool ta_function_written(const ta_function *function);
+/* A method may enter a plain function without passing its receiver only with this proof. */
+bool ta_call_receiver_independent(const ta_program *program, uint32_t definition);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 

@@ -156,9 +156,8 @@ static ta_summary_budget ta_summary_cost(const ta_tree_unit *unit, const ta_prog
     const ta_resolved_source *resolved = &facts->tree_facts->resolved;
     if (resolved->function_count > TA_SUMMARY_NODES || resolved->binding_count > TA_SUMMARY_NODES ||
         resolved->call_count > TA_SUMMARY_NODES || resolved->reference_count > TA_SUMMARY_NODES) return cost;
-    /* A conservative quota, not an assumption about grammar expansion. A source
-     * that exceeds it while flattening is skipped without spending another source's quota. */
-    cost.nodes = bytes >= (TA_SUMMARY_NODES - 32) / 8 ? TA_SUMMARY_NODES : (uint32_t)bytes * 8 + 32;
+    if (resolved->node_count > TA_SUMMARY_NODES) return cost;
+    cost.nodes = resolved->node_count;
     cost.bytes = bytes;
     cost.memory = (size_t)cost.nodes * sizeof(ta_summary_node) + bytes +
         ((size_t)resolved->function_count + 4) * (sizeof(ta_function_summary) + 2 * sizeof(uint32_t)) +
@@ -175,7 +174,6 @@ typedef struct {
     ta_summary_source *source;
     ta_bytes text;
     ta_summary_node *nodes;
-    uint32_t node_limit;
     bool changed;
 } ta_summary_walk;
 
@@ -235,7 +233,7 @@ static uint8_t ta_summary_read(const ta_summary_walk *walk, uint32_t binding)
     return entry->kind == TA_BIND_CONST && function != TA_RESOLVE_NONE ? walk->source->bindings[binding] : TA_DYNAMIC;
 }
 
-static uint32_t ta_summary_call_target(const ta_summary_walk *walk, uint32_t start)
+static uint32_t ta_summary_call_target(const ta_summary_walk *walk, uint32_t start, uint32_t tails)
 {
     const ta_resolved_source *resolved = walk->source->resolved;
     uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
@@ -243,7 +241,10 @@ static uint32_t ta_summary_call_target(const ta_summary_walk *walk, uint32_t sta
     /* new gives the object it makes, not the callee's result; an optional call of a binding that
      * names a function for good always calls it (ta_resolved_flow.call_target). */
     if (call == TA_RESOLVE_NONE || resolved->calls[call].construct) return UINT32_MAX;
+    const ta_resolved_call *edge = &resolved->calls[call];
+    if (tails != edge->end - edge->first + 1) return UINT32_MAX;
     walk->source->called[call] = true;
+    if (edge->first != edge->end) return resolved->steps[edge->end - 1].definition;
     uint32_t binding = resolved->flow.call_target[call];
     return binding == TA_RESOLVE_NONE ? UINT32_MAX : walk->source->targets[binding];
 }
@@ -252,8 +253,8 @@ static uint8_t ta_summary_call(ta_summary_walk *walk, uint32_t index)
 {
     ta_summary_node *nodes = walk->nodes;
     uint32_t arguments = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_arguments);
+    uint32_t tails = 0;
     if (nodes[index].symbol == TA_GRAMMAR_member_or_call) {
-        uint32_t tails = 0;
         for (uint32_t child = index + 1; child < nodes[index].after; child = nodes[child].after)
             if (nodes[child].symbol == TA_GRAMMAR_call_tail) {
                 ++tails;
@@ -263,11 +264,10 @@ static uint8_t ta_summary_call(ta_summary_walk *walk, uint32_t index)
             uint32_t head = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_head);
             return head == UINT32_MAX ? TA_DYNAMIC : nodes[head].value;
         }
-        if (tails != 1) return TA_DYNAMIC;
     }
     if (arguments == UINT32_MAX) return TA_DYNAMIC;
-    uint32_t target = ta_summary_call_target(walk, nodes[index].start);
-    if (target == UINT32_MAX || arguments == UINT32_MAX) return TA_DYNAMIC;
+    uint32_t target = ta_summary_call_target(walk, nodes[index].start, tails);
+    if (target == UINT32_MAX || !walk->program->functions[target].summary) return TA_DYNAMIC;
     ta_function *callee = &walk->program->functions[target];
     uint32_t ordinal = 0;
     bool spread = false;
@@ -423,16 +423,7 @@ static bool ta_summary_scan(const ta_tree_unit *unit, ta_summary_walk *walk, uin
     const ta_tree_source *tree = ta_tree_held(unit);
     tinyparse_tree_cursor_storage storage;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
-    uint32_t count = 0;
-    tinyparse_tree_cursor_init(&storage, tree->syntax.tree);
-    do {
-        if (count == walk->node_limit) return false;
-        ++count;
-        if (tinyparse_tree_cursor_goto_first_child(cursor)) continue;
-        while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
-            if (!tinyparse_tree_cursor_goto_parent(cursor)) goto counted;
-    } while (true);
-counted:;
+    uint32_t count = walk->source->resolved->node_count;
     ta_arena *arena = walk->program->scratch;
     walk->nodes = ta_allocate(arena, (size_t)count * sizeof *walk->nodes, _Alignof(ta_summary_node));
     if (!walk->nodes) return false;
@@ -441,6 +432,7 @@ counted:;
     tinyparse_tree_cursor_init(&storage, tree->syntax.tree);
     uint32_t index = 0, parent = UINT32_MAX;
     for (;;) {
+        if (index == count) return false;
         uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
         uint16_t symbol = (uint16_t)ta_symbol(&tree->syntax, cursor);
         uint32_t owner = parent == UINT32_MAX ? UINT32_MAX : nodes[parent].owner;
@@ -451,7 +443,7 @@ counted:;
         uint32_t current = index++;
         nodes[current] = (ta_summary_node){.start = start, .end = tinyparse_tree_cursor_end_byte(cursor),
             .parent = parent, .owner = owner, .symbol = symbol, .field = (uint16_t)ta_field(&tree->syntax, cursor)};
-        if (tinyparse_tree_cursor_goto_first_child(cursor)) { parent = current; continue; }
+        if (!ta_erased_node(&tree->syntax, &storage) && tinyparse_tree_cursor_goto_first_child(cursor)) { parent = current; continue; }
         for (;;) {
             nodes[current].after = index;
             if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
@@ -461,6 +453,7 @@ counted:;
         }
     }
 flattened:
+    if (index != count) return false;
     walk->source->nodes = walk->nodes;
     walk->source->count = count;
     walk->source->text = walk->text;
@@ -490,6 +483,7 @@ static bool *ta_summary_reached(const ta_tree_unit *unit, const ta_program *prog
 bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
 {
     ta_compilation *compilation = unit->compilation;
+    ta_link_member_calls(compilation, program);
     ta_arena *arena = program->scratch;
     uint32_t count = program->function_count;
     if (program->script_entries || program->linked || compilation->source_count > TA_SUMMARY_SOURCES) return true;
@@ -591,8 +585,7 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
     }
     for (uint32_t s = 0; s < compilation->source_count; ++s) {
         if (!sources[s].resolved) continue;
-        ta_summary_walk walk = {.program = program, .source = &sources[s],
-            .node_limit = ta_summary_cost(unit, program, s).nodes};
+        ta_summary_walk walk = {.program = program, .source = &sources[s]};
         size_t mark = arena->used;
         if (!ta_summary_scan(unit, &walk, s)) {
             if (compilation->status != TA_TINYSCRIPT_OK) return false;
@@ -620,8 +613,8 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
     ta_zero(open, (size_t)count + 1);
     for (uint32_t i = 0; i < program->import_count; ++i) {
         const ta_import *import = &program->imports[i];
-        uint32_t function = import->resolved.function;
-        if (import->resolved.binding || function >= count || !program->functions[function].summary) continue;
+        uint32_t function = ta_export_definition(program, import->resolved);
+        if (function >= count || !program->functions[function].summary) continue;
         ta_summary_source *source = import->source < compilation->source_count ? &sources[import->source] : NULL;
         const ta_resolved_source *resolved = source ? source->resolved : NULL;
         uint32_t binding = resolved ? ta_resolve_find((ta_resolve_table){resolved->bindings, resolved->binding_count,
@@ -704,7 +697,9 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
         ta_function_summary *summary = function->summary;
         for (uint32_t p = 0; p < function->parameter_count; ++p) {
             if (summary->parameters[p] == 0) summary->parameters[p] = TA_DYNAMIC;
-            if (summary->closed && ta_summary_scalar(summary->parameters[p]) && (function->inferred_parameters & (1u << p)))
+            /* An unknown or mixed input from known callers also overrides the numeric
+             * default. Otherwise passing a record through a callback forces dispatch. */
+            if (summary->closed && (function->inferred_parameters & (1u << p)))
                 function->parameter_types[p] = summary->parameters[p];
         }
         if (summary->result == 0) summary->result = TA_DYNAMIC;
@@ -734,6 +729,14 @@ static uint32_t ta_definition_function(const ta_program *program, const ta_funct
     *resolved = &facts->tree_facts->resolved;
     return ta_resolve_find((ta_resolve_table){(*resolved)->functions, (*resolved)->function_count, sizeof *(*resolved)->functions},
         function->text_start);
+}
+
+bool ta_call_receiver_independent(const ta_program *program, uint32_t definition)
+{
+    if (definition >= program->definitions) return false;
+    const ta_resolved_source *resolved;
+    uint32_t own = ta_definition_function(program, &program->functions[definition], &resolved);
+    return own != TA_RESOLVE_NONE && !resolved->functions[own].reads_receiver && !resolved->functions[own].sees_eval;
 }
 
 static bool ta_name_byte(uint8_t byte)
@@ -816,6 +819,15 @@ static void ta_widen_parameters(const ta_compilation *compilation, const ta_prog
     for (uint32_t r = 0; r < resolved->reference_count; ++r) {
         const ta_resolved_reference *reference = &resolved->references[r];
         if (reference->function != own || reference->start < function->body) continue;
+        if (reference->binding != TA_RESOLVE_NONE) {
+            const ta_resolved_binding *binding = &resolved->bindings[reference->binding];
+            if (binding->kind == TA_BIND_PARAMETER && binding->called && resolved->scopes[binding->scope].function == own) {
+                for (uint32_t j = 0; j < function->parameter_count; ++j)
+                    if ((function->inferred_parameters & (1u << j)) && ta_resolve_same_name(binding->name, function->parameters[j]))
+                        function->parameter_types[j] = TA_DYNAMIC;
+                continue;
+            }
+        }
         for (uint32_t j = 0; j < function->parameter_count; ++j) {
             ta_bytes name = function->parameters[j];
             size_t after = (size_t)reference->start + name.length;
@@ -834,9 +846,9 @@ static void ta_widen_parameters(const ta_compilation *compilation, const ta_prog
     }
 }
 
-/* The next function a body calls by name that must be compiled before it: one whose result or
- * parameters are inferred, or whose annotated scalar result can still widen to a tagged value when
- * its body returns one. position walks the source's calls. */
+/* Schedule referenced functions too: passing a function as an argument or storing it in a
+ * private record can expose a direct call after inlining. This is a dependency, not proof
+ * that the reference calls the function or that the function does not escape. */
 typedef struct { const bool *active; uint32_t *position; } ta_callee_search;
 
 static uint32_t ta_next_callee(const ta_program *program, const ta_function *function, ta_callee_search search)
@@ -845,13 +857,19 @@ static uint32_t ta_next_callee(const ta_program *program, const ta_function *fun
     uint32_t own = ta_definition_function(program, function, &resolved);
     if (own == TA_RESOLVE_NONE) return UINT32_MAX;
     const ta_callable_source at = {program, function->source, resolved};
-    while (*search.position < resolved->call_count) {
-        const ta_resolved_call *call = &resolved->calls[(*search.position)++];
-        if (call->function != own || call->start < function->body || call->tagged || call->optional ||
-            call->reference >= resolved->reference_count) continue;
-        uint32_t binding = resolved->references[call->reference].binding;
-        if (binding == TA_RESOLVE_NONE) continue;
-        uint32_t target = ta_callable_definition(at, binding);
+    if (!*search.position) *search.position = ta_tree_first_reference(resolved, function->body);
+    while (*search.position < resolved->reference_count) {
+        const ta_resolved_reference *reference = &resolved->references[(*search.position)++];
+        if (reference->start >= resolved->functions[own].end) break;
+        if (reference->function != own || reference->binding == TA_RESOLVE_NONE) continue;
+        uint32_t target = ta_callable_definition(at, reference->binding);
+        if (target == UINT32_MAX && resolved->step_count) {
+            uint32_t index = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
+                sizeof *resolved->calls}, reference->start);
+            if (index == TA_RESOLVE_NONE) continue;
+            const ta_resolved_call *call = &resolved->calls[index];
+            if (call->first != call->end) target = resolved->steps[call->end - 1].definition;
+        }
         const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
         if (callee && (callee->infer_result || callee->inferred_parameters ||
                        (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID)) &&

@@ -2360,17 +2360,85 @@ bool ta_script_source(const ta_program *program, uint32_t source)
     return false;
 }
 
+const ta_import *ta_import_named(const ta_program *program, uint32_t source, ta_bytes name)
+{
+    for (uint32_t item = 0; item < program->import_count; ++item) {
+        const ta_import *imported = &program->imports[item];
+        if (imported->source == source && ta_equal(imported->name, name)) return imported;
+    }
+    return NULL;
+}
+
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
 {
     if (program->script_entries && ta_script_source(program, source)) return UINT32_MAX;
     uint32_t index = ta_find_function(program, source, name);
     if (index != UINT32_MAX) return index;
-    for (uint32_t item = 0; item < program->import_count; ++item) {
-        ta_import imported = program->imports[item];
-        if (imported.source == source && ta_equal(imported.name, name)) {
-            ta_resolution resolved = ta_resolve_import(program, &imported);
-            return resolved.binding ? UINT32_MAX : resolved.function;
+    const ta_import *imported = ta_import_named(program, source, name);
+    if (imported != NULL) {
+        ta_resolution resolved = ta_resolve_import(program, imported);
+        return resolved.binding ? UINT32_MAX : resolved.function;
+    }
+    return UINT32_MAX;
+}
+
+uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding)
+{
+    if (binding->lifted == 0) return UINT32_MAX;
+    for (uint32_t index = 0; index < program->function_count; ++index)
+        if (program->functions[index].rebound && program->functions[index].source == source &&
+            program->functions[index].text_start == binding->lifted - 1) return index;
+    return UINT32_MAX;
+}
+
+/* The module-scope resolved binding of module's name in its source, or NULL. */
+static const ta_resolved_binding *ta_module_binding_resolved(const ta_program *program, const ta_module_binding *module)
+{
+    if (module->source >= program->source_capacity) return NULL;
+    const ta_source_facts *facts = program->sources[module->source];
+    if (facts == NULL || facts->tree_facts == NULL) return NULL;
+    const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+    for (uint32_t index = 0; index < resolved->binding_count; ++index) {
+        const ta_resolved_binding *entry = &resolved->bindings[index];
+        if (resolved->scopes[entry->scope].kind == TA_SCOPE_MODULE && ta_equal(entry->name, module->name))
+            return entry;
+    }
+    return NULL;
+}
+
+uint32_t ta_export_definition(const ta_program *program, ta_resolution resolved)
+{
+    if (program == NULL) return UINT32_MAX;
+    /* Each step moves to another binding or import; more steps than the program has bindings,
+     * imports and functions is a cycle. */
+    uint32_t budget = program->binding_count + program->import_count + program->function_count + 1;
+    for (uint32_t steps = 0; steps < budget; ++steps) {
+        if (resolved.kind != TA_RESOLVED_VALUE) return UINT32_MAX;
+        if (resolved.function != UINT32_MAX) {
+            if (resolved.function >= program->function_count) return UINT32_MAX;
+            const ta_function *function = &program->functions[resolved.function];
+            if (function->script || function->rebound || function->closure_entry) return UINT32_MAX;
+            return resolved.function;
         }
+        if (resolved.binding == NULL) return UINT32_MAX;
+        const ta_module_binding *module = resolved.binding;
+        const ta_resolved_binding *entry = ta_module_binding_resolved(program, module);
+        if (entry == NULL) return UINT32_MAX;
+        const ta_resolved_source *source = &program->sources[module->source]->tree_facts->resolved;
+        uint32_t binding = (uint32_t)(entry - source->bindings);
+        uint32_t target = ta_resolve_alias_target(source, binding);
+        if (target == TA_RESOLVE_NONE) return UINT32_MAX;
+        entry = &source->bindings[target];
+        if (entry->assigned) return UINT32_MAX;
+        if (entry->kind == TA_BIND_FUNCTION) {
+            if (entry->redeclared || entry->pattern || entry->for_head) return UINT32_MAX;
+            return ta_find_function(program, module->source, entry->name);
+        }
+        if (entry->lifted != 0) return ta_lifted_definition(program, module->source, entry);
+        if (entry->kind != TA_BIND_IMPORT) return UINT32_MAX;
+        const ta_import *imported = ta_import_named(program, module->source, entry->name);
+        if (imported == NULL) return UINT32_MAX;
+        resolved = ta_resolve_import(program, imported);
     }
     return UINT32_MAX;
 }

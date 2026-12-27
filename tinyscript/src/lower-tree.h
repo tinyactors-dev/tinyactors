@@ -57,16 +57,20 @@ enum { TA_TREE_MATH_NAMES = 8 };
 /* What the walk does after a node's enter: its children, one field's child, none, or the node itself
  * (a block frame around a statement that is no block, ta_tree_using_body). */
 typedef enum { TA_TREE_CHILDREN, TA_TREE_FIELD, TA_TREE_NONE, TA_TREE_SELF } ta_tree_visit;
+typedef enum { TA_TREE_USE_VALUE, TA_TREE_USE_CONDITION, TA_TREE_USE_DISCARD } ta_tree_use;
 
 /* A node being lowered: where it is, where its children's values start, and the case's own state. */
 struct ta_tree_frame {
     tinyparse_tree_cursor_storage node;
     uint32_t values; /* The height of the value stack when the node was entered. */
     uint32_t state[3]; /* The case's: a definition, a local, an IR node. */
+    uint32_t member_definition; /* A member call's proven definition + 1, set at its member tail; 0: none. */
     uint16_t symbol;
+    uint8_t use; /* ta_tree_use: what the consumer observes. */
     uint8_t visit; /* ta_tree_visit; enter may change it. */
     uint8_t field; /* With TA_TREE_FIELD: the field whose child alone is walked. */
     bool leaving; /* Its children are done. */
+    uint8_t member_slot; /* One-based predicted slot of the pending key, never proof of its value. */
     uint32_t taken; /* The temporaries taken when it was entered (ta_tree_take_temporary). */
 };
 
@@ -123,8 +127,9 @@ typedef struct {
     uint32_t slot;
     uint8_t type;
     bool cell;
-    /* A captured parameter nothing assigns (ta_tree_constant_capture): a plain local, and each closure
-     * that captures it gets a new cell holding its value (ta_tree_capture). */
+    /* A captured parameter nothing assigns (ta_tree_constant_capture), or a for-let binding the
+     * resolver marked by_value: a plain local, and each closure that captures it gets a new cell
+     * holding its value (ta_tree_capture). */
     bool by_value;
     /* A cell's binding that nothing writes once initialized (ta_tree_shadow): one past the plain
      * local that holds its value too, which this function's reads take; 0 for none. */
@@ -273,6 +278,7 @@ bool ta_tree_frame_room(ta_tree_lowering *lowering);
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */
 bool ta_tree_child(const ta_tree_lowering *lowering, ta_grammar_field field, tinyparse_tree_cursor_storage *node);
+bool ta_tree_has_operator(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* The node's source text. */
 ta_bytes ta_tree_text(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* The node's throw site: its start byte plus one (ta_mark_token). */

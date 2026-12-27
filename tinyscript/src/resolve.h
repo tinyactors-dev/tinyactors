@@ -79,9 +79,11 @@ typedef struct {
     bool pattern; /* Declared inside a destructuring pattern. */
     bool for_head; /* Declared by a for-in or for-of head. */
     bool captured; /* A function other than its own refers to it. */
+    bool called; /* Used as a callee, directly or through a stable alias. */
     bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
     bool assigned; /* Written by name: an assignment's left side, an update's operand, a for-in or for-of head. */
     bool redeclared; /* Another declaration has the same decoded name in this scope. */
+    bool by_value; /* A classic for head let whose only captures are in an immutable body (ta_resolve_value_captures). */
     /* A function declaration at a function's top level that a call by its name may reach as a
      * definition of the program (ta_resolve_lift): one past its declaration's start; 0 otherwise. */
     uint32_t lifted;
@@ -90,7 +92,7 @@ typedef struct {
      * binding.c); 0 otherwise. A call by the name enters that closure's generic entry directly. */
     uint32_t closure;
     /* A local or module const or let binding whose initializer is the name of another binding:
-     * that binding's index while the binding stays unwritten and outside eval (ta_resolve_lift),
+     * the initializer reference's index while the binding stays unwritten and outside eval (ta_resolve_lift),
      * TA_RESOLVE_NONE for every other binding. A Script's top-level binding is not one. */
     uint32_t alias;
 } ta_resolved_binding;
@@ -113,6 +115,7 @@ typedef struct {
     uint32_t inferred_name; /* Start byte of the name it gets from where it is assigned (named evaluation), */
     bool computed_name;     /* or a key evaluated at run time; neither: no inferred name. */
     bool has_inferred_name;
+    bool reads_receiver; /* A use of this or super here or in an enclosed arrow. */
     bool sees_eval; /* It or a function inside it makes a direct eval: its closure captures every name in scope. */
     bool reaches_out; /* It or a function inside it refers to a binding of neither, nor the module's (ta_resolve_lift). */
     bool nests; /* A function or a class is inside it (ta_resolve_lift). */
@@ -133,11 +136,19 @@ typedef struct {
     uint8_t kind;
 } ta_resolved_element;
 
-/* A call or construction whose callee is a name: the caller, and the name's reference. */
+/* A static member path rooted at a name. Linking fills the last step's definition
+ * for a namespace or a private record. A property spelling alone proves nothing. */
+typedef struct {
+    uint32_t start, offset, length, definition;
+    uint32_t initializer; /* One past the identifier initializing an own literal field, or zero. */
+} ta_resolved_step;
+
+/* A call or construction rooted at a name: the caller, reference and any member path. */
 typedef struct {
     uint32_t start; /* The callee identifier's start. */
     uint32_t function; /* The caller; TA_RESOLVE_NONE at the top level. */
     uint32_t reference;
+    uint32_t first, end; /* Half-open range of steps; empty for a bare name. */
     bool construct, optional, tagged;
     bool direct_eval; /* An unresolved eval identifier, called directly through parentheses only. */
 } ta_resolved_call;
@@ -221,7 +232,8 @@ enum {
     TA_ESCAPE_SELF_NAMED = 1u << 4,       /* A function expression's own name is referred to. */
     TA_ESCAPE_SCRIPT_GLOBAL = 1u << 5,    /* A Script's top-level binding: a global other code reaches. */
     TA_ESCAPE_UNSTABLE_CAPTURE = 1u << 6, /* A nested declaration that is no stable captured callee (ta_resolve_stable_callee). */
-    TA_ESCAPE_CONSTRUCTED = 1u << 7       /* A new of its name: the result is the object new makes. */
+    TA_ESCAPE_CONSTRUCTED = 1u << 7,      /* A new of its name: the result is the object new makes. */
+    TA_ESCAPE_RECEIVER = 1u << 8         /* A literal used as a receiver, pending proof about this. */
 };
 
 /* Where a binding's value comes from (ta_resolved_flow.origin). OPEN: anything (a pattern's, a
@@ -249,6 +261,7 @@ typedef struct {
 /* Each table is an array and its count, in the compilation's arena. */
 typedef struct {
     uint32_t source;
+    uint32_t node_count; /* Nodes visited by resolution, including erased roots but not their children. */
     ta_resolved_scope *scopes;
     ta_resolved_binding *bindings;
     ta_resolved_reference *references;
@@ -256,6 +269,8 @@ typedef struct {
     ta_resolved_class *classes;
     ta_resolved_element *elements;
     ta_resolved_call *calls;
+    ta_resolved_step *steps;
+    uint32_t step_count;
     ta_resolved_shape *shapes;
     ta_resolved_member *members;
     uint32_t scope_count, binding_count, reference_count, function_count, class_count, element_count,
@@ -275,6 +290,8 @@ typedef struct {
      * bytes of the erased ones, whose contents they do not. */
     uint32_t leaf_bound;
 } ta_resolved_source;
+
+bool ta_erased_node(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node);
 
 typedef struct {
     ta_compilation *compilation;
@@ -301,6 +318,8 @@ typedef struct {
 /* The entry of a table whose start is start: an index, or TA_RESOLVE_NONE. Entries are sorted by
  * start; the first entry at start is found. */
 uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start);
+/* The first reference at or after start, or reference_count. */
+uint32_t ta_tree_first_reference(const ta_resolved_source *resolved, uint32_t start);
 
 /* The function whose source text is start to end (a ta_function's text_start and text_end): the
  * entry at start, or else the one that ends at end and starts before start, at a class element's
@@ -327,6 +346,12 @@ bool ta_type_namespace(const ta_syntax *syntax, const tinyparse_tree_cursor_stor
  * TA_RESOLVE_NONE. */
 uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **message);
 
+/* Marks the classic for head let bindings whose only captures are reads in an immutable body
+ * (every write in the update, every capturing closure made in the body, no eval) with by_value:
+ * lowering keeps them as plain locals and each closure snapshots their value. Call after the eval
+ * zones are marked (sees_eval). */
+void ta_resolve_value_captures(ta_resolved_source *resolved);
+
 /* Marks the function declarations a call may reach as definitions of the program, as a module's
  * own are (ta_resolved_binding.lifted): one directly in a function's body, the only binding of its
  * name in that scope, never written, whose code and the functions in it refer to no binding of an
@@ -335,8 +360,7 @@ uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **
  * Call after the eval zones are marked (sees_eval). */
 void ta_resolve_lift(ta_resolved_source *resolved);
 
-/* The binding a local alias chain ends at, or TA_RESOLVE_NONE when binding is no alias or the chain
- * loops. */
+/* Follow stable aliases to the original binding. A cycle has no target. */
 uint32_t ta_resolve_alias_target(const ta_resolved_source *resolved, uint32_t binding);
 
 /* A stable captured callee: the function declaration whose name binding is, when that binding is

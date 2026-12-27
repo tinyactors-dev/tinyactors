@@ -12,6 +12,7 @@
 
 /* A binding context: what an identifier under a binding target declares. */
 enum { TA_CONTEXT_NONE = 0 };
+enum { TA_LOOP_INIT, TA_LOOP_TEST, TA_LOOP_UPDATE, TA_LOOP_BODY };
 
 typedef struct {
     uint32_t scope;     /* The scope this node opens, or TA_RESOLVE_NONE. */
@@ -21,6 +22,7 @@ typedef struct {
     bool for_head;      /* Under a for-in/of head's binding. */
     bool pattern;       /* Inside a destructuring pattern. */
     bool write;         /* Under an assignment/update target, including patterns and parentheses. */
+    uint8_t loop_part;  /* The part of a classic for currently being resolved. */
     uint32_t catch_parameter; /* The catch scope whose parameter holds the node, a closure there
                                * too, or TA_RESOLVE_NONE: it sees the parameter, not the block's
                                * declarations, which share the scope (14.15.3). */
@@ -475,6 +477,7 @@ typedef struct {
     ta_bytes names[TA_LITERAL_FIELDS];
     uint32_t count, ordinal;
     ta_node_key value;
+    uint32_t initializer;
     ta_discriminant narrowed;
     uint32_t depth;
 } ta_field_search;
@@ -621,6 +624,7 @@ static bool ta_record_fields(const ta_resolve_walk *walk, ta_field_search *searc
 static bool ta_object_fields(const ta_resolve_walk *walk, ta_field_search *search, tinyparse_tree_cursor *object)
 {
     const ta_syntax *syntax = walk->request->syntax;
+    uint32_t initializer = 0;
     if (!tinyparse_tree_cursor_goto_first_child(object)) return true;
     do {
         ta_grammar_symbol member = ta_symbol(syntax, object);
@@ -646,8 +650,12 @@ static bool ta_object_fields(const ta_resolve_walk *walk, ta_field_search *searc
                 : ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_type) && ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_type))
                 value = ta_key_of(syntax, cursor);
         } else return false; /* A spread, a method or an accessor: the literal's later keys are not known. */
+        if (member == TA_GRAMMAR_object_member && ta_resolve_same_name(name, search->wanted))
+            initializer = ta_symbol(syntax, cursor) == TA_GRAMMAR_identifier ? tinyparse_tree_cursor_start_byte(cursor) + 1 : 0;
         ta_shape_field_found(search, name, value);
     } while (tinyparse_tree_cursor_goto_next_sibling(object));
+    /* A partial listing predicts slots but cannot prove even an earlier field's identity. */
+    search->initializer = initializer;
     return true;
 }
 
@@ -868,6 +876,7 @@ static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape,
         ta_field_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE, .narrowed = question->narrowed};
         ta_shape_search(walk, (ta_node_key){entry.start, entry.symbol}, &search);
         if (search.ordinal == TA_RESOLVE_NONE) continue;
+        if (!steps && entry.kind == TA_SHAPE_LITERAL) question->initializer = search.initializer;
         if (member.ordinal == TA_RESOLVE_NONE) member.ordinal = search.ordinal;
         if (search.value.symbol != TA_GRAMMAR_NO_SYMBOL) member.nested = ta_add_node_shape(walk, search.value, 0);
         break;
@@ -999,6 +1008,8 @@ static void ta_note_members(ta_resolve_walk *walk, const ta_node_view *view, uin
         narrowed = (ta_discriminant){0};
         ta_resolved_member member = ta_shape_member(walk, shape, &question);
         if (member.ordinal == TA_RESOLVE_NONE) return;
+        if (question.initializer && out->step_count && out->steps[out->step_count - 1].start == tinyparse_tree_cursor_start_byte(tail))
+            out->steps[out->step_count - 1].initializer = question.initializer;
         member.start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&property);
         out->members[out->member_count++] = member;
         shape = member.nested;
@@ -1065,6 +1076,7 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
     out->bindings[index] = (ta_resolved_binding){.name = ta_node_text(walk, view), .start = view->start,
         .scope = scope, .next = out->scopes[scope].first_binding, .kind = kind, .for_head = frame->for_head,
         .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern, .enumeration = enumeration,
+        .by_value = kind == TA_BIND_LET && !frame->for_head && out->scopes[scope].symbol == TA_GRAMMAR_for_statement,
         .alias = TA_RESOLVE_NONE};
     if (!out->bindings[index].pattern) out->bindings[index].shape = ta_binding_shape(walk, view);
     out->scopes[scope].first_binding = index;
@@ -1281,7 +1293,7 @@ bool ta_type_namespace(const ta_syntax *syntax, const tinyparse_tree_cursor_stor
 }
 
 /* A node the program does not run: an erased symbol's, or a type namespace. */
-static bool ta_erased_node(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
+bool ta_erased_node(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
 {
     ta_grammar_symbol symbol = ta_symbol(syntax, (const tinyparse_tree_cursor *)node);
     return ta_erased_symbol(symbol) ||
@@ -1338,14 +1350,25 @@ static uint32_t ta_note_reference(ta_resolve_walk *walk, const ta_node_view *vie
     uint32_t index = out->reference_count++;
     out->references[index] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
     if (binding != TA_RESOLVE_NONE) {
-        if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
-        if (walk->frames[walk->depth].write) out->bindings[binding].assigned = true;
+        ta_resolved_binding *entry = &out->bindings[binding];
+        bool capture = out->scopes[entry->scope].function != walk->function;
+        bool write = walk->frames[walk->depth].write;
+        if (capture) entry->captured = true;
+        if (write) entry->assigned = true;
+        if (entry->by_value) {
+            /* The loop frame stays active even inside nested functions. Only the
+             * update may write, and only the body may create a capturing closure. */
+            uint32_t depth = walk->depth;
+            while (depth && walk->frames[depth].scope != entry->scope) --depth;
+            uint8_t part = walk->frames[depth].loop_part;
+            if (part == TA_LOOP_INIT || (write && part != TA_LOOP_UPDATE) || (capture && part != TA_LOOP_BODY))
+                entry->by_value = false;
+        }
     }
     return index;
 }
 
-/* A call whose callee is the identifier just referred to: the head of a member_or_call whose first
- * tail is a call (through parentheses), or a new expression's constructor. */
+/* Record the plain member path once, before choosing how to call its value. */
 static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32_t reference)
 {
     const ta_syntax *syntax = walk->request->syntax;
@@ -1378,6 +1401,22 @@ static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) return;
         while (ta_symbol(syntax, cursor) != TA_GRAMMAR_call_tail)
             if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return;
+        call.first = call.end = walk->out->step_count;
+        while (walk->out->references[reference].binding != TA_RESOLVE_NONE) {
+            tinyparse_tree_cursor_storage property = storage, opening = storage;
+            if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&property, TA_GRAMMAR_FIELD_property)) break;
+            tinyparse_tree_cursor *key = (tinyparse_tree_cursor *)&property;
+            if (ta_symbol(syntax, key) != TA_GRAMMAR_identifier_name ||
+                walk->text.data[ta_leading_start(syntax, (tinyparse_tree_cursor *)&opening)] != '.') return;
+            ta_bytes name = ta_cursor_text(walk, key);
+            for (size_t i = 0; i < name.length; ++i) if (name.data[i] == '\\') return;
+            walk->out->steps[call.end++] = (ta_resolved_step){tinyparse_tree_cursor_start_byte(cursor),
+                tinyparse_tree_cursor_start_byte(key), (uint32_t)name.length, UINT32_MAX, 0};
+            do {
+                if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return;
+            } while (ta_resolve_trivia(ta_symbol(syntax, cursor)));
+            if (ta_symbol(syntax, cursor) != TA_GRAMMAR_call_tail) return;
+        }
         tinyparse_tree_cursor_storage tail = storage;
         if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&tail, TA_GRAMMAR_FIELD_template)) call.tagged = true;
         else if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&tail, TA_GRAMMAR_FIELD_arguments)) return;
@@ -1386,6 +1425,8 @@ static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32
                 if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return;
             call.optional = ta_symbol(syntax, cursor) == TA_GRAMMAR_TOKEN_QUESTION_DOT;
         }
+        if (call.first != call.end && (call.optional || call.tagged)) return;
+        walk->out->step_count = call.end;
     }
     call.direct_eval = !call.construct && !call.optional && !call.tagged &&
         walk->out->references[reference].binding == TA_RESOLVE_NONE &&
@@ -1444,13 +1485,14 @@ static void ta_visit_undefined(ta_resolve_walk *walk, const ta_node_view *view)
     ta_note_members(walk, view, binding);
 }
 
-/* Marks the const or let binding a simple declarator declares as aliasing target when the identifier
+/* Marks the const or let binding a simple declarator declares as aliasing the referenced binding when the identifier
  * at view is its whole initializer expression (through parentheses). ta_resolve_lift keeps the
  * edge only when the binding is never written and no eval can see it. A module's binding is its
  * own (importers only read it), so a module-scope alias is kept too; a Script's top-level let is
  * the realm's, which another script may write, so it is not. */
-static void ta_note_alias(ta_resolve_walk *walk, const ta_node_view *view, uint32_t target)
+static void ta_note_alias(ta_resolve_walk *walk, const ta_node_view *view, uint32_t reference)
 {
+    uint32_t target = walk->out->references[reference].binding;
     if (target == TA_RESOLVE_NONE || view->symbol != TA_GRAMMAR_identifier) return;
     const ta_syntax *syntax = walk->request->syntax;
     tinyparse_tree_cursor_storage storage = walk->storage;
@@ -1485,7 +1527,7 @@ static void ta_note_alias(ta_resolve_walk *walk, const ta_node_view *view, uint3
     ta_resolved_binding *entry = &walk->out->bindings[binding];
     if ((entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_LET) || entry->pattern || entry->for_head ||
         entry->enumeration || (walk->out->scopes[entry->scope].kind == TA_SCOPE_MODULE && !walk->module)) return;
-    entry->alias = target;
+    entry->alias = reference;
 }
 
 /* A tagged template in eval / new Function (linked.c) caches its template object in the per-call
@@ -1599,7 +1641,7 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
     if (declared != TA_CONTEXT_NONE || view->symbol != TA_GRAMMAR_identifier || ta_label(view)) return;
     uint32_t binding = ta_lookup(walk, ta_node_text(walk, view), view->start);
     uint32_t index = ta_note_reference(walk, view, binding);
-    ta_note_alias(walk, view, binding);
+    ta_note_alias(walk, view, index);
     ta_note_call(walk, view, index);
     ta_note_members(walk, view, binding);
 }
@@ -1902,6 +1944,12 @@ static bool ta_enter(ta_resolve_walk *walk)
     if (ta_brace_statement(walk, &view)) return false;
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
+    if (walk->phase == TA_WALK_DECLARE && (view.symbol == TA_GRAMMAR_kw_this || view.symbol == TA_GRAMMAR_kw_super)) {
+        uint32_t owner = walk->function;
+        while (owner != TA_RESOLVE_NONE && walk->out->functions[owner].form == TA_FORM_ARROW)
+            owner = walk->out->functions[owner].parent;
+        if (owner != TA_RESOLVE_NONE) walk->out->functions[owner].reads_receiver = true;
+    }
     if (ta_identifier_node(view.symbol)) {
         ta_visit_identifier(walk, &view);
         if (walk->request->compilation->status != TA_TINYSCRIPT_OK) return false;
@@ -1923,6 +1971,15 @@ static bool ta_enter(ta_resolve_walk *walk)
 static void ta_leave(ta_resolve_walk *walk)
 {
     const ta_resolve_frame *frame = &walk->frames[walk->depth];
+    if (walk->depth && frame->symbol == TA_GRAMMAR_for_classic)
+        walk->frames[walk->depth - 1].loop_part = TA_LOOP_BODY;
+    if (walk->depth >= 2 && walk->frames[walk->depth - 1].symbol == TA_GRAMMAR_for_classic) {
+        ta_resolve_frame *loop = &walk->frames[walk->depth - 2];
+        /* A lexical declaration includes the first semicolon. */
+        if (frame->symbol == TA_GRAMMAR_lexical_declaration_noterm) loop->loop_part = TA_LOOP_TEST;
+        else if (frame->symbol == TA_GRAMMAR_TOKEN_SEMICOLON && loop->loop_part == TA_LOOP_TEST)
+            loop->loop_part = TA_LOOP_UPDATE;
+    }
     if (frame->scope != TA_RESOLVE_NONE) walk->scope = walk->out->scopes[frame->scope].parent;
     if (frame->function != TA_RESOLVE_NONE) walk->function = walk->out->functions[frame->function].parent;
 }
@@ -1965,7 +2022,7 @@ static bool ta_walk(ta_resolve_walk *walk)
 
 /* The counts the tables need: identifier-like nodes (a binding, a reference and a call each at
  * most), the scopes, functions, classes and class elements the nodes may open, and the tree's depth. */
-typedef struct { uint32_t names, scopes, functions, classes, elements, types, depth; } ta_resolve_counts;
+typedef struct { uint32_t names, scopes, functions, classes, elements, types, depth, calls, steps; } ta_resolve_counts;
 
 static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *out)
 {
@@ -1981,6 +2038,9 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         if (tinyparse_tree_cursor_flags(cursor) & TINYPARSE_NODE_MISSING) out->missing = true;
         /* A node, or an erased one's bytes, each of which holds at most one leaf. */
         bool erased = ta_erased_node(syntax, &storage);
+        ++out->node_count;
+        counts.calls += symbol == TA_GRAMMAR_member_or_call || symbol == TA_GRAMMAR_new_expression;
+        counts.steps += symbol == TA_GRAMMAR_identifier_name;
         out->leaf_bound += erased ?
             1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
         if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_kw_undefined ||
@@ -2060,7 +2120,8 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     out->elements = ta_table(compilation, counts.elements, sizeof *out->elements);
     out->bindings = ta_table(compilation, counts.names, sizeof *out->bindings);
     out->references = ta_table(compilation, counts.names, sizeof *out->references);
-    out->calls = ta_table(compilation, counts.names, sizeof *out->calls);
+    out->calls = ta_table(compilation, counts.calls, sizeof *out->calls);
+    out->steps = ta_table(compilation, counts.steps, sizeof *out->steps);
     /* A shape for each binding and member at most, and one per host layout (ta_add_shape refuses past it). */
     walk.shape_capacity = counts.names + compilation->request->layout_count + 1;
     out->shapes = ta_table(compilation, walk.shape_capacity, sizeof *out->shapes);
@@ -2079,7 +2140,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     walk.chain = walk.buckets ? walk.buckets + (size_t)buckets * 2 : NULL;
     if (walk.buckets) for (uint32_t i = 0; i < buckets * 2; ++i) walk.buckets[i] = TA_RESOLVE_NONE;
     if (!walk.frames || !walk.buckets || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
-        !out->references || !out->calls || !out->shapes || !out->members || !walk.types) {
+        !out->references || !out->calls || !out->steps || !out->shapes || !out->members || !walk.types) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
         return false;
     }
@@ -2093,7 +2154,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     return good;
 }
 
-uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start)
+static uint32_t ta_resolve_lower_bound(ta_resolve_table table, uint32_t start)
 {
     const uint8_t *bytes = table.entries;
     size_t size = table.size;
@@ -2104,8 +2165,21 @@ uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start)
         if (*(const uint32_t *)(const void *)(bytes + (size_t)mid * size) < start) low = mid + 1;
         else high = mid;
     }
-    if (low == count) return TA_RESOLVE_NONE;
-    return *(const uint32_t *)(const void *)(bytes + (size_t)low * size) == start ? low : TA_RESOLVE_NONE;
+    return low;
+}
+
+uint32_t ta_tree_first_reference(const ta_resolved_source *resolved, uint32_t start)
+{
+    return ta_resolve_lower_bound((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, start);
+}
+
+uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start)
+{
+    uint32_t low = ta_resolve_lower_bound(table, start);
+    if (low == table.count) return TA_RESOLVE_NONE;
+    const uint8_t *bytes = table.entries;
+    return *(const uint32_t *)(const void *)(bytes + (size_t)low * table.size) == start ? low : TA_RESOLVE_NONE;
 }
 
 uint32_t ta_resolve_function_of(const ta_resolved_source *resolved, uint32_t start, uint32_t end)
@@ -2287,6 +2361,17 @@ uint32_t ta_resolve_stable_callee(const ta_resolved_source *resolved, uint32_t b
     return function;
 }
 
+void ta_resolve_value_captures(ta_resolved_source *resolved)
+{
+    for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) {
+        ta_resolved_binding *entry = &resolved->bindings[binding];
+        if (!entry->by_value) continue;
+        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+        entry->by_value = entry->captured && !entry->pattern && !entry->redeclared && !scope->sees_eval &&
+            (scope->function == TA_RESOLVE_NONE || !resolved->functions[scope->function].sees_eval);
+    }
+}
+
 void ta_resolve_lift(ta_resolved_source *resolved)
 {
     /* A reference to a binding of an enclosing function (or of a block of the module) reaches out
@@ -2330,10 +2415,9 @@ void ta_resolve_lift(ta_resolved_source *resolved)
 
 uint32_t ta_resolve_alias_target(const ta_resolved_source *resolved, uint32_t binding)
 {
-    if (binding >= resolved->binding_count || resolved->bindings[binding].alias == TA_RESOLVE_NONE) return TA_RESOLVE_NONE;
     for (uint32_t steps = 0; binding < resolved->binding_count && resolved->bindings[binding].alias != TA_RESOLVE_NONE; ++steps) {
-        if (steps > resolved->binding_count) return TA_RESOLVE_NONE;
-        binding = resolved->bindings[binding].alias;
+        if (steps >= resolved->binding_count) return TA_RESOLVE_NONE;
+        binding = resolved->references[resolved->bindings[binding].alias].binding;
     }
     return binding < resolved->binding_count ? binding : TA_RESOLVE_NONE;
 }
@@ -4095,20 +4179,44 @@ static void ta_resolve_flow(const ta_resolve_request *request, ta_resolved_sourc
     }
     ta_zero(flow->binding_escape, (size_t)out->binding_count * sizeof *flow->binding_escape);
     ta_zero(callee, (size_t)out->reference_count);
+    /* Copying into a stable alias does not itself expose the function. Charge the alias's
+     * calls and other uses to the original binding, including escapes through another alias. */
+    ta_flow_exports(request, out);
+    for (uint32_t b = 0; b < out->binding_count; ++b) {
+        if (out->bindings[b].alias == TA_RESOLVE_NONE) continue;
+        callee[out->bindings[b].alias] = true;
+        if (flow->binding_escape[b] & TA_ESCAPE_EXPORTED) {
+            uint32_t target = ta_resolve_alias_target(out, b);
+            if (target != TA_RESOLVE_NONE) flow->binding_escape[target] |= TA_ESCAPE_VALUE_USE;
+        }
+    }
+    bool direct_eval = false;
     for (uint32_t index = 0; index < out->call_count; ++index) {
         const ta_resolved_call *call = &out->calls[index];
-        uint32_t binding = call->tagged || call->direct_eval || call->reference >= out->reference_count ? TA_RESOLVE_NONE :
+        if (call->direct_eval) direct_eval = true;
+        if (call->end == call->first + 1 && out->steps[call->first].initializer) {
+            uint32_t receiver = out->references[call->reference].binding;
+            if (receiver != TA_RESOLVE_NONE && out->bindings[receiver].kind == TA_BIND_CONST &&
+                out->scopes[out->bindings[receiver].scope].kind == TA_SCOPE_MODULE) {
+                flow->binding_escape[receiver] |= TA_ESCAPE_RECEIVER;
+                callee[call->reference] = true;
+            }
+        }
+        uint32_t binding = call->first != call->end || call->tagged || call->direct_eval || call->reference >= out->reference_count ? TA_RESOLVE_NONE :
             out->references[call->reference].binding;
+        binding = ta_resolve_alias_target(out, binding);
         flow->call_target[index] = binding;
         if (binding == TA_RESOLVE_NONE) continue;
+        out->bindings[binding].called = true;
         callee[call->reference] = true;
         if (call->construct) flow->binding_escape[binding] |= TA_ESCAPE_CONSTRUCTED;
     }
-    for (uint32_t index = 0; index < out->reference_count; ++index)
-        if (out->references[index].binding != TA_RESOLVE_NONE && !callee[index])
-            flow->binding_escape[out->references[index].binding] |= TA_ESCAPE_VALUE_USE;
+    for (uint32_t index = 0; index < out->reference_count; ++index) {
+        if (callee[index]) continue;
+        uint32_t binding = ta_resolve_alias_target(out, out->references[index].binding);
+        if (binding != TA_RESOLVE_NONE) flow->binding_escape[binding] |= TA_ESCAPE_VALUE_USE;
+    }
     ta_arena_trim(&compilation->arena, callee + out->reference_count + 1, (size_t)out->reference_count + 1);
-    ta_flow_exports(request, out);
     bool module = ta_source_module(compilation, request->source);
     for (uint32_t function = 0; function < out->function_count; ++function) flow->escape[function] = TA_ESCAPE_VALUE_USE;
     for (uint32_t index = 0; index < out->binding_count; ++index) {
@@ -4118,7 +4226,7 @@ static void ta_resolve_flow(const ta_resolve_request *request, ta_resolved_sourc
         bool eval = scope->sees_eval || (scope->function != TA_RESOLVE_NONE && out->functions[scope->function].sees_eval);
         uint16_t *escape = &flow->binding_escape[index];
         if (binding->assigned || binding->redeclared) *escape |= TA_ESCAPE_ASSIGNED;
-        if (eval) *escape |= TA_ESCAPE_EVAL;
+        if (eval || (direct_eval && (*escape & TA_ESCAPE_RECEIVER))) *escape |= TA_ESCAPE_EVAL;
         if (scope->kind == TA_SCOPE_MODULE && !module) *escape |= TA_ESCAPE_SCRIPT_GLOBAL;
         flow->binding_function[index] = function;
         flow->origin[index] = function != TA_RESOLVE_NONE ? TA_ORIGIN_FUNCTION :

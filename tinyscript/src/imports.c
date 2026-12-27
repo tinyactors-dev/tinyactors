@@ -2531,6 +2531,66 @@ ta_resolution ta_resolve_import(const ta_program *program, const ta_import *item
     return ta_resolve_export(program, item->target, item->original);
 }
 
+/* Link before scheduling bodies. A private literal stays private only if every
+ * call ignores its receiver. One unknown method can replace every other field.
+ * Evaluation still reads each binding in source order. */
+void ta_link_member_calls(const ta_compilation *compilation, const ta_program *program)
+{
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        if (!program->sources[s]->tree_facts) continue;
+        const ta_resolved_source *resolved = &program->sources[s]->tree_facts->resolved;
+        if (!resolved->step_count) continue;
+        bool invalidated = false;
+        for (uint32_t i = 0; i < resolved->call_count; ++i) {
+            const ta_resolved_call *call = &resolved->calls[i];
+            if (call->first == call->end) continue;
+            ta_resolved_step *last = &resolved->steps[call->end - 1];
+            if (last->initializer && call->end == call->first + 1 && resolved->flow.binding_escape) {
+                uint32_t binding = resolved->references[call->reference].binding;
+                if (binding == TA_RESOLVE_NONE || resolved->flow.binding_escape[binding] != TA_ESCAPE_RECEIVER) continue;
+                uint32_t ref = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+                    sizeof *resolved->references}, last->initializer - 1);
+                uint32_t definition = ref == TA_RESOLVE_NONE ? UINT32_MAX :
+                    ta_callable_definition((ta_callable_source){program, s, resolved}, resolved->references[ref].binding);
+                if (ta_call_receiver_independent(program, definition)) last->definition = definition;
+                else {
+                    resolved->flow.binding_escape[binding] |= TA_ESCAPE_VALUE_USE;
+                    invalidated = true;
+                }
+                continue;
+            }
+            if (!program->namespace_target) continue;
+            uint32_t root = ta_resolve_alias_target(resolved, resolved->references[call->reference].binding);
+            if (root == TA_RESOLVE_NONE) continue;
+            const ta_resolved_binding *entry = &resolved->bindings[root];
+            if (entry->kind != TA_BIND_IMPORT || resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) continue;
+            const ta_import *item = ta_import_named(program, s, entry->name);
+            if (!item || item->binding != entry->start) continue;
+            ta_resolution current = ta_resolve_import(program, item);
+            for (uint32_t j = call->first; j < call->end; ++j) {
+                const ta_module_binding *binding = current.binding;
+                if (current.kind != TA_RESOLVED_VALUE || !binding || binding->writable) break;
+                uint32_t module = binding->source;
+                if (!program->namespace_target[module] || (program->plans && program->plans[module].deferred) ||
+                    ta_own_binding(program, module, ta_namespace_binding()) != binding) break;
+                ta_resolved_step *step = &resolved->steps[j];
+                ta_bytes name = {compilation->sources[s].text.data + step->offset, step->length};
+                if (ta_equal(name, ta_text("default"))) break;
+                current = ta_resolve_export(program, program->namespace_target[module] - 1, name);
+                if (j + 1 == call->end) step->definition = ta_export_definition(program, current);
+            }
+        }
+        if (!invalidated) continue;
+        for (uint32_t i = 0; i < resolved->call_count; ++i) {
+            const ta_resolved_call *call = &resolved->calls[i];
+            if (call->end != call->first + 1) continue;
+            ta_resolved_step *step = &resolved->steps[call->first];
+            if (step->initializer && resolved->flow.binding_escape[resolved->references[call->reference].binding] != TA_ESCAPE_RECEIVER)
+                step->definition = UINT32_MAX;
+        }
+    }
+}
+
 /* After the inventory: resolve every import once, check every local export
  * names a binding, and export under their own names the declarations an
  * export list names, so the entry's functions stay its WASM exports. */

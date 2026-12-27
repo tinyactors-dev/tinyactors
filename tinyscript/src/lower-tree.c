@@ -121,6 +121,10 @@ static void ta_tree_eval_zones(ta_resolved_source *resolved)
          * initializer evals): their bindings, not the realm's. */
         for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) {
             ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[binding].scope];
+            /* A nested eval can reassign a module let through its live binding. Invalidate
+             * the original proof here, before lifting and linking aliases or imports. */
+            if (scope->kind == TA_SCOPE_MODULE && resolved->bindings[binding].kind == TA_BIND_LET)
+                resolved->bindings[binding].assigned = true;
             if (scope->function == TA_RESOLVE_NONE && scope->kind != TA_SCOPE_MODULE &&
                 scope->start <= reference->start && reference->start < scope->end)
                 resolved->bindings[binding].captured = scope->sees_eval = true;
@@ -216,6 +220,7 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
     }
     ta_tree_switch_zones(request->syntax, &facts->resolved);
     ta_tree_eval_zones(&facts->resolved);
+    ta_resolve_value_captures(&facts->resolved);
     ta_resolve_lift(&facts->resolved);
     return ta_resolve_relate(request, &facts->resolved);
 }
@@ -494,15 +499,6 @@ ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
     return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function, 0};
 }
 
-static uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding)
-{
-    if (binding->lifted == 0) return UINT32_MAX;
-    for (uint32_t index = 0; index < program->function_count; ++index)
-        if (program->functions[index].rebound && program->functions[index].source == source &&
-            program->functions[index].text_start == binding->lifted - 1) return index;
-    return UINT32_MAX;
-}
-
 uint32_t ta_tree_binding_at(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     return ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), false);
@@ -511,16 +507,16 @@ uint32_t ta_tree_binding_at(const ta_tree_lowering *lowering, const tinyparse_tr
 uint32_t ta_callable_definition(ta_callable_source at, uint32_t binding)
 {
     const ta_resolved_source *resolved = at.resolved;
-    if (binding >= resolved->binding_count) return UINT32_MAX;
-    if (resolved->bindings[binding].alias != TA_RESOLVE_NONE) {
-        binding = ta_resolve_alias_target(resolved, binding);
-        if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
-    }
+    binding = ta_resolve_alias_target(resolved, binding);
+    if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
     const ta_resolved_binding *entry = &resolved->bindings[binding];
     if (entry->lifted != 0) return ta_lifted_definition(at.program, at.source, entry);
-    if ((entry->kind == TA_BIND_FUNCTION || entry->kind == TA_BIND_IMPORT) &&
-        resolved->scopes[entry->scope].kind == TA_SCOPE_MODULE)
-        return ta_callable(at.program, at.source, entry->name);
+    if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return UINT32_MAX;
+    if (entry->kind == TA_BIND_IMPORT) {
+        const ta_import *imported = ta_import_named(at.program, at.source, entry->name);
+        return imported == NULL ? UINT32_MAX : ta_export_definition(at.program, ta_resolve_import(at.program, imported));
+    }
+    if (entry->kind == TA_BIND_FUNCTION) return ta_callable(at.program, at.source, entry->name);
     return UINT32_MAX;
 }
 
@@ -878,6 +874,77 @@ static bool ta_tree_statement_scoped(const ta_tree_lowering *lowering)
          parent == TA_GRAMMAR_switch_default);
 }
 
+/* Whether a node has an operator child: a chain node the parser keeps around one operand that a
+ * comment precedes (a || // why\n b keeps one around b) has none. */
+bool ta_tree_has_operator(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage operator = *node;
+    return ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator);
+}
+
+/* Commas and logical operators separate operands. Only the last inherits the enclosing use. */
+static bool ta_tree_later_operand(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *child)
+{
+    tinyparse_tree_cursor_storage next = *child;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&next;
+    while (tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (ta_trivia_symbol(symbol) || symbol == TA_GRAMMAR_TOKEN_COMMA ||
+            ta_field(lowering->syntax, cursor) == TA_GRAMMAR_FIELD_operator) continue;
+        return true;
+    }
+    return false;
+}
+
+/* What the parent frame does with this child's value (ta_tree_use). A transparent wrapper passes the
+ * parent's use through; a condition consumer asks only for truth; a dropped operand asks for nothing;
+ * every other consumer observes the value. */
+static uint8_t ta_tree_use_child(const ta_tree_lowering *lowering, const ta_tree_frame *parent,
+                                 const tinyparse_tree_cursor_storage *child)
+{
+    const ta_syntax *syntax = lowering->syntax;
+    ta_grammar_symbol symbol = parent->symbol;
+    ta_grammar_field field = ta_field(syntax, (const tinyparse_tree_cursor *)child);
+    switch (symbol) {
+    case TA_GRAMMAR_parenthesized_expression:
+    case TA_GRAMMAR_type_assertion:
+        return parent->use;
+    case TA_GRAMMAR_expression_statement:
+        return lowering->completes ? TA_TREE_USE_VALUE : TA_TREE_USE_DISCARD;
+    case TA_GRAMMAR_if_statement:
+    case TA_GRAMMAR_while_statement:
+    case TA_GRAMMAR_do_statement:
+        return field == TA_GRAMMAR_FIELD_condition ? TA_TREE_USE_CONDITION : TA_TREE_USE_VALUE;
+    case TA_GRAMMAR_ternary_expression:
+        return field == TA_GRAMMAR_FIELD_condition ? TA_TREE_USE_CONDITION : parent->use;
+    case TA_GRAMMAR_prefixed_unary_expression:
+        if (parent->state[0] == TA_GRAMMAR_TOKEN_EXCLAMATION) return TA_TREE_USE_CONDITION;
+        if (parent->state[0] == TA_GRAMMAR_kw_void) return TA_TREE_USE_DISCARD;
+        return TA_TREE_USE_VALUE;
+    case TA_GRAMMAR_expression_sequence:
+        return ta_tree_later_operand(lowering, child) ? TA_TREE_USE_DISCARD : parent->use;
+    case TA_GRAMMAR_logical_and_expression:
+    case TA_GRAMMAR_logical_or_expression:
+    case TA_GRAMMAR_nullish_expression: {
+        if (!ta_tree_has_operator(lowering, &parent->node)) return parent->use;
+        bool last = !ta_tree_later_operand(lowering, child);
+        if (symbol == TA_GRAMMAR_nullish_expression) {
+            if (parent->use == TA_TREE_USE_VALUE || !last) return TA_TREE_USE_VALUE;
+            return parent->use;
+        }
+        if (parent->use == TA_TREE_USE_CONDITION) return TA_TREE_USE_CONDITION;
+        if (parent->use == TA_TREE_USE_DISCARD) return last ? TA_TREE_USE_DISCARD : TA_TREE_USE_CONDITION;
+        return TA_TREE_USE_VALUE;
+    }
+    case TA_GRAMMAR_for_classic:
+        return parent->state[0] == 1 ? TA_TREE_USE_CONDITION : TA_TREE_USE_DISCARD;
+    case TA_GRAMMAR_relational_expression:
+        return ta_tree_has_operator(lowering, &parent->node) ? TA_TREE_USE_VALUE : parent->use;
+    default:
+        return TA_TREE_USE_VALUE;
+    }
+}
+
 /* Enters the node: a frame for it, and its case's enter. */
 static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
@@ -886,16 +953,19 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     const ta_tree_case *entry = symbol < TA_GRAMMAR_SYMBOL_COUNT ? lowering->cases[symbol] : NULL;
     if (!ta_tree_frame_room(lowering)) return false;
     if (entry == NULL) return ta_tree_refuse(lowering, node);
+    uint8_t use = lowering->frame_count != 0 ?
+        ta_tree_use_child(lowering, ta_tree_frame_at(lowering, lowering->frame_count - 1), node) : TA_TREE_USE_VALUE;
     /* A for-of's body that is no block, under a using head: a block frame first, which walks it. */
     if (ta_tree_using_body(lowering, node)) {
         ta_tree_frame *block = &(*ta_tree_frame_at(lowering, lowering->frame_count++));
         *block = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = TA_GRAMMAR_statement_block,
-            .visit = TA_TREE_SELF, .taken = lowering->taken_count};
+            .use = TA_TREE_USE_VALUE, .visit = TA_TREE_SELF, .taken = lowering->taken_count};
         return ta_tree_using_scope_enter(lowering, block) || ta_tree_refuse(lowering, node);
     }
     ta_tree_frame *frame = &(*ta_tree_frame_at(lowering, lowering->frame_count++));
     *frame = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = (uint16_t)symbol,
-        .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN, .taken = lowering->taken_count};
+        .use = use, .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN,
+        .taken = lowering->taken_count};
     return entry->enter == NULL || entry->enter(lowering, frame) || ta_tree_refuse(lowering, node);
 }
 

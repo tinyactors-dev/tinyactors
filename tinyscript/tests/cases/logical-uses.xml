@@ -1,0 +1,36 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="logical-uses">
+  <case id="logical-use-lowering">
+    <description>Use-driven logical lowering on both targets: condition chains branch on truth without boxing or merging operand values, discarded chains evaluate only effects, and value chains keep exact operand results. Mixed boolean/number operands, nested chains, short-circuit effects, getters, exceptions, ternary/comma/for contexts and negative controls for non-nullish ?? and value results are checked on register bytecode and WebAssembly.</description>
+    <file name="logical-uses.ts" from="tests/logical-uses.ts"/>
+    <command args="run logical-uses.ts"><stdout>"0;1;1;1;0;0;1;0;0;1;c1,c2,yes;c4,c5,no;c7,c9,c10,c11,yes;1,2;3;d1,d2,d3,d4,d5,d6;,2,,4,5,6,;number|7|number|7|boolean|true|number|7|number|0|string||true|true|string|x|number|1|true|true|true|true|true|true|bigint|7|true|boolean|5|number;false;9;9;3,0,0,3;z1,z2,z3,z4,z5,z6,z7,z8,z10,z12;q1,q2,q3,yes,q4,q5,good;q7,q8,q10,q11,q12;q13,false,q15,q16,nullish;ok;ok;boom;boom;boom;boom;ok;ok;ok;boom;s1,left,s2,short,s3,boom,s4,boom,s5,boom,s6,boom,s8,7,s9,1,s10,0,s11,boom;ga,gb,get,ga,gb;t1,t2,t3,yes,t6,t8,t9,t10;9;u1,u2,neg,v1,v2,w1,w2,w3;undefined;0101;u1,u2,w0,w1,do2"</stdout></command>
+    <command args="run --target wasm logical-uses.ts"><stdout>"0;1;1;1;0;0;1;0;0;1;c1,c2,yes;c4,c5,no;c7,c9,c10,c11,yes;1,2;3;d1,d2,d3,d4,d5,d6;,2,,4,5,6,;number|7|number|7|boolean|true|number|7|number|0|string||true|true|string|x|number|1|true|true|true|true|true|true|bigint|7|true|boolean|5|number;false;9;9;3,0,0,3;z1,z2,z3,z4,z5,z6,z7,z8,z10,z12;q1,q2,q3,yes,q4,q5,good;q7,q8,q10,q11,q12;q13,false,q15,q16,nullish;ok;ok;boom;boom;boom;boom;ok;ok;ok;boom;s1,left,s2,short,s3,boom,s4,boom,s5,boom,s6,boom,s8,7,s9,1,s10,0,s11,boom;ga,gb,get,ga,gb;t1,t2,t3,yes,t6,t8,t9,t10;9;u1,u2,neg,v1,v2,w1,w2,w3;undefined;0101;u1,u2,w0,w1,do2"</stdout></command>
+    <command args="inspect logical-uses.ts">
+      <matches function="conditionMixed" pattern=" scalar " count="1"/>
+      <matches function="conditionMixed" pattern="value_number" absent="true"/>
+      <matches function="conditionMixed" pattern="value_truth" absent="true"/>
+      <matches function="nestedCondition" pattern=" scalar " count="2"/>
+      <matches function="nestedCondition" pattern="value_number" absent="true"/>
+      <matches function="discardMixed" pattern="value_number" absent="true"/>
+      <matches function="discardMixed" pattern="value_truth" absent="true"/>
+      <matches function="discardMixed" pattern=" jmp d=0" absent="true"/>
+      <matches function="nestedDiscard" pattern="value_number" absent="true"/>
+      <matches function="nestedDiscard" pattern="pack_word" absent="true"/>
+      <matches function="valueMixed" pattern="value_number"/>
+    </command>
+    <command args="inspect --target wasm logical-uses.ts">
+      <matches function="conditionMixed" pattern="local\.tee" absent="true"/>
+      <matches function="conditionMixed" pattern="f64\.gt" count="1"/>
+      <calls in="conditionMixed" to="value_number" count="0"/>
+      <matches function="nestedCondition" pattern="local\.tee" absent="true"/>
+      <matches function="nestedCondition" pattern="f64\.gt" count="2"/>
+      <calls in="nestedCondition" to="value_number" count="0"/>
+      <matches function="discardMixed" pattern="else" absent="true"/>
+      <matches function="discardMixed" pattern="local\.tee" absent="true"/>
+      <calls in="discardMixed" to="value_number" count="0"/>
+      <matches function="nestedDiscard" pattern="else" absent="true"/>
+      <matches function="nestedDiscard" pattern="local\.tee" absent="true"/>
+      <calls in="nestedDiscard" to="value_number" count="0"/>
+      <calls in="valueMixed" to="value_number" count="1"/>
+    </command>
+  </case>
+</cases>

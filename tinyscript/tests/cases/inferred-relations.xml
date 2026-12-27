@@ -78,7 +78,7 @@ export function main() {
     </command>
   </case>
   <case id="relation-unknown-callers">
-    <description>A function also reachable from an unknown place gets no parameter facts: one stored in a property, one exported, one passed as a callback, one called through call; their receivers read by name.</description>
+    <description>A function also reachable from an unknown place gets no parameter facts: one stored in a property, one exported, one passed as a callback, one called through call; their receivers read by name. Only the method read on the known api object has a predicted slot.</description>
     <file name="callers.js"><![CDATA[
 function stored(o) { return o.a + o.b; }
 const api = {stored: stored};
@@ -93,12 +93,12 @@ export function main() {
 ]]></file>
     <command args="run callers.js"><stdout>[3,70,11,15,3,2,5]</stdout></command>
     <command args="inspect callers.js">
-      <contains count="0">shape_read d=</contains>
+      <contains count="1">shape_read d=</contains>
     </command>
     <command args="build -g --target wasm --no-link -o callers.wasm callers.js"/>
     <command args="callers.wasm"><stdout>[3,70,11,15,3,2,5]</stdout></command>
     <command args="disassemble callers.wasm">
-      <calls to="shape_read" count="0"/>
+      <calls to="shape_read" count="1"/>
     </command>
   </case>
   <case id="relation-stable-callee-as-value">

@@ -127,6 +127,9 @@ static uint32_t ta_tree_inline_target(ta_tree_lowering *lowering, uint32_t value
 {
     const ta_ir_node *nodes = lowering->ir.nodes;
     ta_program *program = lowering->program;
+    /* Substitution exposes the actual function constant to shared IR selection. */
+    if (nodes[value].kind == TA_IR_I32_CONST && nodes[value].type == TA_FUNCTION)
+        return TA_CALL_DISPATCH;
     if (arity >= TA_CLOSURE_ADAPTERS || arity > program->arity) return 0;
     while (value && nodes[value].kind == TA_IR_CALL_INTRINSIC &&
            nodes[value].index == TA_INTRINSIC_CLOSURE_CAPTURE) value = nodes[value].first;
@@ -226,6 +229,10 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
         if (parameter >= parameters || parameter_written[parameter]) return 0;
         closure_targets[index] = ta_tree_inline_target(lowering, site.arguments.nodes[parameter], children - 2);
         if (!closure_targets[index]) return 0;
+        /* Unrolling a recursive callback once can turn a tail transfer into a growing call. */
+        if (closure_targets[index] == TA_CALL_DISPATCH &&
+            ir->nodes[site.arguments.nodes[parameter]].bits == TA_FIRST_GUEST_SLOT + (uint32_t)(callee - lowering->program->functions))
+            return 0;
     }
     ta_function *caller = lowering->body->function;
     if (caller->parameter_count + caller->local_count + parameters + own_locals > TA_MAX_LOCALS) return 0;

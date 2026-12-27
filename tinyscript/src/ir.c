@@ -193,6 +193,16 @@ static void ta_ir_print_operands(const ta_ir *ir, uint32_t at, ta_writer *writer
             ta_ir_write_hex(writer, value);
         } else ta_write_decimal(writer, (uint32_t)value);
     }
+    if (node->kind == TA_IR_CALL_DEFINITION && node->index == TA_CALL_DISPATCH) {
+        static const char *const reasons[] = {
+            [TA_DIRECT] = "unselected", [TA_NO_ORIGIN] = "unknown-target", [TA_RECEIVER] = "receiver",
+            [TA_ARGUMENT_TYPE] = "argument-type", [TA_ARITY] = "arity", [TA_PARAMETER_FORM] = "parameters",
+            [TA_SUSPENDING] = "suspending", [TA_CLASS_CALL] = "class", [TA_UNSETTLED] = "unsettled",
+            [TA_CALL_SHAPE] = "call-shape", [TA_OPTIONAL_CALL] = "optional", [TA_VOID_RESULT] = "void-result"
+        };
+        ta_write_text(writer, " dispatch=");
+        ta_write_text(writer, node->bits == TA_IR_CALL_ARGUMENTS ? reasons[node->refusal] : "frame");
+    }
 }
 
 void ta_ir_print(const ta_ir *ir, uint32_t root, ta_writer *writer)
