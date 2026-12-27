@@ -112,6 +112,9 @@ void ta_ir_attach_all(ta_ir *ir, uint32_t parent, ta_ir_children children);
 void ta_ir_fix_global(ta_ir *ir, uint32_t global);
 /* A value boxed into a tagged word by its type. */
 uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
+/* Whether a tagged word is a value of the kind, as an i32 boolean: a Number's tag is any word
+ * outside the private tag prefix (ta_tag_kind), the other kinds compare their full tag. */
+uint32_t ta_ir_tag_guard(ta_ir *ir, uint32_t value, uint8_t want);
 typedef struct {
     uint8_t left, right;
 } ta_ir_scalar_facts;

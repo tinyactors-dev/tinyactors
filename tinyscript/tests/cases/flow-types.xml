@@ -157,4 +157,70 @@ export function main() { return guarded({total: '2'} as any); }
 </file><file name="bad-read.ts">
 import {unchecked} from './contract.ts';
 export function main() { return unchecked({total: '2'} as any); }
-</file><command args="run contract.ts"><stdout>[3,3]</stdout></command><command args="run --target wasm contract.ts"><stdout>[3,3]</stdout></command><command args="inspect contract.ts"><contains function="guarded">f64_add</contains><contains function="unchecked">f64_add</contains><calls in="guarded" to="value_add" count="0"/><calls in="unchecked" to="value_add" count="0"/></command><command args="inspect --target wasm contract.ts"><contains function="guarded">f64.add</contains><contains function="unchecked">f64.add</contains><calls in="guarded" to="value_add" count="0"/><calls in="unchecked" to="value_add" count="0"/></command><command args="run bad-guard.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm bad-guard.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command><command args="run bad-read.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm bad-read.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case></cases>
+</file><command args="run contract.ts"><stdout>[3,3]</stdout></command><command args="run --target wasm contract.ts"><stdout>[3,3]</stdout></command><command args="inspect contract.ts"><contains function="guarded">f64_add</contains><contains function="unchecked">f64_add</contains><calls in="guarded" to="value_add" count="0"/><calls in="unchecked" to="value_add" count="0"/></command><command args="inspect --target wasm contract.ts"><contains function="guarded">f64.add</contains><contains function="unchecked">f64.add</contains><calls in="guarded" to="value_add" count="0"/><calls in="unchecked" to="value_add" count="0"/></command><command args="run bad-guard.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm bad-guard.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command><command args="run bad-read.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm bad-read.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case>
+  <case id="flow-types-contract-proof">
+    <description>An explicit scalar result whose value is already proven by the existing flow refinement returns the scalar without boxing or reasserting it: a guarded arithmetic result, a guarded local and boolean/string contracts lose the redundant assertion, while unproven and mismatched paths still trap. NaN and signed zero keep their values.</description>
+    <file name="proof.ts">export function narrowed(x: any): number {
+  if (typeof x !== 'number') return 0;
+  return x * x + x;
+}
+export function identity(x: any): number {
+  if (typeof x !== 'number') return 0;
+  return x;
+}
+export function picked(flag: boolean, x: any): number {
+  return flag ? x : 0;
+}
+export function truth(x: any): boolean {
+  if (typeof x !== 'boolean') return false;
+  return x;
+}
+export function text(x: any): string {
+  if (typeof x !== 'string') return '';
+  return x;
+}
+export function main() {
+  const bits = (v: number) =&gt; {
+    const a = new Float64Array(1);
+    const u = new BigUint64Array(a.buffer);
+    a[0] = v;
+    return u[0].toString(16);
+  };
+  return [String(narrowed(3)), Object.is(narrowed(-0), 0), String(1 / narrowed(-0)),
+    String(narrowed(NaN)), bits(narrowed(NaN)),
+    Object.is(identity(-0), -0), String(1 / identity(-0)), String(identity(NaN)), bits(identity(NaN)),
+    String(picked(false, 'x' as any)),
+    String(truth(true)), String(truth(false)), String(truth(1 as any)),
+    text('paid'), text('')].join('|');
+}
+</file>
+    <file name="lie.ts">
+function lie(x: any): number { return x; }
+export function main() { return lie('x'); }
+</file>
+    <file name="branch.ts">
+function branch(x: any): number { if (typeof x === 'number') return x * x + x; return x; }
+export function main() { return branch('x'); }
+</file>
+    <file name="mixed.ts">
+function mixed(flag: boolean, x: any): number { if (flag) return 1; return x; }
+export function main() { return mixed(false, 'x'); }
+</file>
+    <file name="picked.ts">
+function picked(flag: boolean, x: any): number { return flag ? x : 0; }
+export function main() { return picked(true, 'x'); }
+</file>
+    <command args="run proof.ts"><stdout>"12|true|Infinity|NaN|7ff8000000000000|true|-Infinity|NaN|7ff8000000000000|0|true|false|false|paid|"</stdout></command>
+    <command args="run --target wasm proof.ts"><stdout>"12|true|Infinity|NaN|7ff8000000000000|true|-Infinity|NaN|7ff8000000000000|0|true|false|false|paid|"</stdout></command>
+    <command args="inspect proof.ts"><calls in="narrowed" to="value_typeof" count="0"/><contains function="narrowed">f64_add</contains><contains function="narrowed" absent="true">value_number</contains><contains function="narrowed" absent="true">trap</contains><contains function="identity" absent="true">trap</contains><contains function="picked">trap</contains><contains function="truth" absent="true">trap</contains><contains function="text" absent="true">trap</contains></command>
+    <command args="inspect --target wasm proof.ts"><calls in="narrowed" to="value_typeof" count="0"/><calls in="narrowed" to="value_number" count="0"/><calls in="identity" to="value_number" count="0"/><contains function="picked">0xffffff0000000000</contains><contains function="truth" absent="true">0xffffff0000000000</contains><contains function="text" absent="true">0xffffff0000000000</contains></command>
+    <command args="run lie.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm lie.ts"><exit>failure</exit><stdout/><contains stream="stderr">unreachable</contains></command>
+    <command args="run branch.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm branch.ts"><exit>failure</exit><stdout/><contains stream="stderr">unreachable</contains></command>
+    <command args="run mixed.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm mixed.ts"><exit>failure</exit><stdout/><contains stream="stderr">unreachable</contains></command>
+    <command args="run picked.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm picked.ts"><exit>failure</exit><stdout/><contains stream="stderr">unreachable</contains></command>
+  </case>
+</cases>

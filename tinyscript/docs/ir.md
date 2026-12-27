@@ -180,6 +180,17 @@ scratch and reclaims it when each analysis finishes:
   those constants directly. Types and shape predictions supplied by lowering
   also enable local rewrite rules; this is not a general interprocedural
   type-and-shape dataflow solver.
+- **Private object literals:** records the field for each read and write
+  through a proven alias. If the object cannot escape and every access
+  names an own field, the compiler can replace the fields with locals.
+  Initializers still run once in source order. Assignments yield the value
+  they store.
+- **Flow-sensitive scalar refinement:** tracks the types of both source
+  locals and field temporaries across branches, loops and assignments.
+  A proven scalar can pass an explicit assertion without boxing and
+  checking it again. Other paths still trap on a mismatch. The final
+  rewrite turns numeric `typeof` tests into tag comparisons after the
+  analysis has used them to narrow the type.
 - **TDZ and guard elimination:** tracks module-binding initialization flags
   along dominating paths so repeated `module_initialized` checks inside loops
   collapse to one check before the loop.
@@ -189,9 +200,9 @@ scratch and reclaims it when each analysis finishes:
   local stores using fixed-point liveness, including stores overwritten on
   every successor path. An unused store retains effectful or trapping RHS
   evaluation under a `drop`; an unused tee retains its value and exact type.
-  Stores that still imply a representation conversion are kept. There is one
-  dead-store pass: removing an unused RHS does not rebuild the graph to chase
-  newly dead dependencies. Fallthrough simplification and loop rotation run
+  Stores that still imply a representation conversion are kept. The compiler
+  repeats dead-store elimination when it introduces field temporaries.
+  Fallthrough simplification and loop rotation run
   before the final rewrite.
 
 ### Shared execution graph and local liveness

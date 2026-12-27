@@ -287,11 +287,18 @@ bool ta_tree_push(ta_tree_lowering *lowering, uint32_t node);
 ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* The same for a binding of the resolve pass, by its index. */
 ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding);
-/* The definition of the program a call of the identifier at node reaches, a nested function
- * declaration lifted to one (ta_resolve_lift, binding.c); UINT32_MAX for none. */
-uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
-/* The definition the source's binding is lifted to (ta_resolved_binding.lifted); UINT32_MAX for none. */
-uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding);
+/* The resolve pass's binding the identifier at node refers to, or TA_RESOLVE_NONE. */
+uint32_t ta_tree_binding_at(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The program, source and resolved tables a callable binding lookup reads. */
+typedef struct {
+    const ta_program *program;
+    uint32_t source;
+    const ta_resolved_source *resolved;
+} ta_callable_source;
+/* The definition a binding's stable callable identity names: its lifted definition, a module function
+ * or import resolved to a definition for good (never a mutable or live import binding), or the
+ * target of local aliases; UINT32_MAX for none. */
+uint32_t ta_callable_definition(ta_callable_source at, uint32_t binding);
 /* Binds the binding declared by the identifier at node to a new frame local of type; the local's
  * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);

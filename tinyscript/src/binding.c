@@ -135,8 +135,8 @@ static bool ta_lifted_value(const ta_module_reader *reader, const ta_syntax_node
 /* The nested function declarations, and the arrows and anonymous function expressions of a const or
  * of a let never written, a call by name reaches as definitions of the
  * program (ta_resolve_lift): each summarized as a module's function is, but rebound, so no name
- * finds it; the lowering finds it by its start (ta_tree_lifted). Its closure stays for every other
- * use. */
+ * finds it; the lowering finds it by its start (ta_callable_definition). Its closure stays for every
+ * other use. */
 static bool ta_module_lifted(const ta_module_reader *reader)
 {
     const struct ta_tree_facts *facts = reader->tree->facts->tree_facts;

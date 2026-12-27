@@ -1064,7 +1064,8 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
     uint32_t index = out->binding_count++;
     out->bindings[index] = (ta_resolved_binding){.name = ta_node_text(walk, view), .start = view->start,
         .scope = scope, .next = out->scopes[scope].first_binding, .kind = kind, .for_head = frame->for_head,
-        .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern, .enumeration = enumeration};
+        .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern, .enumeration = enumeration,
+        .alias = TA_RESOLVE_NONE};
     if (!out->bindings[index].pattern) out->bindings[index].shape = ta_binding_shape(walk, view);
     out->scopes[scope].first_binding = index;
     uint32_t bucket = ta_name_bucket(walk, out->bindings[index].name, scope);
@@ -1443,6 +1444,48 @@ static void ta_visit_undefined(ta_resolve_walk *walk, const ta_node_view *view)
     ta_note_members(walk, view, binding);
 }
 
+/* Marks the const or let binding a simple declarator declares as aliasing target when the identifier
+ * at view is its whole initializer expression (through parentheses). ta_resolve_lift keeps the
+ * edge only when the binding is never written and no eval can see it. */
+static void ta_note_alias(ta_resolve_walk *walk, const ta_node_view *view, uint32_t target)
+{
+    if (target == TA_RESOLVE_NONE || view->symbol != TA_GRAMMAR_identifier) return;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    ta_grammar_field role = view->field;
+    for (;;) {
+        if (!tinyparse_tree_cursor_goto_parent(cursor)) return;
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_parenthesized_expression || symbol == TA_GRAMMAR_expression_sequence) {
+            if (symbol == TA_GRAMMAR_expression_sequence) {
+                tinyparse_tree_cursor_storage children = storage;
+                tinyparse_tree_cursor *child = (tinyparse_tree_cursor *)&children;
+                uint32_t expressions = 0;
+                if (!tinyparse_tree_cursor_goto_first_child(child)) return;
+                do {
+                    if (!ta_resolve_trivia(ta_symbol(syntax, child)) && ++expressions > 1) return;
+                } while (tinyparse_tree_cursor_goto_next_sibling(child));
+                if (expressions != 1) return;
+            }
+            role = ta_field(syntax, cursor);
+            continue;
+        }
+        if (symbol != TA_GRAMMAR_variable_declarator || role != TA_GRAMMAR_FIELD_value) return;
+        break;
+    }
+    tinyparse_tree_cursor_storage name = storage;
+    if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&name, TA_GRAMMAR_FIELD_name)) return;
+    uint32_t start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&name);
+    uint32_t binding = ta_resolve_find((ta_resolve_table){walk->out->bindings, walk->out->binding_count,
+        sizeof *walk->out->bindings}, start);
+    if (binding == TA_RESOLVE_NONE || binding == target) return;
+    ta_resolved_binding *entry = &walk->out->bindings[binding];
+    if ((entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_LET) || entry->pattern || entry->for_head ||
+        entry->enumeration || walk->out->scopes[entry->scope].kind == TA_SCOPE_MODULE) return;
+    entry->alias = target;
+}
+
 /* A tagged template in eval / new Function (linked.c) caches its template object in the per-call
  * $tinyscript$templates array declared in main(), capturing it into any nested function. */
 static void ta_visit_template_site(ta_resolve_walk *walk, const ta_node_view *view)
@@ -1554,6 +1597,7 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
     if (declared != TA_CONTEXT_NONE || view->symbol != TA_GRAMMAR_identifier || ta_label(view)) return;
     uint32_t binding = ta_lookup(walk, ta_node_text(walk, view), view->start);
     uint32_t index = ta_note_reference(walk, view, binding);
+    ta_note_alias(walk, view, binding);
     ta_note_call(walk, view, index);
     ta_note_members(walk, view, binding);
 }
@@ -2265,17 +2309,31 @@ void ta_resolve_lift(ta_resolved_source *resolved)
     for (uint32_t index = 0; index < resolved->binding_count; ++index) {
         ta_resolved_binding *binding = &resolved->bindings[index];
         const ta_resolved_scope *scope = &resolved->scopes[binding->scope];
+        /* An eval in the scope's function, or in a function inside it, may write the name. */
+        bool eval = scope->sees_eval ||
+            (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval);
+        if (binding->alias != TA_RESOLVE_NONE &&
+            ((binding->kind != TA_BIND_CONST && binding->kind != TA_BIND_LET) || binding->assigned || binding->redeclared ||
+             binding->pattern || binding->for_head || binding->enumeration || scope->kind == TA_SCOPE_MODULE || eval))
+            binding->alias = TA_RESOLVE_NONE;
         /* A module's function declarations are its functions already; binding.c checks that a
          * const's or a let's function is the declarator's value (an arrow naming no this or arguments). */
         if (binding->kind == TA_BIND_FUNCTION && scope->kind != TA_SCOPE_FUNCTION) continue;
         uint32_t function = ta_resolve_named_function(resolved, index);
         if (function == TA_RESOLVE_NONE) continue;
         const ta_resolved_function *entry = &resolved->functions[function];
-        /* An eval in the scope's function, or in a function inside it, may write the name. */
-        bool eval = scope->sees_eval ||
-            (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval);
         if (!entry->reaches_out && !entry->nests && !eval) binding->lifted = entry->start + 1;
     }
+}
+
+uint32_t ta_resolve_alias_target(const ta_resolved_source *resolved, uint32_t binding)
+{
+    if (binding >= resolved->binding_count || resolved->bindings[binding].alias == TA_RESOLVE_NONE) return TA_RESOLVE_NONE;
+    for (uint32_t steps = 0; binding < resolved->binding_count && resolved->bindings[binding].alias != TA_RESOLVE_NONE; ++steps) {
+        if (steps > resolved->binding_count) return TA_RESOLVE_NONE;
+        binding = resolved->bindings[binding].alias;
+    }
+    return binding < resolved->binding_count ? binding : TA_RESOLVE_NONE;
 }
 
 /* ---- Relations across calls (docs/compiler.md, "Relations across calls") ----

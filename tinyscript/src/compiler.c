@@ -844,15 +844,14 @@ static uint32_t ta_next_callee(const ta_program *program, const ta_function *fun
     const ta_resolved_source *resolved;
     uint32_t own = ta_definition_function(program, function, &resolved);
     if (own == TA_RESOLVE_NONE) return UINT32_MAX;
+    const ta_callable_source at = {program, function->source, resolved};
     while (*search.position < resolved->call_count) {
         const ta_resolved_call *call = &resolved->calls[(*search.position)++];
         if (call->function != own || call->start < function->body || call->tagged || call->optional ||
             call->reference >= resolved->reference_count) continue;
         uint32_t binding = resolved->references[call->reference].binding;
         if (binding == TA_RESOLVE_NONE) continue;
-        uint32_t target = resolved->bindings[binding].lifted ?
-            ta_lifted_definition(program, function->source, &resolved->bindings[binding]) :
-            ta_callable(program, function->source, resolved->bindings[binding].name);
+        uint32_t target = ta_callable_definition(at, binding);
         const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
         if (callee && (callee->infer_result || callee->inferred_parameters ||
                        (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID)) &&

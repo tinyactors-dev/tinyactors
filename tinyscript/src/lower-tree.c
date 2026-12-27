@@ -494,7 +494,7 @@ ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
     return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function, 0};
 }
 
-uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding)
+static uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding)
 {
     if (binding->lifted == 0) return UINT32_MAX;
     for (uint32_t index = 0; index < program->function_count; ++index)
@@ -503,11 +503,25 @@ uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const 
     return UINT32_MAX;
 }
 
-uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+uint32_t ta_tree_binding_at(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
-    uint32_t binding = ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), false);
-    if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
-    return ta_lifted_definition(lowering->program, lowering->place->source_index, &lowering->resolved->bindings[binding]);
+    return ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), false);
+}
+
+uint32_t ta_callable_definition(ta_callable_source at, uint32_t binding)
+{
+    const ta_resolved_source *resolved = at.resolved;
+    if (binding >= resolved->binding_count) return UINT32_MAX;
+    if (resolved->bindings[binding].alias != TA_RESOLVE_NONE) {
+        binding = ta_resolve_alias_target(resolved, binding);
+        if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
+    }
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (entry->lifted != 0) return ta_lifted_definition(at.program, at.source, entry);
+    if ((entry->kind == TA_BIND_FUNCTION || entry->kind == TA_BIND_IMPORT) &&
+        resolved->scopes[entry->scope].kind == TA_SCOPE_MODULE)
+        return ta_callable(at.program, at.source, entry->name);
+    return UINT32_MAX;
 }
 
 static bool ta_tree_widened(const ta_tree_lowering *lowering, uint32_t binding)
@@ -1451,7 +1465,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     written = written && lowering->compilation->status == TA_TINYSCRIPT_OK && ta_ir_emit_code(&lowering->ir, body, root);
     if (written) written = ta_body_finish(body);
     written = ta_body_written(body) && written && lowering->compilation->status == TA_TINYSCRIPT_OK;
-    if (!written) body->function->inline_nodes = NULL;
+    if (!written) body->function->inline_body = NULL;
     body->place = saved;
     ta_ir_end(&lowering->ir);
     /* The stacks went first at the top; given back when nothing but the walk's values took it since. */

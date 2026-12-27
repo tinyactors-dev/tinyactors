@@ -13,6 +13,14 @@
 /* The most nodes a kept tree has, and the most locals it may use; a larger callee is called. */
 enum { TA_TREE_INLINE_NODES = 96, TA_TREE_INLINE_LOCALS = 4 };
 
+/* The kept tree names the original locals. Bytecode allocation can later renumber or
+ * remove them, so a call site must never consult the emitted frame for their types. */
+typedef struct ta_inline_body {
+    uint8_t types[TA_TREE_INLINE_LOCALS];
+    uint32_t locals, count;
+    ta_ir_node nodes[];
+} ta_inline_body;
+
 /* Whether a node of this kind may be in a kept tree: straight-line scalar code, locals and branches. */
 static bool ta_tree_inline_kind(uint8_t kind)
 {
@@ -134,8 +142,7 @@ static uint32_t ta_tree_inline_target(ta_tree_lowering *lowering, uint32_t value
 void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
 {
     ta_function *function = lowering->body->function;
-    function->inline_nodes = NULL;
-    function->inline_count = 0;
+    function->inline_body = NULL;
     const ta_ir *ir = &lowering->ir;
     if (lowering->body->generic_source || lowering->body->library || function->local_count > TA_TREE_INLINE_LOCALS ||
         function->generator || function->async || function->names_arguments || function->rest_parameter ||
@@ -176,27 +183,32 @@ void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
     /* A loop is kept only beside a parameter call: a higher-order body the call site can turn into
      * direct closure entries. A plain loop keeps the older rule and stays a call. */
     if (loops && !higher_order) return;
-    ta_ir_node *nodes = ta_allocate(&lowering->compilation->arena, count * sizeof *nodes, _Alignof(ta_ir_node));
-    if (nodes == NULL) return;
-    for (uint32_t at = 0; at < count; ++at) nodes[at] = kept[at];
-    function->inline_nodes = nodes;
-    function->inline_count = count;
+    ta_inline_body *body = ta_allocate(&lowering->compilation->arena,
+        sizeof *body + count * sizeof *kept, _Alignof(ta_inline_body));
+    if (body == NULL) return;
+    body->locals = function->local_count;
+    body->count = count;
+    ta_copy(body->types, function->local_types, body->locals);
+    for (uint32_t at = 0; at < count; ++at) body->nodes[at] = kept[at];
+    function->inline_body = body;
 }
 
 uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *callee, ta_tree_inline_site site)
 {
     ta_ir *ir = &lowering->ir;
-    const ta_ir_node *kept = callee->inline_nodes;
-    uint32_t count = callee->inline_count, parameters = callee->parameter_count, own_locals = 0;
-    if (kept == NULL || count == 0 || count > TA_TREE_INLINE_NODES || site.arguments.count != parameters ||
+    const ta_inline_body *body = callee->inline_body;
+    uint32_t parameters = callee->parameter_count, own_locals = 0;
+    if (body == NULL || site.arguments.count != parameters ||
         callee->source != lowering->body->function->source) return 0;
+    uint32_t count = body->count;
+    const ta_ir_node *kept = body->nodes;
     bool parameter_written[TA_MAX_PARAMETERS] = {0};
     /* The callee's own locals are the ones its kept tree names: the temporaries its optimized tree
      * appended later (ta_ir_share_boxes) are not in the copy. */
     for (uint32_t index = 0; index < count; ++index) {
         uint8_t kind = kept[index].kind;
         if (kind == TA_IR_LOCAL_GET || kind == TA_IR_LOCAL_SET || kind == TA_IR_LOCAL_TEE) {
-            if (kept[index].index >= parameters + callee->local_count) return 0;
+            if (kept[index].index >= parameters + body->locals) return 0;
             if (kept[index].index >= parameters + own_locals) own_locals = kept[index].index - parameters + 1;
             if (kind != TA_IR_LOCAL_GET && kept[index].index < parameters) parameter_written[kept[index].index] = true;
         }
@@ -242,7 +254,7 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
             .site = site.site, .value = argument});
     }
     for (uint32_t index = 0; index < own_locals; ++index) {
-        uint8_t type = callee->local_types[index];
+        uint8_t type = body->types[index];
         locals[parameters + index] = caller->parameter_count + caller->local_count;
         if (!ta_append_local_type(lowering->program->scratch, caller, type)) return 0;
         uint32_t zero = type == TA_NUMBER ? ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0}) :

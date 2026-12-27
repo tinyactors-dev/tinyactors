@@ -1045,7 +1045,8 @@ static uint32_t ta_tree_choose(ta_ir *ir, const ta_tree_choice *choice)
 }
 
 /* One step of a logical chain: left && right, left || right or left ?? right, by the operator's
- * symbol. The left value is kept while it is tested; the right is evaluated only in its arm. */
+ * symbol. The left value is kept while it is tested, unless it is a boolean whose short circuit
+ * is a constant; the right is evaluated only in its arm. */
 typedef struct {
     ta_grammar_symbol symbol;
     uint32_t left, right, site;
@@ -1077,6 +1078,16 @@ static uint32_t ta_tree_logical(ta_tree_lowering *lowering, const ta_tree_logica
         uint32_t test = ta_tree_nullish(ir, ta_tree_keep(lowering, left, &kept), &kept);
         if (test == 0) return 0;
         return ta_tree_choose(ir, &(ta_tree_choice){test, right, ta_tree_kept_value(ir, &kept), input->site});
+    }
+    /* A boolean's short circuit is the boolean itself: && yields false on its false edge and ||
+     * yields true on its true edge, so the left value needs no temporary. Any other type returns
+     * the left value itself when it short-circuits (0, NaN, '', null, ...), so it is kept. */
+    if (type == TA_BOOLEAN) {
+        uint32_t edge = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
+            .i32 = input->symbol == TA_GRAMMAR_TOKEN_BAR_BAR ? 1 : 0, .type = TA_BOOLEAN, .site = input->site});
+        if (input->symbol == TA_GRAMMAR_TOKEN_AMPERSAND_AMPERSAND)
+            return ta_tree_choose(ir, &(ta_tree_choice){left, right, edge, input->site});
+        return ta_tree_choose(ir, &(ta_tree_choice){left, edge, right, input->site});
     }
     uint32_t keep = ta_tree_keep(lowering, left, &kept);
     if (keep == 0) return 0;
@@ -2378,7 +2389,13 @@ static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
     ta_tree_name name = ta_tree_resolve(lowering, &head);
-    uint32_t definition = name.kind == TA_TREE_NAME_FUNCTION ? name.index : ta_tree_lifted(lowering, &head);
+    uint32_t definition = name.kind == TA_TREE_NAME_FUNCTION ? name.index : UINT32_MAX;
+    if (definition == UINT32_MAX) {
+        uint32_t binding = ta_tree_binding_at(lowering, &head);
+        if (binding != TA_RESOLVE_NONE)
+            definition = ta_callable_definition((ta_callable_source){lowering->program, lowering->place->source_index,
+                lowering->resolved}, binding);
+    }
     if (definition == UINT32_MAX) return false;
     frame->state[0] = definition;
     return true;
@@ -2564,9 +2581,9 @@ static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *
     return true;
 }
 
-/* A call of a const or let function lifted to a definition (ta_tree_lifted) reads the name first, for its
- * dead zone, as the call would read its callee before the arguments: the read, dropped, then the
- * call. Any other call as it is; 0 stays 0. */
+/* A call of a const or let function lifted to a definition, or of a local alias whose callable
+ * identity is carried, reads the name first, for its dead zone, as the call would read its callee
+ * before the arguments: the read, dropped, then the call. Any other call as it is; 0 stays 0. */
 static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
 {
     if (call == 0) return 0;
@@ -2577,7 +2594,9 @@ static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head));
     uint32_t binding = reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
-    if (binding == TA_RESOLVE_NONE || !resolved->bindings[binding].lifted || resolved->bindings[binding].kind == TA_BIND_FUNCTION)
+    if (binding == TA_RESOLVE_NONE ||
+        (!resolved->bindings[binding].lifted && resolved->bindings[binding].alias == TA_RESOLVE_NONE) ||
+        resolved->bindings[binding].kind == TA_BIND_FUNCTION)
         return call;
     uint32_t read = ta_tree_read(lowering, &head);
     if (read == 0) return 0;
@@ -2599,24 +2618,6 @@ static uint8_t ta_tree_call_contract(const ta_function *callee)
     if (callee->generator || callee->async || callee->rebound) return 0;
     uint8_t contract = callee->result_contract;
     return contract == TA_NUMBER || contract == TA_BOOLEAN || contract == TA_STRING ? contract : 0;
-}
-
-static uint32_t ta_tree_tag_guard(ta_ir *ir, uint32_t value, uint8_t want)
-{
-    uint64_t mask = want == TA_NUMBER ? UINT64_C(0xffffff0000000000) : UINT64_C(0xffffffff00000000);
-    uint64_t prefix = want == TA_NUMBER ? UINT64_C(0xfff9000000000000) : ta_tag_prefix(want);
-    uint32_t masked = ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = TA_IR_OP_I64_AND,
-        .type = TA_DYNAMIC,
-        .left = value,
-        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = mask, .type = TA_DYNAMIC}),
-    });
-    return ta_ir_binary(ir, (ta_ir_binary_fields){
-        .opcode = want == TA_NUMBER ? TA_IR_OP_I64_NE : TA_IR_OP_I64_EQ,
-        .type = TA_BOOLEAN,
-        .left = masked,
-        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = prefix, .type = TA_DYNAMIC}),
-    });
 }
 
 static uint32_t ta_tree_unbox_guarded(ta_ir *ir, uint32_t value, uint8_t want)
@@ -2694,7 +2695,7 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
         }
         uint32_t read_slow = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = temporaries[index], .type = got});
         if (got == TA_DYNAMIC && want != TA_DYNAMIC) {
-            uint32_t check = ta_tree_tag_guard(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){
+            uint32_t check = ta_ir_tag_guard(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){
                 .local = temporaries[index], .type = TA_DYNAMIC}), want);
             condition = condition == 0 ? check : ta_ir_binary(ir, (ta_ir_binary_fields){
                 .opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = condition, .right = check});

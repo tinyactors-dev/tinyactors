@@ -962,8 +962,11 @@ static uint32_t ta_ir_fold_if_then(ta_ir *ir, uint32_t node, const ta_ir_match *
 
 #include "ir-rewrite.inc"
 
+typedef enum { TA_REWRITE_NORMAL, TA_REWRITE_FIELDS, TA_REWRITE_FINAL } ta_ir_rewrite_stage;
+static uint32_t ta_ir_number_typeof_guard(ta_ir *ir, uint32_t node);
+
 /* Iterative post-order bottom-up rewrite pass over root; zero C recursion. */
-static bool ta_ir_rewrite_tree(ta_ir *ir, uint32_t *root, bool scalar_fields)
+static bool ta_ir_rewrite_tree(ta_ir *ir, uint32_t *root, ta_ir_rewrite_stage stage)
 {
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
     uint32_t current = *root;
@@ -975,7 +978,7 @@ static bool ta_ir_rewrite_tree(ta_ir *ir, uint32_t *root, bool scalar_fields)
         }
         uint32_t parent = ir->nodes[current].parent;
         uint32_t next = ir->nodes[current].next;
-        if (scalar_fields) {
+        if (stage == TA_REWRITE_FIELDS) {
             /* Field temporaries now carry their initializers' types. Let the representation
              * pass box them for dynamic uses, just as it does for any other scalar. */
             uint32_t left = ir->nodes[current].first, right = left ? ir->nodes[left].next : 0;
@@ -995,6 +998,7 @@ static bool ta_ir_rewrite_tree(ta_ir *ir, uint32_t *root, bool scalar_fields)
         uint32_t passes = 0;
         while (!ir->failed && passes < TA_IR_OPT_MAX_PASSES) {
             uint32_t replacement = ta_ir_cancel_int32_conversion(ir, current);
+            if (replacement == 0 && stage == TA_REWRITE_FINAL) replacement = ta_ir_number_typeof_guard(ir, current);
             if (replacement == 0) replacement = ta_ir_rewrite_node(ir, current);
             if (replacement == 0 || replacement == current) break;
             ta_ir_replace_link(ir, current, replacement);
@@ -1011,7 +1015,7 @@ static bool ta_ir_rewrite_tree(ta_ir *ir, uint32_t *root, bool scalar_fields)
 
 bool ta_ir_rewrite(ta_ir *ir, uint32_t *root)
 {
-    return ta_ir_rewrite_tree(ir, root, false);
+    return ta_ir_rewrite_tree(ir, root, TA_REWRITE_NORMAL);
 }
 
 typedef struct {
@@ -1564,7 +1568,7 @@ static uint32_t ta_ir_take_value(ta_ir *ir, uint32_t store)
  * The bounds only decline optimization; neither aliases nor fields are truncated. One shared
  * function budget pays for failed candidates too, including layout searches. Whole-tree scans,
  * dominance walks and commit work reserve conservative node-visit bounds before starting. */
-enum { TA_IR_SCALAR_ALIASES = 16, TA_IR_SCALAR_WORK_LIMIT = 65536 };
+enum { TA_IR_SCALAR_ALIASES = 16, TA_IR_SCALAR_ACCESSES = 64, TA_IR_SCALAR_WORK_LIMIT = 65536 };
 
 typedef struct {
     ta_ir *ir;
@@ -1573,13 +1577,19 @@ typedef struct {
 } ta_ir_scalar_pass;
 
 typedef struct {
+    uint32_t node, field;
+} ta_ir_scalar_pair;
+
+typedef struct {
     ta_ir *ir;
     ta_ir_scalar_pass *pass;
     const ta_image_layout *layout;
     uint32_t root, consumer;
     uint32_t locals[TA_IR_SCALAR_ALIASES], stores[TA_IR_SCALAR_ALIASES], alias_count;
     uint32_t values[TA_LITERAL_FIELDS], temporaries[TA_LITERAL_FIELDS];
-    uint8_t types[TA_LITERAL_FIELDS];
+    uint8_t types[TA_LITERAL_FIELDS], written[TA_LITERAL_FIELDS];
+    ta_ir_scalar_pair accesses[TA_IR_SCALAR_ACCESSES];
+    uint32_t access_count;
 } ta_ir_scalar;
 
 /* Reserve without multiplying until the product is known to fit. Exhaustion is not a compiler
@@ -1640,6 +1650,23 @@ static uint8_t ta_ir_scalar_value(const ta_ir *ir, uint32_t node, uint32_t *valu
     return type;
 }
 
+static uint32_t ta_ir_scalar_alias_at(const ta_ir_scalar *scalar, uint32_t local)
+{
+    for (uint32_t at = 0; at < scalar->alias_count; ++at)
+        if (scalar->locals[at] == local) return at;
+    return UINT32_MAX;
+}
+
+static bool ta_ir_scalar_record(ta_ir_scalar *scalar, uint32_t node, uint32_t field)
+{
+    if (!ta_ir_scalar_spend(scalar->pass, scalar->access_count + 1, 1)) return false;
+    for (uint32_t at = 0; at < scalar->access_count; ++at)
+        if (scalar->accesses[at].node == node) return scalar->accesses[at].field == field;
+    if (scalar->access_count == TA_IR_SCALAR_ACCESSES) return false;
+    scalar->accesses[scalar->access_count++] = (ta_ir_scalar_pair){.node = node, .field = field};
+    return true;
+}
+
 /* A statement before use on every path: only sequences may enclose its definition on the way to
  * the common statement list. In particular, a definition inside a branch, loop, labelled block
  * or try cannot prove a read outside it; exceptional entry never becomes normal dominance. */
@@ -1663,12 +1690,105 @@ static bool ta_ir_scalar_dominates(ta_ir_scalar *scalar, uint32_t store, uint32_
     return false;
 }
 
+/* The actual own field by name, not shape_read's speculative slot. A missing field may consult
+ * an inherited getter or setter that observes or mutates the object, so it refuses the whole
+ * candidate. A shape_write carries its key, slot hint and boxed value in that order. */
+static uint32_t ta_ir_scalar_field(const ta_ir_scalar *scalar, uint32_t node)
+{
+    const ta_ir *ir = scalar->ir;
+    uint32_t receiver = ir->nodes[node].first;
+    uint32_t key = receiver ? ir->nodes[receiver].next : 0;
+    if (key == 0 || ir->nodes[key].kind != TA_IR_I32_CONST) return UINT32_MAX;
+    uint32_t hint = ir->nodes[key].next;
+    if (ir->nodes[node].index == TA_INTRINSIC_SHAPE_READ) {
+        if (hint == 0 || ir->nodes[hint].kind != TA_IR_I32_CONST || ir->nodes[hint].next != 0) return UINT32_MAX;
+    } else if (ir->nodes[node].index == TA_INTRINSIC_SHAPE_WRITE) {
+        uint32_t value = hint ? ir->nodes[hint].next : 0;
+        if (hint == 0 || ir->nodes[hint].kind != TA_IR_I32_CONST || value == 0 || ir->nodes[value].next != 0)
+            return UINT32_MAX;
+    } else if (hint != 0) return UINT32_MAX;
+    uint32_t name = (uint32_t)ir->nodes[key].bits;
+    ta_bytes data = {ir->program->data.data, ir->program->data.length};
+    /* A read names "length" by the built-in key (ta_tree_member_name); a literal's field, by its text. */
+    for (uint32_t field = 0; field < scalar->layout->count; ++field) {
+        uint32_t reference = scalar->layout->names[field];
+        ta_bytes left = {ta_length_units, sizeof ta_length_units}, right;
+        if (name == reference) return field;
+        if ((name != (uint32_t)TA_FIELD_LENGTH && !ta_literal_utf16_at(data, name, &left)) ||
+            !ta_literal_utf16_at(data, reference, &right) || left.length != right.length) continue;
+        if (left.length > scalar->pass->work) {
+            scalar->pass->work = 0;
+            return UINT32_MAX;
+        }
+        if (!ta_ir_scalar_spend(scalar->pass, (uint32_t)left.length, 1)) return UINT32_MAX;
+        if (ta_equal(left, right)) return field;
+    }
+    return UINT32_MAX;
+}
+
+/* Records a validated access and its exact field for the commit. A written field uses a
+ * dynamic temporary, so existing boxing and specialization handle it. */
+static bool ta_ir_scalar_access(ta_ir_scalar *scalar, uint32_t node)
+{
+    const ta_ir *ir = scalar->ir;
+    if (ir->nodes[node].kind != TA_IR_CALL_INTRINSIC || ir->nodes[node].type != TA_DYNAMIC) return false;
+    uint32_t field = ta_ir_scalar_field(scalar, node);
+    if (field == UINT32_MAX || !ta_ir_scalar_record(scalar, node, field)) return false;
+    if (ir->nodes[node].index == TA_INTRINSIC_SHAPE_WRITE) {
+        scalar->written[field] = 1;
+        scalar->types[field] = TA_DYNAMIC;
+    }
+    return true;
+}
+
+/* A local_tee of the object, kept by lowering while it reads and writes one field through it.
+ * Its kept local is read only by field reads inside the shape_write's value child, and never
+ * overwritten there. */
+static bool ta_ir_scalar_tee_ok(ta_ir_scalar *scalar, uint32_t tee)
+{
+    const ta_ir *ir = scalar->ir;
+    if (ir->nodes[tee].kind != TA_IR_LOCAL_TEE) return false;
+    uint32_t value = ir->nodes[tee].first;
+    if (value == 0 || ir->nodes[value].next != 0 || ir->nodes[tee].variable != ir->nodes[value].type) return false;
+    uint32_t payload = value;
+    if (ta_ir_scalar_value(ir, value, &payload) != TA_RECORD) {
+        if (ir->nodes[value].kind != TA_IR_LOCAL_GET) return false;
+        payload = value;
+    }
+    if (ir->nodes[payload].kind != TA_IR_LOCAL_GET || ta_ir_scalar_alias_at(scalar, ir->nodes[payload].index) == UINT32_MAX)
+        return false;
+    uint32_t parent = ir->nodes[tee].parent;
+    if (parent == 0 || ir->nodes[parent].first != tee || ir->nodes[parent].index != TA_INTRINSIC_SHAPE_WRITE ||
+        !ta_ir_scalar_access(scalar, parent)) return false;
+    uint32_t key = ir->nodes[tee].next;
+    uint32_t hint = key ? ir->nodes[key].next : 0;
+    uint32_t value_child = hint ? ir->nodes[hint].next : 0;
+    if (value_child == 0) return false;
+    uint32_t kept = ir->nodes[tee].index;
+    for (uint32_t at = value_child; at != 0; at = ta_ir_scalar_next(ir, value_child, at)) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (entry->index == kept && (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE))
+            return false;
+        if (entry->kind != TA_IR_LOCAL_GET || entry->index != kept) continue;
+        uint32_t use = entry->parent;
+        if (use == 0 || ir->nodes[use].first != at || ir->nodes[use].kind != TA_IR_CALL_INTRINSIC ||
+            ir->nodes[use].type != TA_DYNAMIC) return false;
+        uint32_t intrinsic = ir->nodes[use].index;
+        if (intrinsic != TA_INTRINSIC_SHAPE_READ && intrinsic != TA_INTRINSIC_VALUE_READ_FIELD &&
+            intrinsic != TA_INTRINSIC_OBJECT_READ_FIELD) return false;
+        if (!ta_ir_scalar_access(scalar, use)) return false;
+    }
+    return true;
+}
+
 static bool ta_ir_scalar_alias(ta_ir_scalar *scalar, uint32_t store)
 {
     const ta_ir *ir = scalar->ir;
     uint32_t local = ir->nodes[store].index;
     for (uint32_t at = 0; at < scalar->alias_count; ++at)
         if (scalar->locals[at] == local) return scalar->stores[at] == store;
+    if (ir->nodes[store].kind != TA_IR_LOCAL_SET) return false;
     if (scalar->alias_count == TA_IR_SCALAR_ALIASES || local < ir->function->parameter_count) return false;
     /* A preorder scan and all its upward steps visit at most twice the node count. */
     if (!ta_ir_scalar_spend(scalar->pass, ir->count, 2)) return false;
@@ -1680,57 +1800,42 @@ static bool ta_ir_scalar_alias(ta_ir_scalar *scalar, uint32_t store)
     return true;
 }
 
-/* The actual own field by name, not shape_read's speculative slot. A missing field may consult
- * an inherited getter that observes or mutates the object, so it refuses the whole candidate. */
-static uint32_t ta_ir_scalar_field(const ta_ir_scalar *scalar, uint32_t read, bool checking)
-{
-    const ta_ir *ir = scalar->ir;
-    uint32_t receiver = ir->nodes[read].first;
-    uint32_t key = receiver ? ir->nodes[receiver].next : 0;
-    if (key == 0 || ir->nodes[key].kind != TA_IR_I32_CONST) return UINT32_MAX;
-    uint32_t hint = ir->nodes[key].next;
-    if (ir->nodes[read].index == TA_INTRINSIC_SHAPE_READ) {
-        if (hint == 0 || ir->nodes[hint].kind != TA_IR_I32_CONST || ir->nodes[hint].next != 0) return UINT32_MAX;
-    } else if (hint != 0) return UINT32_MAX;
-    uint32_t name = (uint32_t)ir->nodes[key].bits;
-    ta_bytes data = {ir->program->data.data, ir->program->data.length};
-    /* A read names "length" by the built-in key (ta_tree_member_name); a literal's field, by its text. */
-    for (uint32_t field = 0; field < scalar->layout->count; ++field) {
-        uint32_t reference = scalar->layout->names[field];
-        ta_bytes left = {ta_length_units, sizeof ta_length_units}, right;
-        if (name == reference) return field;
-        if ((name != (uint32_t)TA_FIELD_LENGTH && !ta_literal_utf16_at(data, name, &left)) ||
-            !ta_literal_utf16_at(data, reference, &right) || left.length != right.length) continue;
-        /* The commit repeats this comparison once. Prepay both byte walks now so no budget
-         * check can interrupt a candidate after mutation has begun. */
-        if (checking) {
-            if (left.length > scalar->pass->work / 2) {
-                scalar->pass->work = 0;
-                return UINT32_MAX;
-            }
-            if (!ta_ir_scalar_spend(scalar->pass, (uint32_t)left.length, 2)) return UINT32_MAX;
-        }
-        if (ta_equal(left, right)) return field;
-    }
-    return UINT32_MAX;
-}
-
-/* Each use must be a field read or a store of another private, single-definition alias. */
+/* Each use must be a field read, a field write or a store of another private, single-definition
+ * alias. A write's result is the written value; a missing field or generic property operation
+ * could reach an inherited accessor and refuses the whole candidate. */
 static bool ta_ir_scalar_use(ta_ir_scalar *scalar, uint32_t value)
 {
     const ta_ir *ir = scalar->ir;
-    /* Fixed field/alias checks, plus the commit's repeated field lookup. Byte comparisons
-     * are charged separately by scalar_field when references are not identical. */
+    /* Fixed field/alias checks; byte comparisons are charged separately by scalar_field. */
     if (!ta_ir_scalar_spend(scalar->pass, 2 * TA_LITERAL_FIELDS + TA_IR_SCALAR_ALIASES + 8, 1)) return false;
     value = ta_ir_scalar_box(ir, value);
     uint32_t parent = ir->nodes[value].parent;
     if (parent == 0 || ir->nodes[parent].first != value) return false;
     if (ir->nodes[parent].kind == TA_IR_LOCAL_SET && ir->nodes[value].next == 0)
         return ta_ir_scalar_alias(scalar, parent);
+    if (ir->nodes[parent].kind == TA_IR_LOCAL_TEE && ir->nodes[value].next == 0)
+        return ta_ir_scalar_tee_ok(scalar, parent);
     if (ir->nodes[parent].kind != TA_IR_CALL_INTRINSIC || ir->nodes[parent].type != TA_DYNAMIC) return false;
     uint32_t intrinsic = ir->nodes[parent].index;
-    return (intrinsic == TA_INTRINSIC_SHAPE_READ || intrinsic == TA_INTRINSIC_VALUE_READ_FIELD ||
-        intrinsic == TA_INTRINSIC_OBJECT_READ_FIELD) && ta_ir_scalar_field(scalar, parent, true) != UINT32_MAX;
+    if (intrinsic != TA_INTRINSIC_SHAPE_WRITE && intrinsic != TA_INTRINSIC_SHAPE_READ &&
+        intrinsic != TA_INTRINSIC_VALUE_READ_FIELD && intrinsic != TA_INTRINSIC_OBJECT_READ_FIELD) return false;
+    return ta_ir_scalar_access(scalar, parent);
+}
+
+/* Detaches a validated shape_write's value, clearing its receiver, key and slot operands. The
+ * receiver, key and slot are pure constants or the private record reference, so dropping them
+ * changes no evaluation order or effect. */
+static uint32_t ta_ir_scalar_take_write(ta_ir *ir, uint32_t write)
+{
+    uint32_t receiver = ir->nodes[write].first;
+    uint32_t key = receiver ? ir->nodes[receiver].next : 0;
+    uint32_t hint = key ? ir->nodes[key].next : 0;
+    uint32_t value = ir->nodes[hint].next;
+    ir->nodes[hint].next = 0;
+    ir->nodes[value].parent = ir->nodes[value].next = 0;
+    ir->nodes[write].first = ir->nodes[write].last = 0;
+    if (receiver != 0) ta_ir_clear_dead(ir, receiver, 0);
+    return value;
 }
 
 static bool ta_ir_scalar_replace(ta_ir_scalar_pass *pass, uint32_t literal)
@@ -1768,20 +1873,25 @@ static bool ta_ir_scalar_replace(ta_ir_scalar_pass *pass, uint32_t literal)
             if (ir->nodes[at].kind == TA_IR_LOCAL_GET && ir->nodes[at].index == scalar.locals[alias] &&
                 (!ta_ir_scalar_dominates(&scalar, scalar.stores[alias], at) || !ta_ir_scalar_use(&scalar, at))) return false;
     }
+    uint32_t consumer_field = UINT32_MAX;
+    if (scalar.alias_count == 0) {
+        for (uint32_t at = 0; at < scalar.access_count; ++at)
+            if (scalar.accesses[at].node == scalar.consumer) {
+                consumer_field = scalar.accesses[at].field;
+                break;
+            }
+        if (consumer_field == UINT32_MAX) return false;
+    }
     ta_function *function = ir->function;
     if (function->parameter_count + function->local_count + count > TA_MAX_LOCALS) return false;
-    /* Commit's preorder walk, per-node alias comparisons, clearing disjoint operand subtrees,
-     * and at most alias_count replacement-link sibling scans. Field queries were prepaid by
-     * scalar_use. Nothing below may decline for budget exhaustion or add another analysis walk. */
-    if (!ta_ir_scalar_spend(pass, ir->count, 2 * scalar.alias_count + 8)) return false;
-    /* Preserve every initializer exactly once, in source order, at construction, even unused
-     * ones. Scalar locals retain field identities across later calls, writes and repeated reads. */
-    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
-    for (uint32_t field = 0; field < count && !ir->failed; ++field) {
-        /* A local that is never written already holds the field for its whole lifetime.
-         * Otherwise take the snapshot here, before any subsequent initializer runs. */
+    /* Choose every temporary before changing the tree. A local that is never written already
+     * holds the field for its whole lifetime, unless the field itself is later written and would
+     * change that local. Otherwise take the snapshot at construction, in source order. */
+    uint32_t base = function->parameter_count + function->local_count, next_temp = base;
+    for (uint32_t field = 0; field < count; ++field) {
         const ta_ir_node *initial = &ir->nodes[scalar.values[field]];
-        if (initial->kind == TA_IR_LOCAL_GET && pass->work >= ir->count) {
+        scalar.temporaries[field] = UINT32_MAX;
+        if (!scalar.written[field] && initial->kind == TA_IR_LOCAL_GET && pass->work >= ir->count) {
             pass->work -= ir->count;
             bool written = false;
             for (uint32_t at = 1; at < ir->count; ++at) {
@@ -1794,60 +1904,82 @@ static bool ta_ir_scalar_replace(ta_ir_scalar_pass *pass, uint32_t literal)
                 continue;
             }
         }
-        scalar.temporaries[field] = function->parameter_count + function->local_count;
-        if (!ta_append_local_type(ir->arena, function, scalar.types[field])) {
-            ir->failed = ir->exhausted = true;
+        scalar.temporaries[field] = next_temp++;
+    }
+    /* Reserve all node and local capacity before the first mutation, so the commit cannot fail
+     * halfway through. Field and access pairs were already validated and recorded above. */
+    if (!ta_ir_scalar_spend(pass, ir->count, 2 * (scalar.alias_count + scalar.access_count) + 8)) return false;
+    uint32_t room = 1 + count + (scalar.alias_count == 0 ? 1 : scalar.alias_count);
+    if (!ta_ir_reserve(ir, room)) return false;
+    for (uint32_t field = 0; field < count; ++field)
+        if (scalar.temporaries[field] >= base &&
+            !ta_append_local_type(ir->arena, function, scalar.types[field])) {
+            function->local_count = base - function->parameter_count;
             return false;
         }
+    /* Preserve every initializer exactly once, in source order, at construction, even unused
+     * ones. Scalar locals retain field identities across later calls, writes and repeated reads. */
+    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    if (sequence == 0) return false;
+    for (uint32_t field = 0; field < count; ++field) {
+        if (scalar.temporaries[field] < base) continue;
         uint32_t store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = scalar.temporaries[field],
             .variable = scalar.types[field], .site = ir->nodes[literal].site});
-        if (store == 0) return false;
         /* These children are detached together below; do not let attach follow their old links. */
         ir->nodes[scalar.values[field]].parent = ir->nodes[scalar.values[field]].next = 0;
         ta_ir_attach(ir, store, scalar.values[field]);
         ta_ir_attach(ir, sequence, store);
     }
-    if (ir->failed) return false;
     ir->nodes[descriptor].next = 0;
     ir->nodes[literal].last = descriptor;
-    /* Reuse proven use nodes in place. No field computation moves to its read, and aliases
-     * cease to exist only after all their uses have been proved unobservable. */
-    for (uint32_t at = *root; at != 0;) {
-        uint32_t next = ta_ir_scalar_next(ir, *root, at);
-        if (ir->nodes[at].kind == TA_IR_LOCAL_GET) {
-            for (uint32_t alias = 0; alias < scalar.alias_count; ++alias) {
-                if (ir->nodes[at].index != scalar.locals[alias]) continue;
-                uint32_t use = ta_ir_scalar_box(ir, at), parent = ir->nodes[use].parent;
-                if (ir->nodes[parent].kind == TA_IR_CALL_INTRINSIC) {
-                    uint32_t field = ta_ir_scalar_field(&scalar, parent, false);
-                    for (uint32_t child = ir->nodes[parent].first; child != 0;) {
-                        uint32_t following = ir->nodes[child].next;
-                        ta_ir_clear_dead(ir, child, 0);
-                        child = following;
-                    }
-                    ir->nodes[parent].first = ir->nodes[parent].last = 0;
-                    ir->nodes[parent].kind = TA_IR_LOCAL_GET;
-                    ir->nodes[parent].index = scalar.temporaries[field];
-                    ir->nodes[parent].type = scalar.types[field];
-                    next = ta_ir_scalar_next(ir, *root, parent);
-                }
-                break;
+    /* Rewrite the recorded accesses directly. A shape_write becomes the temporary's tee of its
+     * written value; every read becomes a get of its field's temporary. */
+    for (uint32_t at = 0; at < scalar.access_count; ++at) {
+        uint32_t node = scalar.accesses[at].node, field = scalar.accesses[at].field;
+        if (scalar.alias_count == 0 && node == scalar.consumer) continue;
+        if (ir->nodes[node].index == TA_INTRINSIC_SHAPE_WRITE) {
+            uint32_t written = ta_ir_scalar_take_write(ir, node);
+            ir->nodes[node].kind = TA_IR_LOCAL_TEE;
+            ir->nodes[node].index = scalar.temporaries[field];
+            ir->nodes[node].variable = scalar.types[field];
+            ir->nodes[node].type = scalar.types[field];
+            ta_ir_attach(ir, node, written);
+        } else {
+            for (uint32_t child = ir->nodes[node].first; child != 0;) {
+                uint32_t following = ir->nodes[child].next;
+                ta_ir_clear_dead(ir, child, 0);
+                child = following;
             }
+            ir->nodes[node].first = ir->nodes[node].last = 0;
+            ir->nodes[node].kind = TA_IR_LOCAL_GET;
+            ir->nodes[node].index = scalar.temporaries[field];
+            ir->nodes[node].type = scalar.types[field];
         }
-        at = next;
     }
     if (scalar.alias_count == 0) {
-        uint32_t read = scalar.consumer, field = ta_ir_scalar_field(&scalar, read, false);
-        uint32_t result = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = scalar.temporaries[field], .type = scalar.types[field]});
-        ta_ir_attach(ir, sequence, result);
-        ir->nodes[sequence].type = scalar.types[field];
-        ta_ir_replace_link(ir, read, sequence);
-        if (*root == read) *root = sequence;
+        uint32_t consumer = scalar.consumer, field = consumer_field;
+        if (ir->nodes[consumer].kind == TA_IR_CALL_INTRINSIC &&
+            ir->nodes[consumer].index == TA_INTRINSIC_SHAPE_WRITE) {
+            uint32_t written = ta_ir_scalar_take_write(ir, consumer);
+            uint32_t tee = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = scalar.temporaries[field],
+                .variable = scalar.types[field], .site = ir->nodes[consumer].site, .value = written});
+            ta_ir_attach(ir, sequence, tee);
+            ir->nodes[sequence].type = scalar.types[field];
+            ta_ir_replace_link(ir, consumer, sequence);
+            if (*root == consumer) *root = sequence;
+        } else {
+            uint32_t result = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = scalar.temporaries[field],
+                .type = scalar.types[field]});
+            ta_ir_attach(ir, sequence, result);
+            ir->nodes[sequence].type = scalar.types[field];
+            ta_ir_replace_link(ir, consumer, sequence);
+            if (*root == consumer) *root = sequence;
+        }
     } else {
         for (uint32_t alias = scalar.alias_count; alias-- > 0;) {
             uint32_t store = scalar.stores[alias];
+            if (ir->nodes[store].parent == 0 && *root != store) continue;
             uint32_t replacement = alias == 0 ? sequence : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
-            if (replacement == 0) return false;
             ta_ir_replace_link(ir, store, replacement);
             if (*root == store) *root = replacement;
         }
@@ -2498,8 +2630,9 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
  * possible types. Assignments evaluate their right side from the facts at its reads, so numeric
  * and boolean facts propagate around loop backedges to a fixed point. Type sets join by union;
  * aliases of typeof(current value) join by intersection and die at every write of that value.
- * Limits decline optimization, not compilation. Functions without applicable scalar operations do
- * no graph work, and all decisions precede allocation-free changes to the tree. */
+ * Limits decline optimization, not compilation. Functions without applicable scalar operations or
+ * explicit scalar contract assertions do no graph work, and all decisions precede allocation-free
+ * changes to the tree. */
 enum { TA_IR_REFINE_LOCALS = 32, TA_IR_REFINE_ALIASES = 64, TA_IR_REFINE_WORK = 8000000 };
 
 typedef struct {
@@ -2542,18 +2675,27 @@ static uint32_t ta_ir_refine_string(const ta_ir *ir, uint32_t node)
     return node;
 }
 
-/* A typeof's argument must be this exact local read, not a cell/property reread or an arbitrary
- * expression containing the local. An alias is a saved typeof result for its current value. */
+/* The local a direct typeof call reads, or 0: the operand must be this exact local read, not a
+ * cell/property reread or an arbitrary expression containing the local. */
+static uint32_t ta_ir_typeof_local(const ta_ir *ir, uint32_t node)
+{
+    node = ta_ir_refine_string(ir, node);
+    const ta_ir_node *entry = &ir->nodes[node];
+    if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_TYPEOF) return 0;
+    uint32_t value = entry->first;
+    return value != 0 && ir->nodes[value].next == 0 && ir->nodes[value].kind == TA_IR_LOCAL_GET ? value : 0;
+}
+
+/* A typeof's argument must be this exact local read; an alias is a saved typeof result for its
+ * current value. */
 static bool ta_ir_refine_typeof(const ta_ir *ir, uint32_t node, ta_ir_refine_alias alias)
 {
     node = ta_ir_refine_string(ir, node);
     const ta_ir_node *entry = &ir->nodes[node];
     if (entry->kind == TA_IR_LOCAL_GET)
         return entry->index < TA_IR_REFINE_ALIASES && (alias.bits & (UINT64_C(1) << entry->index)) != 0;
-    if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_TYPEOF) return false;
-    uint32_t value = entry->first;
-    return value != 0 && ir->nodes[value].next == 0 && ir->nodes[value].kind == TA_IR_LOCAL_GET &&
-        ir->nodes[value].index == alias.local;
+    uint32_t value = ta_ir_typeof_local(ir, node);
+    return value != 0 && ir->nodes[value].index == alias.local;
 }
 
 /* Literal string contents, not handle equality: aliased typeof tests use string_equal/value_equal
@@ -2630,6 +2772,31 @@ static uint32_t ta_ir_refine_test(const ta_ir *ir, ta_ir_refine_condition condit
         return truth ? type : ta_ir_refine_all() & ~type;
     }
     return ta_ir_refine_all();
+}
+
+/* A direct typeof test of a dynamic local against "number" is lowered after refinement: the
+ * comparison was recognized by the same ta_ir_typeof_local and ta_ir_refine_name that proved the
+ * local's type for scalar selection, so the test only needs the value's tag, without a
+ * value_typeof call in either backend. A saved typeof result or a reread stays a string test. */
+static uint32_t ta_ir_number_typeof_guard(ta_ir *ir, uint32_t node)
+{
+    const ta_ir_node *entry = &ir->nodes[node];
+    if (entry->kind != TA_IR_BINARY || (entry->opcode != TA_IR_OP_I32_EQ && entry->opcode != TA_IR_OP_I32_NE)) return 0;
+    uint32_t left = entry->first, right = left != 0 ? ir->nodes[left].next : 0;
+    if (left == 0 || right == 0 || ir->nodes[right].next != 0) return 0;
+    for (unsigned side = 0; side < 2; ++side) {
+        uint32_t value = side ? right : left, literal = side ? left : right;
+        uint32_t local = ta_ir_typeof_local(ir, value);
+        if (local == 0 || ir->nodes[local].type != TA_DYNAMIC || ta_ir_refine_name(ir, literal) != TA_NAME_NUMBER) continue;
+        bool negate = entry->opcode == TA_IR_OP_I32_NE;
+        if (!ta_ir_reserve(ir, 5)) return 0;
+        ta_ir_take_value(ir, ir->nodes[local].parent);
+        uint32_t guard = ta_ir_tag_guard(ir, local, TA_NUMBER);
+        if (guard == 0) return 0;
+        return negate ?
+            ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = guard}) : guard;
+    }
+    return 0;
 }
 
 /* Scalar operations the specialization pass knows, shared with the fact evaluator. */
@@ -2896,6 +3063,39 @@ void ta_ir_specialize_scalar(ta_ir *ir, uint32_t node, ta_ir_scalar_facts facts)
     entry->type = ta_ir_opcodes[opcode].result;
 }
 
+/* A marked scalar assertion whose value is already proven to have that scalar type is the scalar
+ * itself: its check cannot fail, so the proven value (or its unboxed lane) replaces it. */
+static bool ta_ir_refine_contract(ta_ir *ir, uint32_t node, const uint8_t *known)
+{
+    ta_ir_node *entry = &ir->nodes[node];
+    if (entry->kind != TA_IR_SEQUENCE || entry->opcode != TA_IR_ASSERT_SCALAR_MARK || !entry->parent) return false;
+    uint8_t want = entry->type;
+    if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING) return false;
+    uint32_t first = entry->first;
+    if (first == 0 || ir->nodes[first].kind != TA_IR_LOCAL_SET) return false;
+    uint32_t value = ir->nodes[first].first;
+    if (value == 0 || value >= ir->count || ir->nodes[value].next != 0) return false;
+    uint8_t type = ir->nodes[value].type;
+    if (type != TA_DYNAMIC) {
+        if (type != want) return false;
+        ta_ir_replace_link(ir, node, value);
+        return true;
+    }
+    if (known[value] != want) return false;
+    uint32_t unboxed = entry->last;
+    if (unboxed == 0 || unboxed == value || unboxed == first) return false;
+    const ta_ir_node *unbox = &ir->nodes[unboxed];
+    uint8_t opcode = want == TA_NUMBER ? TA_IR_OP_F64_REINTERPRET_I64 : TA_IR_OP_I32_WRAP_I64;
+    if (unbox->kind != TA_IR_UNARY || unbox->opcode != opcode || unbox->type != want) return false;
+    uint32_t read = unbox->first;
+    if (read == 0 || ir->nodes[read].next != 0 || ir->nodes[read].kind != TA_IR_LOCAL_GET ||
+        ir->nodes[read].index != ir->nodes[first].index) return false;
+    ta_ir_take_value(ir, first);
+    ta_ir_replace_link(ir, read, value);
+    ta_ir_replace_link(ir, node, unboxed);
+    return true;
+}
+
 /* Only proven primitives bypass string_part: objects can execute guest code and symbols must
  * still throw for ToString. The value stays tagged; local declarations/reads never change lane. */
 static void ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
@@ -2904,6 +3104,7 @@ static void ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
     uint32_t left = entry->first, right = left ? ir->nodes[left].next : 0;
     ta_ir_specialize_scalar(ir, node, (ta_ir_scalar_facts){known[left], known[right]});
     if (entry->type != TA_DYNAMIC) known[node] = entry->type;
+    if (ta_ir_refine_contract(ir, node, known)) return;
     if (entry->kind == TA_IR_SEQUENCE || entry->kind == TA_IR_LOCAL_TEE) {
         if (entry->type == TA_DYNAMIC && entry->last != 0) known[node] = known[entry->last];
         return;
@@ -2941,6 +3142,7 @@ static void ta_ir_refine(ta_ir *ir, uint32_t root)
                 entry->index == TA_INTRINSIC_VALUE_LOOSE_EQUAL || entry->index == TA_INTRINSIC_VALUE_NUMERIC_PLUS ||
                 entry->index == TA_INTRINSIC_VALUE_TO_NUMBER || entry->index == TA_INTRINSIC_VALUE_TRUTH ||
                 entry->index == TA_INTRINSIC_STRING_PART_DEFAULT || entry->index == TA_INTRINSIC_STRING_PART_TEXT)) applicable = true;
+        if (entry->kind == TA_IR_SEQUENCE && entry->opcode == TA_IR_ASSERT_SCALAR_MARK) applicable = true;
         uint32_t tested_node = entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_TYPEOF ?
             value : ta_ir_refine_numeric_test(ir, node);
         if (tested_node != 0 && ir->nodes[tested_node].kind == TA_IR_LOCAL_GET && ir->nodes[tested_node].type == TA_DYNAMIC)
@@ -3143,14 +3345,14 @@ static void ta_ir_truth_tests(ta_ir *ir, uint32_t root)
     }
 }
 
-/* A local set whose value is the first evaluated operand of the immediately following
- * statement in the same sequence: a single set/get pair whose value can move to the read
- * without crossing an operation or a control boundary. */
+/* A local set whose value can move to the single read in the immediately following statement
+ * of the same sequence: the read is the first evaluated operand, or a later operand whose
+ * preceding operands are pure, non-trapping trees that the value cannot observe or change. */
 enum { TA_IR_LOCAL_USE_LIMIT = 2 };
 
 typedef struct {
     uint8_t *reads, *writes;
-    uint32_t *stores;
+    uint32_t *stores, *gets;
     uint32_t count;
 } ta_ir_local_uses;
 
@@ -3160,6 +3362,7 @@ static void ta_ir_count_locals(const ta_ir *ir, uint32_t root, ta_ir_local_uses 
         const ta_ir_node *node = &ir->nodes[at];
         if (node->index < uses.count) {
             if (node->kind == TA_IR_LOCAL_GET) {
+                if (uses.reads[node->index] == 0) uses.gets[node->index] = at;
                 if (uses.reads[node->index] < TA_IR_LOCAL_USE_LIMIT) ++uses.reads[node->index];
             } else if (node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) {
                 if (uses.writes[node->index] < TA_IR_LOCAL_USE_LIMIT) ++uses.writes[node->index];
@@ -3172,8 +3375,9 @@ static void ta_ir_count_locals(const ta_ir *ir, uint32_t root, ta_ir_local_uses 
     }
 }
 
-/* Kinds whose recipe evaluates the first child before any operation or control transfer. */
-static bool ta_ir_first_operand_kind(uint8_t kind)
+/* Kinds whose children are operands, evaluated in order before the operation or transfer.
+ * An if's arms and a br_table's cases are control flow, not operands. */
+static bool ta_ir_operand_kind(uint8_t kind)
 {
     switch (kind) {
     case TA_IR_RETURN: case TA_IR_THROW: case TA_IR_LOCAL_SET: case TA_IR_LOCAL_TEE:
@@ -3187,15 +3391,11 @@ static bool ta_ir_first_operand_kind(uint8_t kind)
     }
 }
 
-static uint32_t ta_ir_first_operand_get(const ta_ir *ir, uint32_t statement, uint32_t local)
+static bool ta_ir_operand_child(const ta_ir *ir, uint32_t node, uint32_t child)
 {
-    uint32_t at = statement;
-    for (;;) {
-        const ta_ir_node *node = &ir->nodes[at];
-        if (node->kind == TA_IR_LOCAL_GET && node->index == local) return at;
-        if (node->first == 0 || !ta_ir_first_operand_kind(node->kind)) return 0;
-        at = node->first;
-    }
+    uint8_t kind = ir->nodes[node].kind;
+    if (!ta_ir_operand_kind(kind)) return false;
+    return (kind != TA_IR_IF && kind != TA_IR_BR_TABLE) || ir->nodes[node].first == child;
 }
 
 static uint32_t ta_ir_next_sequence_statement(const ta_ir *ir, uint32_t set)
@@ -3210,6 +3410,24 @@ static uint32_t ta_ir_next_sequence_statement(const ta_ir *ir, uint32_t set)
     }
 }
 
+/* Moving into the first operand preserves order. Otherwise both sides of the exchange must
+ * be pure: in particular the moved value cannot write a local an earlier operand reads. */
+static bool ta_ir_can_forward(const ta_ir *ir, uint32_t set, uint32_t get)
+{
+    uint32_t statement = ta_ir_next_sequence_statement(ir, set);
+    if (statement == 0) return false;
+    bool crossed = false;
+    for (uint32_t at = get; at != statement; at = ir->nodes[at].parent) {
+        uint32_t parent = ir->nodes[at].parent;
+        if (parent == 0 || !ta_ir_operand_child(ir, parent, at)) return false;
+        for (uint32_t sibling = ir->nodes[parent].first; sibling != at; sibling = ir->nodes[sibling].next) {
+            if (!ta_ir_is_pure_tree(ir, sibling)) return false;
+            crossed = true;
+        }
+    }
+    return !crossed || ta_ir_is_pure_tree(ir, ir->nodes[set].first);
+}
+
 static void ta_ir_stack_locals(ta_ir *ir, uint32_t root)
 {
     if (!ir->function || !ir->function->local_count) return;
@@ -3220,7 +3438,8 @@ static void ta_ir_stack_locals(ta_ir *ir, uint32_t root)
     uses.reads = ta_ir_flow_array(&scratch, count, sizeof *uses.reads);
     uses.writes = ta_ir_flow_array(&scratch, count, sizeof *uses.writes);
     uses.stores = ta_ir_flow_array(&scratch, count, sizeof *uses.stores);
-    if (uses.reads == NULL || uses.writes == NULL || uses.stores == NULL) return;
+    uses.gets = ta_ir_flow_array(&scratch, count, sizeof *uses.gets);
+    if (uses.reads == NULL || uses.writes == NULL || uses.stores == NULL || uses.gets == NULL) return;
     ta_ir_count_locals(ir, root, uses);
     for (uint32_t slot = ir->function->parameter_count; slot < count; ++slot) {
         uint32_t set = uses.stores[slot];
@@ -3229,10 +3448,8 @@ static void ta_ir_stack_locals(ta_ir *ir, uint32_t root)
         if (store->kind != TA_IR_LOCAL_SET || store->index != slot || store->site != 0) continue;
         uint32_t value = store->first;
         if (value == 0 || ir->nodes[value].next != 0) continue;
-        uint32_t next = ta_ir_next_sequence_statement(ir, set);
-        if (next == 0) continue;
-        uint32_t get = ta_ir_first_operand_get(ir, next, slot);
-        if (get == 0 || ir->nodes[get].site != 0) continue;
+        uint32_t get = uses.gets[slot];
+        if (get == 0 || ir->nodes[get].site != 0 || !ta_ir_can_forward(ir, set, get)) continue;
         uint8_t type = ir->nodes[value].type;
         if (type == TA_VOID || type == TA_IR_NEVER || type != ir->nodes[get].type) continue;
         value = ta_ir_take_value(ir, set);
@@ -3247,7 +3464,6 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
     ta_ir_truth_tests(ir, *root);
     if (!ta_ir_rewrite(ir, root)) return false;
-    ta_ir_refine(ir, *root);
     if (ta_ir_fuse_captures(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     if (ta_ir_sink_captures(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     if (ta_ir_const_prop(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
@@ -3256,13 +3472,16 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
      * The second cleanup is only needed when scalar replacement introduces field temporaries. */
     if (ir->function && ta_ir_dead_stores(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     if (ta_ir_scalar_objects(ir, root)) {
-        if (!ta_ir_rewrite_tree(ir, root, true)) return false;
+        if (!ta_ir_rewrite_tree(ir, root, TA_REWRITE_FIELDS)) return false;
         if (ir->function && ta_ir_dead_stores(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     }
+    /* Private writable fields are now ordinary locals. Include them in the same flow
+     * analysis as source locals, before lowering typeof predicates to tag tests. */
+    ta_ir_refine(ir, *root);
     ta_ir_eliminate_tdz(ir, *root);
     ta_ir_trim_dead(ir, *root);
     ta_ir_fall_through(ir, *root);
     ta_ir_rotate_loops(ir, *root);
     ta_ir_stack_locals(ir, *root);
-    return ta_ir_rewrite(ir, root);
+    return ta_ir_rewrite_tree(ir, root, TA_REWRITE_FINAL);
 }

@@ -113,6 +113,24 @@ uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site)
     return ta_ir_box_handle(ir, (ta_ir_box_handle_parameters){.value = value, .kind = type, .site = site});
 }
 
+uint32_t ta_ir_tag_guard(ta_ir *ir, uint32_t value, uint8_t want)
+{
+    uint64_t mask = want == TA_NUMBER ? UINT64_C(0xffffff0000000000) : UINT64_C(0xffffffff00000000);
+    uint64_t prefix = want == TA_NUMBER ? UINT64_C(0xfff9000000000000) : ta_tag_prefix(want);
+    uint32_t masked = ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = TA_IR_OP_I64_AND,
+        .type = TA_DYNAMIC,
+        .left = value,
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = mask, .type = TA_DYNAMIC}),
+    });
+    return ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = want == TA_NUMBER ? TA_IR_OP_I64_NE : TA_IR_OP_I64_EQ,
+        .type = TA_BOOLEAN,
+        .left = masked,
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = prefix, .type = TA_DYNAMIC}),
+    });
+}
+
 uint8_t ta_ir_representation(uint8_t type)
 {
     if (type == TA_I64) return TA_DYNAMIC;

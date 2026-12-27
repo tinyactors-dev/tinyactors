@@ -332,7 +332,10 @@ static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *se
             state->globals = true;
         }
     }
-    ta_insert(state, (ta_shadow_insertion){code.length - 1, 0, TA_SHADOW_LEAVE, 0, 0});
+    /* Selection marks the body unreachable after a terminator or never-completing node; a
+     * branch that can land on the body's end leaves it reachable. */
+    if (!selection->unreachable)
+        ta_insert(state, (ta_shadow_insertion){code.length - 1, 0, TA_SHADOW_LEAVE, 0, 0});
     return !state->failed;
 }
 

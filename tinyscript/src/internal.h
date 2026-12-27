@@ -546,8 +546,7 @@ typedef struct {
     ta_bytes code;
     ta_bytes bc_code; /* Direct register bytecode payload (src/emit-bc.c), empty for a WebAssembly target. */
     /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
-    const void *inline_nodes; /* ta_ir_node (ir.h), in preorder. */
-    uint32_t inline_count;
+    const struct ta_inline_body *inline_body;
     ta_function_summary *summary; /* Compilation-arena facts; never serialized into an image. */
 } ta_function;
 

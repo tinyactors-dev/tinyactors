@@ -1132,4 +1132,42 @@ export function main() {
 ]]></file>
     <command args="run checkout.js"><stdout>"63|FFFFTFTFFFTTTTTTT|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FNFNFNFNTFFNTFFNFNFNTFTFTFTFTFTFTF|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FFFFTFTFFFTTTTTTT|FFFTT/TTFTF/FFFTT|s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s|FFTT|c,total,t,no,c,discount,e,no,c,total,t,yes,c,discount,e,yes|TTFNTF|FN,FN,FY,TY,FN,FN,FY,TY|T||2|1|0|FFFFFFTT|"</stdout></command>
     <command args="run --target wasm checkout.js"><stdout>"63|FFFFTFTFFFTTTTTTT|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FNFNFNFNTFFNTFFNFNFNTFTFTFTFTFTFTF|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FFFFTFTFFFTTTTTTT|FFFTT/TTFTF/FFFTT|s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s|FFTT|c,total,t,no,c,discount,e,no,c,total,t,yes,c,discount,e,yes|TTFNTF|FN,FN,FY,TY,FN,FN,FY,TY|T||2|1|0|FFFFFFTT|"</stdout></command>
-  </case></cases>
+  </case>
+  <case id="probe-callable-alias-identity">
+    <description>Semantic probe for local callable aliases: an alias of a source function keeps the function's value at a call through shadowing, closures and dead zones; an alias captured before reassigning its original keeps the old value while a later alias reads the new one; an exported function and an exported let replaced through exported mutators stay live for imported aliases instead of freezing the original definition.</description>
+    <file name="alias/ops.js"><![CDATA[
+export function inc(x) { return x + 1; }
+export function replace(fn) { inc = fn; }
+export let live = (x) => x + 2;
+export function replaceLive(fn) { live = fn; }
+]]></file>
+    <file name="alias/main.js"><![CDATA[
+import { inc, replace, live, replaceLive } from './ops.js';
+const imported = inc;
+const importedLive = live;
+function base(x) { return x + 3; }
+function direct(x) { return inc(x); }
+function stable(x) { const f = base; return f(x); }
+function alias(x) { const f = inc; return f(x); }
+function liveAlias(x) { const f = live; return f(x); }
+function captured(x) { const f = inc; replace((y) => y + 10); return f(x) + '/' + inc(x); }
+function capturedLive(x) { const f = live; replaceLive((y) => y + 20); return f(x) + '/' + live(x); }
+function capturedDecl(x) { function target(y) { return y + 4; } const f = target; target = (y) => y + 40; return f(x) + '/' + target(x); }
+function shadow(x) { const inc = (y) => y * 10; const f = inc; return f(x); }
+function local(x) { let inc = (y) => y + 2; const f = inc; inc = (y) => y + 5; return f(x) + '/' + inc(x); }
+function closure(x) { const f = inc; const g = (y) => f(y); return g(x); }
+function tdz(x) { try { const r = f(x); const f = inc; return r; } catch (e) { return e.constructor.name; } }
+function tdzClosure(x) { try { const g = () => f(x); const r = g(); const f = inc; return r; } catch (e) { return e.constructor.name; } }
+export function main() {
+  const out = [];
+  out.push(stable(2), alias(2), direct(2), liveAlias(2));
+  out.push(captured(2), imported(2), alias(2), direct(2));
+  out.push(capturedLive(2), importedLive(2), liveAlias(2));
+  out.push(capturedDecl(2), shadow(2), local(2), closure(2), tdz(2), tdzClosure(2));
+  return out.join('|');
+}
+]]></file>
+    <command args="run alias/main.js"><stdout>"5|3|3|4|3/12|3|12|12|4/22|4|22|6/42|20|4/7|12|ReferenceError|ReferenceError"</stdout></command>
+    <command args="run --target wasm alias/main.js"><stdout>"5|3|3|4|3/12|3|12|12|4/22|4|22|6/42|20|4/7|12|ReferenceError|ReferenceError"</stdout></command>
+  </case>
+</cases>

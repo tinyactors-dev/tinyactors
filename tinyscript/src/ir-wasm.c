@@ -435,7 +435,7 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
     if (node->kind == TA_IR_BR || node->kind == TA_IR_BR_IF || node->kind == TA_IR_BR_TABLE ||
         node->kind == TA_IR_RETURN || node->kind == TA_IR_THROW || node->kind == TA_IR_UNREACHABLE)
         ta_root_boundary(selector);
-    if (node->type == TA_IR_NEVER) {
+    if (node->type == TA_IR_NEVER || frame->tail) {
         selector->selection.values = selector->block == 0 ? NULL : selector->frames[selector->block].base;
         selector->selection.unreachable = true;
     } else ta_root_push(selector, node->type);

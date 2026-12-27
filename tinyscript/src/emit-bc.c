@@ -17,6 +17,8 @@ enum {
      * as several trees (ta_bc_series) can take locals after an earlier tree took temporaries. */
     TA_BC_TEMP_BASE = 0x4000u,
     TA_BC_NO_REG = 0xffffu,
+    /* A value destination that is returned: the if's arms emit their return in place. */
+    TA_BC_RETURN_HINT = 0xfffeu,
     TA_BC_MAX_FRAME = 255u,
     /* The instructions a jump's 16-bit aux addresses; a function of more has far jumps
      * (ta_bc_emit_op), up to TA_BC_MAX_FAR_OPS. */
@@ -139,6 +141,7 @@ typedef struct {
     uint16_t *eval_registers;
     uint32_t eval_count;
     uint32_t local_count; /* The locals in registers: at most TA_BC_WIDE_LOCALS. */
+    uint32_t local_slots; /* The local register slots the frame keeps after coalescing. */
     uint32_t total_locals; /* All of them: the ones past local_count are wide slots. */
     /* Each local's frame slot from liveness coalescing (ta_bc_coalesce_locals), or NULL when no
      * interval proof was available (a function written as several trees). */
@@ -199,7 +202,7 @@ static uint16_t ta_bc_alloc_temp(ta_bc_emitter *emitter)
 
 static uint16_t ta_bc_choose_destination(ta_bc_emitter *emitter, uint16_t hint)
 {
-    return hint != TA_BC_NO_REG ? hint : ta_bc_alloc_temp(emitter);
+    return hint != TA_BC_NO_REG && hint != TA_BC_RETURN_HINT ? hint : ta_bc_alloc_temp(emitter);
 }
 
 /* The register a local in the window lives in: the slot liveness coalescing gave it while both
@@ -208,7 +211,7 @@ static uint16_t ta_bc_local_register(const ta_bc_emitter *emitter, uint32_t loca
 {
     if (emitter->coalesced == NULL || local >= emitter->local_count) return (uint16_t)local;
     uint16_t shared = emitter->coalesced[local];
-    return shared < emitter->local_count ? shared : (uint16_t)local;
+    return shared < emitter->local_slots ? shared : (uint16_t)local;
 }
 
 static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op);
@@ -271,7 +274,7 @@ static uint16_t ta_bc_add_constant(ta_bc_emitter *emitter, uint64_t bits)
 {
     for (uint32_t index = 0; index < emitter->constant_count; ++index)
         if (emitter->constants[index] == bits) return (uint16_t)(TA_BC_CONST_TAG | index);
-    uint32_t locals = emitter->local_count;
+    uint32_t locals = emitter->local_slots;
     if (emitter->body->bc_series)
         locals = locals + TA_BC_SERIES_GROWTH < TA_BC_WIDE_LOCALS ? locals + TA_BC_SERIES_GROWTH : TA_BC_WIDE_LOCALS;
     if (locals + emitter->temp_reserve + emitter->constant_count >= TA_BC_MAX_FRAME)
@@ -554,14 +557,22 @@ static uint16_t ta_bc_protect_local(ta_bc_emitter *emitter, uint16_t slot, uint3
 
 /* A local's frame slot from liveness coalescing. Parameters keep their ABI slots, and a local
  * past the register window keeps its wide slot; only non-parameter locals whose final-graph live
- * ranges do not overlap may share a slot. */
+ * ranges do not overlap may share a slot. A function without wide slots also compacts its frame
+ * to the slots its live locals use, plus one shared slot when dead locals still appear in the
+ * tree. The compact count and slot types are left in the caller's buffers; the function's own
+ * metadata is not changed here. */
 typedef struct {
     const ta_ir *ir;
     const ta_frame_interval *intervals;
     uint16_t *slots;
+    uint8_t *types;
     uint32_t parameters;
     uint32_t first_slot;
     uint32_t locals;
+    uint32_t root;
+    const ta_function *function;
+    uint32_t *register_locals;
+    bool compact;
 } ta_bc_liveness;
 
 static bool ta_bc_interval_precedes(const ta_frame_interval *intervals, uint16_t left, uint16_t right)
@@ -573,29 +584,44 @@ static bool ta_bc_interval_precedes(const ta_frame_interval *intervals, uint16_t
 
 /* First-fit slot sharing in interval order. A direct copy first prefers its source's slot; other
  * locals prefer non-parameter slots, then parameter slots when the interval proves them dead.
- * Parameters keep their ABI slots as candidates; generic entries keep parameter lanes private. */
+ * Parameters keep their ABI slots as candidates; generic entries keep parameter lanes private.
+ * One tree walk collects both the surviving copy sources and the surviving local references:
+ * detached nodes cannot affect emitted code, so only tree nodes need count. */
 static void ta_bc_coalesce_locals(const ta_bc_liveness *live)
 {
     if (live->locals > TA_FRAME_LOCAL_INTERVALS) return;
     uint16_t copy_source[TA_FRAME_LOCAL_INTERVALS];
-    for (uint32_t local = 0; local < live->locals; ++local) copy_source[local] = (uint16_t)UINT16_MAX;
-    for (uint32_t node = 1; node < live->ir->count; ++node) {
-        const ta_ir_node *entry = &live->ir->nodes[node];
-        if ((entry->kind != TA_IR_LOCAL_SET && entry->kind != TA_IR_LOCAL_TEE) || entry->index >= live->locals) continue;
-        uint32_t value = entry->first;
-        if (value == 0) continue;
-        if (live->ir->nodes[value].kind == TA_IR_UNARY && live->ir->nodes[value].first != 0 &&
-            (ta_ir_runtime_operation(live->ir->nodes[value].opcode) == TA_OP_F64_REINTERPRET_I64 ||
-             ta_ir_runtime_operation(live->ir->nodes[value].opcode) == TA_OP_I64_REINTERPRET_F64))
-            value = live->ir->nodes[value].first;
-        if (live->ir->nodes[value].kind != TA_IR_LOCAL_GET || live->ir->nodes[value].index >= live->locals ||
-            live->ir->nodes[value].index == entry->index || copy_source[entry->index] != (uint16_t)UINT16_MAX)
+    uint8_t referenced[TA_FRAME_LOCAL_INTERVALS];
+    for (uint32_t local = 0; local < live->locals; ++local) {
+        copy_source[local] = (uint16_t)UINT16_MAX;
+        referenced[local] = 0;
+    }
+    for (uint32_t at = live->root; at != 0;) {
+        const ta_ir_node *entry = &live->ir->nodes[at];
+        bool local = entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE;
+        if (local && entry->index < live->locals) referenced[entry->index] = 1;
+        if ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) && entry->index < live->locals &&
+            entry->first != 0) {
+            uint32_t value = entry->first;
+            if (live->ir->nodes[value].kind == TA_IR_UNARY && live->ir->nodes[value].first != 0 &&
+                (ta_ir_runtime_operation(live->ir->nodes[value].opcode) == TA_OP_F64_REINTERPRET_I64 ||
+                 ta_ir_runtime_operation(live->ir->nodes[value].opcode) == TA_OP_I64_REINTERPRET_F64))
+                value = live->ir->nodes[value].first;
+            if (live->ir->nodes[value].kind == TA_IR_LOCAL_GET && live->ir->nodes[value].index < live->locals &&
+                live->ir->nodes[value].index != entry->index && copy_source[entry->index] == (uint16_t)UINT16_MAX)
+                copy_source[entry->index] = (uint16_t)live->ir->nodes[value].index;
+        }
+        if (entry->first != 0) {
+            at = entry->first;
             continue;
-        copy_source[entry->index] = (uint16_t)live->ir->nodes[value].index;
+        }
+        while (at != live->root && live->ir->nodes[at].next == 0) at = live->ir->nodes[at].parent;
+        at = at == live->root ? 0 : live->ir->nodes[at].next;
     }
     uint16_t order[TA_FRAME_LOCAL_INTERVALS];
     uint32_t count = 0;
     for (uint32_t local = live->parameters; local < live->locals; ++local) {
+        if (live->compact && live->intervals[local].first == UINT32_MAX) continue;
         uint16_t at = (uint16_t)local;
         uint32_t index = count++;
         while (index > 0 && ta_bc_interval_precedes(live->intervals, at, order[index - 1u])) {
@@ -611,6 +637,7 @@ static void ta_bc_coalesce_locals(const ta_bc_liveness *live)
         if (local < live->parameters && live->intervals[local].first != UINT32_MAX)
             available[local] = live->intervals[local].last + 1;
     }
+    uint32_t used = live->parameters;
     for (uint32_t at = 0; at < count; ++at) {
         uint16_t local = order[at];
         uint32_t first = live->intervals[local].first;
@@ -625,7 +652,34 @@ static void ta_bc_coalesce_locals(const ta_bc_liveness *live)
             if (available[slot] <= first) chosen = (uint16_t)slot;
         live->slots[local] = chosen;
         if (first != UINT32_MAX) available[chosen] = live->intervals[local].last + 1;
+        if (live->compact && chosen >= live->parameters && (uint32_t)chosen + 1u > used) used = (uint32_t)chosen + 1u;
     }
+    if (!live->compact) {
+        if (live->register_locals != NULL) *live->register_locals = live->locals;
+        return;
+    }
+    /* Dead locals never need a slot of their own; if the tree still mentions one (a dead store
+     * whose conversion stayed), all of them share one slot the live locals cannot occupy. */
+    bool dead_used = false;
+    for (uint32_t local = live->parameters; local < live->locals; ++local)
+        if (live->intervals[local].first == UINT32_MAX && referenced[local]) dead_used = true;
+    uint16_t dead_slot = (uint16_t)used;
+    if (dead_used) ++used;
+    for (uint32_t local = live->parameters; local < live->locals; ++local)
+        if (live->intervals[local].first == UINT32_MAX) live->slots[local] = dead_used ? dead_slot : (uint16_t)0;
+    if (live->register_locals != NULL) *live->register_locals = used;
+    if (live->function == NULL || live->types == NULL) return;
+    ta_zero(live->types, TA_FRAME_LOCAL_INTERVALS);
+    for (uint32_t local = live->parameters; local < live->locals; ++local) {
+        if (live->intervals[local].first == UINT32_MAX && !dead_used) continue;
+        uint16_t slot = live->slots[local];
+        if (slot < live->parameters || slot >= used) continue;
+        uint8_t type = ta_local_type(live->function, local - live->parameters);
+        if (live->types[slot] == 0) live->types[slot] = type;
+        else if (live->types[slot] != type && (live->types[slot] == TA_BOOLEAN || type == TA_BOOLEAN))
+            live->types[slot] = TA_DYNAMIC;
+    }
+    if (dead_used) live->types[dead_slot] = TA_DYNAMIC;
 }
 
 static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
@@ -1079,6 +1133,15 @@ static void ta_bc_push_frame(ta_bc_frame *stack, uint32_t *depth, ta_bc_frame fr
     stack[(*depth)++] = frame;
 }
 
+/* An if arm whose value is returned directly: the return follows the arm's value. */
+static void ta_bc_emit_arm_return(ta_bc_emitter *emitter, uint16_t value)
+{
+    if (value == TA_BC_NO_REG) return;
+    ta_bc_emit_op(emitter, (ta_bc_raw_op){
+        .opcode = TA_BC_RETURN, .cost = 1u, .destination = value, .first = 1u,
+    });
+}
+
 /* Walks root iteratively, returning the register holding root's value (or TA_BC_NO_REG if void). */
 static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
 {
@@ -1203,18 +1266,20 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         if (depth >= emitter->limit) { emitter->declined = true; break; }
                         frame->phase = 1u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
-                            .node = node->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
+                            .node = node->first, .hint = TA_BC_RETURN_HINT, .saved_temp = (uint16_t)emitter->temp_top,
                         });
                         break;
                     }
                     last_result = 0;
                     frame->phase = 1u;
                 }
-                ta_bc_emit_op(emitter, (ta_bc_raw_op){
-                    .opcode = TA_BC_RETURN, .cost = 1u,
-                    .destination = node->first != 0 ? last_result : 0,
-                    .first = node->first != 0 ? 1u : 0u,
-                });
+                /* A value whose if returned in every arm leaves no register to return. */
+                if (node->first == 0 || last_result != TA_BC_NO_REG)
+                    ta_bc_emit_op(emitter, (ta_bc_raw_op){
+                        .opcode = TA_BC_RETURN, .cost = 1u,
+                        .destination = node->first != 0 ? last_result : 0,
+                        .first = node->first != 0 ? 1u : 0u,
+                    });
                 emitter->temp_top = frame->saved_temp;
                 last_result = TA_BC_NO_REG;
                 --depth;
@@ -1488,9 +1553,11 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     }
                     if (emitter->label_count >= emitter->limit) { emitter->declined = true; break; }
                     bool has_result = ta_bc_is_value_type(node->type);
+                    bool returning = has_result && frame->hint == TA_BC_RETURN_HINT;
                     /* The value goes where its parent wants it (a local it is assigned to): each arm's last
-                     * instruction writes it there, after all the arm reads; nothing else leaves an if early. */
-                    uint16_t result_reg = has_result ? ta_bc_choose_destination(emitter, frame->hint) : TA_BC_NO_REG;
+                     * instruction writes it there, after all the arm reads; nothing else leaves an if early.
+                     * A return's value has no destination: each arm emits its own return. */
+                    uint16_t result_reg = has_result && !returning ? ta_bc_choose_destination(emitter, frame->hint) : TA_BC_NO_REG;
                     uint32_t label_index = emitter->label_count++;
                     emitter->labels[label_index] = (ta_bc_label){
                         .node = frame->node,
@@ -1498,18 +1565,20 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         .patch_head = 0,
                         .result_register = result_reg,
                         .is_loop = false,
-                        .has_result = has_result,
+                        .has_result = has_result && !returning,
                     };
                     frame->label_index = (uint16_t)label_index;
                     frame->saved_temp = (uint16_t)emitter->temp_top;
                     if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 2u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
-                        .node = then_node, .hint = result_reg, .saved_temp = (uint16_t)emitter->temp_top,
+                        .node = then_node, .hint = returning ? TA_BC_RETURN_HINT : result_reg, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else if (frame->phase == 2u) {
                     const ta_bc_label *label = &emitter->labels[frame->label_index];
-                    if (label->has_result && last_result != TA_BC_NO_REG &&
+                    bool returning = ta_bc_is_value_type(node->type) && frame->hint == TA_BC_RETURN_HINT;
+                    if (returning) ta_bc_emit_arm_return(emitter, last_result);
+                    else if (label->has_result && last_result != TA_BC_NO_REG &&
                         last_result != label->result_register) {
                         ta_bc_emit_op(emitter, (ta_bc_raw_op){
                             .opcode = TA_BC_MOV, .cost = 1u,
@@ -1528,7 +1597,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         if (depth >= emitter->limit) { emitter->declined = true; break; }
                         frame->phase = 3u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
-                            .node = else_node, .hint = label->result_register, .saved_temp = (uint16_t)emitter->temp_top,
+                            .node = else_node, .hint = returning ? TA_BC_RETURN_HINT : label->result_register, .saved_temp = (uint16_t)emitter->temp_top,
                         });
                     } else {
                         if (emitter->op_count >= ta_bc_op_limit(emitter)) { emitter->declined = true; break; }
@@ -1542,7 +1611,9 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     }
                 } else {
                     const ta_bc_label *label = &emitter->labels[frame->label_index];
-                    if (label->has_result && last_result != TA_BC_NO_REG &&
+                    bool returning = ta_bc_is_value_type(node->type) && frame->hint == TA_BC_RETURN_HINT;
+                    if (returning) ta_bc_emit_arm_return(emitter, last_result);
+                    else if (label->has_result && last_result != TA_BC_NO_REG &&
                         last_result != label->result_register) {
                         ta_bc_emit_op(emitter, (ta_bc_raw_op){
                             .opcode = TA_BC_MOV, .cost = 1u,
@@ -1551,7 +1622,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     }
                     emitter->temp_top = frame->saved_temp;
                     ta_bc_resolve_patches(emitter, frame->label_index, emitter->op_count);
-                    uint16_t out = label->result_register;
+                    uint16_t out = returning ? TA_BC_NO_REG : label->result_register;
                     --emitter->label_count;
                     last_result = out;
                     --depth;
@@ -2056,7 +2127,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     /* The registers: the locals, the temporaries, then the constants. A function with wide slots
      * ends the window with its constants and has its wide slots after it, all of them roots (the
      * loader reads the shape from a root count past the window). */
-    uint32_t registers = emitter.local_count;
+    uint32_t registers = emitter.local_slots;
     /* A generic entry's frame keeps the lanes up to the highest its code reads: a call fills no more
      * than those (ta_prepared_function.dropped_lanes). Its type stays the program's width. */
     uint32_t lanes = program->arity, reach = 0;
@@ -2398,9 +2469,13 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         if (emitter.local_count > room) emitter.local_count = room;
         if (emitter.local_count < series->emitter.local_count) emitter.local_count = series->emitter.local_count;
     }
+    emitter.local_slots = emitter.local_count;
     emitter.total_locals = total_locals;
+    uint16_t *slots = NULL;
+    uint8_t compact_types[TA_FRAME_LOCAL_INTERVALS] = {0};
+    bool compact_frame = false;
     if (!series) {
-        uint16_t *slots = buffers[12];
+        slots = buffers[12];
         for (uint32_t local = 0; local < total_locals; ++local) slots[local] = (uint16_t)local;
         emitter.coalesced = slots;
         if (ir->function == function && ir->arena != NULL && total_locals <= TA_FRAME_LOCAL_INTERVALS &&
@@ -2413,13 +2488,20 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
             size_t used = ir->arena->used;
             bool available = ta_ir_continuations(ir, root, &outputs) && live->intervals != NULL;
             if (available) {
+                bool compact = total_locals <= emitter.local_count;
+                compact_frame = compact;
                 ta_bc_liveness liveness = {
                     .ir = ir,
                     .intervals = live->intervals,
                     .slots = slots,
+                    .types = compact_types,
                     .parameters = function->parameter_count,
                     .first_slot = emitter.body->generic_source ? function->parameter_count : 0u,
                     .locals = emitter.local_count,
+                    .root = root,
+                    .function = function,
+                    .register_locals = &emitter.local_slots,
+                    .compact = compact,
                 };
                 ta_bc_coalesce_locals(&liveness);
             }
@@ -2433,12 +2515,22 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     if (min_locals < function->parameter_count) min_locals = function->parameter_count;
     size_t mark = program->scratch->used;
     uint16_t value = ta_bc_walk(&emitter, root);
+    if (compact_frame && !emitter.declined &&
+        emitter.local_slots + (emitter.max_temp - TA_BC_TEMP_BASE) + emitter.constant_count > TA_BC_MAX_FRAME) {
+        /* The compact frame overflows with its temporaries and constants: retry from the original
+         * frame layout so the spill loop below can move locals into wide slots. */
+        for (uint32_t local = 0; local < total_locals; ++local) slots[local] = (uint16_t)local;
+        fresh.local_slots = fresh.local_count;
+        compact_frame = false;
+        if (min_locals + (emitter.max_temp - TA_BC_TEMP_BASE) + fresh.constant_count >= TA_BC_MAX_FRAME)
+            emitter.declined = true;
+    }
     /* A function whose temporaries outgrew what its locals and constants left them is walked again,
      * spilling excess locals past min_locals into wide slots and pooling constants that no longer
      * fit; each pass can add a few temporaries for wide-slot accesses or pooled constants. */
     for (uint32_t walk = 0; !emitter.declined && walk < 4u; ++walk) {
         uint32_t temporaries = emitter.max_temp - TA_BC_TEMP_BASE;
-        if (emitter.local_count + temporaries + emitter.constant_count <= TA_BC_MAX_FRAME) break;
+        if (emitter.local_slots + temporaries + emitter.constant_count <= TA_BC_MAX_FRAME) break;
         if (min_locals + temporaries + fresh.constant_count >= TA_BC_MAX_FRAME) break;
         program->scratch->used = mark;
         uint32_t needed = temporaries + 8u * (walk + 1u);
@@ -2447,14 +2539,21 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         uint32_t max_locals = TA_BC_MAX_FRAME > reserve ? TA_BC_MAX_FRAME - reserve : 0;
         if (max_locals < min_locals) max_locals = min_locals;
         if (fresh.local_count > max_locals) fresh.local_count = max_locals;
+        fresh.local_slots = fresh.local_count;
         emitter = fresh;
         ta_bc_pool_index(&emitter, emitter.pool_slots, emitter.pool_mask + 1); /* The walk before filled it. */
         value = ta_bc_walk(&emitter, root);
     }
+    if (!series && compact_frame && !emitter.declined) {
+        uint32_t compact_count = emitter.local_slots - function->parameter_count;
+        function->local_count = compact_count;
+        for (uint32_t index = 0; index < compact_count; ++index)
+            function->local_types[index] = compact_types[function->parameter_count + index];
+    }
     bool emitted;
     if (series) {
         uint32_t temporaries = emitter.max_temp - TA_BC_TEMP_BASE;
-        if (emitter.local_count + temporaries + emitter.constant_count > TA_BC_MAX_FRAME) emitter.declined = true;
+        if (emitter.local_slots + temporaries + emitter.constant_count > TA_BC_MAX_FRAME) emitter.declined = true;
         series->emitter = emitter;
         series->result = (ta_bc_result){value, ir->result};
         emitted = !emitter.declined;
