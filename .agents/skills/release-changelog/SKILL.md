@@ -1,6 +1,6 @@
 ---
 name: release-changelog
-description: Write the changelog section for a release of tinyactors-core, tinyactors-napi, tinyactors-cpython, staticjs or tinyxml, and stop for the maintainer's review before the release. Use when asked to cut or prepare a release, write or update a CHANGELOG.md, summarize what changed since the last release, or when a release task fails on "is not fit to release". Releases only; do not use it to draft a changelog between releases.
+description: Write the changelog section for a release of tinyactors-core, tinyactors-napi, tinyactors-cpython, tinyxml, tinyscript, tinyscript-napi or website, and stop for the maintainer's review before the release. Use when asked to cut or prepare a release, write or update a CHANGELOG.md, summarize what changed since the last release, or when a release task fails on "is not fit to release". Releases only; do not use it to draft a changelog between releases.
 ---
 
 # Release changelog
@@ -17,8 +17,8 @@ releases.
 
 ## Steps
 
-Work in the order below. Components: `core`, `napi`, `cpython`,
-`staticjs`, `tinyxml` (`mise/lib/changelog/components.rb`).
+Work in the order below. Components: `core`, `napi`, `cpython`, `tinyxml`,
+`tinyscript`, `tinyscript-napi`, `website` (`mise/lib/changelog/components.rb`).
 
 1. **Scope.** Ask which component and, if not said, whether the maintainer
    has a version in mind. The working tree of the repository must be on
@@ -130,9 +130,7 @@ Work in the order below. Components: `core`, `napi`, `cpython`,
    commit does not make the section stale. Then the release task, which runs
    `changelog:check` first and puts the section in the GitHub release:
 
-   - core, staticjs, tinyxml: `mise run //<directory>:release -- <version>`
-   - napi, cpython: no release task yet (`ROADMAP.md`, step 8, M5 adds
-     them; `pack` and `wheel` fail until then)
+   - every component: `mise run //<directory>:release -- <version>`
 
    Without `--publish` these are dry runs; show what they report, and let the
    maintainer decide on `--publish`.
@@ -156,8 +154,9 @@ Work in the order below. Components: `core`, `napi`, `cpython`,
   your report when you see one.
 - The packet's API delta for core and tinyxml comes from the
   checked-in `include/*.api.json` at the last release and at `HEAD`; for napi
-  from the declarations `index.d.ts` exports; cpython has no declaration
-  file yet, so its packet has no API delta.
+  and tinyscript-napi from the declarations `index.d.ts` exports; for
+  tinyscript from its header `include/tinyscript.h`; cpython and website have
+  no declaration file yet, so their packets have no API delta.
   Struct layout changes (size, offset) count as changes: they break the ABI.
 - This skill does not change the release tasks' other checks, builds or
   publishing.
