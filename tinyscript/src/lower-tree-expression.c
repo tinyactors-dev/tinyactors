@@ -2727,29 +2727,27 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
         .site = site, .arguments = {arguments, values.count + 2}});
 }
 
-/* Patterns use the typed entry's existing prologue, from dynamic parameter slots. Defaults, rest
- * and arguments still need the general entry's argument-count and frame machinery. */
+/* The typed entry binds patterns and evaluates defaults in parameter order from dynamic
+ * slots. Only rest and arguments need the actual argument count. */
 static bool ta_tree_direct_parameters(const ta_function *callee)
 {
     if (ta_plain_parameters(callee)) return true;
     if (callee->rest_parameter || callee->names_arguments) return false;
     for (uint32_t index = 0; index < callee->parameter_count; ++index) {
         const ta_parameter_form *form = &callee->parameter_forms[index];
-        if (form->initializer || (form->pattern && callee->parameter_types[index] != TA_DYNAMIC)) return false;
+        if ((form->initializer || form->pattern) && callee->parameter_types[index] != TA_DYNAMIC) return false;
     }
     return true;
 }
 
 /* The typed entry takes every parameter in order, of its type or boxable into a dynamic one.
- * A plain parameter list may omit trailing parameters: their slots hold undefined, and no form
- * observes how many arguments the call supplied. */
+ * Omitted trailing arguments arrive as undefined, just as explicit undefined arguments do. */
 uint8_t ta_ir_call_refusal(const ta_ir *ir, const ta_function *callee, ta_ir_children values)
 {
     if (callee->callable_kind >= TA_JS_CLASS) return TA_CLASS_CALL;
     if (callee->generator || callee->async) return TA_SUSPENDING;
     if (callee->parameter_count > TA_MAX_PARAMETERS || values.count > callee->parameter_count) return TA_ARITY;
     if (!ta_tree_direct_parameters(callee)) return values.count == callee->parameter_count ? TA_PARAMETER_FORM : TA_ARITY;
-    if (values.count < callee->parameter_count && !ta_plain_parameters(callee)) return TA_ARITY;
     for (uint32_t index = 0; index < callee->parameter_count; ++index) {
         uint8_t want = callee->parameter_types[index];
         uint8_t type = index < values.count ? ir->nodes[values.nodes[index]].type : TA_DYNAMIC;
@@ -2834,6 +2832,8 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
     if (!ta_tree_operand(callee->result_type) && callee->result_type != TA_VOID) return 0;
     bool guarded = false, contracts = true;
     for (uint32_t index = 0; index < values.count; ++index) {
+        /* A caller-side assertion must not run ahead of a default's effects. */
+        if (callee->parameter_forms && callee->parameter_forms[index].initializer) return 0;
         uint8_t got = ir->nodes[values.nodes[index]].type, want = callee->parameter_types[index];
         if (!ta_tree_operand(got)) return 0;
         if (got == want || want == TA_DYNAMIC) continue;
@@ -2983,7 +2983,7 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
         member && !ta_call_receiver_independent(program, call->definition) ? TA_RECEIVER :
         ta_ir_call_refusal(ir, callee, values);
     /* Direct and guarded calls use the typed entry, which takes every parameter: an omitted
-     * trailing parameter of a plain list is undefined, in its own slot. The value stack already
+     * trailing parameter is undefined, in its own slot. The value stack already
      * holds the supplied arguments, so pad there and give it back before leaving. */
     if (refusal == TA_DIRECT || (refusal == TA_ARGUMENT_TYPE && !self)) {
         for (uint32_t index = values.count; index < callee->parameter_count; ++index) {

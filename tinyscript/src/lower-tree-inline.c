@@ -147,8 +147,9 @@ void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
     ta_function *function = lowering->body->function;
     function->inline_body = NULL;
     const ta_ir *ir = &lowering->ir;
+    /* Keep the default/rest prologue and its tagged conversions in the callee. */
     if (lowering->body->generic_source || lowering->body->library || function->local_count > TA_TREE_INLINE_LOCALS ||
-        function->generator || function->async || function->names_arguments || function->rest_parameter ||
+        function->generator || function->async || function->names_arguments || ta_parameter_length(function) != function->parameter_count ||
         function->arguments_main || !(ta_tree_inline_scalar(function->result_type) || function->result_type == TA_DYNAMIC ||
         function->result_type == TA_RECORD))
         return;

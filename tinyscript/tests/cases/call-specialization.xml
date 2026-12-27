@@ -471,4 +471,18 @@ export function immediate(): number { return ({ before: mark(1), quote }).quote(
 export function bound(): number { const p = { quote }; const f = p.quote; return f(8); }
 export function main(): string { return [immediate(), bound(), log, count(), count(undefined)].join(':'); }
 </file><command args="run pricing.ts"><stdout>"7:8:17:0:1"</stdout></command><command args="run --target wasm pricing.ts"><stdout>"7:8:17:0:1"</stdout></command><command args="inspect pricing.ts"><contains function="immediate" absent="true">shape_literal</contains><contains function="immediate" absent="true">dispatch_call</contains><contains function="bound" absent="true">dispatch_call</contains></command></case>
+  <case id="call-default-parameters"><description>Known calls evaluate supplied arguments before the defaults. Omission and explicit undefined trigger the same defaults but arguments.length distinguishes them. Later parameters stay in their dead zone and captures see updates.</description><file name="pricing.mjs">let log = '';
+function mark(v) { log += v; return v; }
+function quote(base, discount = mark(base + 1), tax = mark(discount + 1)) { return base + discount + tax; }
+function pair({price} = { price: mark(4) }) { return price; }
+function count(p = arguments.length) { return p; }
+function zone(p = q, q = 2) { return p; }
+function capture(x, y = () =&gt; x) { x++; return y(); }
+export function price() { return [quote(1), quote(5, undefined, mark(7)), pair(), pair({price:8})]; }
+export function main() {
+  let caught = false;
+  try { zone(); } catch (e) { caught = e instanceof ReferenceError; }
+  return [price(), log, count(), count(undefined), caught, capture(9)];
+}
+</file><command args="run --target bytecode pricing.mjs"><stdout>[[6,18,4,8],"23764",0,1,true,10]</stdout></command><command args="run --target wasm pricing.mjs"><stdout>[[6,18,4,8],"23764",0,1,true,10]</stdout></command><command args="inspect pricing.mjs"><contains function="price" absent="true">dispatch_call</contains></command></case>
 </cases>
