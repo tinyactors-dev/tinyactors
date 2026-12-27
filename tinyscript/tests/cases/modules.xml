@@ -1612,4 +1612,48 @@ export function main() {
     </file>
     <command args="run accumulate.js"><stdout>"-25,8,10,0.5,3,16,5,8,268435455,5,3,left right,TypeError,TypeError,TypeError,0"</stdout></command>
   </case>
+  <case id="xstate-source-checkout">
+    <description>Both backends run a checkout through the original XState TypeScript modules, including the package import map.</description>
+    <file name="checkout.ts">
+// Use the original TypeScript module graph, including the package's #is-development import.
+import { createActor, createMachine } from './corpus/upstream/c-xstate/packages/core/src/index.ts';
+
+const checkout = createMachine({
+  id: 'checkout',
+  initial: 'cart',
+  context: { total: 0, attempts: 0 },
+  states: {
+    cart: {
+      on: {
+        ADD: ({ context, event }) =&gt; ({ context: { ...context, total: context.total + event.cents } }),
+        PAY: { target: 'authorizing' }
+      }
+    },
+    authorizing: {
+      on: {
+        FAIL: ({ context }) =&gt; ({ target: 'cart', context: { ...context, attempts: context.attempts + 1 } }),
+        OK: { target: 'settled' }
+      }
+    },
+    settled: { type: 'final' }
+  }
+});
+
+export function main() {
+  const actor = createActor(checkout).start();
+  actor.send({ type: 'ADD', cents: 1995 });
+  actor.send({ type: 'ADD', cents: 4500 });
+  actor.send({ type: 'PAY' });
+  actor.send({ type: 'FAIL' });
+  actor.send({ type: 'PAY' });
+  actor.send({ type: 'OK' });
+  const { value, context } = actor.getSnapshot();
+  actor.stop();
+  return `${value}:${context.total}:${context.attempts}`;
+}
+    </file>
+    <command args="run checkout.ts"><stdout>"settled:6495:1"</stdout></command>
+    <command args="build --target wasm -o checkout.wasm checkout.ts"/>
+    <command args="run checkout.wasm"><stdout>"settled:6495:1"</stdout></command>
+  </case>
 </cases>

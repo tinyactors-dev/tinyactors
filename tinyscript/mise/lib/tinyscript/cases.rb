@@ -14,7 +14,7 @@ module Tinyscript
   # what came; a failing case does not stop the others.
   class Cases
     ROOT = Pathname.new(__dir__).join("../../..").expand_path
-    PROJECT_ENTRIES = %w[tests examples bench].freeze
+    PROJECT_ENTRIES = %w[tests examples bench corpus].freeze
 
     Failure = Struct.new(:case_id, :file, :messages, :known, keyword_init: true)
 
