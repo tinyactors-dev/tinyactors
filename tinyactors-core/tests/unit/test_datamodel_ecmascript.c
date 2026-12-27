@@ -256,6 +256,48 @@ static void test_events_payloads_xml(void) {
     ecmascript_close(&t);
 }
 
+/* A <param name="__proto__"> or a namelist entry named __proto__ is an own
+ * data property of the captured object, not its prototype. */
+static void test_proto_param_is_own_property(void) {
+    ecmascript_system t;
+    CHECK(ecmascript_open(
+        &t,
+        SC("initial='a'><datamodel>"
+           "<data id='own_param' expr='false'/><data id='proto_param' expr='false'/>"
+           "<data id='value_param' expr='null'/>"
+           "<data id='own_namelist' expr='false'/><data id='proto_namelist' expr='false'/>"
+           "<data id='value_namelist' expr='null'/>"
+           "<data id='__proto__' expr='{from: \"namelist\"}'/>"
+           "</datamodel>"
+           "<state id='a'><onentry>"
+           "<send event='p'><param name='__proto__' expr='{polluted: 1}'/></send>"
+           "<send event='n' namelist='__proto__'/>"
+           "</onentry>"
+           "<transition event='p'>"
+           "<assign location='own_param' "
+           "expr='Object.prototype.hasOwnProperty.call(_event.data, \"__proto__\")'/>"
+           "<assign location='proto_param' "
+           "expr='Object.getPrototypeOf(_event.data) === Object.prototype'/>"
+           "<assign location='value_param' expr='_event.data.__proto__.polluted'/>"
+           "</transition>"
+           "<transition event='n'>"
+           "<assign location='own_namelist' "
+           "expr='Object.prototype.hasOwnProperty.call(_event.data, \"__proto__\")'/>"
+           "<assign location='proto_namelist' "
+           "expr='Object.getPrototypeOf(_event.data) === Object.prototype'/>"
+           "<assign location='value_namelist' expr='_event.data.__proto__.from'/>"
+           "</transition></state>"),
+        NULL));
+    ecmascript_run(&t);
+    CHECK(strcmp(ecmascript_eval(&t, "own_param"), "true") == 0);
+    CHECK(strcmp(ecmascript_eval(&t, "proto_param"), "true") == 0);
+    CHECK(strcmp(ecmascript_eval(&t, "value_param"), "1") == 0);
+    CHECK(strcmp(ecmascript_eval(&t, "own_namelist"), "true") == 0);
+    CHECK(strcmp(ecmascript_eval(&t, "proto_namelist"), "true") == 0);
+    CHECK(strcmp(ecmascript_eval(&t, "value_namelist"), "\"namelist\"") == 0);
+    ecmascript_close(&t);
+}
+
 /* ta_datamodel_ecmascript_heap_bytes: an O(1) count that follows allocations */
 static void test_heap_bytes(void) {
     ecmascript_system t;
@@ -1485,6 +1527,7 @@ int main(void) {
     RUN(test_runaway_script_interrupted);
     RUN(test_error_execution_says_why);
     RUN(test_events_payloads_xml);
+    RUN(test_proto_param_is_own_property);
     RUN(test_xml_to_wire);
     RUN(test_heap_bytes);
     RUN(test_engine_lazy);

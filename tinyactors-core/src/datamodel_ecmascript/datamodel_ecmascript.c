@@ -1622,7 +1622,7 @@ static ta_status ecmascript_create(void *datamodel, const ta_datamodel_start *st
                           : 255;
         memcpy(key, variables->io_processors[i].type.pointer, kl);
         key[kl] = 0;
-        JS_SetPropertyStr(context, io, key, JS_DupValue(context, e));
+        JS_DefinePropertyValueStr(context, io, key, JS_DupValue(context, e), JS_PROP_C_W_E);
         /* short names used by many documents and the W3C tests */
         const char *alias = NULL;
         if (kl > 20 && !strcmp(key + kl - 20, "#SCXMLEventProcessor")) alias = "scxml";
@@ -1713,7 +1713,8 @@ static ta_status ecmascript_init_data_(void *datamodel, uint64_t handle,
         status = value_of(ecmascript, instance, data_info.expression, &v);
         if (status != TA_OK) v = JS_UNDEFINED;
     }
-    JS_SetPropertyStr(instance->context, instance->global, data_info.id.pointer, v);
+    JS_DefinePropertyValueStr(instance->context, instance->global, data_info.id.pointer, v,
+                              JS_PROP_C_W_E);
     instance->environment = NULL;
     return status;
 }
@@ -1962,7 +1963,7 @@ static ta_status ecmascript_capture_(void *datamodel, uint64_t handle,
             uint32_t kl = name.length < 255 ? name.length : 255;
             memcpy(key, name.pointer, kl);
             key[kl] = 0;
-            JS_SetPropertyStr(instance->context, v, key, x);
+            JS_DefinePropertyValueStr(instance->context, v, key, x, JS_PROP_C_W_E);
         }
         for (uint32_t i = 0; i < capture->param_count && status == TA_OK; i++) {
             JSValue x;
@@ -1970,8 +1971,8 @@ static ta_status ecmascript_capture_(void *datamodel, uint64_t handle,
             if (status != TA_OK) break;
             ta_string_view name =
                 ta_image_string(instance->chart_context->image, capture->params[2 * i]);
-            JS_SetPropertyStr(instance->context, v, name.pointer,
-                              x); /* image strings are NUL-terminated */
+            JS_DefinePropertyValueStr(instance->context, v, name.pointer, x,
+                                      JS_PROP_C_W_E); /* image strings are NUL-terminated */
         }
         if (status != TA_OK) JS_FreeValue(instance->context, v);
     }
