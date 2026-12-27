@@ -1956,32 +1956,9 @@ static ta_status migration_settle(ta_host *host, host_migration *migration, migr
     return r == MIGRATE_NO_MEMORY ? TA_ERROR_NO_MEMORY : TA_OK;
 }
 
-/* The candidates a timed-out walk did not reach join the members, chunk by
- * chunk (the walk's place kept, so a refusal resumes where it stopped). */
-static ta_status migration_walk_rest(ta_host *host, host_migration *migration) {
-    for (; migration->walk_segment < host->segment_count; migration->walk_segment++, migration->cursor = 0) {
-        host_segment *segment = segment_of(host, migration->walk_segment);
-        if (!segment) continue;
-        uint32_t list[256], n;
-        for (;;) {
-            if (!migration_reserve(host, migration, (migration_room){256, 1})) return TA_ERROR_NO_MEMORY;
-            if (!(n = ta_system_actors(segment->system, &migration->cursor, (ta_uint32_array){list, 256}))) break;
-            for (uint32_t k = 0; k < n; k++) {
-                ta_actor_info actor_info;
-                if (candidate(host, migration, migration->walk_segment, list[k], &actor_info) &&
-                    session_map_get(&migration->members, actor_info.serial) == TA_NIL)
-                    session_map_put(&migration->members, actor_info.serial, MIGRATION_ASLEEP); /* left: not retried */
-            }
-        }
-    }
-    migration->walking = 0;
-    return TA_OK;
-}
-
 /* End a migration: its members are left behind. TA_ERROR_NO_MEMORY leaves it
  * active (it ends in a later run). */
 static ta_status migration_end(ta_host *host, host_migration *migration) {
-    if (migration->walking && migration_walk_rest(host, migration) != TA_OK) return TA_ERROR_NO_MEMORY;
     uint32_t count = migration->members.count;
     uint64_t *left = count ? (uint64_t *)host_alloc(host, sizeof(uint64_t) * count) : NULL;
     if ((count && !left) || !host_effects_reserve(host, 1, 0)) {
@@ -2011,9 +1988,11 @@ static ta_status migration_end(ta_host *host, host_migration *migration) {
  * candidates once each, then the retry list goes round from where the last
  * run stopped. Hibernated members are not looked at: a wake puts them on
  * the retry list (job_woken). So a run costs its quantum, however many
- * the migration waits for. TA_ERROR_NO_MEMORY: some actors could not move for
- * lack of memory, or the migration could not end; they are tried again in the
- * next run. */
+ * the migration waits for. A timed-out migration moves no more actors: its
+ * walk only goes on to gather the candidates it did not reach as left behind,
+ * still a quantum per run, and it ends in the run where that walk finishes.
+ * TA_ERROR_NO_MEMORY: some actors could not move for lack of memory, or the
+ * migration could not end; they are tried again in the next run. */
 static ta_status migration_step(ta_host *host, host_migration *migration, uint32_t quantum) {
     /* every actor the walk looks at may join the members and the retry list */
     if (migration->walking && !migration_reserve(host, migration, (migration_room){quantum, 1})) return TA_ERROR_NO_MEMORY;
@@ -2042,24 +2021,34 @@ static ta_status migration_step(ta_host *host, host_migration *migration, uint32
             if (!candidate(host, migration, migration->walk_segment, list[k], &actor_info)) continue;
             /* a member already: moved back home under another handle (adopt_home) */
             if (session_map_get(&migration->members, actor_info.serial) != TA_NIL) continue;
+            if (migration->timed_out) {
+                session_map_put(&migration->members, actor_info.serial, MIGRATION_ASLEEP); /* left: not retried */
+                continue;
+            }
             int r = migrate_one(host, migration, actor_info.serial);
             if (migration_settle(host, migration, (migration_outcome){actor_info.serial, r}) != TA_OK) status = TA_ERROR_NO_MEMORY;
         }
     }
-    uint32_t tries = quantum - looked < migration->retry_count ? quantum - looked : migration->retry_count;
-    uint32_t i = migration->retry_next;
-    while (tries-- && migration->retry_count) {
-        if (i >= migration->retry_count) i = 0;
-        uint64_t session = migration->retry[i];
-        int r = migrate_one(host, migration, session);
-        if (migration_settle(host, migration, (migration_outcome){session, r}) != TA_OK) status = TA_ERROR_NO_MEMORY;
-        if (session_map_get(&migration->members, session) == MIGRATION_RETRY)
-            i++;
-        else /* moved, failed, gone or asleep: out of the list, the last one in its place */
-            migration->retry[i] = migration->retry[--migration->retry_count];
+    if (!migration->timed_out) {
+        uint32_t tries = quantum - looked < migration->retry_count ? quantum - looked : migration->retry_count;
+        uint32_t i = migration->retry_next;
+        while (tries-- && migration->retry_count) {
+            if (i >= migration->retry_count) i = 0;
+            uint64_t session = migration->retry[i];
+            int r = migrate_one(host, migration, session);
+            if (migration_settle(host, migration, (migration_outcome){session, r}) != TA_OK) status = TA_ERROR_NO_MEMORY;
+            if (session_map_get(&migration->members, session) == MIGRATION_RETRY)
+                i++;
+            else /* moved, failed, gone or asleep: out of the list, the last one in its place */
+                migration->retry[i] = migration->retry[--migration->retry_count];
+        }
+        migration->retry_next = i;
     }
-    migration->retry_next = i;
-    if ((!migration->walking && !migration->members.count) || (migration->deadline && host->now >= migration->deadline)) {
+    if (migration->deadline && host->now >= migration->deadline) {
+        migration->timed_out = 1;
+        migration->deadline = 0; /* no timeout left to wait for: the walk's runs end it */
+    }
+    if ((!migration->walking && !migration->members.count) || (migration->timed_out && !migration->walking)) {
         ta_status ended = migration_end(host, migration);
         if (ended != TA_OK) status = ended;
     }

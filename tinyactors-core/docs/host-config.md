@@ -72,7 +72,8 @@ Why these defaults:
   binding serves, so the binding names the ones it has.
 - **`migrateQuantum`: 256.** A migration works between runs. 256 actors
   per run keep a run short while a large segment still moves in a few
-  thousand runs.
+  thousand runs. The walk that ends a timed-out migration keeps the same
+  bound, one run per quantum of the actors it still has to reach.
 - **`telemetry`: absent.** An encoder takes memory for its staging and
   needs a binding that takes its effects and posts the bytes. A host that
   does not export pays nothing (a null encoder).

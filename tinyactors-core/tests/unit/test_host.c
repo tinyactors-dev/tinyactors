@@ -793,6 +793,53 @@ static void test_migration_of_many_hibernated_actors(void) {
     world_close(&e);
 }
 
+/* A timed migration's walk is bounded too: after the timeout, each run looks
+ * at no more than the quantum (3 here), and MIGRATION_DONE reports every
+ * actor in the run where the walk finishes. */
+static void test_timed_migration_walk_is_bounded(void) {
+    host_world e;
+    world_open(&e, 512, NULL, 0);
+    world_add(&e, W1);
+    enum { N = 100 };
+    static uint64_t sessions[N];
+    for (int i = 0; i < N; i++) sessions[i] = spawn(&e, "w");
+    run(&e);
+    static kept_blob blob;
+    for (int i = 0; i < N; i++) keep(&e, sessions[i], &blob);
+    world_add(&e, W2);
+    uint32_t migration;
+    CHECK_EQUAL(ta_host_migrate(e.host, &(ta_host_migration){(ta_string_view){"w", 1}, 0, 0, 0, 50}, &migration),
+                TA_OK);
+    /* the first run walks its quantum before the deadline */
+    ta_host_run(e.host, 100000);
+    drain(&e);
+    uint32_t pending = ta_host_migration_pending(e.host, migration, (ta_uint64_array){NULL, 0});
+    CHECK_EQUAL(pending, 3u);
+    CHECK_EQUAL(e.last_migration, 0u);
+    ta_host_advance_time(e.host, (ta_system_time){60, 0}); /* past the timeout */
+    int done = 0;
+    for (int i = 0; i < 2 * N && !e.last_migration; i++) {
+        ta_host_run(e.host, 100000);
+        drain(&e);
+        uint32_t after = ta_host_migration_pending(e.host, migration, (ta_uint64_array){NULL, 0});
+        /* every actor here is a candidate and asleep, so each one the walk
+         * looked at joined the pending list: its growth is the run's work */
+        CHECK(after >= pending && after - pending <= 3);
+        pending = after;
+        if (e.last_migration) {
+            CHECK_EQUAL(e.last_migration, migration);
+            CHECK_EQUAL(e.last_done.pending, (uint32_t)N);
+            CHECK(e.last_done.migrated == 0 && e.last_done.failed == 0);
+        }
+        done = e.last_migration == migration;
+    }
+    CHECK(done);
+    CHECK_EQUAL(pending, (uint32_t)N);
+    CHECK_EQUAL(e.migrated_count, 0);
+    CHECK_EQUAL(e.wake_count, 0);
+    world_close(&e);
+}
+
 /* an actor with running invocations is migrated once they finished: its
  * session tree is not translated (the invoked sessions run old charts) */
 #define P1                                                                                         \
@@ -2444,6 +2491,7 @@ int main(void) {
     RUN(test_migration_wake_and_timeout);
     RUN(test_migration_asks_again_and_takes_the_woken);
     RUN(test_migration_of_many_hibernated_actors);
+    RUN(test_timed_migration_walk_is_bounded);
     RUN(test_migration_waits_for_invocations);
     RUN(test_migration_fails_invoking_actors_without_timeout);
     RUN(test_blob_identity);

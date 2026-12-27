@@ -100,6 +100,7 @@ typedef struct host_migration {
     uint64_t session;
     ta_time deadline;
     int walking;
+    int timed_out; /* the deadline passed: the walk finishes collecting the left behind, then the migration ends */
     uint32_t walk_segment, cursor;
     session_map members; /* the sessions it waits for: MIGRATION_ASLEEP or MIGRATION_RETRY (host.c) */
     uint64_t *retry;     /* the MIGRATION_RETRY members, tried round robin from retry_next */

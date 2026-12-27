@@ -46,9 +46,11 @@
  *              finish (a session tree moves unchanged, but is not
  *              translated); an actor's external invocations move with it, each
  *              under its id, and the service of one the new version drops is
- *              stopped (TA_EFFECT_UNINVOKE); a timeout (system ticks) ends the migration with the
- *              stragglers, and a migration with an actor nobody wakes ends only
- *              there.
+ *              stopped (TA_EFFECT_UNINVOKE); a timeout (system ticks) moves no
+ *              more actors: its walk finishes gathering the stragglers a
+ *              quantum of actors per run, and the migration ends with them in
+ *              the run where that walk finishes; a migration with an actor
+ *              nobody wakes ends only there.
  *   hibernation ta_host_sweep() runs the CLOCK sweep over all segments;
  *              blobs and their storage stay with the host (ta_host_hibernate,
  *              TA_EFFECT_WAKE, ta_host_wake).
