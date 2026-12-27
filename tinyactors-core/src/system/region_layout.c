@@ -1323,3 +1323,12 @@ ta_status ta_system_layout_description(ta_buffer *out, uint64_t *id) {
     if (id) *id = ta_fnv1a64(bytes);
     return TA_OK;
 }
+
+ta_status ta_system_layout_id_get(ta_buffer *scratch, ta_system_layout_id *out) {
+    uint64_t id = 0;
+    ta_status status = ta_system_layout_description(scratch, &id);
+    if (status != TA_OK) return status;
+    out->id = id;
+    out->description_length = scratch->length;
+    return TA_OK;
+}

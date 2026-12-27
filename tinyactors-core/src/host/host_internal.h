@@ -385,4 +385,18 @@ void host_definitions_otlp(ta_host *h, uint32_t kind, uint32_t segment);
 int host_is_local(const ta_host *h, ta_string_view system);
 uint64_t host_address_session(const ta_host *h, const ta_address *address);
 
+/* A pack's segments, read once for a reader: each segment's image and
+ * region views (empty for a retired segment), and the total of their regions
+ * padded to 8 bytes. views may be NULL to count only. */
+typedef struct host_snapshot_segment {
+    ta_bytes image;
+    ta_bytes region;
+} host_snapshot_segment;
+typedef struct host_snapshot_segments {
+    host_snapshot_segment *views; /* contents->image_count entries, or NULL */
+    size_t region_bytes;
+} host_snapshot_segments;
+ta_status host_snapshot_segments_read(ta_bytes pack, const ta_host_snapshot_contents *contents,
+                                      host_snapshot_segments *out);
+
 #endif /* TINYACTORS_HOST_HOST_INTERNAL_H */

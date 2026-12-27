@@ -17,7 +17,9 @@
 #include <tinyactors/system.h>
 #include "base/cbor_output.h"
 #include "base/memory.h"
+#include "host/host_internal.h"
 #include "host/request_internal.h"
+#include "system/system_internal.h"
 
 typedef enum reader_constants {
     READER_ALIGN = 8,
@@ -47,25 +49,50 @@ struct ta_host_snapshot_reader {
 
 static size_t reader_aligned(size_t bytes) { return (bytes + (READER_ALIGN - 1)) & ~(size_t)(READER_ALIGN - 1); }
 
-/* The block's parts, in order: the record, the segments, the pack, each live region. */
-static size_t reader_block_size(ta_bytes pack, const ta_host_snapshot_contents *contents) {
-    size_t bytes = reader_aligned(sizeof(struct ta_host_snapshot_reader));
-    bytes += reader_aligned(sizeof(reader_segment) * (contents->image_count ? contents->image_count : 1u));
-    bytes += reader_aligned(pack.length);
-    for (uint32_t i = 0; i < contents->image_count; i++)
-        bytes += reader_aligned(ta_host_snapshot_region(pack, i).length);
-    return bytes;
+/* The block's parts, in order: the record, the segments, their views, the
+ * pack, each live region. */
+static ta_status reader_block_size(ta_bytes pack, const ta_host_snapshot_contents *contents, size_t *bytes) {
+    host_snapshot_segments parts = {(host_snapshot_segment *)0, 0};
+    ta_status status = host_snapshot_segments_read(pack, contents, &parts);
+    if (status != TA_OK) return status;
+    size_t count = contents->image_count ? contents->image_count : 1u;
+    size_t total = reader_aligned(sizeof(struct ta_host_snapshot_reader));
+    total += reader_aligned(sizeof(reader_segment) * count);
+    total += reader_aligned(sizeof(host_snapshot_segment) * count);
+    total += reader_aligned(pack.length);
+    total += parts.region_bytes;
+    *bytes = total;
+    return TA_OK;
 }
 
 static int reader_pack_aligned(ta_bytes pack) {
     return pack.pointer && ((uintptr_t)pack.pointer & (READER_ALIGN - 1)) == 0;
 }
 
+/* A view `pointer` held into `from`, moved into the copy at `to`. */
+static const void *reader_moved(const void *pointer, const void *from, const void *to) {
+    if (!pointer) return pointer;
+    return (const void *)((uintptr_t)pointer + ((uintptr_t)to - (uintptr_t)from));
+}
+
+static ta_host_snapshot_contents reader_contents_in(const ta_host_snapshot_contents *contents,
+                                                    const void *from, const void *to) {
+    ta_host_snapshot_contents moved = *contents;
+    moved.system_id.pointer = (const char *)reader_moved(contents->system_id.pointer, from, to);
+    moved.datamodel.pointer = (const char *)reader_moved(contents->datamodel.pointer, from, to);
+    moved.host = reader_moved(contents->host, from, to);
+    moved.state = reader_moved(contents->state, from, to);
+    moved.layout.pointer = reader_moved(contents->layout.pointer, from, to);
+    return moved;
+}
+
 size_t ta_host_snapshot_reader_size(ta_bytes pack) {
     ta_host_snapshot_contents contents;
     contents.size = sizeof contents;
+    size_t bytes = 0;
     if (!reader_pack_aligned(pack) || ta_host_snapshot_unpack(pack, &contents) != TA_OK) return 0;
-    return reader_block_size(pack, &contents);
+    if (reader_block_size(pack, &contents, &bytes) != TA_OK) return 0;
+    return bytes;
 }
 
 ta_status ta_host_snapshot_reader_open(const ta_host_snapshot_reader_input *input,
@@ -78,37 +105,52 @@ ta_status ta_host_snapshot_reader_open(const ta_host_snapshot_reader_input *inpu
     if (!reader_pack_aligned(given) || ta_host_snapshot_unpack(given, &contents) != TA_OK) return TA_ERROR_INVALID;
     unsigned char *block = (unsigned char *)input->memory.pointer;
     if (!block || ((uintptr_t)block & (READER_ALIGN - 1)) != 0) return TA_ERROR_INVALID;
-    if (input->memory.capacity < reader_block_size(given, &contents)) return TA_ERROR_NO_MEMORY;
+    size_t bytes = 0;
+    if (reader_block_size(given, &contents, &bytes) != TA_OK) return TA_ERROR_INVALID;
+    if (input->memory.capacity < bytes) return TA_ERROR_NO_MEMORY;
 
+    uint32_t count = contents.image_count;
     size_t at = 0;
     struct ta_host_snapshot_reader *reader = (struct ta_host_snapshot_reader *)(void *)block;
     at += reader_aligned(sizeof *reader);
-    uint32_t count = contents.image_count;
     reader_segment *segments = (reader_segment *)(void *)(block + at);
     at += reader_aligned(sizeof(reader_segment) * (count ? count : 1u));
+    host_snapshot_segment *views = (host_snapshot_segment *)(void *)(block + at);
+    at += reader_aligned(sizeof(host_snapshot_segment) * (count ? count : 1u));
     unsigned char *pack = block + at;
     at += reader_aligned(given.length);
     ta_memcpy(pack, given.pointer, given.length);
     ta_bytes copy = {pack, given.length};
     ta_memset(reader, 0, sizeof *reader);
-    reader->contents.size = sizeof reader->contents;
-    if (ta_host_snapshot_unpack(copy, &reader->contents) != TA_OK) return TA_ERROR_INVALID;
+    reader->contents = reader_contents_in(&contents, given.pointer, pack);
     reader->pack = pack;
     reader->pack_bytes = given.length;
     reader->segments = segments;
     reader->segment_count = count;
+    host_snapshot_segments parts = {views, 0};
+    if (host_snapshot_segments_read(copy, &reader->contents, &parts) != TA_OK) return TA_ERROR_INVALID;
+    ta_system_layout_id layout = {0, 0};
+    int have_layout = 0;
     for (uint32_t i = 0; i < count; i++) {
+        host_snapshot_segment view = views[i];
+        if (!view.image.length || !view.region.length) continue; /* retired */
         reader_segment *segment = &segments[i];
         ta_memset(segment, 0, sizeof *segment);
-        ta_bytes image = ta_host_snapshot_image(copy, i), region = ta_host_snapshot_region(copy, i);
-        if (!image.length || !region.length) continue; /* retired */
-        if (ta_image_open(image, &segment->image) != TA_OK) return TA_ERROR_INVALID;
+        if (ta_image_open(view.image, &segment->image) != TA_OK) return TA_ERROR_INVALID;
+        unsigned char *region_memory = block + at;
+        at += reader_aligned(view.region.length);
+        if (!have_layout) {
+            ta_buffer scratch = {region_memory, view.region.length, 0};
+            if (ta_system_layout_id_get(&scratch, &layout) != TA_OK) return TA_ERROR_INVALID;
+            have_layout = 1;
+        }
+        if (view.region.length < layout.description_length) return TA_ERROR_INVALID;
         ta_system_setup setup;
         ta_memset(&setup, 0, sizeof setup);
-        setup.memory = (ta_memory){block + at, region.length};
+        setup.memory = (ta_memory){region_memory, view.region.length};
         setup.image = &segment->image;
-        at += reader_aligned(region.length);
-        ta_status status = ta_system_read(&setup, region, &segment->system);
+        ta_system_region region = {&setup, view.region, &layout};
+        ta_status status = ta_system_read_region(&region, &segment->system);
         if (status != TA_OK) {
             segment->system = (ta_system *)0;
             return status;

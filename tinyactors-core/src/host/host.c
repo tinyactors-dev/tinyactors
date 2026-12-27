@@ -2980,6 +2980,8 @@ ta_status ta_host_restore(const ta_host_environment *environment,
         return restore_failed(host, TA_ERROR_NO_MEMORY);
     host->now = hd->now;
     const unsigned char *p = (const unsigned char *)snap + sizeof *hd;
+    ta_system_layout_id layout = {0, 0};
+    int have_layout = 0;
     for (uint32_t i = 0; i < hd->segment_count; i++) {
         snapshot_segment sv;
         ta_memcpy(&sv, p, sizeof sv);
@@ -3012,9 +3014,23 @@ ta_status ta_host_restore(const ta_host_environment *environment,
                                  host->config.datamodel_count,
                                  0,
                                  environment->error};
+        if (!have_layout) {
+            ta_buffer scratch = {segment->memory, (size_t)ss->region_length, 0};
+            if (ta_system_layout_id_get(&scratch, &layout) != TA_OK) {
+                host_free(host, segment->memory, segment->memory_size);
+                segment->memory = NULL;
+                return restore_failed(host, TA_ERROR_INVALID);
+            }
+            have_layout = 1;
+        }
+        if ((size_t)ss->region_length < layout.description_length) {
+            host_free(host, segment->memory, segment->memory_size);
+            segment->memory = NULL;
+            return restore_failed(host, TA_ERROR_INVALID);
+        }
+        ta_system_region region = {&setup, (ta_bytes){p, (size_t)ss->region_length}, &layout};
         uint32_t was = host_guard(host); /* chart_attach */
-        status =
-            ta_system_restore(&setup, (ta_bytes){p, (size_t)ss->region_length}, &segment->system);
+        status = ta_system_restore_region(&region, &segment->system);
         host_unguard(host, was);
         if (status != TA_OK) {
             host_free(host, segment->memory, segment->memory_size);
@@ -3214,6 +3230,39 @@ ta_status ta_host_snapshot_unpack(ta_bytes pack, ta_host_snapshot_contents *out)
     contents.state = in + state;
     contents.state_length = (size_t)state_length;
     ta_memcpy(out, &contents, size);
+    return TA_OK;
+}
+
+ta_status host_snapshot_segments_read(ta_bytes pack, const ta_host_snapshot_contents *contents,
+                                      host_snapshot_segments *out) {
+    const unsigned char *in = (const unsigned char *)pack.pointer;
+    const snapshot_header *hd = snap_check(contents->host, contents->host_length);
+    if (!hd) return TA_ERROR_INVALID;
+    const unsigned char *segment_at = (const unsigned char *)contents->host + sizeof *hd;
+    size_t image_at =
+        (size_t)((const unsigned char *)contents->state - in) + pack_align(contents->state_length);
+    size_t region_bytes = 0;
+    for (uint32_t i = 0; i < contents->image_count; i++) {
+        host_snapshot_segment view;
+        view.image = (ta_bytes){(const void *)0, 0};
+        view.region = (ta_bytes){(const void *)0, 0};
+        uint64_t image_length = unpack_u64(in + PACK_FIXED + 8u * i);
+        view.image.length = (size_t)image_length;
+        if (view.image.length) view.image.pointer = in + image_at;
+        image_at += pack_align((size_t)image_length);
+        if (i < hd->segment_count) {
+            snapshot_segment ss;
+            ta_memcpy(&ss, segment_at, sizeof ss);
+            segment_at += sizeof ss;
+            if (ss.live) {
+                view.region = (ta_bytes){segment_at, (size_t)ss.region_length};
+                segment_at += pad8((size_t)ss.region_length);
+            }
+        }
+        region_bytes += pad8(view.region.length);
+        if (out->views) out->views[i] = view;
+    }
+    out->region_bytes = region_bytes;
     return TA_OK;
 }
 

@@ -4,6 +4,7 @@
 #include "../harness/harness.h"
 #include "../support/compile_util.h"
 #include "image/records.h"
+#include "system/system_internal.h"
 #include <tinyactors/datamodel_ecmascript.h>
 #include <tinyactors/host.h>
 #include <tinyactors/otlp.h>
@@ -1641,6 +1642,22 @@ static void test_snapshot_pack(void) {
     CHECK_EQUAL(ta_host_snapshot_unpack((ta_bytes){pack, length}, &contents), TA_ERROR_INVALID);
     *layout_byte ^= 1u;
     CHECK_EQUAL(ta_host_snapshot_unpack((ta_bytes){pack, length}, &contents), TA_OK);
+    /* another build's layout in a segment: a reader and a restore refuse it */
+    size_t reader_size = ta_host_snapshot_reader_size((ta_bytes){pack, length});
+    CHECK(reader_size > 0);
+    void *reader_block = aligned_alloc(8, (reader_size + 7u) / 8u * 8u);
+    ta_bytes segment_region = ta_host_snapshot_region((ta_bytes){pack, length}, 0);
+    CHECK(segment_region.length >= offsetof(ta_system, layout_id) + sizeof(uint64_t));
+    unsigned char *layout_field = (unsigned char *)segment_region.pointer + offsetof(ta_system, layout_id);
+    uint64_t segment_layout = 0;
+    memcpy(&segment_layout, layout_field, sizeof segment_layout);
+    segment_layout ^= 1u;
+    memcpy(layout_field, &segment_layout, sizeof segment_layout);
+    const ta_host_snapshot_reader *reader = NULL;
+    ta_host_snapshot_reader_input reader_input = {sizeof reader_input, 0, (ta_bytes){pack, length},
+                                                  {reader_block, reader_size, 0}};
+    CHECK_EQUAL(ta_host_snapshot_reader_open(&reader_input, &reader), TA_ERROR_INVALID);
+    free(reader_block);
     /* restored from its parts: the datamodel's own snapshot is the caller's */
     size_t dl = 0;
     ta_buffer written = {NULL, 0, 0};
@@ -1664,6 +1681,12 @@ static void test_snapshot_pack(void) {
     config.datamodel_count = 1;
     config.allocator = ta_runtime_malloc();
     ta_bytes images[1] = {image}; /* the pack's bytes: the host copies them */
+    ta_host *refused = NULL;
+    CHECK_EQUAL(test_host_restore(&config, &(ta_host_snapshot_input){{0, 0}, {contents.host, contents.host_length}, images, 1, 0},
+                                  &refused),
+                TA_ERROR_INVALID);
+    segment_layout ^= 1u;
+    memcpy(layout_field, &segment_layout, sizeof segment_layout);
     CHECK_EQUAL(test_host_restore(&config, &(ta_host_snapshot_input){{0, 0}, {contents.host, contents.host_length}, images, 1, 0}, &f.host),
                 TA_OK);
     CHECK_EQUAL(ta_datamodel_ecmascript_restore(f.ecmascript, (ta_bytes){state, dl}), TA_OK);

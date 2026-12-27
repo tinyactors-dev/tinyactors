@@ -1464,11 +1464,12 @@ ta_status ta_system_snapshot(const ta_system *system, ta_buffer *out) {
 
 /* The region copied into the setup's memory after the checks a restore
  * makes: alignment, room, the magic, this build's layout and the image. */
-static ta_status region_copy(const ta_system_setup *setup, ta_bytes snapshot, ta_system **out) {
+static ta_status region_copy(const ta_system_region *input, ta_system **out) {
+    const ta_system_setup *setup = input->setup;
     void *memory = setup->memory.pointer;
     size_t length = setup->memory.length;
-    const void *snap = snapshot.pointer;
-    size_t snap_length = snapshot.length;
+    const void *snap = input->snapshot.pointer;
+    size_t snap_length = input->snapshot.length;
     *out = (ta_system *)0;
     const ta_image_view *view = ta_image_view_of(setup->image);
     if (((uintptr_t)memory & (TA_ALIGN_MAX - 1)) || length < snap_length ||
@@ -1477,12 +1478,17 @@ static ta_status region_copy(const ta_system_setup *setup, ta_bytes snapshot, ta
     const ta_system *old = (const ta_system *)snap;
     if (old->magic != TA_SYSTEM_MAGIC || old->region_size != snap_length) return TA_ERROR_INVALID;
     /* This build's layout id, from its description written into the memory
-     * the snapshot is copied into next (at least the snapshot's length). */
+     * the snapshot is copied into next (at least the snapshot's length); a
+     * batch of segments computes it once and passes it in. */
     uint64_t layout_id = 0;
-    ta_buffer scratch = {memory, length, 0};
-    if (ta_system_layout_description(&scratch, &layout_id) != TA_OK ||
-        old->layout_id != layout_id)
-        return TA_ERROR_INVALID; /* another layout (docs/durability.md) */
+    if (input->layout) {
+        if (length < input->layout->description_length) return TA_ERROR_INVALID;
+        layout_id = input->layout->id;
+    } else {
+        ta_buffer scratch = {memory, length, 0};
+        if (ta_system_layout_description(&scratch, &layout_id) != TA_OK) return TA_ERROR_INVALID;
+    }
+    if (old->layout_id != layout_id) return TA_ERROR_INVALID; /* another layout (docs/durability.md) */
     if (old->core.image_view.hash != view->hash) return TA_ERROR_INVALID; /* different image */
     ta_memcpy(memory, snap, snap_length);
     ta_system *system = (ta_system *)memory;
@@ -1496,25 +1502,31 @@ static ta_status region_copy(const ta_system_setup *setup, ta_bytes snapshot, ta
     return TA_OK;
 }
 
-ta_status ta_system_restore(const ta_system_setup *setup, ta_bytes snapshot, ta_system **out) {
+ta_status ta_system_restore_region(const ta_system_region *input, ta_system **out) {
     *out = (ta_system *)0;
     ta_system *system;
-    ta_status status = region_copy(setup, snapshot, &system);
+    ta_status status = region_copy(input, &system);
     if (status != TA_OK) return status;
-    status = bind_datamodels(system, setup);
+    status = bind_datamodels(system, input->setup);
     if (status != TA_OK) return status;
-    rebind(system, setup->image);
-    status = attach_charts(system, setup);
+    rebind(system, input->setup->image);
+    status = attach_charts(system, input->setup);
     if (status != TA_OK) return status;
     *out = system;
     return TA_OK;
 }
 
-ta_status ta_system_read(const ta_system_setup *setup, ta_bytes region, ta_system **out) {
+ta_status ta_system_restore(const ta_system_setup *setup, ta_bytes snapshot, ta_system **out) {
+    ta_system_region input = {setup, snapshot, (const ta_system_layout_id *)0};
+    return ta_system_restore_region(&input, out);
+}
+
+ta_status ta_system_read_region(const ta_system_region *input, ta_system **out) {
     *out = (ta_system *)0;
+    const ta_system_setup *setup = input->setup;
     if (setup->datamodel_count) return TA_ERROR_INVALID;
     ta_system *system;
-    ta_status status = region_copy(setup, region, &system);
+    ta_status status = region_copy(input, &system);
     if (status != TA_OK) return status;
     /* every chart's binding the null datamodel's, none attached, and the
      * count 0, which marks a system to read: ta_system_run refuses it,
@@ -1532,4 +1544,9 @@ ta_status ta_system_read(const ta_system_setup *setup, ta_bytes region, ta_syste
     rebind(system, setup->image);
     *out = system;
     return TA_OK;
+}
+
+ta_status ta_system_read(const ta_system_setup *setup, ta_bytes region, ta_system **out) {
+    ta_system_region input = {setup, region, (const ta_system_layout_id *)0};
+    return ta_system_read_region(&input, out);
 }

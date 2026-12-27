@@ -440,4 +440,20 @@ int ta_system_senders_waiting(const ta_system *system);
 /* How many actors wait for a workspace (WAIT_WORKSPACE): their queue's length. */
 uint32_t ta_system_workspace_waiters(const ta_system *system);
 
+/* system.c and region_layout.c: this build's layout id, computed once for a
+ * batch of regions, and a region's restore or read with that id already
+ * known (NULL: compute it into setup->memory as a single call does). */
+typedef struct ta_system_layout_id {
+    uint64_t id;
+    size_t description_length;
+} ta_system_layout_id;
+ta_status ta_system_layout_id_get(ta_buffer *scratch, ta_system_layout_id *out);
+typedef struct ta_system_region {
+    const ta_system_setup *setup;
+    ta_bytes snapshot;
+    const ta_system_layout_id *layout;
+} ta_system_region;
+ta_status ta_system_restore_region(const ta_system_region *input, ta_system **out);
+ta_status ta_system_read_region(const ta_system_region *input, ta_system **out);
+
 #endif /* TINYACTORS_SYSTEM_SYSTEM_INTERNAL_H */
