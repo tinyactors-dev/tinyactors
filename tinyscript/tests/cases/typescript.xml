@@ -955,4 +955,16 @@ effect
 effect
 [["id"],7]</stdout></command>
   </case>
+  <case id="pattern-before-scalar-contract">
+    <description>A throwing pattern default runs before the contract for a later missing argument.</description>
+    <file name="main.ts">
+function fail() { throw new Error('missing price'); }
+function quote({price = fail()}: {price?: number}, count: number) { return count; }
+export function main() {
+  try { return quote({}); } catch (e) { return e.message; }
+}
+    </file>
+    <command args="run main.ts"><stdout>"missing price"</stdout></command>
+    <command args="run --target wasm main.ts"><stdout>"missing price"</stdout></command>
+  </case>
 </cases>

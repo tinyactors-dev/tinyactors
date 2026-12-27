@@ -2830,10 +2830,10 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
         (callee->infer_result && !ta_function_written(callee)))
         return 0;
     if (!ta_tree_operand(callee->result_type) && callee->result_type != TA_VOID) return 0;
-    bool guarded = false, contracts = true;
+    bool guarded = false, contracts = true, destructures = false;
     for (uint32_t index = 0; index < values.count; ++index) {
-        /* A caller-side assertion must not run ahead of a default's effects. */
         if (callee->parameter_forms && callee->parameter_forms[index].initializer) return 0;
+        if (callee->parameter_forms && callee->parameter_forms[index].pattern) destructures = true;
         uint8_t got = ir->nodes[values.nodes[index]].type, want = callee->parameter_types[index];
         if (!ta_tree_operand(got)) return 0;
         if (got == want || want == TA_DYNAMIC) continue;
@@ -2843,7 +2843,9 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
             /* ta_read_parameter makes optional/default/rest/pattern formals dynamic, and marks
              * unannotated numeric predictions in inferred_parameters. A remaining scalar lane
              * with no inferred bit is therefore an explicit, required annotation, not a guess. */
-            contracts = contracts && (want == TA_NUMBER || want == TA_BOOLEAN || want == TA_STRING);
+            /* A failed tag check must let earlier patterns run their getters and defaults
+             * before the generic entry asserts this contract. */
+            contracts = contracts && !destructures && (want == TA_NUMBER || want == TA_BOOLEAN || want == TA_STRING);
             continue;
         }
         return 0;
