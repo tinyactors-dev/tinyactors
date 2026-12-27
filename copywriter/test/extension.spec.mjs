@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, serve, origin, routeGemini, selectText, ROOT, FIXTURE, REWRITE } from './platform.mjs';
+import { chromium, CHROMIUM, launchOptions, serve, origin, routeGemini, selectText, ROOT, FIXTURE, REWRITE } from './platform.mjs';
 
 const EXTENSION = join(ROOT, 'dist/extension');
 const ORIGINAL = 'A tiny, embeddable actor runtime for building reliable systems.';
@@ -21,14 +21,16 @@ let gemini;
 before(async () => {
   server = await serve({ '/page/': FIXTURE.replace(/page\.html$/, '') });
   profile = await mkdtemp(join(tmpdir(), 'copywriter-extension-'));
-  // Extensions need Chromium itself (not the headless shell): the channel
-  // 'chromium' runs it in the new headless mode.
-  context = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
+  // Extensions need Chromium itself (not the headless shell): the pre-installed
+  // Chromium when PLAYWRIGHT_CHROMIUM names it, else Playwright's channel
+  // 'chromium' runs its full Chromium in the new headless mode.
+  const options = launchOptions({
     headless: true,
     acceptDownloads: true,
     args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
   });
+  if (!CHROMIUM) options.channel = 'chromium';
+  context = await chromium.launchPersistentContext(profile, options);
   let [worker] = context.serviceWorkers();
   worker ??= await context.waitForEvent('serviceworker');
   extensionID = new URL(worker.url()).host;

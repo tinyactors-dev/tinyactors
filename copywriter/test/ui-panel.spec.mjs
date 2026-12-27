@@ -8,6 +8,7 @@ import { startPreviewServer } from '../tools/serve.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM || undefined;
 
 let server;
 let browser;
@@ -16,7 +17,7 @@ let base;
 before(async () => {
   server = await startPreviewServer(0);
   base = `http://127.0.0.1:${server.address().port}/`;
-  browser = await chromium.launch();
+  browser = await chromium.launch(executablePath ? { executablePath } : {});
 });
 
 after(async () => {

@@ -37,6 +37,8 @@ export function startPreviewServer(port = 0) {
       } else if (path.startsWith('/fonts/')) {
         response.writeHead(200, { 'content-type': 'font/woff2' });
         response.end(await readFile(join(fonts, basename(path))));
+      } else if (path === '/favicon.ico') {
+        response.writeHead(204).end();
       } else {
         response.writeHead(404).end();
       }

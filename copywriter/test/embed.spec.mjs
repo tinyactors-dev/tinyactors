@@ -7,7 +7,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
-import { chromium, serve, origin, routeGemini, selectText, ROOT, FIXTURE, REWRITE } from './platform.mjs';
+import { chromium, launchOptions, serve, origin, routeGemini, selectText, ROOT, FIXTURE, REWRITE } from './platform.mjs';
 
 const ORIGINAL = 'A tiny, embeddable actor runtime for building reliable systems.';
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -17,7 +17,7 @@ let browser;
 
 before(async () => {
   server = await serve({ '/page/': dirname(FIXTURE), '/copywriter/': join(ROOT, 'dist/site') });
-  browser = await chromium.launch();
+  browser = await chromium.launch(launchOptions());
 });
 
 after(async () => {

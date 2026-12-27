@@ -931,12 +931,15 @@ fails when it is stale. Import `@tinyactors/wasm/init` (the core calls
 
 ## Tests
 
-`mise run test`: node tests of the charts and core against a fake page and
-a fake Gemini (`test/*.test.mjs`), then Playwright (Chromium is
-pre-installed; `require('playwright')` works) driving the built extension
-(load unpacked, side panel page opened as a tab against a fixture page)
-and the widget on a fixture page, with Gemini answered by `page.route`.
-Then `mise run check-acronyms` at the root.
+`mise run test`: installs the locked dependencies when `node_modules` is
+missing (`npm ci`; `playwright` is a pinned devDependency), then node tests of
+the charts and core against a fake page and a fake Gemini (`test/*.test.mjs`),
+then Playwright driving the built extension (load unpacked, side panel page
+opened as a tab against a fixture page) and the widget on a fixture page, with
+Gemini answered by `page.route`. Chromium is the pre-installed
+`/opt/pw-browsers/chromium` (`PLAYWRIGHT_CHROMIUM`) when present, else
+`node_modules/.bin/playwright install chromium` fetches the version Playwright
+asks for. Then `mise run check-acronyms` at the root.
 
 ## Deploying
 

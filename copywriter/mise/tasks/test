@@ -17,6 +17,25 @@ def project_files
   out.split("\n")
 end
 
+# The tests import @tinyactors/wasm, esbuild and playwright from node_modules;
+# install the locked dependencies when a clean node_modules lacks them.
+REQUIRED = %w[node_modules/@tinyactors/wasm node_modules/.bin/esbuild node_modules/playwright].freeze
+unless REQUIRED.all? { |path| File.exist?(File.join(ROOT, path)) }
+  puts 'test: dependencies'
+  abort 'test: dependencies failed' unless system('npm', 'ci', '--no-audit', '--no-fund', chdir: ROOT)
+end
+
+# Playwright needs Chromium: use the pre-installed one when present
+# (/opt/pw-browsers/chromium, as tinyactors-napi and tinyscript-napi find it),
+# else install the browser this playwright version asks for.
+chromium = '/opt/pw-browsers/chromium'
+if File.executable?(chromium)
+  ENV['PLAYWRIGHT_CHROMIUM'] = chromium
+else
+  puts 'test: Playwright Chromium'
+  abort 'test: Playwright Chromium failed' unless system(File.join(ROOT, 'node_modules/.bin/playwright'), 'install', 'chromium', chdir: ROOT)
+end
+
 STEPS = [
   # node expands the glob itself, so it is passed as one argument.
   ['node tests (charts and core)', -> { %w[node --test test/*.test.mjs] }],

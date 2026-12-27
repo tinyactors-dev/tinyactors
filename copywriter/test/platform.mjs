@@ -10,6 +10,14 @@ import { dirname, extname, join, normalize } from 'node:path';
 const require = createRequire(import.meta.url);
 export const { chromium } = require('playwright');
 
+/** The pre-installed Chromium to launch (PLAYWRIGHT_CHROMIUM), if any. */
+export const CHROMIUM = process.env.PLAYWRIGHT_CHROMIUM || undefined;
+
+/** Chromium launch options: the pre-installed binary when set, else Playwright's own. */
+export function launchOptions(extra = {}) {
+  return { ...(CHROMIUM ? { executablePath: CHROMIUM } : {}), ...extra };
+}
+
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FIXTURE = join(ROOT, 'test/fixtures/page.html');
 const TYPES = {
@@ -25,6 +33,7 @@ const TYPES = {
 export function serve(routes) {
   const server = createServer(async (request, response) => {
     const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    if (path === '/favicon.ico') { response.writeHead(204).end(); return; }
     for (const [prefix, target] of Object.entries(routes)) {
       if (path !== prefix && !(prefix.endsWith('/') && path.startsWith(prefix))) continue;
       let file = prefix.endsWith('/') ? join(target, normalize(path.slice(prefix.length)).replace(/^(\.\.[/\\])+/, '')) : target;
