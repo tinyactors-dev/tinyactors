@@ -991,8 +991,223 @@ static void test_blobs_read_without_a_system(void) {
     tsys_free(&t);
 }
 
+/* ---- damaged hibernation and export blobs are refused, not trusted ---- */
+
+typedef struct damaged_hibernation_header {
+    uint32_t magic, version;
+    uint32_t chart, instance_bytes;
+    uint32_t ids_bytes, identity;
+    uint64_t image_hash, serial;
+    uint64_t datamodel_bytes;
+} damaged_hibernation_header;
+
+typedef struct damaged_export_header {
+    uint32_t magic, version;
+    uint32_t session_count, flags;
+    uint64_t image_hash, serial;
+} damaged_export_header;
+
+typedef struct damaged_session_header {
+    uint64_t serial, parent;
+    uint64_t datamodel_bytes;
+    uint32_t chart, slot;
+    uint32_t instance_bytes, ids_bytes;
+    uint32_t timer_count, timers_bytes;
+    uint32_t init_count, name_length;
+    uint32_t bytes;
+    uint32_t invocation_count, invocations_bytes, pad;
+} damaged_session_header;
+
+typedef struct damaged_blob_timer {
+    uint64_t due, payload;
+    uint32_t route, arg, type, flags;
+    uint32_t rank;
+    uint32_t payload_kind, payload_length;
+    uint32_t target_length, name_length, sendid_length;
+    uint32_t trace_flags;
+    uint64_t trace_high, trace_low, cause_session, cause_macrostep;
+    uint32_t cause_microstep, pad;
+} damaged_blob_timer;
+
+enum { DAMAGED_PAYLOAD_BYTES = 1, DAMAGED_PAYLOAD_HANDLE = 2 };
+
+typedef struct blob_corruption {
+    size_t offset;
+    uint8_t width;
+    uint32_t value;
+} blob_corruption;
+
+static void apply_corruption(unsigned char *base, const blob_corruption *corruption) {
+    if (corruption->width == 1) {
+        uint8_t value = (uint8_t)corruption->value;
+        memcpy(base + corruption->offset, &value, 1);
+    } else if (corruption->width == 2) {
+        uint16_t value = (uint16_t)corruption->value;
+        memcpy(base + corruption->offset, &value, 2);
+    } else {
+        uint32_t value = corruption->value;
+        memcpy(base + corruption->offset, &value, 4);
+    }
+}
+
+static void expect_wake_refused(test_system *t, uint32_t actor, ta_bytes blob_bytes) {
+    CHECK_EQUAL(ta_actor_wake(t->system, actor, blob_bytes), TA_ERROR_INVALID);
+    ta_actor_info info;
+    info.size = sizeof info;
+    CHECK_EQUAL(ta_actor_info_get(t->system, actor, &info), TA_OK);
+    CHECK_EQUAL(info.state, TA_ACTOR_HIBERNATED);
+}
+
+static void expect_adopt_refused(ta_system *system, ta_bytes blob_bytes) {
+    uint32_t actor = 1;
+    CHECK_EQUAL(ta_system_adopt(system, blob_bytes, &actor), TA_ERROR_INVALID);
+    CHECK_EQUAL(actor, 0u);
+}
+
+static void test_damaged_blobs_refused(void) {
+    CHECK_EQUAL(sizeof(damaged_hibernation_header), 48u);
+    CHECK_EQUAL(sizeof(damaged_export_header), 32u);
+    CHECK_EQUAL(sizeof(damaged_session_header), 72u);
+    CHECK_EQUAL(sizeof(damaged_blob_timer), 104u);
+    test_system t;
+    CHECK(tsys_init(&t,
+                    NULLSC("initial='a'><state id='a'><onentry><send event='tick' delay='10s'/>"
+                           "</onentry><invoke id='svc' type='svc' src='svc://x'/></state>"),
+                    NULL, NULL));
+    CHECK_EQUAL(ta_system_boot(t.system), TA_OK);
+    uint32_t a = tsys_actor(&t, "main.scxml");
+    run_all(&t);
+    ta_status status;
+    size_t hibernated_length = hibernate(&t, a, &status);
+    CHECK_EQUAL(status, TA_OK);
+    static unsigned char hibernated[1 << 16], exported[1 << 16], damaged[1 << 16];
+    CHECK(hibernated_length <= sizeof hibernated);
+    memcpy(hibernated, blob, hibernated_length);
+    ta_blob_session hibernation;
+    CHECK_EQUAL(ta_blob_session_at((ta_bytes){hibernated, hibernated_length}, 0, &hibernation),
+                TA_OK);
+    CHECK(hibernation.instance.length >= sizeof(ta_instance));
+    size_t instance_at =
+        (size_t)((const unsigned char *)hibernation.instance.pointer - hibernated);
+    static const blob_corruption header_damage[] = {
+        {offsetof(ta_instance, phase), 1, PHASE_EXTERNAL},
+        {offsetof(ta_instance, flags), 1, INSTANCE_FLAG_FINAL},
+        {offsetof(ta_instance, flags), 1, INSTANCE_FLAG_CANCEL},
+        {offsetof(ta_instance, flags), 1, 0x80},
+        {offsetof(ta_instance, subphase), 2, 1},
+        {offsetof(ta_instance, cursor), 4, 0xFFFFFFFFu},
+        {offsetof(ta_instance, cursor2), 4, 1},
+    };
+    for (size_t i = 0; i < sizeof header_damage / sizeof header_damage[0]; i++) {
+        memcpy(damaged, hibernated, hibernated_length);
+        apply_corruption(damaged + instance_at, &header_damage[i]);
+        expect_wake_refused(&t, a, (ta_bytes){damaged, hibernated_length});
+    }
+    size_t ids_at = instance_at + hibernation.instance.length;
+    static const blob_corruption ids_damage[] = {
+        {0, 4, 2}, /* id_count past the chart's invoke slots */
+        {0, 4, 0}, /* a record left over */
+        {4, 4, 1}, /* slot past the chart's invoke slots */
+        {8, 4, TA_SYSTEM_MAX_STRING + 1},
+        {8, 4, 1000}, /* length past the record's bytes */
+    };
+    for (size_t i = 0; i < sizeof ids_damage / sizeof ids_damage[0]; i++) {
+        memcpy(damaged, hibernated, hibernated_length);
+        apply_corruption(damaged + ids_at, &ids_damage[i]);
+        expect_wake_refused(&t, a, (ta_bytes){damaged, hibernated_length});
+    }
+    CHECK_EQUAL(ta_actor_wake(t.system, a, (ta_bytes){hibernated, hibernated_length}), TA_OK);
+
+    ta_buffer written = {blob, sizeof blob, 0};
+    CHECK_EQUAL(ta_actor_export(t.system, a, &written), TA_OK);
+    size_t export_length = written.length;
+    CHECK(export_length <= sizeof exported);
+    memcpy(exported, blob, export_length);
+    ta_blob_session session;
+    CHECK_EQUAL(ta_blob_session_at((ta_bytes){exported, export_length}, 0, &session), TA_OK);
+    CHECK_EQUAL(session.delayed_count, 1);
+    size_t export_instance_at =
+        (size_t)((const unsigned char *)session.instance.pointer - exported);
+    static const blob_corruption export_damage[] = {
+        {offsetof(damaged_export_header, flags), 4, 0x2},
+    };
+    for (size_t i = 0; i < sizeof export_damage / sizeof export_damage[0]; i++) {
+        memcpy(damaged, exported, export_length);
+        apply_corruption(damaged, &export_damage[i]);
+        expect_adopt_refused(t.system, (ta_bytes){damaged, export_length});
+    }
+    static const blob_corruption session_damage[] = {
+        {offsetof(damaged_session_header, slot), 4, 0},
+        {offsetof(damaged_session_header, init_count), 4, 1},
+        {offsetof(damaged_session_header, timer_count), 4, 2},
+        {offsetof(damaged_session_header, invocation_count), 4, 2},
+        {offsetof(damaged_session_header, name_length), 4, 0xFFFFFFFFu},
+    };
+    for (size_t i = 0; i < sizeof session_damage / sizeof session_damage[0]; i++) {
+        memcpy(damaged, exported, export_length);
+        apply_corruption(damaged + sizeof(damaged_export_header), &session_damage[i]);
+        expect_adopt_refused(t.system, (ta_bytes){damaged, export_length});
+    }
+    for (size_t i = 0; i < sizeof header_damage / sizeof header_damage[0]; i++) {
+        memcpy(damaged, exported, export_length);
+        apply_corruption(damaged + export_instance_at, &header_damage[i]);
+        expect_adopt_refused(t.system, (ta_bytes){damaged, export_length});
+    }
+    size_t export_ids_at = export_instance_at + session.instance.length;
+    for (size_t i = 0; i < sizeof ids_damage / sizeof ids_damage[0]; i++) {
+        memcpy(damaged, exported, export_length);
+        apply_corruption(damaged + export_ids_at, &ids_damage[i]);
+        expect_adopt_refused(t.system, (ta_bytes){damaged, export_length});
+    }
+    CHECK(session.delayed.length >= sizeof(damaged_blob_timer));
+    size_t timers_at = (size_t)((const unsigned char *)session.delayed.pointer - exported);
+    static const blob_corruption timer_damage[] = {
+        {offsetof(damaged_blob_timer, route), 4, TA_ROUTE_EXTERNAL + 1},
+        {offsetof(damaged_blob_timer, arg), 4, 1},
+        {offsetof(damaged_blob_timer, type), 4, TA_EVENT_TYPE_EXTERNAL + 1},
+        {offsetof(damaged_blob_timer, flags), 4, TA_EVENT_FLAG_FROM_CHILD},
+        {offsetof(damaged_blob_timer, flags), 4, 0x20},
+        {offsetof(damaged_blob_timer, rank), 4, 1},
+        {offsetof(damaged_blob_timer, payload_kind), 4, DAMAGED_PAYLOAD_HANDLE + 1},
+        {offsetof(damaged_blob_timer, payload_length), 4, 1},
+        {offsetof(damaged_blob_timer, target_length), 4, TA_SYSTEM_MAX_STRING + 1},
+        {offsetof(damaged_blob_timer, name_length), 4, TA_NIL},
+        {offsetof(damaged_blob_timer, sendid_length), 4, TA_SYSTEM_MAX_STRING + 1},
+        {offsetof(damaged_blob_timer, trace_flags), 4, 0x800u},
+    };
+    for (size_t i = 0; i < sizeof timer_damage / sizeof timer_damage[0]; i++) {
+        memcpy(damaged, exported, export_length);
+        apply_corruption(damaged + timers_at, &timer_damage[i]);
+        expect_adopt_refused(t.system, (ta_bytes){damaged, export_length});
+    }
+    /* route-specific arguments and a payload length whose 4-aligned size wraps */
+    static const blob_corruption timer_pairs[][2] = {
+        {{offsetof(damaged_blob_timer, route), 4, TA_ROUTE_CHILD},
+         {offsetof(damaged_blob_timer, arg), 4, 2}},
+        {{offsetof(damaged_blob_timer, route), 4, TA_ROUTE_EXTERNAL},
+         {offsetof(damaged_blob_timer, arg), 4, 1}},
+        {{offsetof(damaged_blob_timer, payload_kind), 4, DAMAGED_PAYLOAD_BYTES},
+         {offsetof(damaged_blob_timer, payload_length), 4, 0xFFFFFFFEu}},
+        {{offsetof(damaged_blob_timer, payload_kind), 4, DAMAGED_PAYLOAD_BYTES},
+         {offsetof(damaged_blob_timer, payload_length), 4, 0xFFFFFFFFu}},
+    };
+    for (size_t i = 0; i < sizeof timer_pairs / sizeof timer_pairs[0]; i++) {
+        memcpy(damaged, exported, export_length);
+        for (int field = 0; field < 2; field++)
+            apply_corruption(damaged + timers_at, &timer_pairs[i][field]);
+        expect_adopt_refused(t.system, (ta_bytes){damaged, export_length});
+    }
+    CHECK_EQUAL(stats(t.system).actors, 0u);
+    uint32_t adopted = 0;
+    CHECK_EQUAL(ta_system_adopt(t.system, (ta_bytes){exported, export_length}, &adopted), TA_OK);
+    CHECK(adopted != 0);
+    run_all(&t);
+    tsys_free(&t);
+}
+
 int main(void) {
     RUN(test_session_ids_wrap_around_their_range);
+    RUN(test_damaged_blobs_refused);
     RUN(test_blobs_read_without_a_system);
     RUN(test_roundtrip_and_single_wake);
     RUN(test_watch_ends_with_hibernation);

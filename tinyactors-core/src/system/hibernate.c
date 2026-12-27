@@ -57,6 +57,20 @@ static int datamodel_can_hibernate(const ta_datamodel_binding *binding) {
            vtable->serialize && vtable->deserialize;
 }
 
+/* A blob's instance header must describe a stable point: both writers take
+ * a blob only there, with no external event or microstep in progress. The
+ * cursors index the chart's states and invoke slots, and only a detached
+ * _event can be set (FINAL and CANCEL are defined flags but a stable point
+ * has neither). */
+static int instance_header_ok(const ta_instance *header, const ta_chart_record *chart) {
+    if (header->phase != PHASE_STABLE) return 0;
+    if (header->flags & ~(uint8_t)INSTANCE_FLAG_DETACHED) return 0;
+    if (header->subphase != 0) return 0;
+    if (header->cursor > chart->state_count) return 0;
+    if (header->cursor2 != 0) return 0;
+    return 1;
+}
+
 /* The invoked SCXML child in slot >= `slot0` of actor `index` that links back to
  * it (TA_NIL if none). */
 static uint32_t child_from(const ta_system *system, uint32_t index, uint32_t slot0) {
@@ -195,6 +209,9 @@ typedef struct session_header {
 
 /* payload of a delayed send in a blob */
 enum { TP_NONE = 0, TP_BYTES = 1, TP_HANDLE = 2 };
+
+/* A trace context's flags: its W3C byte and its detail class (trace.h). */
+enum { BLOB_TRACE_FLAGS = 0xFFu | ((TA_TRACE_DETAILS - 1u) << TA_TRACE_DETAIL_SHIFT) };
 
 typedef struct blob_timer { /* followed by target, name and sendid text, then the payload
                                bytes (TP_BYTES; each 4-aligned) */
@@ -728,6 +745,11 @@ ta_status ta_actor_export(ta_system *system, uint32_t actor, ta_buffer *out) {
 
 /* ---- blob reading ---------------------------------------------------------------------- */
 
+/* A place in a blob's section and the section's end. */
+typedef struct blob_cursor {
+    const unsigned char *at, *end;
+} blob_cursor;
+
 /* a session of a blob, parsed: hibernation (no timers, init or name) or export */
 typedef struct blob_view {
     uint32_t chart, instance_bytes, ids_bytes, slot;
@@ -766,13 +788,12 @@ static ta_status parse_hib(const void *blob, size_t length, blob_view *view) {
     return TA_OK;
 }
 
-/* the next session record of an export blob at *q (advanced); 0 if malformed */
-static int next_session(const unsigned char **q, const unsigned char *end, uint64_t image_hash,
-                        blob_view *view) {
+/* the next session record of an export blob at the cursor (advanced); 0 if malformed */
+static int next_session(blob_cursor *cursor, uint64_t image_hash, blob_view *view) {
     session_header h;
     ta_memset(view, 0, sizeof *view);
-    if ((size_t)(end - *q) < sizeof h) return 0;
-    ta_memcpy(&h, *q, sizeof h);
+    if ((size_t)(cursor->end - cursor->at) < sizeof h) return 0;
+    ta_memcpy(&h, cursor->at, sizeof h);
     view->chart = h.chart;
     view->instance_bytes = h.instance_bytes;
     view->ids_bytes = h.ids_bytes;
@@ -787,35 +808,51 @@ static int next_session(const unsigned char **q, const unsigned char *end, uint6
     view->parent = h.parent;
     view->datamodel_bytes = h.datamodel_bytes;
     view->image_hash = image_hash;
-    if (h.bytes < sizeof h || h.bytes > (size_t)(end - *q) || !body_ok(view) ||
+    if (h.bytes < sizeof h || h.bytes > (size_t)(cursor->end - cursor->at) || !body_ok(view) ||
         h.datamodel_bytes > h.bytes || h.init_count > h.bytes ||
-        h.invocation_count > h.bytes ||
+        h.invocation_count > h.bytes || h.name_length > TA_SYSTEM_MAX_STRING ||
+        h.timer_count > h.timers_bytes / sizeof(blob_timer) ||
+        h.invocation_count > h.invocations_bytes / sizeof(blob_invocation) ||
+        (h.timer_count == 0) != (h.timers_bytes == 0) ||
+        (h.invocation_count == 0) != (h.invocations_bytes == 0) ||
         h.bytes < sizeof h + (uint64_t)h.instance_bytes + h.ids_bytes + h.datamodel_bytes +
                       h.timers_bytes + h.invocations_bytes + (uint64_t)h.init_count * 4 +
                       align4(h.name_length))
         return 0;
-    view->instance = *q + sizeof h;
+    view->instance = cursor->at + sizeof h;
     view->ids = view->instance + view->instance_bytes;
     view->datamodel = view->ids + view->ids_bytes;
     view->timers = view->datamodel + view->datamodel_bytes;
     view->invocations = view->timers + view->timers_bytes;
     view->init = view->invocations + view->invocations_bytes;
     view->name = view->init + (size_t)view->init_count * 4;
-    *q += h.bytes;
+    cursor->at += h.bytes;
     return 1;
 }
+
+typedef struct restore_input {
+    ta_system *system;
+    uint32_t index, chart;
+    const blob_view *view;
+} restore_input;
 
 /* Allocate and fill the instance of actor `index` (record set up, chart chosen)
  * from a parsed blob: instance words, invoke ids, datamodel state. Returns
  * the slab offset in *offset. On failure nothing is left allocated. */
-static ta_status restore(ta_system *system, uint32_t index, uint32_t chart, const blob_view *view,
-                         uint32_t *offset_out) {
+static ta_status restore(const restore_input *input, uint32_t *offset_out) {
+    ta_system *system = input->system;
+    uint32_t index = input->index, chart = input->chart;
+    const blob_view *view = input->view;
     ta_core *core = &system->core;
     ta_actor *actor = ta_actor_at(system, index);
     const ta_chart_record *chart_record = &core->image_view.charts[chart];
     ta_instance_layout l = ta_instance_layout_of(chart_record);
     const ta_datamodel_binding *binding = ta_core_datamodel(core, chart);
     if (!datamodel_can_hibernate(binding)) return TA_ERROR_UNSUPPORTED;
+    if (view->instance_bytes != l.size || view->ids_bytes < 4) return TA_ERROR_INVALID;
+    ta_instance header;
+    ta_memcpy(&header, view->instance, sizeof header);
+    if (!instance_header_ok(&header, chart_record)) return TA_ERROR_INVALID;
     uint32_t offset = ta_slab_alloc(&system->slab, view->instance_bytes);
     if (offset == TA_NIL) return TA_ERROR_NO_MEMORY;
     ta_instance *instance = (ta_instance *)ta_slab_pointer(&system->slab, offset);
@@ -833,24 +870,30 @@ static ta_status restore(ta_system *system, uint32_t index, uint32_t chart, cons
     uint32_t id_count;
     ta_memcpy(&id_count, q, 4);
     q += 4;
-    ta_status status = TA_OK;
+    ta_status status = id_count <= chart_record->invoke_count ? TA_OK : TA_ERROR_INVALID;
     for (uint32_t k = 0; k < id_count && status == TA_OK; k++) {
         uint32_t slot, n;
-        if (q + 8 > qe) {
+        if ((size_t)(qe - q) < 8) {
             status = TA_ERROR_INVALID;
             break;
         }
         ta_memcpy(&slot, q, 4);
         ta_memcpy(&n, q + 4, 4);
-        if (slot >= chart_record->invoke_count || n > (uint32_t)(qe - q - 8) ||
+        if (slot >= chart_record->invoke_count || ids[slot] != TA_NIL ||
             n > TA_SYSTEM_MAX_STRING) {
+            status = TA_ERROR_INVALID;
+            break;
+        }
+        uint32_t padded = align4(n);
+        if ((size_t)padded > (size_t)(qe - q - 8)) {
             status = TA_ERROR_INVALID;
             break;
         }
         ids[slot] = ta_shared_string_new(core, (const char *)q + 8, n);
         if (ids[slot] == TA_NIL) status = TA_ERROR_NO_MEMORY;
-        q += 8 + align4(n);
+        q += 8 + padded;
     }
+    if (status == TA_OK && q != qe) status = TA_ERROR_INVALID;
     if (status == TA_OK) {
         ta_system_variables_buffer buffer;
         ta_datamodel_system_variables variables;
@@ -955,7 +998,7 @@ ta_status ta_actor_wake(ta_system *system, uint32_t actor, ta_bytes bytes) {
          ri = unnamed_service(system, &view, index, ri + 1))
         unnamed++;
     if (system->effects_capacity - system->effects_length < unnamed) return TA_ERROR_NO_MEMORY;
-    ta_status status = restore(system, index, chart, &view, &off);
+    ta_status status = restore(&(restore_input){system, index, chart, &view}, &off);
     if (status != TA_OK) return status;
     ta_instance *instance = (ta_instance *)ta_slab_pointer(&system->slab, off);
     if (age) {
@@ -1032,28 +1075,33 @@ ta_status ta_actor_wake(ta_system *system, uint32_t actor, ta_bytes bytes) {
 
 /* ---- adoption ---------------------------------------------------------------------------- */
 
+/* Whether a 4-aligned text of `length` bytes fits in `room`: the padded size
+ * is computed wide, so a damaged length near UINT32_MAX cannot wrap. */
+static int text_fits(uint32_t length, size_t room) {
+    uint64_t padded = ((uint64_t)length + 3u) & ~(uint64_t)3u;
+    return padded <= room;
+}
+
 /* a timer record and its texts and payload bytes (texts[3]) */
-static int timer_rec(const unsigned char **q, const unsigned char *qe, blob_timer *r,
-                     const char **texts) {
-    if ((size_t)(qe - *q) < sizeof *r) return 0;
-    ta_memcpy(r, *q, sizeof *r);
-    *q += sizeof *r;
-    if (r->payload_kind > TP_HANDLE || (r->payload_kind != TP_BYTES && r->payload_length)) return 0;
+static int timer_rec(blob_cursor *cursor, blob_timer *r, const char **texts) {
+    if ((size_t)(cursor->end - cursor->at) < sizeof *r) return 0;
+    ta_memcpy(r, cursor->at, sizeof *r);
+    cursor->at += sizeof *r;
+    if (r->payload_kind > TP_HANDLE || (r->payload_kind != TP_BYTES && r->payload_length) ||
+        (r->payload_kind == TP_BYTES && r->payload_length == TA_NIL))
+        return 0;
     uint32_t lens[4] = {r->target_length, r->name_length, r->sendid_length,
                         r->payload_kind == TP_BYTES ? r->payload_length : TA_NIL};
     for (int i = 0; i < 4; i++) {
-        texts[i] = (const char *)*q;
+        texts[i] = (const char *)cursor->at;
         if (lens[i] == TA_NIL) continue;
-        if ((i < 3 && lens[i] > TA_SYSTEM_MAX_STRING) || lens[i] > (uint32_t)(qe - *q) || text_bytes(lens[i]) > (uint32_t)(qe - *q)) return 0;
-        *q += text_bytes(lens[i]);
+        if ((i < 3 && lens[i] > TA_SYSTEM_MAX_STRING) ||
+            !text_fits(lens[i], (size_t)(cursor->end - cursor->at)))
+            return 0;
+        cursor->at += text_bytes(lens[i]);
     }
     return r->name_length != TA_NIL;
 }
-
-/* A place in a blob's section and the section's end. */
-typedef struct blob_cursor {
-    const unsigned char *at, *end;
-} blob_cursor;
 
 /* The next external invocation record at the cursor, and its type, src,
  * invoke id and params' bytes (texts[0..3]); 0 if it is malformed. */
@@ -1061,14 +1109,17 @@ static int invocation_rec(blob_cursor *cursor, blob_invocation *r, const char **
     if ((size_t)(cursor->end - cursor->at) < sizeof *r) return 0;
     ta_memcpy(r, cursor->at, sizeof *r);
     cursor->at += sizeof *r;
-    if (r->payload_kind > TP_HANDLE || (r->payload_kind != TP_BYTES && r->payload_length)) return 0;
+    if (r->payload_kind > TP_HANDLE || r->ended > 1 ||
+        (r->payload_kind != TP_BYTES && r->payload_length) ||
+        (r->payload_kind == TP_BYTES && r->payload_length == TA_NIL))
+        return 0;
     uint32_t lengths[4] = {r->type_length, r->source_length, r->invokeid_length,
                            r->payload_kind == TP_BYTES ? r->payload_length : TA_NIL};
     for (int i = 0; i < 4; i++) {
         texts[i] = (const char *)cursor->at;
         if (lengths[i] == TA_NIL) continue;
-        uint32_t room = (uint32_t)(cursor->end - cursor->at);
-        if ((i < 3 && lengths[i] > TA_SYSTEM_MAX_STRING) || lengths[i] > room || text_bytes(lengths[i]) > room)
+        size_t room = (size_t)(cursor->end - cursor->at);
+        if ((i < 3 && lengths[i] > TA_SYSTEM_MAX_STRING) || !text_fits(lengths[i], room))
             return 0;
         cursor->at += text_bytes(lengths[i]);
     }
@@ -1145,19 +1196,52 @@ static void drop_timers(ta_system *system, ta_actor *actor) {
     }
 }
 
+/* A delayed send's blob record: its route, type and argument index memory or
+ * select code paths, its event flags are none (routing and adoption set
+ * them), and its trace flags are a W3C byte plus a detail class. */
+static int timer_fields_ok(const ta_core *core, const ta_chart_record *chart,
+                           const blob_timer *r) {
+    if (r->route > TA_ROUTE_EXTERNAL || r->type > TA_EVENT_TYPE_EXTERNAL) return 0;
+    if (r->flags != 0) return 0;
+    if (r->trace_flags & ~(uint32_t)BLOB_TRACE_FLAGS) return 0;
+    if (r->route == TA_ROUTE_CHILD) {
+        if (r->arg > chart->invoke_count) return 0;
+    } else if (r->route == TA_ROUTE_EXTERNAL) {
+        if (r->arg > core->io_processor_count) return 0;
+    } else if (r->arg != 0) {
+        return 0;
+    }
+    return 1;
+}
+
+typedef struct arm_timers_input {
+    ta_system *system;
+    uint32_t index, chart;
+    const blob_view *view;
+    uint64_t seq0;
+    uint32_t rank_count;
+} arm_timers_input;
+
 /* Re-arm the delayed sends of a session; `seq0` + rank keeps the tree's
  * firing order (ranks < n_ranks). */
-static ta_status arm_timers(ta_system *system, uint32_t index, uint32_t chart,
-                            const blob_view *view, uint64_t seq0, uint32_t rank_count) {
+static ta_status arm_timers(const arm_timers_input *input) {
+    ta_system *system = input->system;
+    uint32_t index = input->index, chart = input->chart;
+    const blob_view *view = input->view;
+    uint64_t seq0 = input->seq0;
+    uint32_t rank_count = input->rank_count;
     ta_core *core = &system->core;
+    const ta_chart_record *chart_record = &core->image_view.charts[chart];
     ta_actor *actor = ta_actor_at(system, index);
     uint32_t handle = ta_pool_handle(&system->actors, index);
-    const unsigned char *q = view->timers, *qe = q + view->timers_bytes;
+    blob_cursor timers = {view->timers, view->timers + view->timers_bytes};
     uint32_t tail = TA_NIL;
     for (uint32_t k = 0; k < view->timer_count; k++) {
         blob_timer r;
         const char *tx[4];
-        if (!timer_rec(&q, qe, &r, tx) || r.rank >= rank_count) return TA_ERROR_INVALID;
+        if (!timer_rec(&timers, &r, tx) || r.rank >= rank_count ||
+            !timer_fields_ok(core, chart_record, &r))
+            return TA_ERROR_INVALID;
         uint32_t ti = ta_pool_alloc(&system->timers);
         uint32_t event_index = ti == TA_NIL ? TA_NIL : ta_event_new(core, 0);
         if (event_index == TA_NIL) {
@@ -1210,15 +1294,25 @@ static ta_status arm_timers(ta_system *system, uint32_t index, uint32_t chart,
             event->flags |= TA_EVENT_FLAG_BLOB_PAYLOAD;
         }
     }
-    return q == qe ? TA_OK : TA_ERROR_INVALID;
+    return timers.at == timers.end ? TA_OK : TA_ERROR_INVALID;
 }
+
+typedef struct adopt_input {
+    ta_system *system;
+    const blob_view *view;
+    uint64_t seq0;
+    uint32_t rank_count;
+} adopt_input;
 
 /* Create actor `index` from a parsed session (checked: image, chart, instance
  * size, serial unused): record, name, instance, datamodel state,
  * delayed sends, session id. On failure nothing is left (the blob keeps its
  * payloads). */
-static ta_status adopt_member(ta_system *system, const blob_view *view, uint64_t seq0,
-                              uint32_t rank_count, uint32_t *index_out) {
+static ta_status adopt_member(const adopt_input *input, uint32_t *index_out) {
+    ta_system *system = input->system;
+    const blob_view *view = input->view;
+    uint64_t seq0 = input->seq0;
+    uint32_t rank_count = input->rank_count;
     ta_core *core = &system->core;
     uint32_t chart = view->chart;
     uint32_t index = ta_pool_alloc(&system->actors);
@@ -1236,13 +1330,14 @@ static ta_status adopt_member(ta_system *system, const blob_view *view, uint64_t
     actor->name = same ? core->image_view.charts[chart].name
                        : ta_shared_string_new(core, (const char *)view->name, view->name_length);
     uint32_t offset = TA_NIL;
-    ta_status status = actor->name != TA_NIL ? restore(system, index, chart, view, &offset)
-                       : view->name_length > TA_SYSTEM_MAX_STRING ? TA_ERROR_INVALID /* malformed */
-                                                                  : TA_ERROR_NO_MEMORY;
+    ta_status status =
+        actor->name != TA_NIL ? restore(&(restore_input){system, index, chart, view}, &offset)
+        : view->name_length > TA_SYSTEM_MAX_STRING ? TA_ERROR_INVALID /* malformed */
+                                                   : TA_ERROR_NO_MEMORY;
     if (status == TA_OK) {
         actor->instance = offset;
         actor->state = TA_ACTOR_IDLE;
-        status = arm_timers(system, index, chart, view, seq0, rank_count);
+        status = arm_timers(&(arm_timers_input){system, index, chart, view, seq0, rank_count});
         if (status == TA_OK) status = restore_invocations(system, index, view);
         if (status != TA_OK) {
             release_invocations(system, index);
@@ -1274,12 +1369,12 @@ static void unadopt(ta_system *system, uint32_t index) {
     ta_system_reclaim(system, index, RECLAIM_LEFT); /* it was never here */
 }
 
-/* the export header of a blob; 0 if it is not one for this image */
-static int read_exp(const void *blob, size_t length, uint64_t image_hash, export_header *h) {
+/* the export header of a blob; 0 if it is not one */
+static int read_exp(const void *blob, size_t length, export_header *h) {
     if (!blob || length < sizeof *h) return 0;
     ta_memcpy(h, blob, sizeof *h);
-    return h->magic == EXPORT_MAGIC && h->version == EXPORT_VERSION &&
-           h->image_hash == image_hash && h->session_count && h->serial &&
+    return h->magic == EXPORT_MAGIC && h->version == EXPORT_VERSION && h->session_count &&
+           h->serial && !(h->flags & ~(uint32_t)EXPORT_MIGRATED) &&
            h->session_count <= (length - sizeof *h) / sizeof(session_header) &&
            (!(h->flags & EXPORT_MIGRATED) || h->session_count == 1);
 }
@@ -1291,17 +1386,22 @@ ta_status ta_system_adopt(ta_system *system, ta_bytes bytes, uint32_t *actor) {
     ta_core *core = &system->core;
     if (actor) *actor = 0;
     export_header th;
-    if (!read_exp(blob, length, core->image_view.hash, &th)) return TA_ERROR_INVALID;
+    if (!read_exp(blob, length, &th) || th.image_hash != core->image_view.hash)
+        return TA_ERROR_INVALID;
     const unsigned char *base = (const unsigned char *)blob, *end = base + length;
     /* check everything first: a failed adoption changes nothing */
     uint32_t timers = 0, services = 0;
-    const unsigned char *q = base + sizeof th;
+    blob_cursor sessions = {base + sizeof th, end};
     for (uint32_t k = 0; k < th.session_count; k++) {
         blob_view view;
-        if (!next_session(&q, end, th.image_hash, &view) || view.chart >= system->chart_count ||
+        if (!next_session(&sessions, th.image_hash, &view) ||
+            view.chart >= system->chart_count ||
             view.instance_bytes != ta_core_chart_instance_size(core, view.chart) || !view.serial)
             return TA_ERROR_INVALID;
-        if (k == 0 ? (view.parent || view.serial != th.serial) : (!view.parent || view.init_count))
+        if (k == 0 ? (view.parent || view.serial != th.serial || view.slot != TA_NIL)
+                   : (!view.parent || view.init_count))
+            return TA_ERROR_INVALID;
+        if (view.init_count > core->image_view.charts[view.chart].data_count)
             return TA_ERROR_INVALID;
         for (uint32_t i = 0; i < core->image_view.charts[view.chart].invoke_count; i++)
             if (blob_child(&view, &core->image_view.charts[view.chart], i))
@@ -1315,18 +1415,23 @@ ta_status ta_system_adopt(ta_system *system, ta_bytes bytes, uint32_t *actor) {
         if (ta_system_session_lookup(system, view.serial) != TA_NIL) return TA_ERROR_STATE;
         /* the parent is an earlier session, the slot one of its invokes; ids unique */
         int parent_ok = k == 0;
-        const unsigned char *p = base + sizeof th;
+        blob_cursor previous = {base + sizeof th, end};
         for (uint32_t j = 0; j < k; j++) {
             blob_view pv;
-            if (!next_session(&p, end, th.image_hash, &pv)) return TA_ERROR_INVALID;
+            if (!next_session(&previous, th.image_hash, &pv)) return TA_ERROR_INVALID;
             if (pv.serial == view.serial) return TA_ERROR_INVALID;
             if (pv.serial == view.parent &&
                 view.slot < core->image_view.charts[pv.chart].invoke_count)
                 parent_ok = 1;
         }
         if (!parent_ok) return TA_ERROR_INVALID;
+        if (timers > UINT32_MAX - view.timer_count ||
+            services > UINT32_MAX - view.invocation_count)
+            return TA_ERROR_INVALID;
         timers += view.timer_count;
         services += view.invocation_count;
+        if (core->reserve >= UINT32_MAX || timers > UINT32_MAX - core->reserve - 1)
+            return TA_ERROR_INVALID;
     }
     /* room for the whole tree first; a pool without it is marked refused, so
      * the host grows that one (ta_system_exhausted) */
@@ -1342,13 +1447,14 @@ ta_status ta_system_adopt(ta_system *system, ta_bytes bytes, uint32_t *actor) {
     uint32_t root = TA_NIL;
     blob_view rv;
     uint64_t seq0 = system->sequence; /* + rank: the tree's delayed sends keep their firing order */
-    q = base + sizeof th;
+    blob_cursor adopting = {base + sizeof th, end};
     for (uint32_t k = 0; k < th.session_count; k++) {
         blob_view view;
         uint32_t index;
-        ta_status status = next_session(&q, end, th.image_hash, &view)
-                               ? adopt_member(system, &view, seq0, timers, &index)
-                               : TA_ERROR_INVALID;
+        ta_status status =
+            next_session(&adopting, th.image_hash, &view)
+                ? adopt_member(&(adopt_input){system, &view, seq0, timers}, &index)
+                : TA_ERROR_INVALID;
         if (status != TA_OK) {
             for (uint32_t m = root == TA_NIL ? TA_NIL : leftmost_leaf(system, root), nx;
                  m != TA_NIL; m = nx) {
@@ -1409,10 +1515,10 @@ int ta_blob_invocation(ta_bytes blob, uint32_t k, uint64_t *id) {
     blob_view view;
     if (!blob.pointer || blob.length < sizeof h) return 0;
     ta_memcpy(&h, blob.pointer, sizeof h);
-    const unsigned char *q = (const unsigned char *)blob.pointer + sizeof h;
+    blob_cursor first = {(const unsigned char *)blob.pointer + sizeof h,
+                         (const unsigned char *)blob.pointer + blob.length};
     if (h.magic != EXPORT_MAGIC || h.version != EXPORT_VERSION || !h.session_count ||
-        !next_session(&q, (const unsigned char *)blob.pointer + blob.length, h.image_hash, &view) ||
-        k >= view.invocation_count)
+        !next_session(&first, h.image_hash, &view) || k >= view.invocation_count)
         return 0;
     blob_cursor cursor = {view.invocations, view.invocations + view.invocations_bytes};
     blob_invocation r;
@@ -1664,7 +1770,7 @@ static int blob_invoke_id(const blob_view *view, uint32_t slot, ta_string_view *
         uint32_t at, length;
         ta_memcpy(&at, q, 4);
         ta_memcpy(&length, q + 4, 4);
-        if (length > (size_t)(end - q - 8)) return 0;
+        if (length > TA_SYSTEM_MAX_STRING || length > (size_t)(end - q - 8)) return 0;
         if (at == slot) {
             *out = (ta_string_view){(const char *)q + 8, length};
             return 1;
@@ -1691,11 +1797,13 @@ ta_status ta_blob_migrate(const ta_blob_migration *request, ta_buffer *destinati
     migration.to_image = to_image;
     migration.from_view = ta_image_view_of(from_image);
     migration.to_view = ta_image_view_of(to_image);
-    if (!read_exp(blob, length, migration.from_view->hash, &eh)) return TA_ERROR_INVALID;
+    if (!read_exp(blob, length, &eh) || eh.image_hash != migration.from_view->hash)
+        return TA_ERROR_INVALID;
     if (eh.session_count != 1)
         return TA_ERROR_UNSUPPORTED; /* running invocations: not translated */
-    const unsigned char *q0 = (const unsigned char *)blob + sizeof eh;
-    if (!next_session(&q0, (const unsigned char *)blob + length, eh.image_hash, &view) ||
+    blob_cursor first = {(const unsigned char *)blob + sizeof eh,
+                         (const unsigned char *)blob + length};
+    if (!next_session(&first, eh.image_hash, &view) ||
         view.chart >= migration.from_view->chart_count ||
         to_chart >= migration.to_view->chart_count)
         return TA_ERROR_INVALID;
@@ -1848,12 +1956,12 @@ ta_status ta_blob_migrate(const ta_blob_migration *request, ta_buffer *destinati
      * or fail as sends to an invocation that ended (slot 0) */
     ta_memcpy(q, view.timers, view.timers_bytes);
     {
-        const unsigned char *t = q, *te = q + view.timers_bytes;
+        blob_cursor timers = {q, q + view.timers_bytes};
         for (uint32_t k = 0; k < view.timer_count; k++) {
-            unsigned char *record = q + (t - q);
+            unsigned char *record = q + (size_t)(timers.at - q);
             blob_timer r;
             const char *texts[4];
-            if (!timer_rec(&t, te, &r, texts)) return TA_ERROR_INVALID;
+            if (!timer_rec(&timers, &r, texts)) return TA_ERROR_INVALID;
             if (r.route != TA_ROUTE_CHILD || !r.arg) continue;
             uint32_t to = carried_slot(&migration, r.arg - 1);
             uint32_t arg = to == TA_NIL ? 0 : to + 1;
@@ -2010,10 +2118,10 @@ ta_status ta_blob_read(ta_bytes blob, ta_blob_contents *out) {
     out->migrated = (header.flags & EXPORT_MIGRATED) != 0;
     out->image_hash = header.image_hash;
     out->session = header.serial;
-    const unsigned char *q = p + sizeof header, *end = p + blob.length;
+    blob_cursor sessions = {p + sizeof header, p + blob.length};
     for (uint32_t i = 0; i < header.session_count; i++) {
         blob_view view;
-        if (!next_session(&q, end, header.image_hash, &view)) return TA_ERROR_INVALID;
+        if (!next_session(&sessions, header.image_hash, &view)) return TA_ERROR_INVALID;
     }
     return TA_OK;
 }
@@ -2049,9 +2157,9 @@ ta_status ta_blob_session_at(ta_bytes blob, uint32_t index, ta_blob_session *out
         blob_session_of(&view, out);
         return TA_OK;
     }
-    const unsigned char *q = p + sizeof(export_header), *end = p + blob.length;
+    blob_cursor sessions = {p + sizeof(export_header), p + blob.length};
     for (uint32_t i = 0; i <= index; i++)
-        next_session(&q, end, contents.image_hash, &view); /* ta_blob_read walked them all */
+        next_session(&sessions, contents.image_hash, &view); /* ta_blob_read walked them all */
     blob_session_of(&view, out);
     return TA_OK;
 }
@@ -2079,11 +2187,11 @@ ta_status ta_blob_delayed_at(const ta_blob_session *session, uint32_t index, ta_
     ta_memset(out, 0, sizeof *out);
     if (index >= session->delayed_count) return TA_ERROR_INVALID;
     const unsigned char *q = (const unsigned char *)session->delayed.pointer;
-    const unsigned char *end = q + session->delayed.length;
+    blob_cursor delayed = {q, q + session->delayed.length};
     blob_timer record;
     const char *texts[4];
     for (uint32_t i = 0; i <= index; i++)
-        if (!timer_rec(&q, end, &record, texts)) return TA_ERROR_INVALID;
+        if (!timer_rec(&delayed, &record, texts)) return TA_ERROR_INVALID;
     out->due = record.due;
     out->rank = record.rank;
     out->payload_kind = record.payload_kind;
