@@ -284,6 +284,11 @@ and each function's result:
 - A function with no annotations has its parameters and result inferred.
   An unannotated parameter is first tried as a number; a function whose
   returns are all numbers returns `f64`.
+  The resolver records which bindings serve as receivers or callees and
+  which ones a function passes on as whole arguments. Receivers, callees
+  and arguments forwarded by exports (including renamed exports) keep
+  their JavaScript values unless a contract or a closed set of callers
+  establishes a scalar type.
 - When a guess turns out wrong, the value is widened to dynamic and the
   function is compiled again ("Compiling a function").
 
@@ -564,7 +569,9 @@ The call still evaluates its receiver and reads the property before the
 arguments. A cycle can make that read throw. A direct method call also
 requires proof that the function cannot observe its receiver. When
 inlining or replacing a private record exposes the function later, the IR
-uses the same argument checks. `ta_ir_print` shows why a remaining call
+uses the same argument checks. A direct call can fill omitted trailing
+parameters with `undefined` when the parameter list is plain and the
+callee cannot observe the argument count. `ta_ir_print` shows why a remaining call
 uses dispatch, for example `dispatch=arity` or `dispatch=unknown-target`.
 
 At a direct call the compiler keeps scalar arguments available to the

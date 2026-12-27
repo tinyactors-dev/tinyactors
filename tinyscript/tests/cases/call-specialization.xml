@@ -429,4 +429,46 @@ export function evalReassign(x: number): number {
 }
 export function main(): number { return evalReassign(2); }
 </file><command args="run evalreassign.ts"><stdout>102</stdout></command>
-    <command args="run --target wasm evalreassign.ts"><stdout>102</stdout></command></case></cases>
+    <command args="run --target wasm evalreassign.ts"><stdout>102</stdout></command></case>
+  <case id="call-form-computed-method-key-receiver"><description>A computed method key's this belongs to the enclosing function, including through an arrow, while a nested ordinary function keeps its own this; proven namespace and private record calls must not drop the receiver.</description><file name="computed.ts">
+export function objectArrow(): string {
+  const o = { [(() =&gt; this === undefined ? 'undef' : 'object')()]: 1 };
+  return Object.keys(o)[0];
+}
+export function classArrow(): string {
+  class C { [(() =&gt; this === undefined ? 'undef' : 'object')()](): number { return 1; } }
+  return Object.getOwnPropertyNames(C.prototype).filter((name: string): boolean =&gt; name !== 'constructor')[0];
+}
+export function nestedOwnThis(): string {
+  const o = {
+    [(() =&gt; {
+      const holder = { fn: function (this: any): string { return this === undefined ? 'undef' : (this as any).tag; } };
+      return holder.fn.call({ tag: 'own' });
+    })()]: 1
+  };
+  return Object.keys(o)[0];
+}
+</file><file name="main.ts">
+import * as computed from './computed.js';
+function objectArrow(): string {
+  const o = { [(() =&gt; this === undefined ? 'undef' : 'object')()]: 1 };
+  return Object.keys(o)[0];
+}
+const rec = { objectArrow };
+export function viaObject(): string { return computed.objectArrow(); }
+export function viaClass(): string { return computed.classArrow(); }
+export function viaNested(): string { return computed.nestedOwnThis(); }
+export function viaRecord(): string { return rec.objectArrow(); }
+export function main(): string[] {
+  return [viaObject(), viaClass(), viaNested(), viaRecord()];
+}
+</file><command args="run main.ts"><stdout>["object","object","own","object"]</stdout></command><command args="run --target wasm main.ts"><stdout>["object","object","own","object"]</stdout></command><command args="inspect main.ts"><contains function="viaNested" absent="true">dispatch_call</contains></command></case>
+  <case id="call-immediate-omitted"><description>A fresh receiver evaluates its fields before the arguments. An omitted coupon is undefined, but arguments.length distinguishes it from an explicit undefined.</description><file name="pricing.ts">let log = '';
+function mark(n: number): number { log += n; return n; }
+function quote(price: number, coupon?: string): number { return coupon === undefined ? price : price - 2; }
+function count(coupon?: string): number { return arguments.length; }
+export function immediate(): number { return ({ before: mark(1), quote }).quote(mark(7)); }
+export function bound(): number { const p = { quote }; const f = p.quote; return f(8); }
+export function main(): string { return [immediate(), bound(), log, count(), count(undefined)].join(':'); }
+</file><command args="run pricing.ts"><stdout>"7:8:17:0:1"</stdout></command><command args="run --target wasm pricing.ts"><stdout>"7:8:17:0:1"</stdout></command><command args="inspect pricing.ts"><contains function="immediate" absent="true">shape_literal</contains><contains function="immediate" absent="true">dispatch_call</contains><contains function="bound" absent="true">dispatch_call</contains></command></case>
+</cases>

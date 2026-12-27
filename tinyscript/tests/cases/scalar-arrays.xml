@@ -153,4 +153,115 @@ export function main() {
       <calls in="densePrototype" to="array_new" count="0"/><calls in="densePrototype" to="array_read" count="0"/>
     </command>
   </case>
+  <case id="scalar-array-callable-reads">
+    <description>Callable elements of fresh dense arrays select their receiver-independent function directly through immediate calls, aliases and read aliases, preserving initializer order, effects, exceptions and exact results on both targets.</description>
+    <file name="callables.ts">
+function fee(value: number): number { return value + 7; }
+function other(value: number): number { return value - 2; }
+function mark(log: string[], tag: string, value: number): number { log.push(tag); return value; }
+function fail(log: string[]): number { log.push('boom'); throw new Error('boom'); }
+export function immediate(value: number): number { return [fee][0](value); }
+export function indexed(value: number): number { return [other, fee][1](value); }
+export function alias(value: number): number { const fns = [fee]; return fns[0](value); }
+export function aliasChain(value: number): number { const fns = [fee]; const table = fns; return table[0](value); }
+export function readAlias(value: number): number { const call = [fee][0]; return call(value); }
+export function twoCalls(value: number): number { const fns = [fee]; return fns[0](value) + fns[0](value); }
+export function mixedRead(value: number): number { const fns = [fee]; const call = fns[0]; return call(value) + fns[0](value); }
+export function mixedEffects(log: string[], value: number): string {
+  const result = [mark(log, 'a', 1), fee][1](mark(log, 'b', value));
+  return result + ':' + log.join('');
+}
+export function throwingInit(log: string[], value: number): string {
+  try { [fail(log), fee][1](mark(log, 'after', value)); }
+  catch (error) { return error.message + ':' + log.join(''); }
+  return 'no';
+}
+export function throwingArg(log: string[], value: number): string {
+  try { [fee][0](fail(log)); }
+  catch (error) { return error.message + ':' + log.join(''); }
+  return 'no';
+}
+export function main(): string {
+  const log: string[] = [];
+  return [immediate(5), indexed(5), alias(5), aliasChain(5), readAlias(5),
+    twoCalls(5), mixedRead(5), mixedEffects(log, 5), throwingInit(log, 5),
+    throwingArg(log, 5)].join('|');
+}
+</file>
+    <command args="run callables.ts"><stdout>"12|12|12|12|12|24|24|12:ab|boom:abboom|boom:abboomboom"</stdout></command>
+    <command args="compile --out bc/ callables.ts"/>
+    <command args="run bc/callables.tsb"><stdout>"12|12|12|12|12|24|24|12:ab|boom:abboom|boom:abboomboom"</stdout></command>
+    <command args="inspect callables.ts">
+      <matches function="immediate" pattern=" array_new | array_append | array_read | property_read | dispatch_call " absent="true"/>
+      <matches function="indexed" pattern=" array_new | array_append | array_read | property_read | dispatch_call " absent="true"/>
+      <matches function="alias" pattern=" array_new | array_append | array_read | property_read | dispatch_call " absent="true"/>
+      <matches function="aliasChain" pattern=" array_new | array_append | array_read | property_read | dispatch_call " absent="true"/>
+      <matches function="readAlias" pattern=" array_new | array_append | array_read | property_read | dispatch_call " absent="true"/>
+      <matches function="twoCalls" pattern=" array_new | array_append | array_read | property_read | dispatch_call " absent="true"/>
+      <matches function="mixedRead" pattern=" array_new | array_append | array_read | property_read | dispatch_call " absent="true"/>
+      <matches function="mixedEffects" pattern=" array_new | array_append | array_read | property_read " absent="true"/>
+      <matches function="throwingInit" pattern=" array_new | array_append | array_read | property_read " absent="true"/>
+      <matches function="throwingArg" pattern=" array_new | array_append | array_read | property_read " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o callables.wasm callables.ts"/>
+    <command args="callables.wasm"><stdout>"12|12|12|12|12|24|24|12:ab|boom:abboom|boom:abboomboom"</stdout></command>
+    <command args="disassemble callables.wasm">
+      <calls in="immediate" to="array_new" count="0"/><calls in="immediate" to="array_append" count="0"/><calls in="immediate" to="array_read" count="0"/><calls in="immediate" to="property_read" count="0"/>
+      <calls in="indexed" to="array_new" count="0"/><calls in="indexed" to="array_append" count="0"/><calls in="indexed" to="array_read" count="0"/><calls in="indexed" to="property_read" count="0"/>
+      <calls in="alias" to="array_new" count="0"/><calls in="alias" to="array_append" count="0"/><calls in="alias" to="array_read" count="0"/><calls in="alias" to="property_read" count="0"/>
+      <calls in="aliasChain" to="array_new" count="0"/><calls in="aliasChain" to="array_append" count="0"/><calls in="aliasChain" to="array_read" count="0"/><calls in="aliasChain" to="property_read" count="0"/>
+      <calls in="readAlias" to="array_new" count="0"/><calls in="readAlias" to="array_append" count="0"/><calls in="readAlias" to="array_read" count="0"/><calls in="readAlias" to="property_read" count="0"/>
+      <calls in="twoCalls" to="array_new" count="0"/><calls in="twoCalls" to="array_append" count="0"/><calls in="twoCalls" to="array_read" count="0"/><calls in="twoCalls" to="property_read" count="0"/>
+      <calls in="mixedRead" to="array_new" count="0"/><calls in="mixedRead" to="array_append" count="0"/><calls in="mixedRead" to="array_read" count="0"/><calls in="mixedRead" to="property_read" count="0"/>
+      <calls in="mixedEffects" to="array_new" count="0"/><calls in="mixedEffects" to="array_append" count="0"/><calls in="mixedEffects" to="array_read" count="0"/><calls in="mixedEffects" to="property_read" count="0"/>
+      <calls in="throwingInit" to="array_new" count="0"/><calls in="throwingInit" to="array_append" count="0"/><calls in="throwingInit" to="array_read" count="0"/><calls in="throwingInit" to="property_read" count="0"/>
+      <calls in="throwingArg" to="array_new" count="0"/><calls in="throwingArg" to="array_append" count="0"/><calls in="throwingArg" to="array_read" count="0"/><calls in="throwingArg" to="property_read" count="0"/>
+    </command>
+  </case>
+  <case id="scalar-array-callable-controls">
+    <description>Receiver-sensitive callables, mutation, holes, dynamic and out-of-bounds indices, optional calls and nested arrays keep their ordinary array and dispatch semantics on both targets.</description>
+    <file name="controls.js">
+function charge(order) { return order.total + 7; }
+function other(order) { return order.total - 2; }
+function who() { return this === undefined ? 'undefined' : Array.isArray(this) ? 'array' : 'other'; }
+export function receiver() { return [who][0](); }
+export function receiverAlias() { const fns = [who]; return fns[0](); }
+export function mutation(order) { const fns = [charge]; fns[0] = other; return fns[0](order); }
+export function hole(order) { const fns = [, charge]; return fns[1](order); }
+export function dynamic(order, index) { const fns = [charge, other]; return fns[index](order); }
+export function oob(order) { const fns = [charge]; return fns[1]?.(order) ?? -1; }
+export function optional(order) { return [charge][0]?.(order) ?? -1; }
+export function nested(order) { return [[charge]][0][0](order); }
+export function main() {
+  const order = {total: 5};
+  return [receiver(), receiverAlias(), mutation(order), hole(order), dynamic(order, 0), dynamic(order, 1),
+    oob(order), optional(order), nested(order)].join('|');
+}
+</file>
+    <command args="run controls.js"><stdout>"array|array|3|12|12|3|-1|12|12"</stdout></command>
+    <command args="compile --out bc/ controls.js"/>
+    <command args="run bc/controls.tsb"><stdout>"array|array|3|12|12|3|-1|12|12"</stdout></command>
+    <command args="inspect controls.js">
+      <matches function="receiver" pattern=" array_new | property_read "/>
+      <matches function="receiverAlias" pattern=" array_new | property_read "/>
+      <matches function="mutation" pattern=" array_write "/>
+      <matches function="hole" pattern=" array_new "/>
+      <matches function="dynamic" pattern=" array_new | property_read "/>
+      <matches function="oob" pattern=" array_new | property_read "/>
+      <matches function="optional" pattern=" array_new | property_read "/>
+      <matches function="nested" pattern=" array_new | property_read "/>
+    </command>
+    <command args="build -g --target wasm --no-link -o controls.wasm controls.js"/>
+    <command args="controls.wasm"><stdout>"array|array|3|12|12|3|-1|12|12"</stdout></command>
+    <command args="disassemble controls.wasm">
+      <calls in="receiver" to="array_new" min="1"/><calls in="receiver" to="property_read" min="1"/>
+      <calls in="receiverAlias" to="array_new" min="1"/><calls in="receiverAlias" to="property_read" min="1"/>
+      <calls in="mutation" to="array_new" min="1"/><calls in="mutation" to="array_write" min="1"/>
+      <calls in="hole" to="array_hole" min="1"/>
+      <calls in="dynamic" to="array_new" min="1"/><calls in="dynamic" to="property_read" min="1"/>
+      <calls in="oob" to="array_new" min="1"/><calls in="oob" to="property_read" min="1"/>
+      <calls in="optional" to="array_new" min="1"/><calls in="optional" to="property_read" min="1"/>
+      <calls in="nested" to="array_new" min="1"/><calls in="nested" to="property_read" min="1"/>
+    </command>
+  </case>
 </cases>

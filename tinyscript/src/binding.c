@@ -800,18 +800,7 @@ static uint32_t ta_owner_at(const ta_closure_walk *walk, uint32_t offset)
 /* The references between two bytes: an upper bound on a closure's captures. */
 static uint32_t ta_references_within(const ta_resolved_source *resolved, uint32_t start, uint32_t end)
 {
-    uint32_t low = 0, high = resolved->reference_count;
-    while (low < high) {
-        uint32_t middle = low + (high - low) / 2;
-        if (resolved->references[middle].start < start) low = middle + 1;
-        else high = middle;
-    }
-    uint32_t count = 0;
-    while (low < resolved->reference_count && resolved->references[low].start < end) {
-        ++low;
-        ++count;
-    }
-    return count;
+    return ta_tree_first_reference(resolved, end) - ta_tree_first_reference(resolved, start);
 }
 
 /* A closure's record, with room for its captures. */

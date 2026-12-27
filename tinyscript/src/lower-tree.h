@@ -140,9 +140,6 @@ typedef struct {
     uint8_t cell_contract;
 } ta_tree_local;
 
-/* The most vars of one function typed by their initializer (ta_tree_lowering.definite). */
-enum { TA_TREE_DEFINITE = 32 };
-
 /* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
 
@@ -221,10 +218,6 @@ struct ta_tree_lowering {
      * default's (a = b, b), a let's or a const's before it, a for-in's or for-of's head's: each
      * throws a ReferenceError when it runs (ta_tree_dead_name). A table like the slots' (ta_tree_keep_slot). */
     ta_tree_slots dead_reads;
-    /* The vars the body's start does not declare (ta_tree_hoist): each initialized at the body's top
-     * level before anything reads or writes it, its local declared there with its value's type. */
-    uint32_t definite[TA_TREE_DEFINITE];
-    uint32_t definite_count;
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
     ta_tree_slots spare; /* Frame slots no pattern, scope or statement uses any more (ta_tree_slot). */

@@ -69,6 +69,7 @@ typedef enum {
 
 typedef struct {
     uint32_t start; /* The declaring identifier's start byte. */
+    uint32_t first_use; /* Earliest reference other than the declaration, or TA_RESOLVE_NONE. */
     ta_bytes name;
     uint32_t scope, next;
     uint32_t shape; /* One-based entry of shapes, or 0. */
@@ -79,7 +80,9 @@ typedef struct {
     bool pattern; /* Declared inside a destructuring pattern. */
     bool for_head; /* Declared by a for-in or for-of head. */
     bool captured; /* A function other than its own refers to it. */
-    bool called; /* Used as a callee, directly or through a stable alias. */
+    bool called : 1; /* Used as a callee, directly or through a stable alias. */
+    bool receiver : 1; /* Head of a member or call chain. */
+    bool forwarded : 1; /* Passed whole as an argument, including through parentheses. */
     bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
     bool assigned; /* Written by name: an assignment's left side, an update's operand, a for-in or for-of head. */
     bool redeclared; /* Another declaration has the same decoded name in this scope. */
@@ -95,6 +98,9 @@ typedef struct {
      * the initializer reference's index while the binding stays unwritten and outside eval (ta_resolve_lift),
      * TA_RESOLVE_NONE for every other binding. A Script's top-level binding is not one. */
     uint32_t alias;
+    /* End of a function-body var initializer, or zero. ta_resolve_lift clears it
+     * when the binding may be observed before initialization. */
+    uint32_t definite_end;
 } ta_resolved_binding;
 
 /* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the

@@ -68,6 +68,29 @@ export function main() {
     <command args="build --target wasm --no-link -o controls.wasm controls.js"/>
     <command args="controls.wasm"><stdout>"1|paid|true|alias|unknown|true|spread|changed|7|captured|rebound|external"</stdout></command>
   </case>
+  <case id="summary-renamed-export-widening">
+    <description>A function exported under a renamed name and passed on to an open callee takes any value, so a string call is direct rather than generic dispatch, on both backends.</description>
+    <file name="renamed/chunk.js"><![CDATA[
+function distinct(skus) { return total(skus); }
+function total(values) { return new Set(values).size; }
+export { distinct as H, total };
+    ]]></file>
+    <file name="renamed/entry.js">export { H as count } from './chunk.js';</file>
+    <file name="renamed/main.js"><![CDATA[
+import { count } from './entry.js';
+export function main() { return count('abca'); }
+    ]]></file>
+    <command args="run renamed/main.js"><stdout>3</stdout></command>
+    <command args="run --target wasm renamed/main.js"><stdout>3</stdout></command>
+    <command args="inspect renamed/main.js">
+      <matches function="main" pattern="dispatch_call" count="0"/>
+      <contains function="main">call_guest</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o renamed.wasm renamed/main.js"/>
+    <command args="disassemble renamed.wasm">
+      <matches function="main" pattern="i32.const|call_native_frame|dispatch_slot" count="0"/>
+    </command>
+  </case>
   <case id="summary-conservative-results">
     <description>Mixed recursive results, fallthrough, BigInt, coercion and the full source parameter count retain JavaScript semantics.</description>
     <file name="results.js"><![CDATA[

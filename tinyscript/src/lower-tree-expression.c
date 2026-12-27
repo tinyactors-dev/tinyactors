@@ -2740,15 +2740,19 @@ static bool ta_tree_direct_parameters(const ta_function *callee)
     return true;
 }
 
-/* The typed entry needs exactly its parameters, of their type or boxable into a dynamic one. */
+/* The typed entry takes every parameter in order, of its type or boxable into a dynamic one.
+ * A plain parameter list may omit trailing parameters: their slots hold undefined, and no form
+ * observes how many arguments the call supplied. */
 uint8_t ta_ir_call_refusal(const ta_ir *ir, const ta_function *callee, ta_ir_children values)
 {
     if (callee->callable_kind >= TA_JS_CLASS) return TA_CLASS_CALL;
     if (callee->generator || callee->async) return TA_SUSPENDING;
-    if (values.count != callee->parameter_count) return TA_ARITY;
-    if (!ta_tree_direct_parameters(callee)) return TA_PARAMETER_FORM;
-    for (uint32_t index = 0; index < values.count; ++index) {
-        uint8_t type = ir->nodes[values.nodes[index]].type, want = callee->parameter_types[index];
+    if (callee->parameter_count > TA_MAX_PARAMETERS || values.count > callee->parameter_count) return TA_ARITY;
+    if (!ta_tree_direct_parameters(callee)) return values.count == callee->parameter_count ? TA_PARAMETER_FORM : TA_ARITY;
+    if (values.count < callee->parameter_count && !ta_plain_parameters(callee)) return TA_ARITY;
+    for (uint32_t index = 0; index < callee->parameter_count; ++index) {
+        uint8_t want = callee->parameter_types[index];
+        uint8_t type = index < values.count ? ir->nodes[values.nodes[index]].type : TA_DYNAMIC;
         if (type != want && !(want == TA_DYNAMIC && ta_tree_operand(type))) return TA_ARGUMENT_TYPE;
     }
     return TA_DIRECT;
@@ -2965,6 +2969,7 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
     const ta_function *callee = &program->functions[call->definition];
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = call->arguments;
+    uint32_t height = lowering->value_count;
     uint32_t site = call->site;
     uint32_t dispatch_site = call->dispatch_site ? call->dispatch_site : site;
     bool member = call->member;
@@ -2977,26 +2982,31 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
         by_list || !ta_tree_argument_node(lowering, &call->frame->node, &arguments) ? TA_CALL_SHAPE :
         member && !ta_call_receiver_independent(program, call->definition) ? TA_RECEIVER :
         ta_ir_call_refusal(ir, callee, values);
-    if (refusal == TA_DIRECT) {
-        uint32_t result = self ? 0 : ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){values, site});
-        if (ir->failed) return 0;
-        if (!result) {
+    /* Direct and guarded calls use the typed entry, which takes every parameter: an omitted
+     * trailing parameter of a plain list is undefined, in its own slot. The value stack already
+     * holds the supplied arguments, so pad there and give it back before leaving. */
+    if (refusal == TA_DIRECT || (refusal == TA_ARGUMENT_TYPE && !self)) {
+        for (uint32_t index = values.count; index < callee->parameter_count; ++index) {
+            if (!ta_tree_push(lowering, ta_tree_undefined(ir))) {
+                lowering->value_count = height;
+                return 0;
+            }
+        }
+        values = ta_tree_values(lowering, call->frame);
+        uint32_t result = 0;
+        if (refusal == TA_ARGUMENT_TYPE)
+            result = ta_tree_guarded_call(lowering, &(ta_tree_guarded_site){call->definition, site}, values);
+        else if (!self) result = ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){values, site});
+        if (refusal == TA_DIRECT && !result && !ir->failed) {
             result = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
                 .definition = call->definition,
                 .type = self ? lowering->widening->self_result : callee->result_type,
                 .site = site,
                 .arguments = values});
         }
-        result = ta_tree_member_effects(lowering, call, result);
-        return ir->failed ? 0 : result;
-    }
-    if (refusal == TA_ARGUMENT_TYPE && !self) {
-        uint32_t guarded = ta_tree_guarded_call(lowering, &(ta_tree_guarded_site){call->definition, site}, values);
-        if (lowering->ir.failed) return 0;
-        if (guarded != 0) {
-            guarded = ta_tree_member_effects(lowering, call, guarded);
-            return lowering->ir.failed ? 0 : guarded;
-        }
+        lowering->value_count = height;
+        if (ir->failed) return 0;
+        if (result || refusal == TA_DIRECT) return ta_tree_member_effects(lowering, call, result);
     }
     if (self) lowering->widening->self_called = true;
     uint32_t receiver = call->receiver, callee_value = call->callee;

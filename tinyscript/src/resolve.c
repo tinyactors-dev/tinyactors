@@ -20,6 +20,7 @@ typedef struct {
     uint8_t context;    /* 1 + ta_binding_kind under a binding target, or TA_CONTEXT_NONE. */
     uint8_t declaration;/* 1 + the kind its enclosing declaration declares, for its declarators. */
     bool for_head;      /* Under a for-in/of head's binding. */
+    bool unconditional; /* Function body through a direct declaration or classic for initializer. */
     bool pattern;       /* Inside a destructuring pattern. */
     bool write;         /* Under an assignment/update target, including patterns and parentheses. */
     uint8_t loop_part;  /* The part of a classic for currently being resolved. */
@@ -813,10 +814,10 @@ static const ta_tinyscript_record_layout *ta_host_layout(const ta_resolve_walk *
     return NULL;
 }
 
-/* A binding's shape, from its declaration: a variable's object literal (falling back to its
+/* A binding's initializer and shape, from its declaration: a variable's object literal (falling back to its
  * annotation) or annotation, a parameter's host layout (falling back to its annotation) or
  * annotation. The identifier under the cursor's binding target declares it. */
-static uint32_t ta_binding_shape(ta_resolve_walk *walk, const ta_node_view *view)
+static uint32_t ta_declaration_facts(ta_resolve_walk *walk, const ta_node_view *view, ta_resolved_binding *binding)
 {
     const ta_syntax *syntax = walk->request->syntax;
     if (view->parent != TA_GRAMMAR_binding_target) return 0;
@@ -831,7 +832,10 @@ static uint32_t ta_binding_shape(ta_resolve_walk *walk, const ta_node_view *view
         ta_goto_field(syntax, (tinyparse_tree_cursor *)&type, TA_GRAMMAR_FIELD_type))
         shape = ta_add_node_shape(walk, ta_key_of(syntax, (tinyparse_tree_cursor *)&type), 0);
     if (declaration == TA_GRAMMAR_variable_declarator) {
-        if (ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_value) && ta_symbol(syntax, cursor) == TA_GRAMMAR_object)
+        uint32_t end = tinyparse_tree_cursor_end_byte(cursor);
+        if (!ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_value)) return shape;
+        if (binding->kind == TA_BIND_VAR && walk->frames[walk->depth - 2].unconditional) binding->definite_end = end;
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_object)
             shape = ta_add_node_shape(walk, ta_key_of(syntax, cursor), shape);
         return shape;
     }
@@ -1077,8 +1081,8 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
         .scope = scope, .next = out->scopes[scope].first_binding, .kind = kind, .for_head = frame->for_head,
         .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern, .enumeration = enumeration,
         .by_value = kind == TA_BIND_LET && !frame->for_head && out->scopes[scope].symbol == TA_GRAMMAR_for_statement,
-        .alias = TA_RESOLVE_NONE};
-    if (!out->bindings[index].pattern) out->bindings[index].shape = ta_binding_shape(walk, view);
+        .alias = TA_RESOLVE_NONE, .first_use = TA_RESOLVE_NONE};
+    if (!out->bindings[index].pattern) out->bindings[index].shape = ta_declaration_facts(walk, view, &out->bindings[index]);
     out->scopes[scope].first_binding = index;
     uint32_t bucket = ta_name_bucket(walk, out->bindings[index].name, scope);
     for (uint32_t other = walk->buckets[bucket]; other != TA_RESOLVE_NONE; other = walk->chain[other]) {
@@ -1137,6 +1141,13 @@ static void ta_enter_context(ta_resolve_walk *walk, const ta_node_view *view)
     }
     frame->catch_parameter = parent ? parent->catch_parameter : TA_RESOLVE_NONE;
     frame->symbol = (uint16_t)symbol;
+    /* A loop's initializer runs even on zero trips. Its body may never run. */
+    if (symbol == TA_GRAMMAR_statement_block) frame->unconditional = ta_function_symbol(view->parent);
+    else if (parent && parent->unconditional)
+        frame->unconditional = (view->parent == TA_GRAMMAR_statement_block &&
+            (symbol == TA_GRAMMAR_variable_declaration || symbol == TA_GRAMMAR_for_statement)) ||
+            symbol == TA_GRAMMAR_for_classic || symbol == TA_GRAMMAR_variable_declaration_noterm ||
+            symbol == TA_GRAMMAR_variable_declarator;
     /* Retain target context only through target structure. Keys, receivers and default RHSs are
      * reads; an assignment nested in any of them starts a fresh target context of its own. */
     if (view->parent == TA_GRAMMAR_assignment_expression)
@@ -1373,6 +1384,7 @@ static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32
 {
     const ta_syntax *syntax = walk->request->syntax;
     ta_resolved_call call = {.start = view->start, .function = walk->function, .reference = reference};
+    uint32_t binding = walk->out->references[reference].binding;
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
     if (view->parent == TA_GRAMMAR_new_expression) {
@@ -1397,10 +1409,13 @@ static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32
             }
             role = ta_field(syntax, cursor);
         }
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_arguments && binding != TA_RESOLVE_NONE)
+            walk->out->bindings[binding].forwarded = true;
         if (ta_symbol(syntax, cursor) != TA_GRAMMAR_member_or_call || role != TA_GRAMMAR_FIELD_head) return;
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) return;
         while (ta_symbol(syntax, cursor) != TA_GRAMMAR_call_tail)
             if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return;
+        if (binding != TA_RESOLVE_NONE) walk->out->bindings[binding].receiver = true;
         call.first = call.end = walk->out->step_count;
         while (walk->out->references[reference].binding != TA_RESOLVE_NONE) {
             tinyparse_tree_cursor_storage property = storage, opening = storage;
@@ -1945,10 +1960,16 @@ static bool ta_enter(ta_resolve_walk *walk)
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
     if (walk->phase == TA_WALK_DECLARE && (view.symbol == TA_GRAMMAR_kw_this || view.symbol == TA_GRAMMAR_kw_super)) {
-        uint32_t owner = walk->function;
-        while (owner != TA_RESOLVE_NONE && walk->out->functions[owner].form == TA_FORM_ARROW)
-            owner = walk->out->functions[owner].parent;
-        if (owner != TA_RESOLVE_NONE) walk->out->functions[owner].reads_receiver = true;
+        /* Computed method names run in the enclosing receiver context, as do arrows. */
+        for (uint32_t depth = walk->depth; depth-- > 0;) {
+            const ta_resolve_frame *frame = &walk->frames[depth];
+            if (frame->function == TA_RESOLVE_NONE) continue;
+            ta_resolved_function *function = &walk->out->functions[frame->function];
+            if (function->form == TA_FORM_ARROW) continue;
+            if (function->form == TA_FORM_METHOD && walk->frames[depth + 1].symbol == TA_GRAMMAR_method_head) continue;
+            function->reads_receiver = true;
+            break;
+        }
     }
     if (ta_identifier_node(view.symbol)) {
         ta_visit_identifier(walk, &view);
@@ -2379,7 +2400,9 @@ void ta_resolve_lift(ta_resolved_source *resolved)
     for (uint32_t at = 0; at < resolved->reference_count; ++at) {
         const ta_resolved_reference *reference = &resolved->references[at];
         if (reference->binding == TA_RESOLVE_NONE) continue;
-        const ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[reference->binding].scope];
+        ta_resolved_binding *entry = &resolved->bindings[reference->binding];
+        if (reference->start != entry->start && reference->start < entry->first_use) entry->first_use = reference->start;
+        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
         if (scope->kind == TA_SCOPE_MODULE) continue;
         for (uint32_t function = reference->function; function != scope->function && function != TA_RESOLVE_NONE;
              function = resolved->functions[function].parent)
@@ -2399,6 +2422,8 @@ void ta_resolve_lift(ta_resolved_source *resolved)
         /* An eval in the scope's function, or in a function inside it, may write the name. */
         bool eval = scope->sees_eval ||
             (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval);
+        if (eval || binding->redeclared || binding->captured || binding->first_use < binding->definite_end)
+            binding->definite_end = 0;
         if (binding->alias != TA_RESOLVE_NONE &&
             ((binding->kind != TA_BIND_CONST && binding->kind != TA_BIND_LET) || binding->assigned || binding->redeclared ||
              binding->pattern || binding->for_head || binding->enumeration || eval))

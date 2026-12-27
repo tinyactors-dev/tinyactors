@@ -1596,6 +1596,7 @@ static int export_parameter_widening(regions memory)
 {
     ta_tinyscript_source input = {ta_text("lines.js"), ta_text(
         "export function distinct(skus) { return new Set(skus).size; } "
+        "export function count(skus) { const Number = value => value.length; return Number(/* items */ (skus)); } "
         "export function cents(total) { return Math.round(total * 100); }")};
     ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
@@ -1613,6 +1614,10 @@ static int export_parameter_widening(regions memory)
     if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 3,
                "a parameter passed to new Set takes the host's string as it is")) return 0;
+    call.name = ta_text("count");
+    if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 4,
+               "a shadowed Number receives the string through parentheses and comments")) return 0;
     double total = 12.345;
     call = (call_start){.name = ta_text("cents"), .argument_count = 1,
                                           .workspace = {memory.frames, RUN_BYTES, 0}, .arguments = &total};

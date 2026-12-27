@@ -1158,17 +1158,8 @@ static bool ta_class_private_used(const ta_tree_lowering *lowering, uint32_t bin
 {
     const ta_resolved_source *resolved = lowering->resolved;
     const ta_resolved_binding *entry = &resolved->bindings[binding];
-    if (entry->captured || (lowering->function != TA_RESOLVE_NONE && resolved->functions[lowering->function].sees_eval)) return true;
-    const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
-    uint32_t low = 0, high = resolved->reference_count;
-    while (low < high) {
-        uint32_t mid = low + (high - low) / 2;
-        if (resolved->references[mid].start < scope->start) low = mid + 1;
-        else high = mid;
-    }
-    for (uint32_t r = low; r < resolved->reference_count && resolved->references[r].start < scope->end; ++r)
-        if (resolved->references[r].binding == binding) return true;
-    return false;
+    return entry->captured || entry->first_use != TA_RESOLVE_NONE ||
+        (lowering->function != TA_RESOLVE_NONE && resolved->functions[lowering->function].sees_eval);
 }
 
 /* A private key where its class evaluates: the name it declares, read from its binding's local, or
@@ -2006,13 +1997,8 @@ static bool ta_class_declaration(ta_tree_lowering *lowering, ta_tree_frame *fram
     uint32_t inner = binding + 1;
     const ta_resolved_source *resolved = lowering->resolved;
     bool captured = inner < resolved->binding_count && resolved->bindings[inner].kind == TA_BIND_SELF &&
-        resolved->bindings[inner].start == resolved->bindings[binding].start + 1;
-    if (captured && !resolved->bindings[inner].captured) { /* Read by the heritage or a key only: in its dead zone. */
-        bool read = false;
-        for (uint32_t reference = 0; reference < resolved->reference_count && !read; ++reference)
-            read = resolved->references[reference].binding == inner;
-        captured = read;
-    }
+        resolved->bindings[inner].start == resolved->bindings[binding].start + 1 &&
+        (resolved->bindings[inner].captured || resolved->bindings[inner].first_use != TA_RESOLVE_NONE);
     if (captured) {
         uint32_t statement = 0;
         if (!ta_tree_cell_declare(lowering, inner, &statement)) return false;

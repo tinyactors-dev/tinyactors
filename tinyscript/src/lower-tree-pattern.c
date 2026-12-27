@@ -385,9 +385,7 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
             return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot, 0}, bind->value);
         /* A var its declarator initializes before anything names it (ta_tree_hoist) is declared here,
          * of its value's type: a write of another type widens it. */
-        bool definite = false;
-        for (uint32_t i = 0; local == NULL && i < walk->lowering->definite_count; ++i)
-            definite = definite || walk->lowering->definite[i] == binding;
+        bool definite = walk->lowering->resolved->bindings[binding].definite_end != 0;
         uint32_t slot = local != NULL ? local->slot : ta_tree_declare(walk->lowering, &bind->name, definite && type != TA_NULL ? type : TA_DYNAMIC);
         if (slot == UINT32_MAX) return 0;
         if (local != NULL && local->type != TA_DYNAMIC && local->type != type) return (void)ta_tree_widen(walk->lowering, binding), 0;
