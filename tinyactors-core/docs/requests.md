@@ -33,9 +33,12 @@ the effect records read through accessors and CBOR, never a third.
 - **A message without `id`** is a JSON-RPC notification. The host applies
   it and appends no reply: `ta_host_post` returns `TA_OK`, and its errors
   are not reported, including a method that does not exist and the host's
-  allocator refusing. Send an `id` to learn the outcome. A message that is
-  not a request (the errors with code -32700 and -32600 below, and too
-  many items) is answered even without an `id`.
+  allocator refusing. What the method stages for itself (such as
+  `actor.send`'s `data`) is written into a scratch output that grows
+  through the host's allocator, and nothing is written back as a reply.
+  Send an `id` to learn the outcome. A message that is not a request (the
+  errors with code -32700 and -32600 below, and too many items) is
+  answered even without an `id`.
 - **The reply** is the last effect the post appends,
   `TA_HOST_EFFECT_REPLY`, after the effects the method appends itself
   (`trace.end`'s `TRACES` and `LOGS`). Its `WIRE` field
@@ -513,8 +516,10 @@ binding gets the same answers.
    `POST_EFFECTS` (`src/host/request.c`). A method that only reads needs
    nothing: `ta_host_post` reserves room for its reply after it is written.
 6. **Refused during a run:** `ta_host_post` does this for every method.
-   **Messages without an id** need nothing either: a method runs the same
-   with or without an `id`, and `ta_host_post` drops what it would write.
+   **Messages without an id** need no reply room either: a method runs the
+   same with or without an `id`, its output is scratch that grows through
+   the host's allocator for values the method stages (such as `actor.send`'s
+   `data`), and `ta_host_post` drops what it would write as a reply.
    A notification the host sends is a method name in the section above,
    appended as an effect where the host learns of it.
 7. **Vectors** in `tinyactors-test/suites/protocol/requests.txt`: the result, its defaults,

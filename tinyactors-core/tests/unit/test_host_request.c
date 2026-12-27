@@ -498,6 +498,76 @@ static void test_actor_send(void) {
     world_close(&w);
 }
 
+/* A notification (no "id"): {"method": "actor.send", "params": {"session",
+ * "event": "set", "data": {"n": value}, "origin": "tinyactors://b/@x"}},
+ * where value is `note` when given, else `n`; its length in `bytes`. */
+static size_t send_notification(unsigned char *bytes, size_t capacity, uint64_t session,
+                                uint64_t n, ta_string_view note) {
+    ta_cbor_writer w;
+    ta_cbor_writer_init(&w, (ta_buffer){bytes, capacity, 0}, NULL);
+    ta_cbor_write_map(&w, 2);
+    ta_cbor_write_text(&w, ta_string("method"));
+    ta_cbor_write_text(&w, ta_string("actor.send"));
+    ta_cbor_write_text(&w, ta_string("params"));
+    ta_cbor_write_map(&w, 4);
+    ta_cbor_write_text(&w, ta_string("session"));
+    ta_cbor_write_uint(&w, session);
+    ta_cbor_write_text(&w, ta_string("event"));
+    ta_cbor_write_text(&w, ta_string("set"));
+    ta_cbor_write_text(&w, ta_string("data"));
+    ta_cbor_write_map(&w, 1);
+    ta_cbor_write_text(&w, ta_string("n"));
+    if (note.length) ta_cbor_write_text(&w, note);
+    else ta_cbor_write_uint(&w, n);
+    ta_cbor_write_text(&w, ta_string("origin"));
+    ta_cbor_write_text(&w, ta_string("tinyactors://b/@x"));
+    ta_bytes out;
+    CHECK_EQUAL(ta_cbor_writer_bytes(&w, &out), TA_OK);
+    return out.length;
+}
+
+/* A notification (no "id") applies as the request with an id does: its data
+ * is staged in a scratch output that grows through the host's allocator
+ * (request_run_actor_send), nothing is appended as a reply, and a value
+ * larger than the output's first block reaches the actor. */
+static void test_actor_send_notification(void) {
+    world w;
+    world_open(&w, 0, NULL);
+    settle(&w);
+    static host_ask a;
+    static unsigned char message[1024];
+    const ta_host_effect *effects;
+    size_t length = send_notification(message, sizeof message, w.session, 7, (ta_string_view){(const char *)0, 0});
+    CHECK_EQUAL(ta_host_post(w.host, (ta_bytes){message, length}), TA_OK);
+    CHECK_EQUAL(ta_host_effects(w.host, &effects), 0u); /* no REPLY */
+    settle(&w);
+    ta_cbor_writer *writer = ask_begin(&a, "actor.context", 1);
+    ta_cbor_write_text(writer, ta_string("session"));
+    ta_cbor_write_uint(writer, w.session);
+    CHECK_EQUAL(ask_send(w.host, &a), TA_OK);
+    CHECK(reply_is(a.text, RESULT("{\"variables\":{\"n\":7,\"who\":\"tinyactors://b/@x\",\"nothing\":undefined}}")));
+    /* a value larger than the scratch output's first block (64 bytes) */
+    static char note[201];
+    memset(note, 'a', 200);
+    note[200] = 0;
+    length = send_notification(message, sizeof message, w.session, 0, (ta_string_view){note, 200});
+    CHECK_EQUAL(ta_host_post(w.host, (ta_bytes){message, length}), TA_OK);
+    CHECK_EQUAL(ta_host_effects(w.host, &effects), 0u);
+    settle(&w);
+    writer = ask_begin(&a, "actor.context", 1);
+    ta_cbor_write_text(writer, ta_string("session"));
+    ta_cbor_write_uint(writer, w.session);
+    CHECK_EQUAL(ask_send(w.host, &a), TA_OK);
+    static char expected[512];
+    int written = snprintf(expected, sizeof expected,
+                           "{\"id\":1,\"result\":{\"variables\":{\"n\":\"%s\",\"who\":\"tinyactors://b/@x\","
+                           "\"nothing\":undefined}}}",
+                           note);
+    CHECK(written > 0 && (size_t)written < sizeof expected);
+    CHECK(reply_is(a.text, expected));
+    world_close(&w);
+}
+
 /* {"id": id, "method": "trace.watch", "params": {"rules": [{}]}} (id < 0:
  * no "id"), a watch matching everything, in `bytes`; its length. */
 static size_t watch_message(unsigned char *bytes, size_t capacity, int64_t id) {
@@ -805,6 +875,7 @@ int main(void) {
     RUN(test_actor_timers);
     RUN(test_actor_history);
     RUN(test_actor_send);
+    RUN(test_actor_send_notification);
     RUN(test_create);
     RUN(test_config_effective);
     TEST_MAIN_END();

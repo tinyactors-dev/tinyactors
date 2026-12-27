@@ -3,9 +3,10 @@
  * message has JSON-RPC's shape without its "jsonrpc" member: {"method",
  * "params", "id"} in; {"id", "result"} or {"id", "error"} out, as the last
  * effect the post appends (TA_HOST_EFFECT_REPLY); a message without "id" is
- * applied with no reply. It is decoded into tokens on the stack, its params
- * are checked here, and the reply is written into the host's output, then
- * copied once into the effect pool.
+ * applied with no reply, its output scratch that grows through the host's
+ * allocator for what the method stages. It is decoded into tokens on the
+ * stack, its params are checked here, and the reply is written into the
+ * host's output, then copied once into the effect pool.
  * A method that changes the host writes its reply first and applies itself
  * only once the reply fits and the effect pool holds room for it and for
  * the effects the method appends, so TA_ERROR_NO_MEMORY means nothing
@@ -1110,8 +1111,10 @@ int request_answer(request *r, request_methods methods) {
     } else {
         uint32_t params = TA_NIL;
         const request_method *method = request_envelope(r, methods, &params);
-        if (r->notification) { /* applied; nothing is written, not even an error */
-            r->out = ta_output_over((ta_buffer){0, 0, 0}, NULL);
+        if (r->notification) { /* applied; nothing is written back, not even an error */
+            /* Scratch that grows through the allocator r->out was given (the
+             * host's), for the values a method stages (actor.send's data). */
+            r->out = ta_output_over((ta_buffer){0, 0, 0}, r->out.allocator);
             if (method) method->run(r, params);
             return 1;
         }
@@ -1136,7 +1139,7 @@ ta_status ta_host_post(ta_host *host, ta_bytes message) {
     r.prefix = "params.";
     r.out = *host_output(host); /* the host's, grown as the reply needs */
     request_methods methods = {REQUEST_METHODS, sizeof REQUEST_METHODS / sizeof REQUEST_METHODS[0]};
-    if (request_answer(&r, methods)) return TA_OK; /* a notification: the host's output untouched */
+    if (request_answer(&r, methods)) return TA_OK; /* a notification: no reply, the host's output untouched */
     host->output = r.out; /* where the reply is, the block grown or not */
     if (r.no_room || !ta_output_fits(&host->output)) return TA_ERROR_NO_MEMORY;
     /* a method that applied reserved room for this; one that only read, or

@@ -28,11 +28,13 @@ transcript holding them would change with every release; `test_tool`
   (`coupon.applied` has no transition: `order-2` stays paying); a message
   that is not a request (an array) and one that is not one CBOR item are
   posted as they are, and core's replies, their id null, are the answers.
-- At 35 s `order-2`'s payment deadline fires. `order-3` is spawned, the
-  host snapshotted to `orders.snapshot` and restored from it: before the
-  restore's response, the old host's open spans are ended (`trace.end`)
-  and the spans it still staged (`order-2`'s timeout, `order-3`'s spawn)
-  written as `effect.traces`.
+- At 35 s `order-2` handles the `coupon.applied` notification (a
+  macrostep with no transition: it stays paying), then its payment deadline
+  fires. `order-3` is spawned, the host snapshotted to `orders.snapshot`
+  and restored from it: before the restore's response, the old host's open
+  spans are ended (`trace.end`) and the spans it still staged
+  (`order-2`'s coupon and timeout, `order-3`'s spawn) written as
+  `effect.traces`.
 - `order-3` checks out on the restored host. At the end of input the
   server posts `trace.end` and writes what is left: `order-3`'s spans,
   among them its bootstrap again, which the snapshot held unsent (same

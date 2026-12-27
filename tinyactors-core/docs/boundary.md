@@ -101,7 +101,7 @@ marks a behaviour no test checks.
 | `ta_host_trace_history` | no host (a system to read, or a live one between its runs) | an ExportTraceServiceRequest of the kept records in the caller's `ta_buffer`; times are wall time, placed by the system's clocks at its last advance; of acknowledged records, events named from the image, a microstep by its macrostep's event, actors by their records while resident, unreadable attributes left out | `TA_ERROR_NO_MEMORY` with `length` the bytes it needs; `TA_ERROR_STATE`: tracing off; `TA_ERROR_LIMIT`: a span larger than the staging | the input's allocator, for the encoder and the names during the call | `test_host.c` `test_snapshot_read` |
 | `ta_host_snapshot_reader_size`, `_open` | no host | the bytes a reader of a pack needs; the reader made in the caller's block: the pack copied, each live region read (`ta_system_read`) | `TA_ERROR_INVALID`: not an 8-aligned pack of this build, or a block not 8-aligned; `TA_ERROR_NO_MEMORY`: the block is smaller than the size | the caller: the block, until it frees it (never moved); the reader keeps nothing else | `test_host.c` `test_snapshot_read` |
 | `ta_host_snapshot_reader_request` | a reader | the reply to one message (docs/snapshot-requests.md) in the caller's `ta_buffer`; a notification writes nothing | `TA_ERROR_NO_MEMORY` with `length` the bytes the reply needs, or 0 when the allocator refused; a JSON-RPC error in the reply | the request's allocator, for the call's working memory, all given back before it returns | `test_host.c` `test_snapshot_read` |
-| `ta_host_post` | I, D | applies the method; its effects, then its `REPLY` (with an id), pending: in D they come after the ack | R/G `TA_ERROR_STATE`; `TA_ERROR_NO_MEMORY`: nothing applied, no `REPLY` | `actor.context`: `variable`, `to_wire`, `release` in G (`request_run_actor_context`, `request.c`) | `test_host_request.c` `test_post`; `test_host_guard.c` `test_request`; `requests.txt` |
+| `ta_host_post` | I, D | applies the method; its effects, then its `REPLY` (with an id), pending: in D they come after the ack | R/G `TA_ERROR_STATE`; `TA_ERROR_NO_MEMORY`: nothing applied, no `REPLY` | `actor.context`: `variable`, `to_wire`, `release` in G (`request_run_actor_context`, `request.c`) | `test_host_request.c` `test_post`, `test_actor_send_notification`; `test_host_guard.c` `test_request`; `requests.txt` |
 | `ta_host_metrics` | I, D | an OTLP metrics request, a view until the ack; with no batch open it opens one of its own | R/G and without an encoder `TA_ERROR_STATE` (`ta_host_metrics`, `telemetry.c`); `TA_ERROR_NO_MEMORY` | none | `test_host_request.c` `test_spans_and_metrics`; `test_host_guard.c` `test_outputs_last_until_the_ack` |
 
 ### The vtable, as core calls it
@@ -120,7 +120,7 @@ keeps first (ADR 0010 decision 1).
 | `retain`, `release` | R; G | effect copies (`effect_copy`, `host.c`), the ack (`effects_release`), the drain (`drain`), resume (`ta_host_resume`), sends that fail outside a run (`host_send_to`, `ta_host_send_many`), sends between segments in a run's drain (`local_send`, `host.c`), post (`request_run_actor_context`, `request.c`), free | `test_host_guard.c` `test_send_and_ack` |
 | `serialize`, `deserialize` | G | hibernate (`ta_host_hibernate`), wake (`ta_host_wake`), migration (`migrate_one`, `migrate_invoking`) | `test_host_guard.c` `test_hibernate`, `test_each_output_once` |
 | `payload_serialize`, `payload_deserialize`, `migrate` | G | migration (as above) | `test_durable.c`; `test_migrate.c` |
-| `from_wire` | G | `actor.send` at the target (`request_run_actor_send`, `request.c`) | `test_host_request.c` `test_actor_send` |
+| `from_wire` | G | `actor.send` at the target (`request_run_actor_send`, `request.c`) | `test_host_request.c` `test_actor_send`, `test_actor_send_notification` |
 | `to_wire` | G | `actor.context` (`request_run_actor_context`, `request.c`), traced values when records are read (`otlp_drain`, `telemetry.c`, at a run's start and at a take) | `test_host_guard.c` `test_each_output_once`, `test_traces` |
 | `variable` | G | `actor.context` (`request_run_actor_context`) | `test_host_request.c` `test_actor_context` |
 
@@ -309,9 +309,11 @@ the effect pool (its last string slot, WIRE). A method that changes the host res
 reply and three records before it applies (`request_fits`), so
 `TA_ERROR_NO_MEMORY` means nothing was applied and no REPLY appended; a
 method that only reads, and a refusal after a method tried, reserve after
-writing. A message without an id is applied with no REPLY; one that is
-not a request is answered with `"id": null`; batches are refused
-(-32600). `TA_ERROR_STATE` in R/G.
+writing. A message without an id is applied with no REPLY: its output is
+scratch over the same arena, growing through the host's allocator for the
+values the method stages (such as `actor.send`'s `data`), and nothing is
+written back as a reply. One that is not a request is answered with
+`"id": null`; batches are refused (-32600). `TA_ERROR_STATE` in R/G.
 
 Every byte is CBOR; JSON-RPC names only the shape of the maps, so no
 shape is invented. Core never reads or writes JSON: a binding deals with
@@ -337,7 +339,7 @@ socket, in the order the takes give them.
 | Object | Owner | Created | Read | Ends |
 |---|---|---|---|---|
 | the posted message | caller | before the call | parsed into tokens on the C stack during `ta_host_post` | the call returns |
-| the reply's first writing | the host's output arena (scratch, never handed out) | during the call | copied into the effect pool at the end of the call | reused by the next output while nothing is lent; else the ack |
+| the reply's first writing, or a notification's scratch | the host's output arena (scratch, never handed out) | during the call | copied into the effect pool at the end of the call (a reply only) | reused by the next output while nothing is lent; else the ack |
 | a REPLY or NOTIFICATION's WIRE | the effect pool | the post (REPLY), the end of a run (NOTIFICATION) | `ta_host_effect_bytes` in D | `ta_host_effects_ack` or `ta_host_free` |
 
 **Rejected.** Keeping `ta_host_request` beside `ta_host_post` (two ways;
@@ -426,7 +428,8 @@ until the ack (ADR 0012, decision 2: a take never widens the open batch).
 A caller that pulls metrics before a drain acks first, or the drain
 waits. Each output is a block of its own in an arena the ack empties,
 kept for reuse; internal scratch (a post's reply before it reaches the
-pool) also comes from it and is reused at once while nothing is lent.
+pool, or a notification's staged values) also comes from it and is reused
+at once while nothing is lent.
 
 ## 8. Images
 

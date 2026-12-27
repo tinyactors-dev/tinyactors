@@ -51,8 +51,9 @@ typedef struct request_methods {
 
 /* Reads the message of r->document (decoding it) and writes its reply into
  * r->out: {"id", "result"} from the method `methods` names, or {"id",
- * "error"}. 1 when it was a notification (no "id"): applied, nothing
- * written, and r->out replaced by an output that writes nothing. */
+ * "error"}. 1 when it was a notification (no "id"): applied, nothing written
+ * back; r->out is scratch that grows through the allocator it was given for
+ * the values the method stages. */
 int request_answer(request *r, request_methods methods);
 
 ta_string_view request_text_of(const char *text);
