@@ -390,6 +390,23 @@ class Inputs(unittest.TestCase):
         host.run_until_idle()
         host.close()
 
+    def test_a_long_refusal_is_complete_and_not_read_past_what_core_wrote(self):
+        """Core reports the length the refusal needs when it does not fit the
+        binding's first room; the binding grows the room and decodes only the
+        bytes core wrote, never stale arena memory."""
+        name = "a" * 1020
+        order = text(load("test_host/log.python.scxml", name=name, datamodel="node"))
+        host = host_with([("echo.scxml", ECHO)])
+        with tinyactors.compile_charts([("order.scxml", order)]) as compiled:
+            with self.assertRaises(tinyactors.UnsupportedError) as raised:
+                host.add_image(compiled.image)
+        self.assertEqual(
+            str(raised.exception),
+            "chart `%s` declares datamodel `node`, which this host does not register "
+            "(it registers `python` and `ecmascript`)" % name,
+        )
+        host.close()
+
     def test_answer_with_origin_and_raw(self):
         def processor(send):
             send.answer("ack", origin="urn:test:back", raw="the message")

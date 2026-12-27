@@ -138,18 +138,33 @@ void ta_python_raise_status(ta_python_module_state *state, ta_status status) {
 
 /* ta_host_add_image, a chart's refusal raised with the host's sentence
  * (TA_ERROR_UNSUPPORTED: the chart and why) and any other with its status.
- * The sentence's room is the call's arena. */
+ * The sentence's room is the call's arena; core reports the length it
+ * needs when the room is too small, so grow it and ask once more. */
 ta_status ta_python_add_image(ta_python_host *host, ta_bytes image, uint32_t *segment) {
     enum { TA_PYTHON_REFUSAL_ROOM = 1024 };
     char *room = ta_growable_arena_alloc(&host->arena, TA_PYTHON_REFUSAL_ROOM, 1);
-    ta_buffer refusal = {room, room ? TA_PYTHON_REFUSAL_ROOM : 0, 0};
+    if (!room) {
+        ta_python_raise_status(host->state, TA_ERROR_NO_MEMORY);
+        return TA_ERROR_NO_MEMORY;
+    }
+    ta_buffer refusal = {room, TA_PYTHON_REFUSAL_ROOM, 0};
     ta_status status = ta_host_add_image(host->host, &(ta_host_image_input){image, &refusal}, segment);
+    if (status == TA_ERROR_UNSUPPORTED && refusal.length > refusal.capacity) {
+        size_t needed = refusal.length;
+        room = ta_growable_arena_alloc(&host->arena, needed, 1);
+        if (!room) {
+            ta_python_raise_status(host->state, TA_ERROR_NO_MEMORY);
+            return TA_ERROR_NO_MEMORY;
+        }
+        refusal = (ta_buffer){room, needed, 0};
+        status = ta_host_add_image(host->host, &(ta_host_image_input){image, &refusal}, segment);
+    }
     if (status == TA_OK) return status;
-    if (status != TA_ERROR_UNSUPPORTED || refusal.length == 0) {
+    if (status != TA_ERROR_UNSUPPORTED || refusal.length == 0 || refusal.length > refusal.capacity) {
         ta_python_raise_status(host->state, status);
         return status;
     }
-    Py_ssize_t length = (Py_ssize_t)(refusal.length < refusal.capacity ? refusal.length : refusal.capacity);
+    Py_ssize_t length = (Py_ssize_t)refusal.length;
     PyObject *keywords = Py_BuildValue("{s:s}", "status", ta_status_name(status));
     PyObject *arguments = keywords ? Py_BuildValue("(s#)", room, length) : NULL;
     PyObject *error = arguments ? ta_python_error_new(host->state, arguments, keywords) : NULL;
