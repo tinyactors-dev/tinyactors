@@ -59,7 +59,7 @@ build and gate output before them is cut):
 ```text
 ...
 [//tinyparse:test] ok     20.2s  suite              PROGRESS=500/500  PASS=500  xfail=0  XPASS=0  FAIL=0  xfail-ledger=0  RESULT: GREEN -- every test passes and the xfail ledger is empty.
-[//tinyparse:test] test: the suite and every gate (--full adds the exhaustive cc-diff, exports, nesting, parser-nocrash, reclaim, reuse-regression, vm-diff)
+[//tinyparse:test] test: the suite and every gate (--full adds the exhaustive cc-diff, exports, nesting, parser-nocrash, reclaim, vm-diff)
 [//tinyparse:test] test: GREEN
 [//tinyparse:test] Finished in 20.38s
 Finished in 29.08s
@@ -202,7 +202,7 @@ the machine above; the time in the `--full` column is one run of
 | `no-statics` | the library and generated parsers keep no mutable static data | `src/*.c` through an ast-grep rule; `libtinyparse.a`; parser-lib objects for std.json, std.fence and std.shell | none | 4.6–6.5 s |
 | `parser-nocrash` | generated parsers end deep input with a syntax error instead of a crash, under a 512 KiB stack | std.json and std.shell, 200,000 bytes nested | also std.javascript and std.tsx (21 s) | 3.4–4.5 s |
 | `reclaim` | parses in one engine peak at under twice the memory of one parse | a 264,060-byte JavaScript file, 12 parses | 300 parses (51 s) | 4.9–6.6 s |
-| `reuse-regression` | one engine reused across many parses builds the same tree every time | 20,000 JSON objects, 40 parses with the generated std.json parser | 1,500 lines of TSX, 120 parses with the generated std.tsx parser (26 s) | 5.1–6.9 s |
+| `reuse-regression` | one engine reused across many parses builds the same tree every time | 20,000 JSON objects, 40 parses with the generated std.json parser | none | 5.1–6.9 s |
 | `vm-diff` | the VM builds the same tree with its rule memo off, adaptive and forced on | std.json, std.jsonc and std.json5, every example and fixture grammar, `test/gates/backtrack.scm`, two inputs each of the corpora | every input of the JavaScript, TypeScript and shell corpora (21 s) | 5.1–6.2 s |
 | `vm-nocrash` | the VM survives deep input and a long token under a 512 KiB stack | 200,000 unclosed `[`; a 400,000-byte number | none | 1.5–2.1 s |
 

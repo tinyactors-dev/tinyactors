@@ -155,7 +155,7 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   - every torture chamber scenario (the fast pass runs one);
   - the cross builds for each release target (`mise run check:cross`);
   - tinyparse's exhaustive gates: every corpus input through the VM and
-    the generated parsers, and the larger reuse and reclaim workloads.
+    the generated parsers, and the larger reclaim workload.
 
   Run it before a release, and before committing a change to core's
   memory layout, scheduling, hibernation or migration, or to per-actor

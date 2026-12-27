@@ -3,7 +3,7 @@
 #MISE sources=["include/**/*", "src/**/*", "test/**/*", "examples/**/*", "grammars/**/*", "bench/reclaim_test.c", "bench/bench_common.h", "tinyparse.1", "INSTALL.md", "install.sh", "VERSION", "mise/**/*", "mise.toml", "../mise/lib/**/*", "../mise/ast-grep/rules/tinyparse-*.yml", "../mise/tasks/test/_default", "../mise.toml"]
 #MISE outputs={auto=true}
 #MISE depends=["build", "amalgamate", "dist", "release", "gate:*"]
-#USAGE flag "--full" help="Also run the exhaustive version of each gate that has one: every corpus input through both engines and the generated parsers, 300 parses for reclaim, std.tsx for reuse, the -O2 embedded libraries"
+#USAGE flag "--full" help="Also run the exhaustive version of each gate that has one: every corpus input through both engines and the generated parsers, 300 parses for reclaim, the -O2 embedded libraries"
 # vim:ft=ruby
 
 # The suite (test/suite/**/*.test) is data: build/bin/harness runs each case
