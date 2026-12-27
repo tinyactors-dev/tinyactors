@@ -310,7 +310,10 @@ tp_node *tp_vm_snapshot_subtree(tp_tree_builder *builder, uint32_t root,
 
 /* ** Replay a cached success: copy the snapshot subtree into the builder as fresh
 ** nodes (relocating its base-0 references to the new base), append the copied
-** root to the sink, and advance the cursor to the cached end offset. The copy is
+** root to the sink, and advance the cursor and the content high-water mark to
+** the cached end offset. A memoed success is stored only when no leading trivia
+** is held, so a fresh match leaves content_end at its final position; following
+** zero-width nodes and their parents take their spans from it. The copy is
 ** independent of every other use, so the caller's later link step mutates only
 ** this copy. Returns 1 on success, 0 on allocation failure. */
 int tp_vm_replay_success(tp_vm_state *state, tp_vm_sink *sink,
@@ -341,7 +344,8 @@ int tp_vm_replay_success(tp_vm_state *state, tp_vm_sink *sink,
     if (sink != 0 && !tp_vm_sink_push(&state->parser->builder,
                                       state->parser->arena, sink, base))
         return 0;
-    state->position = slot->end;
+    state->position    = slot->end;
+    state->content_end = slot->end;
     return 1;
 }
 

@@ -1,0 +1,36 @@
+# Rule-memo success replay restores the cursor and the content high-water mark.
+# It used to restore only the cursor, leaving content_end at the replayed
+# rule's entry offset: the zero-width Empty after the replayed List and its
+# parent Line took their spans from that stale mark. With the rule memo forced
+# on, the tree must have Line [0-51] and Empty [51-51], as the memo-off tree
+# does, not Line [0-0] and Empty [0-0].
+<<<input grammar
+(tinyparse version: "0.1")
+(module test.memospan)
+(grammar memospan
+  start: Source
+  (token Space (regex "[ \t\r\n]+"))
+  (token Atom  (regex "[a-z]+"))
+  (extras (trivia Space))
+  (rule Source (seq Line EOF))
+  (rule Line
+    (choice
+      (seq List "!")
+      (seq List "?")
+      (seq List Empty)))
+  (rule List (seq "(" (repeat Item) ")"))
+  (rule Item (choice Atom List))
+  (rule Empty (optional "z")))
+<<<cmd
+w="$(mktemp -d)"
+trap 'rm -rf "$w"' EXIT
+printf '(a a a a a a a a a a a a a a a a a a a a a a a a a)' > "$w/in"
+echo "bytes=$(wc -c < "$w/in" | tr -d ' ')"
+TINYPARSE_RULEMEMO=always "$TP" run "$grammar" --input "$w/in" --dump-tree
+<<<assert
+exit 0
+out-contains bytes=51
+out-contains Line [0-51]
+out-contains Empty [51-51]
+out-absent Line [0-0]
+out-absent Empty [0-0]

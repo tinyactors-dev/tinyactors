@@ -2734,7 +2734,7 @@ int tp_vm_do_inject(tp_vm_state *state, tp_vm_sink *sink, tp_ir *inject,
 ** slot to insert at, or NULL when full; store records a verdict (and, for a
 ** success, the snapshot subtree); snapshot_subtree copies [root,end_count) into a
 ** fresh base-0 array; replay_success copies a cached snapshot into the builder as
-** fresh nodes and advances the cursor. See vm.c for the full rationale. */
+** fresh nodes and advances the cursor and content_end. See vm.c for the full rationale. */
 tp_rule_slot *tp_rule_memo_probe(tp_rule_memo *memo, const tp_rule_key *key);
 /* ** Whether a probed rule slot is occupied -- the memo's `live' column, not a
 ** field in the (raw) slot, so an empty slot's fields are never read (W15-1). A
