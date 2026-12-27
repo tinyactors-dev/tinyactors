@@ -282,7 +282,10 @@ that is not live; two `Actor`s of one session are `equals`, not `===`.
 The host's own inputs take an `Actor` or a session alike:
 `host.send(actor, event, data)`, `host.terminate(actor.id)`. An `Actor`
 belongs to its host: passing one from another host, or an object that only
-looks like one (`{id}`), throws `TypeError`.
+looks like one (`{id}`), throws `TypeError`. A restored host is a new host,
+so an `Actor` from the host a snapshot came from is refused there too: keep
+session ids (`actor.id`) across a restore, or look the actor up with
+`restored.actor(id)`.
 
 The views a handler gets hold the session as a `bigint` (`send.session`,
 with `send.sender` its `Actor`; `console.log` prints `1n`, and
@@ -729,7 +732,7 @@ an admin endpoint; an application can do without them.
 | the `telemetry` option, `host.metrics()`, `host.traceConfigure()`, `traceWatch()`, `traceUnwatch()`, `traceEnd()`, `traceSpansDecode()` | traces, logs and metrics as OpenTelemetry (OTLP), and what is traced | [Telemetry](docs/guide/telemetry.md) |
 | `host.sweep()`, `host.hibernate()`, `host.wake()` | hibernation by a policy of your own, in place of `resident` | [Hibernation](docs/guide/hibernation.md#a-policy-of-your-own) |
 | `host.addImage()`, `host.chart()`, `host.boot()`; `host.migrate()`, the `migrated` and `migrationDone` options | images and segments; moving running actors to a new version of their chart | [Migration](docs/guide/migration.md), [Writing charts](docs/guide/charts.md#a-system-that-starts-its-own-actors) |
-| `host.snapshot()`, `Host.restore()` | the whole host as one blob, and a host restored from it | [Snapshots](docs/guide/snapshots.md) |
+| `host.snapshot()`, `Host.restore()` | the whole host as one blob, and a host restored from it (a new host: keep session ids across a restore, not `Actor`s) | [Snapshots](docs/guide/snapshots.md) |
 
 Each image the host is given makes a **segment**: the host's memory for
 that image's actors, numbered from 0 in the order of `new Host`'s charts

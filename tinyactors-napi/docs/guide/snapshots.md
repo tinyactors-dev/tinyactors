@@ -106,6 +106,10 @@ its own.
   records, not their blobs, and the restored host loads them from the
   `store` you pass it as before. A copy that hibernates actors needs its
   own copy of the store, since it writes and deletes blobs too.
+- **An `Actor` belongs to the host that made it.** A restored host is a new
+  host: an `Actor` of the host the snapshot was taken from is refused by
+  it with `TypeError`. Keep session ids across a restore (`actor.id`), or
+  look the actor up with `restored.actor(id)`.
 - **Values are written through the value table**, so two variables of
   one actor that shared one object no longer share it after a restore.
 

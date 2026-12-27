@@ -656,7 +656,10 @@ export interface QuickJSOptions {
  * one actor are `equals` (key a `Map` by `id`), and one whose actor ended
  * refuses what needs the actor (`StaleError`). Every call that takes a
  * session takes an Actor of that host; an Actor of another host, or an
- * object that is not an Actor, is a `TypeError`. */
+ * object that is not an Actor, is a `TypeError`. An Actor belongs to the
+ * host that made it, and a restored host is a new host: keep session ids
+ * (`actor.id`) across a restore, or look the actor up with
+ * `restored.actor(id)`. */
 export class Actor {
   /** An Actor of `host` for session `id`; `host.actor(id)` checks it is live. */
   constructor(host: Host, id: bigint);
@@ -939,9 +942,12 @@ export class Host implements Disposable, AsyncDisposable {
    * naming the datamodel); of `charts`, the images the snapshot does
    * not hold (compared by their bytes) are added after its own. Every
    * session stays the same, and its clock goes on from the snapshot's
-   * time, whatever clock reads it. Invocations that were running are
-   * announced again to `services`, with `invocation.restored` true. A
-   * snapshot of a build whose layout differs throws `TA_ERROR_INVALID`. */
+   * time, whatever clock reads it. The restored host is a new host: an
+   * `Actor` of the host the snapshot came from is refused there with
+   * `TypeError`, so pass session ids or look actors up with `actor(id)`.
+   * Invocations that were running are announced again to `services`, with
+   * `invocation.restored` true. A snapshot of a build whose layout differs
+   * throws `TA_ERROR_INVALID`. */
   static restore(snapshot: Uint8Array | ArrayBuffer, charts: Charts, options: HostOptions): Host;
 
   /** The host's clock rate, `system.ticksPerSecond`. */
