@@ -23,7 +23,8 @@ unless flag.call('force') && flag.call('full')
       tinyactors-test                          mise run test in tinyactors-test (then core, napi, cpython)
       tinyactors-napi, tinyactors-cpython,     mise run test in that directory
       tinyxml, tinyparse, tinyscript, tinyscript-napi
-      tinyactors-support                       mise run test in tinyactors-support
+      tinyactors-support, copywriter, website, mise run test in that directory
+      website/sites/tinyscript, site-anatomy
       root mise/lib, mise.toml, build scripts  mise run check-portability and mise run toolchain-test here
       code anywhere                            mise run check-acronyms here (it is quick)
 
@@ -80,7 +81,16 @@ steps = [
   # Node/Bun/Chromium parity tests, and packed npm tarballs installed by name.
   ['tinyscript-napi', ['mise', 'run', *flags.call], root.join('tinyscript-napi')],
   # tinyactors-support and its Obsidian plugin.
-  ['support', ['mise', 'run', *flags.call], root.join('tinyactors-support')]
+  ['support', ['mise', 'run', *flags.call], root.join('tinyactors-support')],
+  # The copywriter: its tests, build, and the extension and widget in Chromium.
+  ['copywriter', ['mise', 'run', *flags.call], root.join('copywriter')],
+  # The website: the schema, the build, links and anchors, the examples and
+  # the CLI section; its build includes the copywriter's.
+  ['website', ['mise', 'run', *flags.call], root.join('website')],
+  # tinyscript.tinyactors.dev, built on the website kit.
+  ['tinyscript-site', ['mise', 'run', *flags.call], root.join('website/sites/tinyscript')],
+  # site-anatomy: the vocabulary, the sites, and the answers into the interviews.
+  ['site-anatomy', ['mise', 'run', *flags.call], root.join('site-anatomy')]
 ]
 
 clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
