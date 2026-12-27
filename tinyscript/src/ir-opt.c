@@ -1946,13 +1946,14 @@ static void ta_ir_rotate_loops(ta_ir *ir, uint32_t root)
     }
 }
 
-/* Value numbering of pure expressions, scoped by dominance: a small pure expression over locals
- * (a box of a local, value_number(local_get L) or a handle's tag packed onto it; an unbox; scalar
- * arithmetic such as i - 1 and its box) evaluated again while an earlier evaluation of the same
- * expression still holds (none of the locals it reads written since, on every path from it) is a
- * read of a temporary the first evaluation tees. The expressions cannot trap and have no effect, so
- * the reuse is exact; a local feeding several dynamic operations is boxed once per write, and
- * series[i] > series[i - 1] ? series[i] - series[i - 1] : 0 computes i - 1 once.
+/* Value numbering of pure expressions, scoped by dominance and merged at structured joins: a small
+ * pure expression over locals (a box of a local, value_number(local_get L) or a handle's tag packed
+ * onto it; an unbox; scalar arithmetic such as i - 1 and its box) evaluated again while an earlier
+ * evaluation of the same expression still holds (none of the locals it reads written since, on
+ * every path from it) is a read of a temporary the first evaluation tees. The expressions cannot
+ * trap and have no effect, so the reuse is exact; a local feeding several dynamic operations is
+ * boxed once per write, and series[i] > series[i - 1] ? series[i] - series[i - 1] : 0 computes
+ * i - 1 once.
  *
  * Availability follows execution order, children before their parent, which on the structured tree
  * is dominance: an expression evaluated earlier in a block, or before an if, dominates the later
@@ -1960,13 +1961,26 @@ static void ta_ir_rotate_loops(ta_ir *ir, uint32_t root)
  * writes one of its locals anywhere: at a loop's head (its back edge) and at the end of a block,
  * loop, if or try_table (branches and catches to it), where the expressions evaluated inside are
  * dropped too. An else starts from what held before its then (the then's own expressions dropped,
- * the ones it killed restored). */
-enum { TA_IR_CSE_ENTRIES = 48, TA_IR_CSE_KILLS = 96, TA_IR_CSE_TEMPORARIES = 24, TA_IR_CSE_NODES = 12 };
+ * the ones it killed restored).
+ *
+ * A real if/else records expressions available at the end of both arms as pending merge entries.
+ * Nothing moves and no arm definition is replaced. When a later use needs one of those values, both
+ * arm computations are wrapped in tees into the same fresh temporary and the later use reads it.
+ * If no later use arrives, the arm computations stay exactly as they were. Effects and checks are
+ * not shareable values: property reads, calls and module TDZ sequences never enter this table. */
+enum {
+    TA_IR_CSE_ENTRIES = 48, TA_IR_CSE_KILLS = 96, TA_IR_CSE_TEMPORARIES = 24, TA_IR_CSE_NODES = 12,
+    TA_IR_CSE_SNAPSHOTS = 16,
+};
 
 typedef struct {
-    uint32_t node, temporary; /* temporary: one past the slot of the first evaluation's tee, or 0. */
+    uint32_t node, temporary, alternative; /* alternative: the other arm's definition of a pending merge. */
     bool valid;
 } ta_ir_box_entry;
+
+typedef struct {
+    uint32_t nodes[TA_IR_CSE_ENTRIES], count;
+} ta_ir_cse_snapshot;
 
 typedef struct {
     ta_ir *ir;
@@ -1976,10 +1990,14 @@ typedef struct {
     uint32_t fixed[TA_IR_FIXED_GLOBALS], fixed_count; /* ir->fixed less the globals the tree writes. */
     uint32_t forgets; /* How many times it forgot: a then that forgot leaves its else nothing to restore. */
     bool overflow; /* The kill log filled: an else can no longer be restored, so it forgets. */
+    ta_ir_cse_snapshot snapshots[TA_IR_CSE_SNAPSHOTS]; /* bounded nesting: deeper ifs skip merge sharing. */
+    uint32_t snapshots_used;
 } ta_ir_boxes;
 
 typedef struct {
     uint32_t node, child, count, killed, forgets; /* An if's: the state its then began in. */
+    uint32_t snapshot; /* index into snapshots, or TA_IR_CSE_SNAPSHOTS for none. */
+    bool has_else;
 } ta_ir_cse_frame;
 
 static void ta_ir_boxes_forget(ta_ir_boxes *boxes)
@@ -1989,19 +2007,27 @@ static void ta_ir_boxes_forget(ta_ir_boxes *boxes)
     ++boxes->forgets;
 }
 
-/* The temporary that holds entry's value: made on its first reuse, its evaluation teed into it. */
+/* The temporary that holds entry's value: made on its first reuse, its evaluation teed into it.
+ * A pending merge entry has one definition in each arm; both are teed into the same fresh slot,
+ * and neither definition is replaced, so any existing reads of either arm keep their value. */
 static uint32_t ta_ir_box_temporary(ta_ir_boxes *boxes, ta_ir_box_entry *entry)
 {
     ta_ir *ir = boxes->ir;
     ta_function *function = ir->function;
     uint8_t type = ir->nodes[entry->node].type;
     if (entry->temporary != 0) return entry->temporary;
+    if (entry->alternative != 0 && (entry->alternative == entry->node ||
+        ir->nodes[entry->node].parent == 0 || ir->nodes[entry->alternative].parent == 0)) return 0;
+    if (entry->alternative == 0 && ir->nodes[entry->node].parent == 0) return 0;
     if (boxes->temporaries == TA_IR_CSE_TEMPORARIES || function->parameter_count + function->local_count + 1 >= TA_MAX_LOCALS)
         return 0;
     uint32_t slot = function->parameter_count + function->local_count;
     uint32_t tee = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_LOCAL_TEE, .index = slot, .variable = type});
-    if (tee == 0 || !ta_append_local_type(ir->arena, function, type)) return 0;
+    uint32_t other = entry->alternative != 0 ?
+        ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_LOCAL_TEE, .index = slot, .variable = type}) : 0;
+    if (tee == 0 || (entry->alternative != 0 && other == 0) || !ta_append_local_type(ir->arena, function, type)) return 0;
     ta_ir_wrap(ir, entry->node, tee);
+    if (entry->alternative != 0) ta_ir_wrap(ir, entry->alternative, other);
     ++boxes->temporaries;
     return entry->temporary = slot + 1;
 }
@@ -2247,6 +2273,67 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
     if (boxes->count < TA_IR_CSE_ENTRIES) boxes->entries[boxes->count++] = (ta_ir_box_entry){.node = node, .valid = true};
 }
 
+/* Whether node is within one bounded expression of ancestor: used only to avoid recording a
+ * subexpression when the larger expression in the same arm is already pending. */
+static bool ta_ir_cse_nested(const ta_ir *ir, uint32_t node, uint32_t ancestor)
+{
+    uint32_t parent = ir->nodes[node].parent;
+    for (uint32_t step = 0; parent != 0 && step < TA_IR_CSE_NODES; ++step) {
+        if (parent == ancestor) return true;
+        parent = ir->nodes[parent].parent;
+    }
+    return false;
+}
+
+/* Records the expressions available at the end of both arms of a real if/else as pending merge
+ * entries. Nothing is moved and no arm definition is replaced. If a later use matches a pending
+ * entry, ta_ir_box_temporary wraps both arm definitions in tees into one fresh temporary; the later
+ * use then reads that temporary. Without a later use, no temporary is made. Pending entries are
+ * dropped at the next structured join or killed by a write of a local they read, like any other
+ * availability fact. */
+static void ta_ir_cse_merge(ta_ir_boxes *boxes, uint32_t if_node, const ta_ir_cse_frame *frame)
+{
+    ta_ir *ir = boxes->ir;
+    uint32_t pending_nodes[TA_IR_CSE_ENTRIES], pending_alternatives[TA_IR_CSE_ENTRIES], pending_count = 0;
+    if (frame->has_else && frame->snapshot < TA_IR_CSE_SNAPSHOTS && frame->forgets == boxes->forgets) {
+        const ta_ir_cse_snapshot *snapshot = &boxes->snapshots[frame->snapshot];
+        for (uint32_t then_at = snapshot->count; then_at-- > 0;) {
+            uint32_t then_node = snapshot->nodes[then_at];
+            if (ir->nodes[then_node].type == TA_VOID) continue;
+            for (uint32_t else_at = boxes->count; else_at-- > frame->count;) {
+                if (!boxes->entries[else_at].valid || boxes->entries[else_at].alternative != 0 ||
+                    !ta_ir_same_value(ir, then_node, boxes->entries[else_at].node)) continue;
+                uint32_t else_node = boxes->entries[else_at].node;
+                if (then_node != else_node && ir->nodes[then_node].parent != 0 && ir->nodes[else_node].parent != 0 &&
+                    pending_count < TA_IR_CSE_ENTRIES) {
+                    pending_nodes[pending_count] = then_node;
+                    pending_alternatives[pending_count] = else_node;
+                    ++pending_count;
+                }
+                break;
+            }
+        }
+    }
+    /* A branch to the if's end can bypass the definition in its arm. */
+    if (pending_count && ta_ir_has_target(ir, if_node, if_node)) pending_count = 0;
+    uint32_t kept = 0;
+    for (uint32_t at = 0; at < pending_count; ++at) {
+        bool nested = false;
+        for (uint32_t other = 0; other < pending_count && !nested; ++other)
+            if (other != at && (ta_ir_cse_nested(ir, pending_nodes[at], pending_nodes[other]) ||
+                ta_ir_cse_nested(ir, pending_alternatives[at], pending_alternatives[other]))) nested = true;
+        if (nested) continue;
+        pending_nodes[kept] = pending_nodes[at];
+        pending_alternatives[kept] = pending_alternatives[at];
+        ++kept;
+    }
+    pending_count = kept;
+    if (boxes->count > frame->count) boxes->count = frame->count;
+    ta_ir_boxes_kill_writes(boxes, if_node, boxes->count);
+    for (uint32_t at = 0; at < pending_count && boxes->count < TA_IR_CSE_ENTRIES; ++at)
+        boxes->entries[boxes->count++] = (ta_ir_box_entry){.node = pending_nodes[at], .alternative = pending_alternatives[at], .valid = true};
+}
+
 void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
 {
     if (ir->failed || ir->function == NULL || root == 0) return;
@@ -2254,7 +2341,7 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
     ta_ir_fixed_globals(&boxes, root);
     ta_ir_cse_frame stack[TA_IR_OPT_STACK_LIMIT];
     uint32_t depth = 0;
-    stack[depth++] = (ta_ir_cse_frame){.node = root, .child = ir->nodes[root].first};
+    stack[depth++] = (ta_ir_cse_frame){.node = root, .child = ir->nodes[root].first, .snapshot = TA_IR_CSE_SNAPSHOTS};
     while (depth > 0 && !ir->failed) {
         ta_ir_cse_frame *frame = &stack[depth - 1];
         uint32_t child = frame->child;
@@ -2262,7 +2349,20 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
             uint8_t kind = ir->nodes[frame->node].kind;
             uint32_t node = frame->node;
             --depth;
-            if (kind == TA_IR_BLOCK || kind == TA_IR_LOOP || kind == TA_IR_IF || kind == TA_IR_TRY_TABLE) {
+            if (kind == TA_IR_THEN && depth > 0) {
+                ta_ir_cse_frame *parent = &stack[depth - 1];
+                if (parent->snapshot < TA_IR_CSE_SNAPSHOTS) {
+                    ta_ir_cse_snapshot *snapshot = &boxes.snapshots[parent->snapshot];
+                    snapshot->count = 0;
+                    for (uint32_t at = frame->count; at < boxes.count && snapshot->count < TA_IR_CSE_ENTRIES; ++at)
+                        if (boxes.entries[at].valid && boxes.entries[at].alternative == 0)
+                            snapshot->nodes[snapshot->count++] = boxes.entries[at].node;
+                }
+            }
+            if (kind == TA_IR_IF) {
+                ta_ir_cse_merge(&boxes, node, frame);
+                if (frame->snapshot < TA_IR_CSE_SNAPSHOTS) --boxes.snapshots_used;
+            } else if (kind == TA_IR_BLOCK || kind == TA_IR_LOOP || kind == TA_IR_TRY_TABLE) {
                 if (boxes.count > frame->count) boxes.count = frame->count;
                 ta_ir_boxes_kill_writes(&boxes, node, boxes.count);
             } else ta_ir_cse_leave(&boxes, node);
@@ -2272,6 +2372,7 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
         uint8_t kind = ir->nodes[child].kind;
         if (kind == TA_IR_LOOP) ta_ir_boxes_kill_writes(&boxes, child, boxes.count);
         if (kind == TA_IR_ELSE) {
+            frame->has_else = true;
             /* What held before the then: its kills undone, its boxes dropped. */
             const ta_ir_cse_frame *branch = frame;
             if (boxes.overflow || boxes.forgets != branch->forgets) ta_ir_boxes_forget(&boxes);
@@ -2284,9 +2385,14 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
             frame->count = boxes.count;
             frame->killed = boxes.killed;
             frame->forgets = boxes.forgets;
+            frame->has_else = false;
+            if (boxes.snapshots_used < TA_IR_CSE_SNAPSHOTS) {
+                frame->snapshot = boxes.snapshots_used++;
+                boxes.snapshots[frame->snapshot].count = 0;
+            } else frame->snapshot = TA_IR_CSE_SNAPSHOTS;
         }
         if (depth == TA_IR_OPT_STACK_LIMIT) return;
-        stack[depth++] = (ta_ir_cse_frame){.node = child, .child = ir->nodes[child].first, .count = boxes.count};
+        stack[depth++] = (ta_ir_cse_frame){.node = child, .child = ir->nodes[child].first, .count = boxes.count, .snapshot = TA_IR_CSE_SNAPSHOTS};
     }
 }
 /* Facts describe saved local values, never bindings, annotations or heap locations. A forward
