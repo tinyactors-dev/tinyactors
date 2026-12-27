@@ -187,7 +187,7 @@ static int way_out(const chart_lint *lint, uint32_t state) {
         if (!ta_analysis_bit(lint->reached, source) || !beside(machine, source, state)) continue;
         /* it exits the state, and does not enter it again */
         if (ta_analysis_below(machine, state, machine->domains[t]) &&
-            !ta_analysis_bit(machine->entries + t * machine->words, state))
+            !ta_analysis_bit(machine->entries + (size_t)t * machine->words, state))
             return 1;
     }
     return 0;
@@ -358,7 +358,7 @@ static int loops(const chart_lint *lint, const loop_search *search, uint32_t sta
             if (state == start) return 1;
             continue;
         }
-        const uint32_t *entered = machine->entries + t * machine->words;
+        const uint32_t *entered = machine->entries + (size_t)t * machine->words;
         for (uint32_t next = 0; next < machine->state_count; next++) {
             if (!ta_analysis_bit(entered, next) || !leaf(machine, next) || search->forced_of[next] == TA_NIL) continue;
             if (next == start) return 1;

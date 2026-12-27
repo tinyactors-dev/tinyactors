@@ -134,7 +134,8 @@ typedef struct ta_analysis_findings {
     uint32_t count;
 } ta_analysis_findings;
 
-/* TA_OK; TA_ERROR_INVALID: no view or arena; TA_ERROR_NO_MEMORY. */
+/* TA_OK; TA_ERROR_INVALID: no view or arena; TA_ERROR_LIMIT: a chart's
+ * transitions times its state words exceed 32 bits; TA_ERROR_NO_MEMORY. */
 ta_status ta_analysis_lint(const ta_analysis_request *request, ta_analysis_findings *out);
 
 /* The rule's name ("unreachable", "dead-end", ...), and the rule a name
@@ -179,7 +180,8 @@ typedef struct ta_analysis_path {
 } ta_analysis_path;
 
 /* TA_OK; TA_ERROR_INVALID: a chart or state out of range, or a history
- * state (never active itself) as `from` or `to`; TA_ERROR_NO_MEMORY. */
+ * state (never active itself) as `from` or `to`; TA_ERROR_LIMIT: the chart's
+ * transitions times its state words exceed 32 bits; TA_ERROR_NO_MEMORY. */
 ta_status ta_analysis_path_find(const ta_analysis_path_request *request, ta_analysis_path *out);
 
 /* ---- event descriptors -------------------------------------------------------------------- */

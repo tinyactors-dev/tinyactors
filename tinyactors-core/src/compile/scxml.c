@@ -1503,6 +1503,18 @@ done:
     chart.invoke_count = compiler->invokes.length - c->first_invoke;
     if (chart.invoke_count > TA_CHART_MAX_INVOKES)
         compile_error(c, root, (compile_message){"a chart may have at most 65534 invocations%s", ""});
+    uint64_t state_words = ((uint64_t)chart.state_count + 31u) / 32u;
+    if (!compiler->diagnostics.errors && !ta_compiler_stop(compiler) &&
+        (uint64_t)chart.transition_count * state_words > UINT32_MAX) {
+        ta_string_view name = ta_image_view_string(
+            &(ta_image_view){.strings = compiler->strings.data}, chart.name);
+        ta_diagnostics_add(&compiler->diagnostics,
+                           &(ta_diagnostic_input){TA_DIAGNOSTIC_ERROR, c->file, root->line,
+                                                  root->column,
+                                                  "chart '%.*s': its transitions times state words "
+                                                  "exceed 32 bits"},
+                           (int)name.length, name.pointer ? name.pointer : "");
+    }
     chart.first_data = c->first_data;
     chart.data_count = compiler->data.length - c->first_data;
     chart.first_code = c->first_code;

@@ -568,9 +568,17 @@ static int draw_all(tool *t, const tool_opened *opened, const graph_options *opt
         drawn *d = &drawings[c];
         uint8_t *folded = folded_states(t, options, view, &view->charts[c], &d->chart);
         uint32_t found = 0;
+        ta_status status = TA_OK;
         if (!folded || lay_out(t, options, folded, d) != TA_OK ||
-            (options->marking && marks_of(t, (path_place){view, c, &found}, d, options) != TA_OK)) {
-            out_of_memory(t);
+            (options->marking &&
+             (status = marks_of(t, (path_place){view, c, &found}, d, options)) != TA_OK)) {
+            if (status == TA_ERROR_LIMIT) {
+                t->exit = TOOL_EXIT_FAILURE;
+                tool_complain(t, ta_string("the chart is too large to analyze: its transitions "
+                                           "times its state words exceed 32 bits"));
+            } else {
+                out_of_memory(t);
+            }
             return 0;
         }
         paths += found;

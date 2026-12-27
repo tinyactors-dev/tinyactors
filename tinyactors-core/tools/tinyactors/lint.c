@@ -213,8 +213,15 @@ void tool_lint(tool *t) {
     uint32_t flags = opened.image.kind == TOOL_INPUT_MANIFEST || view->chart_count > 1 ? TA_ANALYSIS_SYSTEM : 0u;
     ta_analysis_request request = {view, opened.charts.selected, flags, 0, t->arena};
     ta_analysis_findings findings;
-    if (ta_analysis_lint(&request, &findings) != TA_OK) {
-        out_of_memory(t);
+    ta_status status = ta_analysis_lint(&request, &findings);
+    if (status != TA_OK) {
+        if (status == TA_ERROR_LIMIT) {
+            t->exit = TOOL_EXIT_FAILURE;
+            tool_complain(t, ta_string("the chart is too large to analyze: its transitions times "
+                                       "its state words exceed 32 bits"));
+        } else {
+            out_of_memory(t);
+        }
         return;
     }
     uint32_t counts[2] = {0, 0}, failing = 0;

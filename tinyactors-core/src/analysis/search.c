@@ -7,8 +7,10 @@
 /* ---- arrays in the arena ------------------------------------------------------------------ */
 
 uint32_t *ta_analysis_words(ta_analysis_machine *machine, uint32_t count) {
-    uint32_t *words = (uint32_t *)ta_growable_arena_alloc(machine->arena, sizeof(uint32_t) * (count ? count : 1u), 4);
-    if (words) ta_memset(words, 0, sizeof(uint32_t) * (count ? count : 1u));
+    if ((size_t)count > (size_t)-1 / sizeof(uint32_t)) return (uint32_t *)0;
+    size_t bytes = sizeof(uint32_t) * (count ? count : 1u);
+    uint32_t *words = (uint32_t *)ta_growable_arena_alloc(machine->arena, bytes, 4);
+    if (words) ta_memset(words, 0, bytes);
     return words;
 }
 
@@ -202,11 +204,14 @@ ta_status ta_analysis_machine_init(ta_analysis_machine *machine, ta_analysis_mac
     machine->transitions = ta_chart_transitions(setup.view, chart);
     machine->state_count = chart->state_count;
     machine->transition_count = chart->transition_count;
-    machine->words = (chart->state_count + 31u) / 32u;
+    uint64_t words = ((uint64_t)chart->state_count + 31u) / 32u;
+    uint64_t entries = (uint64_t)chart->transition_count * words;
+    if (entries > UINT32_MAX) return TA_ERROR_LIMIT;
+    machine->words = (uint32_t)words;
     machine->arena = setup.arena;
     machine->domains = ta_analysis_words(machine, chart->transition_count);
     machine->shadows = ta_analysis_words(machine, chart->transition_count);
-    machine->entries = ta_analysis_words(machine, chart->transition_count * machine->words);
+    machine->entries = ta_analysis_words(machine, (uint32_t)entries);
     machine->initial = ta_analysis_words(machine, machine->words);
     machine->histories = ta_analysis_words(machine, machine->words);
     if (!machine->domains || !machine->shadows || !machine->entries || !machine->initial || !machine->histories)
@@ -219,7 +224,7 @@ ta_status ta_analysis_machine_init(ta_analysis_machine *machine, ta_analysis_mac
         const ta_transition_record *record = &machine->transitions[t];
         machine->domains[t] = domain_of(machine, t);
         ta_analysis_entry entry = {targets_of(machine, record), record->target_count, machine->domains[t]};
-        ta_status status = ta_analysis_enter(machine, entry, machine->entries + t * machine->words);
+        ta_status status = ta_analysis_enter(machine, entry, machine->entries + (size_t)t * machine->words);
         if (status != TA_OK) return status;
     }
     uint32_t root = 0;
@@ -228,7 +233,7 @@ ta_status ta_analysis_machine_init(ta_analysis_machine *machine, ta_analysis_mac
 
 void ta_analysis_apply(const ta_analysis_machine *machine, ta_analysis_move move, uint32_t *next) {
     uint32_t domain = machine->domains[move.transition];
-    const uint32_t *entered = machine->entries + move.transition * machine->words;
+    const uint32_t *entered = machine->entries + (size_t)move.transition * machine->words;
     for (uint32_t w = 0; w < machine->words; w++)
         next[w] = move.from[w];
     /* the exit set: every active descendant of the domain */
@@ -257,7 +262,7 @@ static uint32_t hash_of(const uint32_t *words, uint32_t count) {
 }
 
 static const uint32_t *configuration_at(const ta_analysis_search *search, uint32_t index) {
-    return search->configurations + index * search->machine->words;
+    return search->configurations + (size_t)index * search->machine->words;
 }
 
 static int same(const uint32_t *a, const uint32_t *b, uint32_t words) {

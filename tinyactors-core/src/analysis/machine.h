@@ -40,7 +40,8 @@ typedef struct ta_analysis_machine_setup {
     ta_growable_arena *arena;
 } ta_analysis_machine_setup;
 
-/* TA_OK, or TA_ERROR_NO_MEMORY. */
+/* TA_OK; TA_ERROR_LIMIT when the chart's transitions times its state words
+ * do not fit 32 bits; or TA_ERROR_NO_MEMORY. */
 ta_status ta_analysis_machine_init(ta_analysis_machine *machine, ta_analysis_machine_setup setup);
 
 /* States entered when `targets` are entered from `domain` (TA_NIL: from

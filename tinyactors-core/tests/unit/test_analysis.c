@@ -8,6 +8,7 @@
 #include "../harness/harness.h"
 #include "../support/compile_util.h"
 #include "analysis/analysis.h"
+#include "analysis/machine.h"
 
 typedef struct test_heap {
     size_t budget; /* bytes it gives before it refuses */
@@ -481,6 +482,36 @@ static void test_out_of_memory(void) {
     free(c.bytes);
 }
 
+/* A chart whose transitions times state words do not fit 32 bits is refused
+ * before any array is sized or indexed: the product cannot wrap. */
+static void test_transition_entries_limit(void) {
+    ta_chart_record chart;
+    memset(&chart, 0, sizeof chart);
+    chart.state_count = 1u << 21;       /* 65,536 words */
+    chart.transition_count = 1u << 16;  /* x 65,536 = 2^32 */
+    ta_state_record state;
+    memset(&state, 0, sizeof state);
+    state.parent = TA_NIL;
+    state.end = 1;
+    ta_transition_record *transitions = calloc(chart.transition_count, sizeof *transitions);
+    CHECK(transitions != NULL);
+    ta_image_view view;
+    memset(&view, 0, sizeof view);
+    view.charts = &chart;
+    view.chart_count = 1;
+    view.states = &state;
+    view.state_count = 1;
+    view.transitions = transitions;
+    view.transition_count = chart.transition_count;
+    test_arena a;
+    arena_begin(&a, (size_t)-1);
+    ta_analysis_machine machine;
+    CHECK_EQUAL(ta_analysis_machine_init(&machine, (ta_analysis_machine_setup){&view, 0, &a.arena}),
+                TA_ERROR_LIMIT);
+    ta_growable_arena_free(&a.arena);
+    free(transitions);
+}
+
 int main(void) {
     RUN(test_order_findings);
     RUN(test_ticket_findings);
@@ -490,5 +521,6 @@ int main(void) {
     RUN(test_paths);
     RUN(test_names);
     RUN(test_out_of_memory);
+    RUN(test_transition_entries_limit);
     TEST_MAIN_END();
 }

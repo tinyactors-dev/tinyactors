@@ -150,6 +150,12 @@ void tool_path(tool *t) {
         t->exit = TOOL_EXIT_USAGE;
         return;
     }
+    if (status == TA_ERROR_LIMIT) {
+        t->exit = TOOL_EXIT_FAILURE;
+        tool_complain(t, ta_string("the chart is too large to analyze: its transitions times its "
+                                   "state words exceed 32 bits"));
+        return;
+    }
     if (status != TA_OK) {
         t->exit = TOOL_EXIT_FAILURE;
         tool_complain(t, ta_string("out of memory"));
