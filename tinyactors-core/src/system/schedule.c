@@ -476,16 +476,15 @@ ta_status ta_system_send(ta_system *system, const ta_event_in *event_in) {
     }
     if (event_in->flags & TA_EVENT_IN_INVOKE_DONE) {
         ta_string_view id = ta_shared_string_get(core, request->invokeid);
-        char *buffer = core->scratch;
         uint32_t n = 0;
-        const char *pre = "done.invoke.";
-        while (pre[n]) {
-            buffer[n] = pre[n];
-            n++;
+        if (!ta_core_done_name(core, id, &n)) {
+            /* a long invoke id from an old or crafted blob: error.execution
+             * for the actor instead of a truncated done.invoke */
+            static const char error[] = "error.execution";
+            ta_memcpy(core->scratch, error, sizeof error - 1u);
+            n = (uint32_t)sizeof error - 1u;
         }
-        for (uint32_t i = 0; i < id.length && n < sizeof core->scratch; i++)
-            buffer[n++] = id.pointer[i];
-        if (ta_event_set_name(core, event, buffer, n) != TA_OK) oom = 1;
+        if (ta_event_set_name(core, event, core->scratch, n) != TA_OK) oom = 1;
         event->flags |= TA_EVENT_FLAG_DONE;
     } else if (ta_event_set_name(core, event, event_in->name.pointer ? event_in->name.pointer : "",
                                  event_in->name.length) != TA_OK) {

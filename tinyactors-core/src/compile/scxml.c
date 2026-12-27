@@ -17,7 +17,7 @@ TA_STATIC_ASSERT(TA_IMAGE_MAX_NESTING == TA_COMPILE_MAX_CONTENT_NESTING, content
 
 typedef struct chart_builder {
     ta_compiler *compiler;
-    uint32_t index;
+    uint32_t index, chart_name;
     const char *file;
     const char *text;
     uint32_t length; /* of text */
@@ -87,6 +87,11 @@ static void patch(chart_builder *builder, uint32_t at, uint32_t v) {
 }
 static uint32_t str(chart_builder *builder, const char *s) {
     return ta_compiler_string(builder->compiler, s, (uint32_t)strlen(s));
+}
+
+static ta_string_view compiled_string(const chart_builder *builder, uint32_t id) {
+    ta_image_view view = {.strings = builder->compiler->strings.data};
+    return ta_image_view_string(&view, id);
 }
 
 static int is_whitespace(char child) {
@@ -1191,6 +1196,29 @@ static void invoke(chart_builder *builder, const ta_xml_node *node, uint32_t sta
     invoke_record.id = attr_str(builder, node, "id");
     invoke_record.idlocation =
         attribute_expression(builder, node, "idlocation", TA_EXPRESSION_LOCATION);
+    ta_string_view chart_name = compiled_string(builder, builder->chart_name);
+    if (invoke_record.id != TA_NIL) {
+        ta_string_view id = compiled_string(builder, invoke_record.id);
+        if (id.length > TA_CHART_MAX_INVOKE_ID) {
+            char message[256];
+            snprintf(message, sizeof message,
+                     "chart '%.*s': an invoke id of %u bytes is longer than the %u-byte limit",
+                     (int)chart_name.length, chart_name.pointer ? chart_name.pointer : "",
+                     id.length, (unsigned)TA_CHART_MAX_INVOKE_ID);
+            compile_error(builder, node, (compile_message){"%s", message});
+        }
+    } else {
+        ta_string_view sid = compiled_string(builder, state_at(builder, state)->id);
+        if (sid.length > TA_CHART_MAX_INVOKE_STATE_ID) {
+            char message[256];
+            snprintf(message, sizeof message,
+                     "chart '%.*s': a state id of %u bytes makes its generated invoke id "
+                     "longer than the %u-byte limit",
+                     (int)chart_name.length, chart_name.pointer ? chart_name.pointer : "",
+                     sid.length, (unsigned)TA_CHART_MAX_INVOKE_ID);
+            compile_error(builder, node, (compile_message){"%s", message});
+        }
+    }
     const char *af = ta_xml_attribute_value(node, "autoforward");
     invoke_record.autoforward = af && strcmp(af, "true") == 0;
     const ta_xml_node *content = child(node, "content");
@@ -1315,6 +1343,7 @@ void ta_compiler_compile_chart(ta_compiler *compiler, uint32_t index) {
     const char *binding = ta_xml_attribute_value(root, "binding");
     const char *nm = ta_xml_attribute_value(root, "name");
     chart.name = str(c, nm ? nm : pending->name);
+    c->chart_name = chart.name;
     chart.source = str(c, pending->name);
     chart.datamodel = str(c, dmname ? dmname : "null");
     chart.binding = binding && strcmp(binding, "late") == 0;

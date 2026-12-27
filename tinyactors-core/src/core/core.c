@@ -1046,14 +1046,21 @@ static uint32_t find_invoke(kernel_context *kernel, ta_string_view id) {
 
 static uint32_t generate_id(kernel_context *kernel, const char *prefix, ta_string_view prefix2) {
     char *b = kernel->core->scratch;
+    uint32_t prefix_length = 0;
+    while (prefix[prefix_length])
+        prefix_length++;
+    if ((uint64_t)prefix_length + prefix2.length + 1u + TA_CHART_MAX_INVOKE_SERIAL_DIGITS >
+        TA_CHART_MAX_INVOKE_ID)
+        return TA_NIL;
     uint32_t n = 0;
-    for (uint32_t i = 0; prefix[i] && n < 40; i++)
+    for (uint32_t i = 0; prefix[i]; i++)
         b[n++] = prefix[i];
-    for (uint32_t i = 0; i < prefix2.length && n < 100; i++)
+    for (uint32_t i = 0; i < prefix2.length; i++)
         b[n++] = prefix2.pointer[i];
     b[n++] = '.';
     n +=
         ta_format_u64(b + n, kernel->instance->ids + 1u); /* unique within the session (2^32 ids) */
+    TA_ASSERT(n <= sizeof kernel->core->scratch);
     uint32_t id = ta_shared_string_new(kernel->core, b, n);
     if (id != TA_NIL) kernel->instance->ids++;
     return id;
@@ -1674,10 +1681,14 @@ static uint32_t start_invoke(kernel_context *kernel, uint32_t slot) {
         if (source_string == TA_NIL) goto nomem;
     }
     if (invoke->id != TA_NIL) {
+        ta_string_view id_text = ta_image_view_string(&core->image_view, invoke->id);
+        if (id_text.length > TA_CHART_MAX_INVOKE_ID) goto err;
         id = invoke->id;
     } else {
-        id = generate_id(kernel, "",
-                         ta_image_view_string(&core->image_view, kernel->states[invoke->state].id));
+        ta_string_view state_id =
+            ta_image_view_string(&core->image_view, kernel->states[invoke->state].id);
+        if (state_id.length > TA_CHART_MAX_INVOKE_STATE_ID) goto err;
+        id = generate_id(kernel, "", state_id);
         if (id == TA_NIL) goto nomem;
         if (invoke->idlocation != TA_NIL) {
             ta_status status = kernel->datamodel->vtable->assign_string
@@ -2333,6 +2344,16 @@ uint32_t ta_core_invoke_child(ta_core *core, ta_instance *instance, uint32_t slo
 uint32_t ta_core_invoke_id(ta_core *core, ta_instance *instance, uint32_t slot) {
     ta_instance_layout l = ta_instance_layout_of(&core->image_view.charts[instance->chart]);
     return ta_instance_word(instance, l.invoke_ids)[slot];
+}
+
+int ta_core_done_name(ta_core *core, ta_string_view id, uint32_t *length) {
+    static const char prefix[] = "done.invoke.";
+    if (id.length > TA_CHART_MAX_INVOKE_ID) return 0;
+    uint32_t n = (uint32_t)sizeof prefix - 1u;
+    ta_memcpy(core->scratch, prefix, n);
+    if (id.length) ta_memcpy(core->scratch + n, id.pointer, id.length);
+    *length = n + id.length;
+    return 1;
 }
 
 uint32_t ta_core_raise_platform(ta_core *core, ta_instance *instance, const char *name,

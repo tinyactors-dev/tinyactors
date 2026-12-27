@@ -253,6 +253,14 @@ static const uint8_t ta_opcode_length[TA_OPCODE_MAX_] = {1, 2, 2, 2, 2, 2, 3, 2,
 /* A chart's invocations are numbered in 16 bits (an event's invoke slot,
  * docs/adr/0006 in the repository root). */
 #define TA_CHART_MAX_INVOKES 0xFFFEu
+/* An invoke id and "done.invoke.<id>" must fit core's 1024-byte scratch; a
+ * generated id is "<stateid>.<serial>" with a uint32 serial (10 digits). */
+enum {
+    TA_CHART_MAX_INVOKE_ID = 1024 - 12,
+    TA_CHART_MAX_INVOKE_SERIAL_DIGITS = sizeof("4294967295") - 1,
+    TA_CHART_MAX_INVOKE_STATE_ID =
+        TA_CHART_MAX_INVOKE_ID - 1 - TA_CHART_MAX_INVOKE_SERIAL_DIGITS
+};
 /* An actor's instance starts with core's ta_instance header (asserted in
  * core_internal.h). The instance lives in one slab page (ta_slab_alloc
  * refuses a larger object), so a chart whose instance layout asks for more

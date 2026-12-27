@@ -278,6 +278,73 @@ static void test_external_invoke_and_request(void) {
     tsys_free(&t);
 }
 
+/* A generated invoke id is "<stateid>.<serial>" in full: a 101-byte state
+ * id's done.invoke matches the transition named for it (it used to be cut to
+ * 100 bytes and never match). */
+static void test_long_generated_invoke_id(void) {
+    char id[102];
+    memset(id, 's', sizeof id - 1u);
+    id[sizeof id - 1u] = 0;
+    char chart[1024];
+    snprintf(chart, sizeof chart,
+             "<scxml xmlns='http://www.w3.org/2005/07/scxml' initial='%s'>"
+             "<state id='%s'>"
+             "<invoke type='scxml'><content><scxml initial='f'><final id='f'/></scxml>"
+             "</content></invoke>"
+             "<transition event='done.invoke.%s' target='b'/>"
+             "</state><state id='b'/></scxml>",
+             id, id, id);
+    test_system t;
+    CHECK(tsys_init(&t, chart, NULL, NULL));
+    ta_system_boot(t.system);
+    uint32_t a = tsys_actor(&t, "main.scxml");
+    tsys_run(&t, 100000, 10);
+    CHECK(strcmp(tsys_config(&t, a), "b") == 0);
+    tsys_free(&t);
+}
+
+/* An invoke id longer than the scratch from an old or crafted image gives
+ * the chart error.execution instead of being used and truncated. */
+static void test_long_invoke_id_from_image(void) {
+    char name[1014];
+    memset(name, 'n', sizeof name - 1u);
+    name[sizeof name - 1u] = 0;
+    char chart[2048];
+    snprintf(chart, sizeof chart,
+             "<scxml xmlns='http://www.w3.org/2005/07/scxml' datamodel='ecmascript' "
+             "name='%s' initial='a'><state id='a'>"
+             "<invoke id='short' type='svc' src='svc://x'/>"
+             "<transition event='error.execution' target='b'/>"
+             "</state><state id='b'/></scxml>",
+             name);
+    size_t length = 0;
+    unsigned char *bytes = compile_chart("main.scxml", chart, NULL, &length, 0);
+    CHECK(bytes != NULL);
+    ta_image image;
+    CHECK_EQUAL(ta_image_open((ta_bytes){bytes, (uint32_t)length}, &image), TA_OK);
+    const ta_image_view *view = ta_image_view_of(&image);
+    const ta_chart_record *record = &view->charts[0];
+    CHECK_EQUAL(record->invoke_count, 1u);
+    ((ta_invoke_record *)(void *)&view->invokes[record->first_invoke])->id = record->name;
+    ta_header_record *header = (ta_header_record *)(void *)bytes;
+    header->hash = ta_image_hash(bytes, (uint32_t)length);
+    test_system t;
+    memset(&t, 0, sizeof t);
+    t.bytes = bytes;
+    t.length = length;
+    CHECK_EQUAL(ta_image_open((ta_bytes){bytes, (uint32_t)length}, &t.image), TA_OK);
+    t.datamodel = datamodel_test_new();
+    t.binding = datamodel_test_binding(t.datamodel);
+    ta_system_config config = test_system_config();
+    CHECK(tsys_create(&t, &config));
+    ta_system_boot(t.system);
+    uint32_t cursor = 0, a = 0;
+    CHECK_EQUAL(ta_system_actors(t.system, &cursor, (ta_uint32_array){&a, 1}), 1u);
+    tsys_run(&t, 100000, 10);
+    CHECK(strcmp(tsys_config(&t, a), "b") == 0);
+    tsys_free(&t);
+}
+
 static void test_exhaustion_and_relocate(void) {
     test_system t;
     ta_system_config config = test_system_config();
@@ -980,6 +1047,8 @@ int main(void) {
     RUN(test_external_io);
     RUN(test_no_spawn_by_send);
     RUN(test_external_invoke_and_request);
+    RUN(test_long_generated_invoke_id);
+    RUN(test_long_invoke_id_from_image);
     RUN(test_parked_spawns);
     RUN(test_exhaustion_and_relocate);
     RUN(test_timer_exhaustion);

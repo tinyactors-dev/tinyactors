@@ -793,16 +793,15 @@ static uint32_t done_invoke_new(ta_system *system, uint32_t index, int *refused)
         return TA_NIL;
     }
     ta_string_view ids = ta_shared_string_get(core, ta_core_invoke_id(core, pin, actor->parent_slot));
-    char *buffer = core->scratch;
     uint32_t n = 0;
-    const char *pre = "done.invoke.";
-    while (pre[n]) {
-        buffer[n] = pre[n];
-        n++;
+    if (!ta_core_done_name(core, ids, &n)) {
+        /* a long invoke id from an old or crafted image/blob: error.execution
+         * for the parent instead of a truncated done.invoke */
+        static const char error[] = "error.execution";
+        ta_memcpy(core->scratch, error, sizeof error - 1u);
+        n = (uint32_t)sizeof error - 1u;
     }
-    for (uint32_t i = 0; i < ids.length && n < sizeof core->scratch; i++)
-        buffer[n++] = ids.pointer[i];
-    if (ta_event_set_name(core, ta_event_at(core, event_index), buffer, n) != TA_OK) {
+    if (ta_event_set_name(core, ta_event_at(core, event_index), core->scratch, n) != TA_OK) {
         ta_event_release(core, event_index);
         *refused = 1;
         return TA_NIL;

@@ -676,6 +676,65 @@ static void test_instance_limit(void) {
     free(d);
 }
 
+/* An invoke id and a generated "<stateid>.<serial>" id must leave room for
+ * "done.invoke." in core's 1024-byte scratch: the compiler refuses a chart
+ * over the limit and names the chart and the limit. */
+static void test_invoke_id_limit(void) {
+    char *d = repeat_document("<scxml name='ids'><state id='s'><invoke id='", "a", 1012,
+                              "' type='svc' src='svc://x'/></state></scxml>", "", 0, "");
+    CHECK(compiles(d));
+    free(d);
+    d = repeat_document("<scxml name='ids'><state id='s'><invoke id='", "a", 1013,
+                        "' type='svc' src='svc://x'/></state></scxml>", "", 0, "");
+    ta_compile_options options;
+    memset(&options, 0, sizeof options);
+    options.size = sizeof options;
+    ta_source source = {{"ids.scxml", 9}, {d, (uint32_t)strlen(d)}};
+    ta_compile_result *result = NULL;
+    CHECK_EQUAL(ta_compile_charts(&options, (ta_source_list){&source, 1}, &result),
+                TA_ERROR_INVALID);
+    const ta_diagnostic *diagnostic;
+    uint32_t count = ta_compile_diagnostics(result, &diagnostic);
+    int found = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        char message[512];
+        snprintf(message, sizeof message, "%.*s", (int)diagnostic[i].message.length,
+                 diagnostic[i].message.pointer);
+        if (diagnostic[i].severity == TA_DIAGNOSTIC_ERROR && strstr(message, "ids") &&
+            strstr(message, "1012") && strstr(message, "invoke id"))
+            found = 1;
+    }
+    CHECK(found);
+    if (!found) print_diagnostics(result);
+    ta_compile_free(result);
+    free(d);
+    /* a state id of 1001 bytes leaves room for the dot and 10 serial digits */
+    d = repeat_document("<scxml name='ids'><state id='", "s", 1001,
+                        "'><invoke type='svc' src='svc://x'/></state></scxml>", "", 0, "");
+    CHECK(compiles(d));
+    free(d);
+    d = repeat_document("<scxml name='ids'><state id='", "s", 1002,
+                        "'><invoke type='svc' src='svc://x'/></state></scxml>", "", 0, "");
+    result = NULL;
+    source = (ta_source){{"ids.scxml", 9}, {d, (uint32_t)strlen(d)}};
+    CHECK_EQUAL(ta_compile_charts(&options, (ta_source_list){&source, 1}, &result),
+                TA_ERROR_INVALID);
+    count = ta_compile_diagnostics(result, &diagnostic);
+    found = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        char message[512];
+        snprintf(message, sizeof message, "%.*s", (int)diagnostic[i].message.length,
+                 diagnostic[i].message.pointer);
+        if (diagnostic[i].severity == TA_DIAGNOSTIC_ERROR && strstr(message, "ids") &&
+            strstr(message, "1012") && strstr(message, "state id"))
+            found = 1;
+    }
+    CHECK(found);
+    if (!found) print_diagnostics(result);
+    ta_compile_free(result);
+    free(d);
+}
+
 /* Nesting and count limits: rejected with a diagnostic, never wrapped
  * around or recursed into. */
 static void test_limits(void) {
@@ -1520,6 +1579,7 @@ int main(void) {
     RUN(test_manifest);
     RUN(test_foreach_items);
     RUN(test_instance_limit);
+    RUN(test_invoke_id_limit);
     RUN(test_limits);
     RUN(test_deep_inline_documents);
     RUN(test_namespaces);

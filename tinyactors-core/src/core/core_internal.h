@@ -165,6 +165,9 @@ struct ta_core {
     ta_core_out out;
     char scratch[1024]; /* formatting: origins, generated ids, done.invoke names, document keys */
 };
+TA_STATIC_ASSERT(TA_CHART_MAX_INVOKE_ID + (uint32_t)sizeof("done.invoke.") - 1u <=
+                     sizeof(((ta_core *)0)->scratch),
+                 invoke_id_fits_scratch);
 
 /* ---- instance ---------------------------------------------------------------- */
 enum {
@@ -307,6 +310,9 @@ void ta_core_clear_invoke_child(ta_core *core, ta_instance *in, uint32_t slot);
 void ta_core_invoke_retry(ta_core *core, ta_instance *in);
 uint32_t ta_core_invoke_child(ta_core *core, ta_instance *in, uint32_t slot);
 uint32_t ta_core_invoke_id(ta_core *core, ta_instance *in, uint32_t slot);
+/* "done.invoke.<id>" in core->scratch; 0 when id is longer than
+ * TA_CHART_MAX_INVOKE_ID (the scratch would truncate it). */
+int ta_core_done_name(ta_core *core, ta_string_view id, uint32_t *length);
 /* A payload of datamodel `from` as a payload of datamodel `to`
  * (ta_core_payload_conversion): written by one's to_wire, read by the other's
  * from_wire. The payload's reference is consumed on every path; `*out` holds

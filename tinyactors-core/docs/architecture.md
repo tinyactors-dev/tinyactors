@@ -839,7 +839,11 @@ heap objects.
   stores the child handle in `invoke_child[slot]`. Params become the child's
   `init_payload` (overrides matching `<data>` ids).
 - Invoke ids: static strings from the image; generated ids are
-  `"<stateid>.<serial>"` stored once in the slab (and in `idlocation`).
+  `"<stateid>.<serial>"` stored once in the slab (and in `idlocation`). An
+  invoke id is at most 1012 bytes so `done.invoke.<id>` fits core's 1024-byte
+  scratch: the compiler refuses a longer literal id or a state id whose
+  generated id would not fit, and a longer id from an old image or blob raises
+  `error.execution` instead of being truncated.
 - On exit of the invoking state: `TA_STEP_UNINVOKE`; system terminates the
   child through the kernel's bounded teardown phase (resumable like any other
   phase; **no** `done.invoke` is generated), cancels its timers, drains its

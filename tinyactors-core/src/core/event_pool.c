@@ -181,16 +181,18 @@ void ta_event_view_of(ta_core *core, uint32_t event_index, ta_event_view *view) 
         /* from a service the embedder runs: a reply goes to #_<invokeid>, through SCXML's
            processor (SCXML 5.10.1: origin and origintype let the receiver <send> back) */
         ta_string_view id = view->invokeid;
-        uint32_t n = 2;
-        core->scratch[0] = '#';
-        core->scratch[1] = '_';
-        for (uint32_t i = 0; i < id.length && n < sizeof core->scratch; i++)
-            core->scratch[n++] = id.pointer[i];
-        view->origin.pointer = core->scratch;
-        view->origin.length = n;
-        view->origintype.pointer = TA_SCXML_IO_PROCESSOR;
-        view->origintype.length = (uint32_t)sizeof TA_SCXML_IO_PROCESSOR - 1;
-        view->origintype_id = 0;
+        if (id.length <= TA_CHART_MAX_INVOKE_ID) {
+            uint32_t n = 2;
+            core->scratch[0] = '#';
+            core->scratch[1] = '_';
+            if (id.length) ta_memcpy(core->scratch + n, id.pointer, id.length);
+            n += id.length;
+            view->origin.pointer = core->scratch;
+            view->origin.length = n;
+            view->origintype.pointer = TA_SCXML_IO_PROCESSOR;
+            view->origintype.length = (uint32_t)sizeof TA_SCXML_IO_PROCESSOR - 1;
+            view->origintype_id = 0;
+        }
     } else if (event->origin_string != TA_NIL) {
         view->origin = ta_shared_string_get(core, event->origin_string);
         view->origintype = ta_shared_string_get(core, event->origintype);

@@ -112,7 +112,10 @@ Each text core keeps is at most `TA_SYSTEM_MAX_STRING` bytes (4087,
 message, and a spawned actor's name. A longer one is refused with
 `TA_ERROR_INVALID` before anything is allocated, and no growth of the
 segment makes room for it; a traceparent is parsed, not kept, so it has
-no limit. A transport that passes text from the network either checks
+no limit. An invoke id is at most 1012 bytes so `done.invoke.<id>` fits
+core's 1024-byte scratch; the compiler refuses a longer literal id or a
+state id that would make a generated `<stateid>.<serial>` id longer. A
+transport that passes text from the network either checks
 the length or reports the refusal as any other. A chart's expression
 that gives a longer string where core keeps it (`<send>`'s `eventexpr`
 and `targetexpr`, `<cancel>`'s `sendidexpr`, `<invoke>`'s `typeexpr`
