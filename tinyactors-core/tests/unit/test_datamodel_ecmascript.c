@@ -298,6 +298,90 @@ static void test_proto_param_is_own_property(void) {
     ecmascript_close(&t);
 }
 
+/* <data> initialization writes the session's global by name: late binding
+ * initializes a state's data after the chart's script ran, early binding
+ * before it, and a name that shadows a non-writable global (undefined, NaN)
+ * is still the session's own writable property. */
+static void test_data_init_names(void) {
+    ecmascript_system t;
+    /* late binding: state b's <data id='x'> initializes after the chart's
+     * script ran var x = 1, and must still become 2. */
+    CHECK(ecmascript_open(
+        &t,
+        SC("binding='late' initial='a'><script>var x = 1;</script>"
+           "<state id='a'><onentry><send event='go'/></onentry>"
+           "<transition event='go' target='b'/></state>"
+           "<state id='b'><datamodel><data id='x' expr='2'/></datamodel>"
+           "<onentry><log label='x' expr='x'/></onentry></state>"),
+        NULL));
+    ecmascript_run(&t);
+    CHECK(strcmp(t.log, "x=2;") == 0);
+    if (strcmp(t.log, "x=2;")) fprintf(stderr, "  late log: %s\n", t.log);
+    ecmascript_close(&t);
+
+    /* early binding: every <data> is initialized before the chart's script
+     * runs, so the script's var x = 1 is what the state sees. */
+    CHECK(ecmascript_open(
+        &t,
+        SC("initial='a'><script>var x = 1;</script>"
+           "<datamodel><data id='x' expr='2'/></datamodel>"
+           "<state id='a'><onentry><log label='x' expr='x'/></onentry></state>"),
+        NULL));
+    ecmascript_run(&t);
+    CHECK(strcmp(t.log, "x=1;") == 0);
+    if (strcmp(t.log, "x=1;")) fprintf(stderr, "  early log: %s\n", t.log);
+    ecmascript_close(&t);
+
+    /* a <data id> that names a non-writable global property (undefined, NaN)
+     * is an own writable property of the session, not the realm's. */
+    CHECK(ecmascript_open(
+        &t,
+        SC("initial='a'><datamodel><data id='undefined' expr='2'/>"
+           "<data id='NaN' expr='3'/></datamodel>"
+           "<state id='a'><onentry><log label='u' expr='undefined'/>"
+           "<log label='n' expr='NaN'/></onentry></state>"),
+        NULL));
+    ecmascript_run(&t);
+    CHECK(strcmp(t.log, "u=2;n=3;") == 0);
+    if (strcmp(t.log, "u=2;n=3;")) fprintf(stderr, "  globals log: %s\n", t.log);
+    ecmascript_close(&t);
+
+    /* a script that makes x non-configurable but writable still leaves
+     * <data id='x'> able to assign 2. */
+    CHECK(ecmascript_open(
+        &t,
+        SC("binding='late' initial='a'>"
+           "<script>Object.defineProperty(this, 'x', {value: 1, writable: true, "
+           "configurable: false});</script>"
+           "<state id='a'><onentry><send event='go'/></onentry>"
+           "<transition event='go' target='b'/></state>"
+           "<state id='b'><datamodel><data id='x' expr='2'/></datamodel>"
+           "<onentry><log label='x' expr='x'/></onentry></state>"),
+        NULL));
+    ecmascript_run(&t);
+    CHECK(strcmp(t.log, "x=2;") == 0);
+    if (strcmp(t.log, "x=2;")) fprintf(stderr, "  non-configurable log: %s\n", t.log);
+    ecmascript_close(&t);
+
+    /* a script that makes x non-writable makes late <data id='x'> fail with
+     * error.execution instead of leaving the value silently unchanged. */
+    CHECK(ecmascript_open(
+        &t,
+        SC("binding='late' initial='a'>"
+           "<script>Object.defineProperty(this, 'x', {value: 1, writable: false, "
+           "configurable: false});</script>"
+           "<state id='a'><onentry><send event='go'/></onentry>"
+           "<transition event='go' target='b'/></state>"
+           "<state id='b'><datamodel><data id='x' expr='2'/></datamodel>"
+           "<transition event='error.execution'><log label='x' expr='x'/></transition>"
+           "</state>"),
+        NULL));
+    ecmascript_run(&t);
+    CHECK(strcmp(t.log, "x=1;") == 0);
+    if (strcmp(t.log, "x=1;")) fprintf(stderr, "  read-only log: %s\n", t.log);
+    ecmascript_close(&t);
+}
+
 /* ta_datamodel_ecmascript_heap_bytes: an O(1) count that follows allocations */
 static void test_heap_bytes(void) {
     ecmascript_system t;
@@ -1528,6 +1612,7 @@ int main(void) {
     RUN(test_error_execution_says_why);
     RUN(test_events_payloads_xml);
     RUN(test_proto_param_is_own_property);
+    RUN(test_data_init_names);
     RUN(test_xml_to_wire);
     RUN(test_heap_bytes);
     RUN(test_engine_lazy);

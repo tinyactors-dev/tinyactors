@@ -1713,8 +1713,17 @@ static ta_status ecmascript_init_data_(void *datamodel, uint64_t handle,
         status = value_of(ecmascript, instance, data_info.expression, &v);
         if (status != TA_OK) v = JS_UNDEFINED;
     }
-    JS_DefinePropertyValueStr(instance->context, instance->global, data_info.id.pointer, v,
-                              JS_PROP_C_W_E);
+    int assigned;
+    if (!strcmp(data_info.id.pointer, "__proto__"))
+        assigned = JS_DefinePropertyValueStr(instance->context, instance->global,
+                                            data_info.id.pointer, v, JS_PROP_C_W_E);
+    else
+        assigned = JS_SetPropertyStr(instance->context, instance->global,
+                                     data_info.id.pointer, v);
+    if (assigned != 1) { /* a failed assignment is error.execution, never silent */
+        clear_exception(instance->context);
+        status = TA_ERROR_EXECUTION;
+    }
     instance->environment = NULL;
     return status;
 }
