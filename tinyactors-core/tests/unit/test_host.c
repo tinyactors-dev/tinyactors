@@ -3,6 +3,7 @@
  * timeout), hibernation through the host, requests, growth, enumeration. */
 #include "../harness/harness.h"
 #include "../support/compile_util.h"
+#include "image/records.h"
 #include <tinyactors/datamodel_ecmascript.h>
 #include <tinyactors/host.h>
 #include <tinyactors/otlp.h>
@@ -1846,6 +1847,46 @@ static void test_image_copied(void) {
     world_close(&e);
 }
 
+/* ta_host_add_image refuses an image whose chart instance would exceed one
+ * slab page: the host copies and verifies the bytes with ta_image_open. */
+static void test_image_refuses_oversized_instance(void) {
+    host_world e;
+    world_open(&e, 0, NULL, 0);
+    size_t length;
+    unsigned char *compiled = (unsigned char *)compile_chart(
+        "wide.scxml",
+        SC("wide", "initial='a'><state id='a'><transition event='go' target='b'/></state>"
+                   "<state id='b'/>"),
+        NULL, &length, 0);
+    CHECK(compiled != NULL);
+    if (!compiled) {
+        world_close(&e);
+        return;
+    }
+    ta_header_record *header = (ta_header_record *)(void *)compiled;
+    const ta_section_record *sections =
+        (const ta_section_record *)(const void *)(compiled + sizeof *header);
+    ta_chart_record *chart = NULL;
+    for (uint32_t i = 0; i < header->section_count; i++)
+        if (sections[i].kind == TA_SECTION_CHARTS)
+            chart = (ta_chart_record *)(void *)(compiled + sections[i].offset);
+    CHECK(chart != NULL);
+    if (chart) {
+        uint32_t fixed =
+            (uint32_t)(ta_chart_instance_layout_of(chart).words - chart->history_word_count);
+        chart->history_word_count = TA_CHART_MAX_INSTANCE_WORDS - fixed + 1;
+        header->hash = ta_image_hash(compiled, (uint32_t)length);
+        uint32_t segment = 9;
+        CHECK_EQUAL(ta_host_add_image(
+                        e.host,
+                        &(ta_host_image_input){(ta_bytes){compiled, length}, NULL}, &segment),
+                    TA_ERROR_INVALID);
+        CHECK_EQUAL(ta_host_segment_count(e.host), 0u);
+    }
+    free(compiled);
+    world_close(&e);
+}
+
 /* A datamodel that ran charts of a host now freed keeps them idle, with the
  * image the host freed; restoring sessions onto another image's charts
  * compares the hashes stored at attach and reads no freed image
@@ -2380,6 +2421,7 @@ int main(void) {
     RUN(test_session_ids_wrap_within_their_segment);
     RUN(test_boot_refused);
     RUN(test_image_copied);
+    RUN(test_image_refuses_oversized_instance);
     RUN(test_restore_after_images_freed);
     RUN(test_snapshot_pack);
     RUN(test_hibernate_and_wake);

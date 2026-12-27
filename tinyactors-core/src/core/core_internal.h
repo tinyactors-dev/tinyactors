@@ -204,7 +204,8 @@ struct ta_instance {
     uint32_t microstep;
     uint32_t trace; /* the current macrostep's context, TA_NIL outside one or untraced */
 };
-TA_STATIC_ASSERT(sizeof(struct ta_instance) == 64, instance_header_is_64_bytes);
+TA_STATIC_ASSERT(sizeof(struct ta_instance) == TA_INSTANCE_HEADER_WORDS * 4,
+                 instance_header_is_64_bytes);
 
 typedef struct ta_instance_layout {
     uint32_t state_words; /* words per state bitset */
@@ -213,24 +214,17 @@ typedef struct ta_instance_layout {
 } ta_instance_layout;
 
 TA_INLINE ta_instance_layout ta_instance_layout_of(const ta_chart_record *chart) {
+    ta_chart_instance_layout c = ta_chart_instance_layout_of(chart);
     ta_instance_layout l;
-    l.state_words = (chart->state_count + 31) / 32;
-    uint32_t offset = (uint32_t)sizeof(struct ta_instance) / 4; /* in words */
-    l.config = offset;
-    offset += l.state_words;
-    l.to_invoke = offset;
-    offset += l.state_words;
-    l.data_init = offset; /* only late binding needs per-state data flags */
-    offset += chart->binding == TA_BINDING_LATE ? l.state_words : 0;
-    l.history_recorded = offset; /* only charts with history need "recorded" flags */
-    offset += chart->history_word_count ? l.state_words : 0;
-    l.history = offset;
-    offset += chart->history_word_count;
-    l.invoke_children = offset;
-    offset += chart->invoke_count;
-    l.invoke_ids = offset;
-    offset += chart->invoke_count;
-    l.size = offset * 4;
+    l.state_words = c.state_words;
+    l.config = c.config;
+    l.to_invoke = c.to_invoke;
+    l.data_init = c.data_init;               /* only late binding needs per-state data flags */
+    l.history_recorded = c.history_recorded; /* only charts with history need "recorded" flags */
+    l.history = c.history;
+    l.invoke_children = c.invoke_children;
+    l.invoke_ids = c.invoke_ids;
+    l.size = (uint32_t)c.words * 4;
     return l;
 }
 TA_INLINE uint32_t *ta_instance_word(ta_instance *instance, uint32_t word) {

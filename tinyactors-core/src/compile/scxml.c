@@ -1498,6 +1498,19 @@ done:
     chart.first_code = c->first_code;
     chart.code_count = compiler->code.length - c->first_code;
     if (!chart.state_count) chart.script = TA_NIL;
+    uint64_t instance_words = ta_chart_instance_layout_of(&chart).words;
+    if (!compiler->diagnostics.errors && !ta_compiler_stop(compiler) &&
+        instance_words > TA_CHART_MAX_INSTANCE_WORDS) {
+        ta_string_view name = ta_image_view_string(
+            &(ta_image_view){.strings = compiler->strings.data}, chart.name);
+        ta_diagnostics_add(&compiler->diagnostics,
+                           &(ta_diagnostic_input){TA_DIAGNOSTIC_ERROR, c->file, root->line,
+                                                  root->column,
+                                                  "chart '%.*s': its instance layout needs %llu "
+                                                  "bytes, more than the %u-byte slab page limit"},
+                           (int)name.length, name.pointer ? name.pointer : "",
+                           (unsigned long long)instance_words * 4, TA_SLAB_PAGE);
+    }
     ta_chart_record *dst = (ta_chart_record *)ta_vector_push(&compiler->charts);
     if (dst) *dst = chart;
     ta_vector_free(&c->nodes);

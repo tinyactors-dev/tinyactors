@@ -246,7 +246,7 @@ static void test_linear(void) {
     linear("nsdeep", g_nsdeep, 2000, 1);
     linear("events", g_events, 4000, 1);
     linear("dotted", g_dotted, 100, 1);
-    linear("inline", g_inline, 1000, 1);
+    linear("inline", g_inline, 60, 1); /* 480 invokes fit one slab page */
     linear("deepinline", g_deepinline, 200, 1);
     linear("documents", NULL, 500, 1);
 }

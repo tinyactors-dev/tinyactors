@@ -640,6 +640,42 @@ static int compiles(const char *document) {
     return b != NULL;
 }
 
+/* An actor's instance must fit one slab page (4096 B): a chart asking for
+ * more can never spawn, so the compiler refuses it and names the chart and
+ * the limit. 480 invokes fit; 500 do not. */
+static void test_instance_limit(void) {
+    char *d = repeat_document("<scxml name='wide'>",
+                              "<state><invoke type='svc' src='svc://x'/></state>", 480, "", "",
+                              0, "</scxml>");
+    CHECK(compiles(d));
+    free(d);
+    d = repeat_document("<scxml name='wide'>",
+                        "<state><invoke type='svc' src='svc://x'/></state>", 500, "", "", 0,
+                        "</scxml>");
+    ta_compile_options options;
+    memset(&options, 0, sizeof options);
+    options.size = sizeof options;
+    ta_source source = {{"wide.scxml", 10}, {d, (uint32_t)strlen(d)}};
+    ta_compile_result *result = NULL;
+    CHECK_EQUAL(ta_compile_charts(&options, (ta_source_list){&source, 1}, &result),
+                TA_ERROR_INVALID);
+    const ta_diagnostic *diagnostic;
+    uint32_t count = ta_compile_diagnostics(result, &diagnostic);
+    int found = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        char message[512];
+        snprintf(message, sizeof message, "%.*s", (int)diagnostic[i].message.length,
+                 diagnostic[i].message.pointer);
+        if (diagnostic[i].severity == TA_DIAGNOSTIC_ERROR && strstr(message, "wide") &&
+            strstr(message, "4096") && strstr(message, "slab page"))
+            found = 1;
+    }
+    CHECK(found);
+    if (!found) print_diagnostics(result);
+    ta_compile_free(result);
+    free(d);
+}
+
 /* Nesting and count limits: rejected with a diagnostic, never wrapped
  * around or recursed into. */
 static void test_limits(void) {
@@ -1398,7 +1434,7 @@ static void test_modules(void) {
     ta_image_info info;
     info.size = sizeof info;
     ta_image_get_info(&image, &info);
-    CHECK_EQUAL(info.version, 2);
+    CHECK_EQUAL(info.version, TA_IMAGE_VERSION);
     CHECK_EQUAL(info.module_count, 2); /* tax.mjs once for both charts */
     ta_image_module_info module;
     CHECK_EQUAL(ta_image_module(&image, 0, &module), TA_OK);
@@ -1483,6 +1519,7 @@ int main(void) {
     RUN(test_durations);
     RUN(test_manifest);
     RUN(test_foreach_items);
+    RUN(test_instance_limit);
     RUN(test_limits);
     RUN(test_deep_inline_documents);
     RUN(test_namespaces);

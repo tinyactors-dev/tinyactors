@@ -136,9 +136,10 @@ static void test_rejects(void) {
     free(b);
 }
 
-/* A chart's history words size every instance of it; a count that would wrap
- * the instance's 32-bit layout (a small instance, its invoke slots 4 GiB
- * away) is refused at open, before a system spawns anything from it. */
+/* A chart's instance must fit one slab page (4096 B): an instance larger
+ * than that can never spawn (ta_slab_alloc refuses it), so a corrupt or
+ * rehashed image that asks for more is refused at open, and the boundary is
+ * exact. */
 static void test_history_words_bounded(void) {
     size_t length;
     unsigned char *b = (unsigned char *)compile_chart(
@@ -159,11 +160,21 @@ static void test_history_words_bounded(void) {
         rehash(w, length);
         CHECK_EQUAL(ta_image_open((ta_bytes){w, length}, &image), TA_ERROR_INVALID);
     }
-    /* more history words than the states need is still a chart */
+    /* the boundary: the instance header, two state bitsets, history_recorded
+     * and the two invoke slots take 21 words of this chart, so 1003 history
+     * words fit a page and 1004 do not */
     memcpy(w, b, length);
-    ((ta_chart_record *)(void *)(w + charts->offset))->history_word_count += 8;
+    ta_chart_record *chart = (ta_chart_record *)(void *)(w + charts->offset);
+    uint32_t fixed =
+        (uint32_t)(ta_chart_instance_layout_of(chart).words - chart->history_word_count);
+    chart->history_word_count = TA_CHART_MAX_INSTANCE_WORDS - fixed;
     rehash(w, length);
     CHECK_EQUAL(ta_image_open((ta_bytes){w, length}, &image), TA_OK);
+    memcpy(w, b, length);
+    chart = (ta_chart_record *)(void *)(w + charts->offset);
+    chart->history_word_count = TA_CHART_MAX_INSTANCE_WORDS - fixed + 1;
+    rehash(w, length);
+    CHECK_EQUAL(ta_image_open((ta_bytes){w, length}, &image), TA_ERROR_INVALID);
     free(w);
     free(b);
 }

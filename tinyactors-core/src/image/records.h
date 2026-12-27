@@ -15,6 +15,8 @@
 #define TINYACTORS_IMAGE_RECORDS_H
 
 #include "base/config.h"
+#include "base/slab.h"
+#include <tinyactors/datamodel.h>
 #include <tinyactors/image.h>
 
 #define TA_IMAGE_MAGIC   0x31494154u /* "TAI1" */
@@ -214,12 +216,46 @@ static const uint8_t ta_opcode_length[TA_OPCODE_MAX_] = {1, 2, 2, 2, 2, 2, 3, 2,
 /* A chart's invocations are numbered in 16 bits (an event's invoke slot,
  * docs/adr/0006 in the repository root). */
 #define TA_CHART_MAX_INVOKES 0xFFFEu
-/* The most words a chart's records ask of an actor's instance (core's
- * ta_instance_layout_of: the state bitsets, the history words and the invoke
- * slots). An instance lives in one slab page, so a chart that spawns is far
- * below it; the verifier refuses more, so the layout's 32-bit offsets never
- * wrap. */
-enum { TA_CHART_MAX_INSTANCE_WORDS = 1 << 24 };
+/* An actor's instance starts with core's ta_instance header (asserted in
+ * core_internal.h). The instance lives in one slab page (ta_slab_alloc
+ * refuses a larger object), so a chart whose instance layout asks for more
+ * than TA_CHART_MAX_INSTANCE_WORDS words can never spawn; the compiler and
+ * the verifier refuse it. */
+enum { TA_INSTANCE_HEADER_WORDS = 16, TA_CHART_MAX_INSTANCE_WORDS = TA_SLAB_PAGE / 4 };
+
+/* The instance layout of a chart (core's ta_instance_layout_of): the header,
+ * the state bitsets (config, to_invoke, and for late binding data_init and
+ * for charts with history history_recorded), the history words and the two
+ * invoke slot arrays. Summed in 64 bits so a corrupt record cannot wrap the
+ * verifier's bound. */
+typedef struct ta_chart_instance_layout {
+    uint32_t state_words, config, to_invoke, data_init, history_recorded, history,
+        invoke_children, invoke_ids;
+    uint64_t words;
+} ta_chart_instance_layout;
+
+TA_INLINE ta_chart_instance_layout ta_chart_instance_layout_of(const ta_chart_record *chart) {
+    ta_chart_instance_layout l;
+    uint64_t state_words = ((uint64_t)chart->state_count + 31u) / 32u;
+    uint64_t offset = TA_INSTANCE_HEADER_WORDS;
+    l.state_words = (uint32_t)state_words;
+    l.config = (uint32_t)offset;
+    offset += state_words;
+    l.to_invoke = (uint32_t)offset;
+    offset += state_words;
+    l.data_init = (uint32_t)offset;
+    offset += chart->binding == TA_BINDING_LATE ? state_words : 0;
+    l.history_recorded = (uint32_t)offset;
+    offset += chart->history_word_count ? state_words : 0;
+    l.history = (uint32_t)offset;
+    offset += chart->history_word_count;
+    l.invoke_children = (uint32_t)offset;
+    offset += chart->invoke_count;
+    l.invoke_ids = (uint32_t)offset;
+    offset += chart->invoke_count;
+    l.words = offset;
+    return l;
+}
 
 /* ---- validated host-side view (lives inside public ta_image storage) ---- */
 typedef struct ta_image_view {
