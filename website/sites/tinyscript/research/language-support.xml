@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run language-support from test262 tree.json, TypeScript CLI cases and Web Platform spec notes: do not edit. -->
 <language-support xmlns="https://tinyscript.tinyactors.dev/ns/language-support" tinyscript-commit="1a70676b7d3b7e5341ecb4fea8dc19d6d36af9d4" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66">
-  <summary pass="49697" fail="0" skip="2641" intl-pass="3406" ts-cases="78"/>
+  <summary pass="49697" fail="0" skip="2641" intl-pass="3406" ts-cases="94"/>
   <area id="language" short="Language" title="Language &amp; syntax" pass="22493" fail="0" dir="language">
     <lead>Every strict-mode ECMAScript language area passes test262 with zero failures. Select any row to browse and run its live tests in the explorer.</lead>
     <group id="core" title="ECMA-262 language areas" dir="language">
@@ -273,7 +273,7 @@
     </group>
   </area>
   <area id="typescript" short="TypeScript" title="TypeScript" dir="">
-    <lead>Compiles TypeScript directly with zero separate transpile step: full type erasure, enums, parameter properties, guarded shape hints and unboxed scalar lanes, verified by 78 CLI test cases.</lead>
+    <lead>Compiles TypeScript directly with zero separate transpile step: full type erasure, enums, parameter properties, guarded shape hints and unboxed scalar lanes, verified by 94 CLI test cases.</lead>
     <group id="ts-profile" title="TypeScript language profile">
       <note>Annotations guide safe compiler optimizations and are always guarded at run time; run tsc for project-wide static type checking.</note>
         <item name="Scalar &amp; return annotations" status="supported" evidence="tinyscript/tests/cases/typescript.xml">Optional number, bigint, boolean, string and void annotations on parameters, returns and locals. Definitely-assigned typed locals unbox cleanly while dynamic values widen soundly at run time.</item>
