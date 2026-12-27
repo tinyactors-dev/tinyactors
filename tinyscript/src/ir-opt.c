@@ -619,6 +619,21 @@ static uint32_t ta_ir_fold_int32(ta_ir *ir, uint32_t node, const ta_ir_match *ma
     return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)value, .type = ir->nodes[node].type});
 }
 
+/* ToInt32 of an i32 converted to f64 is that i32: both signed and unsigned conversions preserve
+ * every 32-bit word through the exact double, and ToInt32 reduces it back to the same word. */
+static uint32_t ta_ir_cancel_int32_conversion(ta_ir *ir, uint32_t node)
+{
+    const ta_ir_node *outer = &ir->nodes[node];
+    if (outer->kind != TA_IR_CALL_INTRINSIC || outer->index != TA_INTRINSIC_NUMBER_INT32 ||
+        outer->type != TA_BOOLEAN || outer->first == 0 || ir->nodes[outer->first].next != 0) return 0;
+    uint32_t converted = outer->first;
+    const ta_ir_node *inner = &ir->nodes[converted];
+    if (inner->kind != TA_IR_UNARY || inner->type != TA_NUMBER ||
+        (inner->opcode != TA_IR_OP_F64_CONVERT_I32_S && inner->opcode != TA_IR_OP_F64_CONVERT_I32_U) ||
+        inner->first == 0 || ir->nodes[inner->first].next != 0 || ir->nodes[inner->first].type != TA_BOOLEAN) return 0;
+    return inner->first;
+}
+
 static uint32_t ta_ir_fold_pack_word(ta_ir *ir, uint32_t node, const ta_ir_match *match)
 {
     uint32_t low = (uint32_t)ir->nodes[match->nodes[0]].bits;
@@ -930,7 +945,8 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root)
         uint32_t next = ir->nodes[current].next;
         uint32_t passes = 0;
         while (!ir->failed && passes < TA_IR_OPT_MAX_PASSES) {
-            uint32_t replacement = ta_ir_rewrite_node(ir, current);
+            uint32_t replacement = ta_ir_cancel_int32_conversion(ir, current);
+            if (replacement == 0) replacement = ta_ir_rewrite_node(ir, current);
             if (replacement == 0 || replacement == current) break;
             ta_ir_replace_link(ir, current, replacement);
             if (current == *root) *root = replacement;

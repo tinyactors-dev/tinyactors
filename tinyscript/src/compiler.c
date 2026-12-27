@@ -287,6 +287,15 @@ static uint8_t ta_summary_call(ta_summary_walk *walk, uint32_t index)
     return callee->summary->result;
 }
 
+/* A bitwise operator converts both operands to i32 and returns a Number (unless an operand is a
+ * BigInt, which the summary never proves as a scalar). */
+static bool ta_summary_bitwise(ta_bytes operation)
+{
+    return ta_equal(operation, ta_text("&")) || ta_equal(operation, ta_text("|")) ||
+        ta_equal(operation, ta_text("^")) || ta_equal(operation, ta_text("<<")) ||
+        ta_equal(operation, ta_text(">>")) || ta_equal(operation, ta_text(">>>"));
+}
+
 static uint8_t ta_summary_binary(ta_summary_walk *walk, uint32_t index)
 {
     const ta_summary_node *nodes = walk->nodes;
@@ -309,6 +318,7 @@ static uint8_t ta_summary_binary(ta_summary_walk *walk, uint32_t index)
             else if (value == TA_DYNAMIC || right == TA_DYNAMIC) value = TA_DYNAMIC;
             else if (value == 0 || right == 0) value = 0;
             else if (ta_equal(operation, ta_text("+")) && value == TA_STRING && right == TA_STRING) value = TA_STRING;
+            else if (ta_summary_bitwise(operation)) value = TA_NUMBER;
             else value = value == TA_NUMBER && right == TA_NUMBER ? TA_NUMBER : TA_DYNAMIC;
         }
     }
