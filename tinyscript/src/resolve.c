@@ -1446,7 +1446,9 @@ static void ta_visit_undefined(ta_resolve_walk *walk, const ta_node_view *view)
 
 /* Marks the const or let binding a simple declarator declares as aliasing target when the identifier
  * at view is its whole initializer expression (through parentheses). ta_resolve_lift keeps the
- * edge only when the binding is never written and no eval can see it. */
+ * edge only when the binding is never written and no eval can see it. A module's binding is its
+ * own (importers only read it), so a module-scope alias is kept too; a Script's top-level let is
+ * the realm's, which another script may write, so it is not. */
 static void ta_note_alias(ta_resolve_walk *walk, const ta_node_view *view, uint32_t target)
 {
     if (target == TA_RESOLVE_NONE || view->symbol != TA_GRAMMAR_identifier) return;
@@ -1482,7 +1484,7 @@ static void ta_note_alias(ta_resolve_walk *walk, const ta_node_view *view, uint3
     if (binding == TA_RESOLVE_NONE || binding == target) return;
     ta_resolved_binding *entry = &walk->out->bindings[binding];
     if ((entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_LET) || entry->pattern || entry->for_head ||
-        entry->enumeration || walk->out->scopes[entry->scope].kind == TA_SCOPE_MODULE) return;
+        entry->enumeration || (walk->out->scopes[entry->scope].kind == TA_SCOPE_MODULE && !walk->module)) return;
     entry->alias = target;
 }
 
@@ -2314,7 +2316,7 @@ void ta_resolve_lift(ta_resolved_source *resolved)
             (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval);
         if (binding->alias != TA_RESOLVE_NONE &&
             ((binding->kind != TA_BIND_CONST && binding->kind != TA_BIND_LET) || binding->assigned || binding->redeclared ||
-             binding->pattern || binding->for_head || binding->enumeration || scope->kind == TA_SCOPE_MODULE || eval))
+             binding->pattern || binding->for_head || binding->enumeration || eval))
             binding->alias = TA_RESOLVE_NONE;
         /* A module's function declarations are its functions already; binding.c checks that a
          * const's or a let's function is the declarator's value (an arrow naming no this or arguments). */

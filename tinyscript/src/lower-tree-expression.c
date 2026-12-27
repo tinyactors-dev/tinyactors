@@ -2581,9 +2581,10 @@ static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *
     return true;
 }
 
-/* A call of a const or let function lifted to a definition, or of a local alias whose callable
- * identity is carried, reads the name first, for its dead zone, as the call would read its callee
- * before the arguments: the read, dropped, then the call. Any other call as it is; 0 stays 0. */
+/* A call of a const or let function lifted to a definition, or of a local or module alias whose
+ * callable identity is carried, reads the name first, for its dead zone, as the call would read
+ * its callee before the arguments: the read, dropped, then the call. Any other call as it is; 0
+ * stays 0. */
 static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
 {
     if (call == 0) return 0;

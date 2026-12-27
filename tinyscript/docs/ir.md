@@ -180,15 +180,21 @@ scratch and reclaims it when each analysis finishes:
   those constants directly. Types and shape predictions supplied by lowering
   also enable local rewrite rules; this is not a general interprocedural
   type-and-shape dataflow solver.
-- **Private object literals:** records the field for each read and write
-  through a proven alias. If the object cannot escape and every access
-  names an own field, the compiler can replace the fields with locals.
-  Initializers still run once in source order. Assignments yield the value
-  they store.
+- **Private literals:** records the field for each read and write of a
+  private object literal and each constant own-index read of a private
+  dense array literal through a proven alias. If the object or array cannot
+  escape and every access is a known own field or in-bounds index, the
+  compiler can replace the fields or elements with locals. Initializers
+  still run once in source order. Object assignments yield the value they
+  store. Array holes, writes, unknown indices, length, iteration and other
+  escapes keep the array ordinary.
 - **Flow-sensitive scalar refinement:** tracks the types of both source
   locals and field temporaries across branches, loops and assignments.
   A proven scalar can pass an explicit assertion without boxing and
-  checking it again. Other paths still trap on a mismatch. The final
+  checking it again. Other paths still trap on a mismatch. A private local
+  whose every reachable write and read holds only Number keeps an unboxed
+  f64 representation; the representation pass boxes it at any dynamic use,
+  and a path that can write another type keeps it tagged. The final
   rewrite turns numeric `typeof` tests into tag comparisons after the
   analysis has used them to narrow the type.
 - **TDZ and guard elimination:** tracks module-binding initialization flags

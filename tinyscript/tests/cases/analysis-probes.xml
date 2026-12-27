@@ -1133,6 +1133,42 @@ export function main() {
     <command args="run checkout.js"><stdout>"63|FFFFTFTFFFTTTTTTT|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FNFNFNFNTFFNTFFNFNFNTFTFTFTFTFTFTF|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FFFFTFTFFFTTTTTTT|FFFTT/TTFTF/FFFTT|s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s|FFTT|c,total,t,no,c,discount,e,no,c,total,t,yes,c,discount,e,yes|TTFNTF|FN,FN,FY,TY,FN,FN,FY,TY|T||2|1|0|FFFFFFTT|"</stdout></command>
     <command args="run --target wasm checkout.js"><stdout>"63|FFFFTFTFFFTTTTTTT|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FNFNFNFNTFFNTFFNFNFNTFTFTFTFTFTFTF|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FFFFTFTFFFTTTTTTT|FFFTT/TTFTF/FFFTT|s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s|FFTT|c,total,t,no,c,discount,e,no,c,total,t,yes,c,discount,e,yes|TTFNTF|FN,FN,FY,TY,FN,FN,FY,TY|T||2|1|0|FFFFFFTT|"</stdout></command>
   </case>
+  <case id="probe-wasm-select">
+    <description>Semantic probe: a typed conditional with pure leaves as arms selects on WebAssembly while effectful arms, effectful conditions, expensive arms and suspending bodies keep their branches; references survive.</description>
+    <file name="select.ts"><![CDATA[
+let log = '';
+export function choose(t: boolean, x: number, y: number): number { const c = t ? x : y; return c + 1; }
+export function clamp(x: number): number { return x < 0 ? 0 : x > 100 ? 100 : x; }
+function side(v: number): number { log += 's'; return v; }
+export function effectArm(t: boolean, x: number, y: number): number { return t ? side(x) : y; }
+export function effectCond(x: number, y: number): number { return side(1) > 0 ? x : y; }
+export function expensive(t: boolean, x: number, y: number): number { return t ? ((x + 1) * (x + 2) + (x + 3) * (x + 4)) : y; }
+export function pick(t: boolean, a: any, b: any): any { return t ? a : b; }
+export async function suspended(t: boolean, x: number, y: number): Promise<number> { const c = t ? x : y; await Promise.resolve(); return c + 1; }
+export async function main(): Promise<number> {
+  if (choose(true, 3, 5) !== 4 || choose(false, 3, 5) !== 6) return 1;
+  if (clamp(-5) !== 0 || clamp(42) !== 42 || clamp(500) !== 100) return 2;
+  if (effectArm(true, 7, 9) !== 7 || log !== 's' || effectArm(false, 7, 9) !== 9) return 3;
+  if (effectCond(11, 12) !== 11 || log !== 'ss') return 4;
+  if (expensive(true, 1, 2) !== 26 || expensive(false, 1, 2) !== 2) return 5;
+  const a = { id: 'a' }, b = { id: 'b' };
+  if (pick(true, a, b) !== a || pick(false, a, b) !== b) return 6;
+  if ((await suspended(false, 10, 20)) !== 21) return 7;
+  return 0;
+}
+]]></file>
+    <command args="run select.ts"><stdout>0</stdout></command>
+    <command args="run --target wasm select.ts"><stdout>0</stdout></command>
+    <command args="inspect --target wasm select.ts">
+      <contains function="choose">select</contains>
+      <contains function="clamp" count="1">select</contains>
+      <contains function="effectArm" absent="true">select</contains>
+      <contains function="effectCond" absent="true">select</contains>
+      <contains function="expensive" absent="true">select</contains>
+      <contains function="pick">select</contains>
+      <contains function="suspended" absent="true">select</contains>
+    </command>
+  </case>
   <case id="probe-callable-alias-identity">
     <description>Semantic probe for local callable aliases: an alias of a source function keeps the function's value at a call through shadowing, closures and dead zones; an alias captured before reassigning its original keeps the old value while a later alias reads the new one; an exported function and an exported let replaced through exported mutators stay live for imported aliases instead of freezing the original definition.</description>
     <file name="alias/ops.js"><![CDATA[
@@ -1169,5 +1205,50 @@ export function main() {
 ]]></file>
     <command args="run alias/main.js"><stdout>"5|3|3|4|3/12|3|12|12|4/22|4|22|6/42|20|4/7|12|ReferenceError|ReferenceError"</stdout></command>
     <command args="run --target wasm alias/main.js"><stdout>"5|3|3|4|3/12|3|12|12|4/22|4|22|6/42|20|4/7|12|ReferenceError|ReferenceError"</stdout></command>
+  </case>
+  <case id="probe-imported-callable-aliases">
+    <description>Stable module aliases call an imported function directly. Reassignment changes the callee, and an early call through a cycle still throws before initialization.</description>
+    <file name="imported/stable.ts"><![CDATA[
+export function inc(x: number): number { return x + 1; }
+]]></file>
+    <file name="imported/reexport.ts"><![CDATA[
+export { inc as step } from './stable.js';
+export * from './stable.js';
+]]></file>
+    <file name="imported/cycle-a.ts"><![CDATA[
+import { inc } from './stable.js';
+import { probe } from './cycle-b.js';
+const alias = inc;
+export function useAlias(x: number): number { return alias(x); }
+export const ready = probe();
+]]></file>
+    <file name="imported/cycle-b.ts"><![CDATA[
+import { useAlias } from './cycle-a.js';
+export const during = (() => { try { return String(useAlias(2)); } catch (e) { return e.constructor.name; } })();
+export function probe(): string { try { return String(useAlias(2)); } catch (e) { return e.constructor.name; } }
+]]></file>
+    <file name="imported/main.ts"><![CDATA[
+import { step as increment } from "./reexport.js";
+import { useAlias, ready } from "./cycle-a.js";
+import { during } from "./cycle-b.js";
+const moduleAlias = increment;
+const moduleChain = moduleAlias;
+let mutable = increment;
+export function viaModuleChain(x: number): number { return moduleChain(x); }
+export function main(): string {
+  const before = mutable(2);
+  mutable = (x: number) => x + 100;
+  return [viaModuleChain(5), before, mutable(2), during, ready, useAlias(8)].join(";");
+}
+]]></file>
+    <command args="run imported/main.ts"><stdout>"6;3;102;ReferenceError;3;9"</stdout></command>
+    <command args="run --target wasm imported/main.ts"><stdout>"6;3;102;ReferenceError;3;9"</stdout></command>
+    <command args="inspect imported/main.ts">
+      <contains function="viaModuleChain" absent="true">dispatch_call</contains>
+      <contains function="viaModuleChain">call_guest</contains>
+    </command>
+    <command args="inspect --target wasm imported/main.ts">
+      <contains function="viaModuleChain">return_call</contains>
+    </command>
   </case>
 </cases>

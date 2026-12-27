@@ -1935,7 +1935,7 @@
     <instruction code="15" name="return" operand="none"/>
     <instruction code="16" name="call" operand="index"/>
     <instruction code="17" name="call_indirect" operand="indirect"/><instruction code="18" name="return_call" operand="index"/><instruction code="19" name="return_call_indirect" operand="indirect"/>
-    <instruction code="26" name="drop" operand="none" inline="true"/>
+    <instruction code="26" name="drop" operand="none" inline="true"/><instruction code="27" name="select" operand="none" inline="true"/>
     <instruction code="31" name="try_table" operand="handlers"/>
     <instruction code="32" name="local.get" operand="index"/>
     <instruction code="33" name="local.set" operand="index"/>

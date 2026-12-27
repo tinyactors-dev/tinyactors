@@ -37,6 +37,7 @@ typedef struct {
     ta_tree_slots taken; /* The temporaries it took, given back when it is done. */
     bool shared;          /* A collection's construction: its locals are the function's collection slots. */
     uint32_t shared_used; /* Those it took, by index. */
+    bool non_nullish;     /* The root pattern's source value has a type that is never null or undefined. */
 } ta_pattern_walk;
 
 /* An element: its target, where the value goes, and its initializer when it has one. */
@@ -770,6 +771,7 @@ static bool ta_pattern_push(ta_pattern_walk *walk, const tinyparse_tree_cursor_s
             }
             more = tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&member);
         }
+        if (walk->depth == 2 && walk->non_nullish) return true;
         ta_bytes text = ta_text("Cannot destructure undefined or null");
         uint32_t offset;
         if (!ta_intern_string((ta_emitter){walk->lowering->place, walk->lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = text}}, &offset))
@@ -1131,6 +1133,7 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
     walk.depth = walk.key_count = walk.shared_used = 0;
     walk.taken = (ta_tree_slots){0};
     walk.shared = false;
+    walk.non_nullish = false;
     ta_ir *ir = &lowering->ir;
     ta_pattern_element element;
     if (!ta_pattern_read_element(&walk, &binding->target, &element)) return false;
@@ -1149,6 +1152,10 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
     uint8_t type = ir->nodes[value].type;
     if (type == TA_IR_NEVER) return false;
     if (type == TA_VOID) value = ta_ir_box(ir, value, walk.site);
+    /* A typed value that is neither dynamic nor null is never null or undefined: TA_VOID was boxed
+     * above, TA_NULL and TA_DYNAMIC may hold either, TA_IR_NEVER does not complete, and every
+     * other type is a proven value. */
+    walk.non_nullish = ir->nodes[value].type != TA_DYNAMIC && ir->nodes[value].type != TA_NULL;
     /* The root frame: a sequence the pattern's statements go into; never popped. */
     walk.frames[0] = (ta_pattern_frame){.list = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID})};
     walk.depth = 1;

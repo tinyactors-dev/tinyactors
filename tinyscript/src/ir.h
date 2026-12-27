@@ -122,6 +122,12 @@ typedef struct {
  * Facts describe operand values at their reads, not their storage lanes; representation inserts
  * conversions when a selected scalar operation still has tagged children. */
 void ta_ir_specialize_scalar(ta_ir *ir, uint32_t node, ta_ir_scalar_facts facts);
+/* A pure leaf: a constant or local read; no effect, trap or branch. Shared by optimization and
+ * WebAssembly selection. */
+bool ta_ir_is_pure(const ta_ir *ir, uint32_t node);
+/* Whether the subtree computes a value with no effect and no trap: constants, local reads and
+ * non-trapping scalar operators of them. Shared by optimization and WebAssembly selection. */
+bool ta_ir_is_pure_tree(const ta_ir *ir, uint32_t root);
 /* Mid-level IR optimization (src/ir-opt.c, build/ir-rewrite.inc): analysis plus spec-generated
  * bottom-up rewrite rules. ta_ir_rewrite runs the generated local rewrite pass alone. */
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root);
@@ -129,6 +135,8 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
 typedef struct {
     ta_continuation_plan *plan;
     ta_frame_live *live;
+    /* Optional caller storage, ir->count entries. NULL on return if intervals lack execution order. */
+    uint32_t *positions;
 } ta_ir_continuation_outputs;
 
 /* Flattens a prepared machine tree into backend-neutral continuation steps. Successful plans

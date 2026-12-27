@@ -1,6 +1,9 @@
 /* WebAssembly declarations, validation and instruction decoding. */
 #include "runtime.h"
 
+/* A value in unreachable code whose type no instruction supplied: it matches any expected type. */
+enum { TA_UNKNOWN_TYPE = 0 };
+
 typedef struct {
     uint32_t instruction;
     uint32_t alternative;
@@ -404,12 +407,23 @@ static bool ta_push_type(ta_validation *state, uint8_t type)
     return true;
 }
 
-static bool ta_pop_type(ta_validation *state, uint8_t type)
+/* At the base of an unreachable frame the validator supplies an operand of unknown type. */
+static bool ta_take_type(ta_validation *state, uint8_t *type)
 {
     const ta_control *control = &state->control[state->control_count - 1];
-    if (state->value_count == control->base) return control->unreachable;
-    uint8_t actual = state->values[--state->value_count];
-    return actual == type || type == TA_VOID;
+    if (state->value_count == control->base) {
+        if (!control->unreachable) return false;
+        *type = TA_UNKNOWN_TYPE;
+        return true;
+    }
+    *type = state->values[--state->value_count];
+    return true;
+}
+
+static bool ta_pop_type(ta_validation *state, uint8_t type)
+{
+    uint8_t actual;
+    return ta_take_type(state, &actual) && (actual == type || actual == TA_UNKNOWN_TYPE || type == TA_VOID);
 }
 
 static bool ta_close_control(ta_validation *state, const ta_control *control)
@@ -543,6 +557,15 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             return argument < state->module->type_count && instruction->table_index < state->module->table_count &&
                 ta_pop_type(state, TA_BOOLEAN) && ta_validate_call(state, &state->module->types[argument]);
         case TA_OP_DROP: return ta_pop_type(state, TA_VOID);
+        case TA_OP_SELECT: {
+            if (!ta_pop_type(state, TA_BOOLEAN)) return false;
+            uint8_t second, first;
+            if (!ta_take_type(state, &second) || !ta_take_type(state, &first)) return false;
+            if (first != TA_UNKNOWN_TYPE && second != TA_UNKNOWN_TYPE && first != second) return false;
+            uint8_t result = first != TA_UNKNOWN_TYPE ? first : second;
+            if (result != TA_UNKNOWN_TYPE && !ta_value_type(result)) return false;
+            return ta_push_type(state, result);
+        }
         case TA_OP_GLOBAL_GET: case TA_OP_GLOBAL_SET: {
             if (argument >= state->module->global_count) return false;
             const ta_global *global = &state->module->globals[argument];

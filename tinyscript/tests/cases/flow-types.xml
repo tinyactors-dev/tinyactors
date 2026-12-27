@@ -223,4 +223,51 @@ export function main() { return picked(true, 'x'); }
     <command args="run picked.ts"><exit>failure</exit><stdout/><contains stream="stderr">execution trapped</contains></command>
     <command args="run --target wasm picked.ts"><exit>failure</exit><stdout/><contains stream="stderr">unreachable</contains></command>
   </case>
+  <case id="flow-types-numeric-locals">
+    <description>Private locals proven Number at every reachable write and read stay unboxed: the private record update and numeric branches and loops keep f64 operations without value_number calls, mixed branches and escaping uses still box, NaN and signed zero keep their values, and an assertion mismatch still traps.</description>
+    <file name="locals.ts">
+export function mutable(x: number, y: number): number { const p = {x, y}; p.x += y; return p.x * p.y; }
+export function branches(flag: boolean, x: number, y: number): number { let a: any; if (flag) a = x; else a = y; return a; }
+export function mixed(flag: boolean, x: number, y: any): any { let a: any; if (flag) a = x; else a = y; return a; }
+export function loopSum(n: number): number { let s: any = 0; for (let i = 0; i &lt; n; i++) s = s + i; return s; }
+export function loopMixed(n: number, x: number): any { let s: any = 0; for (let i = 0; i &lt; n; i++) { if (i === 2) s = 'x'; else s = s + x; } return s; }
+export function nanFlow(x: number): number { let a: any = x; a = a * 0; a = a / 0; return a; }
+export function negZero(x: number): number { let a: any = x; a = -a; return a; }
+export function escapeReturn(x: number): any { let a: any = x; a = a + 1; return a; }
+export function escapeCall(x: number, f: (v: any) =&gt; any): any { let a: any = x; a = a + 2; return f(a); }
+export function bits(v: number): string { const f = new Float64Array(1); const u = new BigUint64Array(f.buffer); f[0] = v; return u[0].toString(16); }
+export function main() {
+  return [mutable(3, 4), branches(true, 3, 4), branches(false, 3, 4), mixed(true, 3, 's'), mixed(false, 3, 's'),
+    loopSum(4), loopMixed(4, 2), String(nanFlow(5)), bits(nanFlow(5)), Object.is(negZero(0), -0), String(1 / negZero(0)),
+    escapeReturn(2), escapeCall(2, (v: any) =&gt; v)];
+}
+    </file>
+    <file name="mismatch.ts">
+export function main() { const x: number = 4; let a: any = x; const b: boolean = a as any; return b; }
+    </file>
+    <command args="run locals.ts"><stdout>[28,3,4,3,"s",6,"x2","NaN","7ff8000000000000",true,"-Infinity",3,4]</stdout></command>
+    <command args="run --target wasm locals.ts"><stdout>[28,3,4,3,"s",6,"x2","NaN","7ff8000000000000",true,"-Infinity",3,4]</stdout></command>
+    <command args="inspect locals.ts">
+      <contains function="mutable">f64_add</contains>
+      <contains function="mutable">f64_mul</contains>
+      <contains function="mutable" absent="true">value_number</contains>
+      <contains function="branches" absent="true">value_number</contains>
+      <contains function="loopSum" absent="true">value_number</contains>
+      <contains function="nanFlow" absent="true">value_number</contains>
+      <contains function="mixed">value_number</contains>
+      <contains function="escapeReturn">value_number</contains>
+    </command>
+    <command args="inspect --target wasm locals.ts">
+      <contains function="mutable">f64.add</contains>
+      <contains function="mutable" absent="true">f64.reinterpret_i64</contains>
+      <calls in="mutable" to="value_number" count="0"/>
+      <calls in="branches" to="value_number" count="0"/>
+      <calls in="loopSum" to="value_number" count="0"/>
+      <calls in="nanFlow" to="value_number" count="0"/>
+      <calls in="mixed" to="value_number" count="1"/>
+      <calls in="escapeReturn" to="value_number" count="1"/>
+    </command>
+    <command args="run mismatch.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command>
+    <command args="run --target wasm mismatch.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command>
+  </case>
 </cases>

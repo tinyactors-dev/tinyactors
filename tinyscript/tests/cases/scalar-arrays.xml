@@ -1,0 +1,156 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Private dense-array scalar replacement">
+  <case id="scalar-array-known-reads">
+    <description>Constant own-index reads through locals, aliases, immediate expressions and typed annotations remove the dense array allocation in the shared IR, on both targets.</description>
+    <file name="arrays.ts">
+export function pair(x: number, y: number) { const p = [x, y]; return p[0] + p[1]; }
+export function immediate(x: number) { return [x, x + 1][1] + [x, x + 1][0]; }
+export function alias(x: number, y: number) { const p = [x, y]; const q = p; return q[0] + p[1]; }
+export function typed(x: number, y: number) { const p: number[] = [x, y]; return p[0] * 10 + p[1]; }
+export function repeated(x: number, y: number) { const p = [x, y]; return p[0] + p[0] + p[1]; }
+export function main() { return [pair(7, 8), immediate(7), alias(7, 8), typed(7, 8), repeated(7, 8)]; }
+</file>
+    <command args="run arrays.ts"><stdout>[15,15,15,78,22]</stdout></command>
+    <command args="compile --out bc/ arrays.ts"/>
+    <command args="run bc/arrays.tsb"><stdout>[15,15,15,78,22]</stdout></command>
+    <command args="inspect arrays.ts">
+      <matches pattern="^func [0-9]+ pair$"/>
+      <matches function="pair" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="immediate" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="alias" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="typed" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="repeated" pattern=" array_new | array_append | array_read " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o arrays.wasm arrays.ts"/>
+    <command args="arrays.wasm"><stdout>[15,15,15,78,22]</stdout></command>
+    <command args="disassemble arrays.wasm">
+      <calls in="pair" to="array_new" count="0"/><calls in="pair" to="array_append" count="0"/><calls in="pair" to="array_read" count="0"/>
+      <calls in="immediate" to="array_new" count="0"/><calls in="immediate" to="array_append" count="0"/><calls in="immediate" to="array_read" count="0"/>
+      <calls in="alias" to="array_new" count="0"/><calls in="alias" to="array_append" count="0"/><calls in="alias" to="array_read" count="0"/>
+      <calls in="typed" to="array_new" count="0"/><calls in="typed" to="array_append" count="0"/><calls in="typed" to="array_read" count="0"/>
+      <calls in="repeated" to="array_new" count="0"/><calls in="repeated" to="array_append" count="0"/><calls in="repeated" to="array_read" count="0"/>
+    </command>
+  </case>
+  <case id="scalar-array-effects-and-exceptions">
+    <description>All element initializers run once in source order at construction, including unused and throwing elements; repeated reads keep the original values, snapshots precede later writes, and loops and branches scalarize.</description>
+    <file name="effects.js">
+function mark(state, name, value) { state.log += name; return value; }
+function fail(state) { state.log += 'fail'; throw new Error('declined'); }
+export function effects(state, n) {
+  state.log = '';
+  const p = [mark(state, 'a', n++), mark(state, 'b', n++), mark(state, 'c', n++)];
+  state.log += 'after'; n = 100;
+  return p[2] + ':' + p[0] + ':' + p[2] + ':' + state.log + ':' + n;
+}
+export function unused(state, n) {
+  state.log = '';
+  const p = [mark(state, 'a', n++), mark(state, 'b', n++)];
+  return p[0] + ':' + state.log + ':' + n;
+}
+export function throwing(state, late) {
+  state.log = '';
+  try {
+    if (late) { const p = [mark(state, 'a', 1), fail(state), mark(state, 'c', 3)]; return p[0] + ':' + state.log; }
+    const p = [fail(state), mark(state, 'b', 2)]; return p[0] + ':' + state.log;
+  } catch (error) { return state.log + ':' + error.message; }
+}
+export function snapshot(n) { const p = [n, n + 1]; n = 100; return p[0] + p[1]; }
+export function loop() { const out = []; for (let i = 0; i &lt; 3; ++i) { const p = [i, i + 1]; out.push(p[0] * 10 + p[1]); } return out; }
+export function branch(flag, x, y) { if (flag) { const p = [x, y]; return p[0] + p[1]; } return 0; }
+export function nested(n) { const p = [{value: n}]; const v = p[0]; return v === p[0]; }
+export function main() {
+  const state = {log: ''};
+  return [effects(state, 7), unused(state, 7), throwing(state, false), throwing(state, true), snapshot(7), loop(), branch(true, 7, 8), branch(false, 7, 8), nested(9)];
+}
+</file>
+    <command args="run effects.js"><stdout>["9:7:9:abcafter:100","7:ab:9","fail:declined","afail:declined",15,[1,12,23],15,0,true]</stdout></command>
+    <command args="build -g --target wasm --no-link -o effects.wasm effects.js"/>
+    <command args="effects.wasm"><stdout>["9:7:9:abcafter:100","7:ab:9","fail:declined","afail:declined",15,[1,12,23],15,0,true]</stdout></command>
+    <command args="inspect effects.js">
+      <matches function="effects" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="unused" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="snapshot" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="branch" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="nested" pattern=" array_new | array_append | array_read " absent="true"/>
+      <matches function="loop" pattern=" array_append | array_read " absent="true"/>
+    </command>
+    <command args="disassemble effects.wasm">
+      <calls in="effects" to="array_new" count="0"/><calls in="effects" to="array_append" count="0"/><calls in="effects" to="array_read" count="0"/>
+      <calls in="unused" to="array_new" count="0"/><calls in="unused" to="array_append" count="0"/><calls in="unused" to="array_read" count="0"/>
+      <calls in="snapshot" to="array_new" count="0"/><calls in="snapshot" to="array_append" count="0"/><calls in="snapshot" to="array_read" count="0"/>
+      <calls in="branch" to="array_new" count="0"/><calls in="branch" to="array_append" count="0"/><calls in="branch" to="array_read" count="0"/>
+      <calls in="nested" to="array_new" count="0"/><calls in="nested" to="array_append" count="0"/><calls in="nested" to="array_read" count="0"/>
+    </command>
+  </case>
+  <case id="scalar-array-observable-controls">
+    <description>Escapes, writes, holes, dynamic or negative indices, length, iteration, spread, direct eval and inherited prototype getters keep ordinary array semantics; a dense own index still wins over a prototype getter.</description>
+    <file name="controls.js">
+export function unknown(consume, n) { const p = [n, n + 1]; consume(p); return p[0] + p[1]; }
+export function mutation(n) { const p = [n, n + 1]; const q = p; q[1] = 9; return p[0] + p[1]; }
+export function escape(n) { return [n, n + 1]; }
+export function identity(n) { const p = [n]; return p === p &amp;&amp; p !== [n]; }
+export function hole(n) { const p = [n, , n + 1]; return [p[0], p[1] === undefined, p[2], 1 in p]; }
+export function dynamic(n, i) { const p = [n, n + 1]; return p[i] + p[1]; }
+export function length(n) { const p = [n, n + 1]; return p.length; }
+export function iterate(n) { const p = [n, n + 1]; let s = 0; for (const v of p) s += v; return s; }
+export function spread(n) { const p = [n, n + 1]; const q = [...p]; return q[0] + q[1]; }
+export function oob(n) { const p = [n]; return p[1] === undefined; }
+export function neg(n) { const p = [n]; return p[-1] === undefined; }
+export function inherited(n) {
+  const p = [n];
+  const before = p[1] === undefined;
+  Object.defineProperty(Array.prototype, '1', {configurable: true, get() { return 42; }});
+  try { return [before, p[1], p[0]]; } finally { delete Array.prototype[1]; }
+}
+export function holeInherited(n) {
+  Object.defineProperty(Array.prototype, '1', {configurable: true, get() { return 77; }});
+  try { const p = [n, , n + 1]; return [p[0], p[1], p[2], 1 in p]; } finally { delete Array.prototype[1]; }
+}
+export function evaluated(n) { const p = [n, n + 1]; eval('p[0] = 55'); return p[0] + p[1]; }
+export function densePrototype(n) {
+  Object.defineProperty(Array.prototype, '0', {configurable: true, get() { return 99; }});
+  try { const p = [n, n + 1]; return p[0] + p[1]; } finally { delete Array.prototype[0]; }
+}
+export function main() {
+  let calls = 0;
+  const consume = a =&gt; { calls++; a[0] = 91; };
+  const first = escape(7), second = escape(7);
+  return [unknown(consume, 7), calls, mutation(7), first !== second, identity(7), hole(7), dynamic(7, 0), dynamic(7, 1), length(7), iterate(7), spread(7), oob(7), neg(7), inherited(7), holeInherited(7), evaluated(7), densePrototype(7)];
+}
+</file>
+    <command args="run controls.js"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
+    <command args="build -g --target wasm --no-link -o controls.wasm controls.js"/>
+    <command args="controls.wasm"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
+    <command args="inspect controls.js">
+      <matches function="unknown" pattern=" array_read "/>
+      <matches function="mutation" pattern=" array_write "/>
+      <matches function="escape" pattern=" array_new "/>
+      <matches function="identity" pattern=" array_new "/>
+      <matches function="hole" pattern=" array_new "/>
+      <matches function="dynamic" pattern=" array_read "/>
+      <matches function="length" pattern=" array_length "/>
+      <matches function="iterate" pattern=" array_new "/>
+      <matches function="spread" pattern=" array_new "/>
+      <matches function="oob" pattern=" array_read "/>
+      <matches function="neg" pattern=" array_read "/>
+      <matches function="inherited" pattern=" array_read "/>
+      <matches function="holeInherited" pattern=" array_new "/>
+      <matches function="densePrototype" pattern=" array_new | array_append | array_read " absent="true"/>
+    </command>
+    <command args="disassemble controls.wasm">
+      <calls in="unknown" to="array_read" min="1"/>
+      <calls in="mutation" to="array_write" min="1"/>
+      <calls in="escape" to="array_new" min="1"/>
+      <calls in="identity" to="array_new" min="1"/>
+      <calls in="hole" to="array_hole" min="1"/>
+      <calls in="dynamic" to="array_read" min="1"/>
+      <calls in="length" to="array_length" min="1"/>
+      <calls in="iterate" to="array_new" min="1"/>
+      <calls in="spread" to="array_new" min="1"/>
+      <calls in="oob" to="array_read" min="1"/>
+      <calls in="neg" to="array_read" min="1"/>
+      <calls in="inherited" to="array_read" min="1"/>
+      <calls in="holeInherited" to="array_hole" min="1"/>
+      <calls in="densePrototype" to="array_new" count="0"/><calls in="densePrototype" to="array_read" count="0"/>
+    </command>
+  </case>
+</cases>

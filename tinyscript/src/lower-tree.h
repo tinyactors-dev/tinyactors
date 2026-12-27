@@ -297,7 +297,7 @@ typedef struct {
 } ta_callable_source;
 /* The definition a binding's stable callable identity names: its lifted definition, a module function
  * or import resolved to a definition for good (never a mutable or live import binding), or the
- * target of local aliases; UINT32_MAX for none. */
+ * target of local or module aliases; UINT32_MAX for none. */
 uint32_t ta_callable_definition(ta_callable_source at, uint32_t binding);
 /* Binds the binding declared by the identifier at node to a new frame local of type; the local's
  * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */

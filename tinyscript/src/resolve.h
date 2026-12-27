@@ -89,9 +89,9 @@ typedef struct {
      * when it is neither a generator nor async (ta_stable_closures, set by the closures' inventory,
      * binding.c); 0 otherwise. A call by the name enters that closure's generic entry directly. */
     uint32_t closure;
-    /* A local const or let binding whose initializer is the name of another binding: that
-     * binding's index while the binding stays unwritten and outside eval (ta_resolve_lift),
-     * TA_RESOLVE_NONE for every other binding. */
+    /* A local or module const or let binding whose initializer is the name of another binding:
+     * that binding's index while the binding stays unwritten and outside eval (ta_resolve_lift),
+     * TA_RESOLVE_NONE for every other binding. A Script's top-level binding is not one. */
     uint32_t alias;
 } ta_resolved_binding;
 

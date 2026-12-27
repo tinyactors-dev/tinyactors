@@ -267,6 +267,37 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
     }
 }
 
+/* A typed conditional selects when its condition is a pure, non-trapping value and both arms are
+ * simple pure leaves: select evaluates both arms, so an observable or trapping arm keeps its
+ * branch. WASM takes the arms before the condition; purity makes that reordering unobservable,
+ * and suspended bodies keep their planned branches. */
+enum { TA_IR_SELECT_STEPS = 4 };
+
+static bool ta_ir_select_lane(uint8_t type)
+{
+    uint8_t lane = ta_ir_wasm(type);
+    return lane == TA_NUMBER || lane == TA_F32 || lane == TA_I64 || lane == TA_BOOLEAN;
+}
+
+static bool ta_ir_select_conditional(const ta_ir *ir, uint32_t node)
+{
+    const ta_ir_node *branch = &ir->nodes[node];
+    if (branch->kind != TA_IR_IF || !ta_ir_select_lane(branch->type)) return false;
+    uint32_t condition = branch->first;
+    uint32_t consequent = condition != 0 ? ir->nodes[condition].next : 0;
+    uint32_t alternative = consequent != 0 ? ir->nodes[consequent].next : 0;
+    if (condition == 0 || consequent == 0 || alternative == 0 || ir->nodes[alternative].next != 0 ||
+        ir->nodes[condition].type != TA_BOOLEAN || !ta_ir_is_pure_tree(ir, condition) ||
+        ir->nodes[consequent].kind != TA_IR_THEN || ir->nodes[alternative].kind != TA_IR_ELSE) return false;
+    uint32_t then_arm = ir->nodes[consequent].first;
+    uint32_t else_arm = ir->nodes[alternative].first;
+    if (then_arm == 0 || ir->nodes[then_arm].next != 0 || ir->nodes[consequent].last != then_arm ||
+        else_arm == 0 || ir->nodes[else_arm].next != 0 || ir->nodes[alternative].last != else_arm) return false;
+    return ta_ir_is_pure(ir, then_arm) && ta_ir_is_pure(ir, else_arm) &&
+        ta_ir_wasm(ir->nodes[then_arm].type) == ta_ir_wasm(branch->type) &&
+        ta_ir_wasm(ir->nodes[else_arm].type) == ta_ir_wasm(branch->type);
+}
+
 typedef struct {
     uint32_t cursor, outer;
     uint8_t step;
@@ -274,8 +305,15 @@ typedef struct {
     const uint8_t *selected_start;
     const ta_root_value *base;
     bool outer_loop;
-    bool unreachable, landing, tail;
+    bool unreachable, landing, tail, select;
 } ta_ir_wasm_frame;
+
+static ta_ir_wasm_frame ta_ir_wasm_frame_open(const ta_ir *ir, uint32_t node, bool allow_select)
+{
+    ta_ir_wasm_frame frame = {.cursor = ir->nodes[node].first};
+    if (allow_select && ir->nodes[node].kind == TA_IR_IF && ta_ir_select_conditional(ir, node)) frame.select = true;
+    return frame;
+}
 
 typedef struct {
     ta_ir *ir;
@@ -378,6 +416,15 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
     ta_ir_wasm_frame *frame = &selector->frames[at];
     ta_buffer *output = selector->body->writer.output;
     const uint8_t *after = output->data + output->length;
+    if (frame->select) {
+        /* The arms and condition were selected before the instruction; one value replaces them. */
+        ta_root_boundary(selector);
+        ta_root_pop(selector); /* condition */
+        ta_root_pop(selector); /* alternative */
+        ta_root_pop(selector); /* consequent */
+        ta_root_push(selector, node->type);
+        return;
+    }
     if (ta_ir_kinds[node->kind].opens) {
         ta_root_boundary(selector);
         selector->selection.values = frame->base;
@@ -463,7 +510,8 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
         }
     }
     uint32_t at = root;
-    frames[root] = (ta_ir_wasm_frame){.cursor = ir->nodes[root].first};
+    bool allow_select = body->pieces == NULL;
+    frames[root] = ta_ir_wasm_frame_open(ir, root, allow_select);
     ta_root_selector selector = {.ir = ir, .body = body, .frames = frames};
     if (body->roots != NULL) selector.selection = *body->roots;
     ta_root_boundary(&selector);
@@ -471,7 +519,8 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
     while (!body->writer.failed && !ir->failed) {
         const ta_ir_node *node = &ir->nodes[at];
         ta_ir_wasm_frame *frame = &frames[at];
-        if (frame->step == ta_ir_wasm_kinds[node->kind].step_count) {
+        uint8_t step_count = frame->select ? TA_IR_SELECT_STEPS : ta_ir_wasm_kinds[node->kind].step_count;
+        if (frame->step == step_count) {
             if (selected != NULL && selected[at] != NULL && frame->selected_start != NULL) {
                 selected[at]->code = (ta_bytes){frame->selected_start,
                     (size_t)(body->writer.output->data + body->writer.output->length - frame->selected_start)};
@@ -484,6 +533,36 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
             at = node->parent;
             continue;
         }
+        if (frame->select) {
+            /* WASM select takes the consequent, the alternative and the condition, in that
+             * order. All three are pure, non-trapping values, so the arms' order is unobservable. */
+            uint32_t condition = node->first;
+            uint32_t consequent = ir->nodes[condition].next;
+            uint32_t alternative = ir->nodes[consequent].next;
+            if (frame->step == 0) {
+                frame->step = 1;
+                frames[consequent] = ta_ir_wasm_frame_open(ir, consequent, allow_select);
+                at = consequent;
+                continue;
+            }
+            if (frame->step == 1) {
+                frame->step = 2;
+                /* The else node's first step writes the else opcode that select replaces. */
+                frames[alternative] = (ta_ir_wasm_frame){.cursor = ir->nodes[alternative].first, .step = 1};
+                at = alternative;
+                continue;
+            }
+            if (frame->step == 2) {
+                frame->step = 3;
+                frames[condition] = ta_ir_wasm_frame_open(ir, condition, allow_select);
+                at = condition;
+                continue;
+            }
+            ta_write_byte(&body->writer, TA_OP_SELECT);
+            ++body->wasm_ordinal;
+            ++frame->step;
+            continue;
+        }
         uint8_t action = ta_ir_steps[ta_ir_wasm_kinds[node->kind].first_step + frame->step].action;
         if (action == TA_IR_STEP_CHILD || action == TA_IR_STEP_CHILDREN) {
             /* A child step takes one child, or none when an optional one is absent; children
@@ -492,7 +571,7 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
             if (action == TA_IR_STEP_CHILD || child == 0) ++frame->step;
             if (child == 0) continue;
             frame->cursor = ir->nodes[child].next;
-            frames[child] = (ta_ir_wasm_frame){.cursor = ir->nodes[child].first};
+            frames[child] = ta_ir_wasm_frame_open(ir, child, allow_select);
             at = child;
             continue;
         }
@@ -503,13 +582,21 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
         ta_continuation_selection *selection = selected != NULL ? selected[at] : NULL;
         ta_ir_wasm_site site = {at, frame->step, frame->tail};
         if (body->function != NULL) ta_root_select_step(&selector, site);
-        if (!ta_ir_write_step(ir, body, site)) {
+        /* Selection marks a transfer in this frame unreachable. A block, loop, if or try_table
+         * opens a WebAssembly frame that starts reachable, so the unreachable state saved at
+         * its open is not a transfer in this frame. An unreachable instruction in an unreachable
+         * frame is dead; a selected continuation leaf keeps its code. */
+        bool unreachable = selector.selection.unreachable &&
+            (selector.block == 0 || !selector.frames[selector.block].unreachable);
+        bool redundant = node->kind == TA_IR_UNREACHABLE && action == TA_IR_STEP_OPCODE &&
+            unreachable && selection == NULL;
+        if (!redundant && !ta_ir_write_step(ir, body, site)) {
             ir->failed = true;
             break;
         }
         if (selection != NULL) selection->tail = frame->tail;
-        if (action == TA_IR_STEP_OPCODE || action == TA_IR_STEP_CALL_INTRINSIC ||
-            action == TA_IR_STEP_CALL_DEFINITION) ++body->wasm_ordinal;
+        if (!redundant && (action == TA_IR_STEP_OPCODE || action == TA_IR_STEP_CALL_INTRINSIC ||
+            action == TA_IR_STEP_CALL_DEFINITION)) ++body->wasm_ordinal;
         ++frame->step;
     }
     if (emitted && body->function != NULL) {
