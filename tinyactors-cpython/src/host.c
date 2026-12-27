@@ -1201,7 +1201,14 @@ static PyObject *ta_python_host_chart(PyObject *self, PyObject *name) {
 }
 
 int ta_python_session(ta_python_host *host, PyObject *value, uint64_t *out) {
-    if (Py_IS_TYPE(value, (PyTypeObject *)host->state->actor_type)) { /* an Actor: its id */
+    if (Py_IS_TYPE(value, (PyTypeObject *)host->state->actor_type)) { /* an Actor of this host: its id */
+        PyObject *actor_host = PyObject_GetAttrString(value, "host");
+        int same = actor_host ? actor_host == (PyObject *)host : -1;
+        Py_XDECREF(actor_host);
+        if (same <= 0) {
+            if (same == 0) PyErr_SetString(PyExc_TypeError, "the Actor is of another Host");
+            return -1;
+        }
         PyObject *id = PyObject_GetAttrString(value, "id");
         int status = id ? ta_python_session(host, id, out) : -1;
         Py_XDECREF(id);

@@ -229,10 +229,11 @@ class Hibernation(unittest.TestCase):
         with host_with(source) as first, host_with(source) as second:
             sessions, blobs = [], []
             for host in (first, second):
-                sessions.append(host.spawn(host.chart("counter")))
+                session = host.spawn(host.chart("counter"))
+                sessions.append(session.id)
                 host.run_until_idle()
-                blobs.append(host.hibernate(sessions[-1]))
-            self.assertEqual(sessions[0].id, sessions[1].id)
+                blobs.append(host.hibernate(session))
+            self.assertEqual(sessions[0], sessions[1])
             for host, other, own in ((first, blobs[1], blobs[0]), (second, blobs[0], blobs[1])):
                 with self.assertRaises(tinyactors.TinyactorsError) as raised:
                     host.wake(sessions[0], other)

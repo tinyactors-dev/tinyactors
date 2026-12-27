@@ -229,7 +229,8 @@ class Actor:
     send.sender and on_done get. It is a small immutable value made where
     the API returns one, compared and hashed by its session; keeping one
     keeps nothing alive in the host, and one whose actor ended refuses
-    what needs the actor (StaleError).
+    what needs the actor (StaleError). An Actor belongs to its host:
+    another host refuses it with TypeError; pass its id instead.
 
     Use it to talk to the actor: send() an event, ask() a question and
     await the reply, await state(), context() or get() to inspect it,

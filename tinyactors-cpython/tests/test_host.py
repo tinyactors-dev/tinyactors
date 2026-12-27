@@ -516,6 +516,67 @@ class Actors(unittest.TestCase):
             host.actor(actor.id)
         host.close()
 
+    def test_an_actor_of_another_host_is_refused(self):
+        counter = fixture("test_host/counter.python.scxml")
+        one_logs, two_logs = Logs(), Logs()
+        one = host_with([("counter.scxml", counter)], log=one_logs)
+        two = host_with([("counter.scxml", counter)], log=two_logs)
+        actor_one, actor_two = one.spawn("counter"), two.spawn("counter")
+        self.assertEqual(actor_one.id, actor_two.id, "each host starts at session 1")
+        self.assertEqual(two.actor(actor_two), actor_two)
+        calls = {
+            "actor": lambda: two.actor(actor_one),
+            "send": lambda: two.send(actor_one, "inc"),
+            "send(message)": lambda: two.send({"target": actor_one, "event": "inc"}),
+            "send_many": lambda: two.send_many([(actor_one, "inc")]),
+            "fail": lambda: two.fail(actor_one),
+            "terminate": lambda: two.terminate(actor_one),
+            "hibernate": lambda: two.hibernate(actor_one),
+            "wake": lambda: two.wake(actor_one, b"x"),
+            "migrate": lambda: two.migrate(session=actor_one),
+        }
+        for name, call in calls.items():
+            with self.subTest(call=name):
+                with self.assertRaises(TypeError) as raised:
+                    call()
+                self.assertIn("another Host", str(raised.exception))
+        # nothing reached host two's session 1
+        two.send(actor_two, "inc")
+        two.send(actor_two, "show")
+        two.run_until_idle()
+        one.send(actor_one, "show")
+        one.run_until_idle()
+        self.assertEqual(two_logs.labelled("n"), ["1"])
+        self.assertEqual(one_logs.labelled("n"), ["0"])
+        one.close()
+        two.close()
+
+    def test_an_actor_of_the_host_a_snapshot_came_from_is_refused_by_the_restored_host(self):
+        counter = fixture("test_host/counter.python.scxml")
+        config = {"system": {"ticksPerSecond": 1000}}
+        with host_with([("counter.scxml", counter)]) as original:
+            actor = original.spawn("counter")
+            original.run_until_idle()
+            blob = original.snapshot()
+        logs = Logs()
+        with tinyactors.Host.restore(blob, [], system="t", config=config, log=logs,
+                                     clock=tinyactors.SimulatedClock(), datamodels=BOTH) as restored:
+            self.assertIs(restored.actor(actor.id).host, restored)
+            for name, call in {
+                "actor": lambda: restored.actor(actor),
+                "send": lambda: restored.send(actor, "inc"),
+                "terminate": lambda: restored.terminate(actor),
+                "migrate": lambda: restored.migrate(session=actor),
+            }.items():
+                with self.subTest(call=name):
+                    with self.assertRaises(TypeError) as raised:
+                        call()
+                    self.assertIn("another Host", str(raised.exception))
+            restored.send(actor.id, "inc")
+            restored.send(actor.id, "show")
+            restored.run_until_idle()
+        self.assertEqual(logs.labelled("n"), ["1"])
+
     def test_actor_awaitables_under_asyncio(self):
         async def main():
             with tinyactors.compile_charts([("finishing.scxml", FINISHING)]) as compiled:

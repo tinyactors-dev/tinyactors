@@ -463,8 +463,8 @@ static const char ta_python_doc_host_actor[] =
     "--\n"
     "\n"
     "A live actor of the host as an Actor: `which` is its session id (an\n"
-    "int), the name it was spawned with (newest segment first), or its\n"
-    "local address (an Address, or text starting tinyactors://).\n"
+    "int), an Actor of this host, the name it was spawned with (newest segment first), or its\n"
+    "local address (an Address, or text starting tinyactors://). An Actor of another host is a TypeError.\n"
     "\n"
     "Names are how an application finds its long-lived actors again without\n"
     "keeping their session ids: spawn(chart, name=\"orders\") registers one,\n"
@@ -667,7 +667,7 @@ static const char ta_python_doc_host_restore[] =
     "pass your real handlers to go on, stand-ins for a copy that must not\n"
     "reach the real services, or leave a type out and its invokers get\n"
     "error.communication. A copy that hibernates actors needs its own copy\n"
-    "of the store: it writes blobs too."
+    "of the store: it writes blobs too. An Actor of the host the snapshot came from is refused by the restored host, as any other host's (TypeError): pass its id."
     "\n\n"
     "Part of operating a host (the README's \"Operating a host\").";
 

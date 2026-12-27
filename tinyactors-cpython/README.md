@@ -304,10 +304,14 @@ it: `send(event, data=None, *, sendid=None, traceparent=None)`,
 (the typed methods) and `await done`, its donedata when it reaches a
 top-level final state. Two `Actor` values of one session are equal and
 hash alike; the host keeps no table of them, so one is made wherever the
-API gives one. `host.actor(which)` gives the live actor of a session, a
-name it was spawned with, or a local address, and raises `StaleError`
-when none answers; `await host.actors(chart=None)` lists the live ones
-(of one chart). A `Send` names its sending actor as `send.sender`.
+API gives one. An `Actor` belongs to its host: passing one to another
+host's call (`host.actor`, `send`, `terminate`, `hibernate`, `wake`,
+`migrate`, and the rest) raises `TypeError`; pass `actor.id` instead.
+`host.actor(which)` gives the live actor of a session, an `Actor` of this
+host, a name it was spawned with, or a local address, and raises
+`StaleError` when none answers; `await host.actors(chart=None)` lists the
+live ones (of one chart). A `Send` names its sending actor as
+`send.sender`.
 
 **`await actor.ask(event, data=None)`** is a request and its reply: it
 sends the event with an `origin` of the host's own (an address in the
@@ -963,7 +967,9 @@ another process or on another machine. `host.now()` reads that clock: a
 journal of the inputs that came after a snapshot records it with each, and
 a replay on a restored host on a `SimulatedClock` moves the clock to each
 reading (`clock.increment(entry_time - host.now())`) before it gives the
-input.
+input. An `Actor` of the host the snapshot came from is refused by the
+restored host (`TypeError`), as is any other host's; pass `actor.id`, or
+call `restored.actor(actor.id)`.
 
 ```python
 blob = host.snapshot()                    # quiescent: not from a handler
@@ -1363,7 +1369,7 @@ how to use it.
 | `actor(session, name or address) -> Actor`, `await actors(chart=None)` | a live actor; the live actors |
 | `Actor.id`, `.address`, `.send(...)`, `.terminate()`, `await .ask(event, data)`, `await .state()`, `.context()`, `.get()`, `await .done` | an actor's handle |
 | `Spawner()` | an I/O processor that spawns actors for charts |
-| `send(target, event, data=None, *, sendid=None, traceparent=None, origin=None)` | gives an actor an event; `target` is a session, an `Actor` or a local address |
+| `send(target, event, data=None, *, sendid=None, traceparent=None, origin=None)` | gives an actor an event; `target` is a session, an `Actor` of this host or a local address |
 | `send_many([(target, event, data, traceparent), ...]) -> accepted` | many sends in one call; returns how many were accepted |
 | `terminate(session)` | ends an actor |
 | `run_until_idle()`, `await idle()`, `next_deadline`, `now()` | the drivers and the host's clock (above, "Drivers and time") |
