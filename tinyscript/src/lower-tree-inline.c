@@ -1,12 +1,13 @@
 /* Inlining of leaf callees (d-inline-leaves): a direct call of a small function of the same source
  * with no calls (but of intrinsics that read nothing of the frame: scalar ones, value operators,
- * property, array and string reads, and plain layout literals), cells or loops, and with only
+ * property, array and string reads, and plain layout literals), no cells, and with only
  * scalar or tagged locals of its own (its switches' br_table included) is a copy of the callee's
  * tree, its parameters bound to fresh
  * locals of the caller and each return a branch out of a block around the body. The callee's tree
  * is kept, in preorder, in the compilation's arena once its function is lowered, and only when it
  * qualifies; each call site grafts a fresh copy, which the caller's representation pass and
- * emitter then treat as its own nodes. */
+ * emitter then treat as its own nodes. A higher-order body may also loop and call its
+ * parameters when the caller supplies known closures for all those calls. */
 #include "lower-tree.h"
 
 /* The most nodes a kept tree has, and the most locals it may use; a larger callee is called. */
@@ -102,6 +103,34 @@ static uint32_t ta_tree_inline_position(const uint32_t *original, uint32_t count
     return UINT32_MAX;
 }
 
+/* Whether node is a dispatch call whose callee operand is a local get of a parameter: a call the
+ * call site can specialize when it knows the closure that argument holds. */
+static bool ta_tree_inline_parameter_call(const ta_ir *ir, const ta_ir_node *node, uint32_t parameters)
+{
+    if (node->kind != TA_IR_CALL_DEFINITION || node->index != TA_CALL_DISPATCH || node->bits != TA_IR_CALL_ARGUMENTS) return false;
+    uint32_t receiver = node->first;
+    if (receiver == 0) return false;
+    uint32_t callee = ir->nodes[receiver].next;
+    return callee != 0 && ir->nodes[callee].kind == TA_IR_LOCAL_GET && ir->nodes[callee].index < parameters;
+}
+
+/* Captures change the environment, never the entry. The actual closure remains the operand. */
+static uint32_t ta_tree_inline_target(ta_tree_lowering *lowering, uint32_t value, uint32_t arity)
+{
+    const ta_ir_node *nodes = lowering->ir.nodes;
+    ta_program *program = lowering->program;
+    if (arity >= TA_CLOSURE_ADAPTERS || arity > program->arity) return 0;
+    while (value && nodes[value].kind == TA_IR_CALL_INTRINSIC &&
+           nodes[value].index == TA_INTRINSIC_CLOSURE_CAPTURE) value = nodes[value].first;
+    if (!value || nodes[value].kind != TA_IR_CALL_INTRINSIC || nodes[value].index != TA_INTRINSIC_CLOSURE_NEW) return 0;
+    uint32_t slot = nodes[value].first;
+    if (!slot || nodes[slot].kind != TA_IR_I32_CONST) return 0;
+    uint32_t definition = (uint32_t)nodes[slot].bits - TA_FIRST_GUEST_SLOT;
+    uint32_t closure = definition - program->definitions;
+    if (closure >= program->closure_count || !ta_address_definition(program, definition)) return 0;
+    return TA_CALL_CLOSURE + closure;
+}
+
 void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
 {
     ta_function *function = lowering->body->function;
@@ -123,10 +152,18 @@ void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
      * not leaves the body, and the body is not kept. */
     ta_ir_node kept[TA_TREE_INLINE_NODES];
     uint32_t original[TA_TREE_INLINE_NODES], count = 0;
+    bool higher_order = false, loops = false;
     for (uint32_t node = root; node != 0; node = ta_tree_inline_next(ir, root, node)) {
         uint8_t kind = ir->nodes[node].kind;
-        if (count == TA_TREE_INLINE_NODES || !(ta_tree_inline_kind(kind) ||
-            (kind == TA_IR_CALL_INTRINSIC && ta_tree_inline_intrinsic(ir->nodes[node].index)))) return;
+        bool allowed = ta_tree_inline_kind(kind) ||
+            (kind == TA_IR_CALL_INTRINSIC && ta_tree_inline_intrinsic(ir->nodes[node].index));
+        if (!allowed && kind == TA_IR_LOOP) { loops = true; allowed = true; }
+        if (!allowed && kind == TA_IR_CALL_DEFINITION &&
+            ta_tree_inline_parameter_call(ir, &ir->nodes[node], function->parameter_count)) {
+            higher_order = true;
+            allowed = true;
+        }
+        if (count == TA_TREE_INLINE_NODES || !allowed) return;
         ta_ir_node copy = ir->nodes[node];
         copy.parent = node == root ? UINT32_MAX : ta_tree_inline_position(original, count, copy.parent);
         if (ta_tree_inline_branch(copy.kind)) {
@@ -136,6 +173,9 @@ void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
         original[count] = node;
         kept[count++] = copy;
     }
+    /* A loop is kept only beside a parameter call: a higher-order body the call site can turn into
+     * direct closure entries. A plain loop keeps the older rule and stays a call. */
+    if (loops && !higher_order) return;
     ta_ir_node *nodes = ta_allocate(&lowering->compilation->arena, count * sizeof *nodes, _Alignof(ta_ir_node));
     if (nodes == NULL) return;
     for (uint32_t at = 0; at < count; ++at) nodes[at] = kept[at];
@@ -162,6 +202,19 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
         }
     }
     if (own_locals > TA_TREE_INLINE_LOCALS) return 0;
+    uint32_t closure_targets[TA_TREE_INLINE_NODES] = {0};
+    for (uint32_t index = 0; index < count; ++index) {
+        if (kept[index].kind != TA_IR_CALL_DEFINITION) continue;
+        /* Only dispatches through a parameter were kept. Its second child is the callee. */
+        uint32_t children = 0, parameter = parameters;
+        for (uint32_t at = index + 1; at < count; ++at) {
+            if (kept[at].parent != index) continue;
+            if (++children == 2) parameter = kept[at].index;
+        }
+        if (parameter >= parameters || parameter_written[parameter]) return 0;
+        closure_targets[index] = ta_tree_inline_target(lowering, site.arguments.nodes[parameter], children - 2);
+        if (!closure_targets[index]) return 0;
+    }
     ta_function *caller = lowering->body->function;
     if (caller->parameter_count + caller->local_count + parameters + own_locals > TA_MAX_LOCALS) return 0;
     uint32_t statements[TA_MAX_PARAMETERS + TA_TREE_INLINE_LOCALS + 1];
@@ -230,6 +283,7 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
     uint32_t mark = ir->count;
     for (uint32_t index = first; index < end; ++index) {
         ta_ir_node node = kept[index];
+        if (closure_targets[index] != 0) node.index = closure_targets[index];
         /* Its own site: what it throws is where the call would have thrown (the same source). */
         if (index == 0) { /* The body's sequence becomes the block its returns leave. */
             node.kind = TA_IR_BLOCK;
