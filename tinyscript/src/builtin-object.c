@@ -841,6 +841,10 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
         if (extend && writable_array->length_read_only) return ta_definition_result(state, (ta_definition_answer){method, target, false});
         if (!ta_array_store(writable_array, &pair, (ta_store_mode){ta_heap_arena(state), true})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (extend) writable_array->length = (uint32_t)key.value + 1;
+    } else if (!present && !accessor && !pair.key.hidden && !pair.key.permanent && !pair.key.read_only &&
+               kind == TA_RECORD && writable_record->indices == TA_INDICES_NONE) {
+        /* A new ordinary data property extends the layout just as an assignment does. */
+        if (!ta_put_data_field(state, writable_record, &pair)) return false;
     } else if (!ta_record_define(writable_record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (pair.key.read_only) ta_note_read_only_key(state, &pair.key);
     if (writable_record) ta_invalidate_record_fields(state, writable_record);
