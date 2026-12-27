@@ -30,14 +30,17 @@ module Tinyscript
     def workloads = Build::BENCHMARKS.map { |path| File.basename(path, '.js') }
 
     # { workload => instructions, or nil for one skipped }, built and counted, or read from `cache` (a
-    # TSV file, "-" and the reason for one skipped) when it holds them.
-    def counts(cache: nil)
-      return read(cache) if cache&.file?
+    # TSV file, "-" and the reason for one skipped) when it holds them. `only` counts those workloads
+    # alone; a count of some workloads is never written to `cache`.
+    def counts(cache: nil, only: nil)
+      return read(cache) if cache&.file? && only.nil?
 
+      unknown = (only || []) - workloads
+      raise Workspace::Failed, "no workload #{unknown.join(', ')}; the workloads are #{workloads.join(', ')}" unless unknown.empty?
       engines = build
       results = {}
       queue = Queue.new
-      workloads.each { |name| queue << name }
+      (only || workloads).each { |name| queue << name }
       Array.new(Tinyscript.jobs) do
         Thread.new do
           while (name = begin
@@ -50,6 +53,8 @@ module Tinyscript
         end
       end.each(&:join)
       results = results.sort.to_h
+      return results if only
+
       cache&.write(results.map { |name, instructions| "#{[name, instructions || '-', @skipped[name]].compact.join("\t")}\n" }.join)
       results
     end

@@ -8,6 +8,7 @@
  * by counting. */
 #include "resolve.h"
 #include "hints.h"
+#include "instructions.inc"
 
 /* A binding context: what an identifier under a binding target declares. */
 enum { TA_CONTEXT_NONE = 0 };
@@ -2384,8 +2385,6 @@ typedef struct {
     uint32_t *tail_start;
     ta_resolved_member *predicted;
     uint32_t tails_seen, tail_capacity;
-    bool *exported, *self_named;
-    const uint32_t *reference_counts; /* Per binding, the references to it. */
     ta_bytes *field_names;
     ta_relation_value *field_values;
     /* Locals followed in document order (ta_relate_bindings): per binding, what calls pass a
@@ -2559,6 +2558,13 @@ static void ta_relate_pass_over(ta_relate_walk *walk, uint32_t end)
 static ta_relation_value ta_relation_site_value(uint32_t site)
 {
     return (ta_relation_value){.count = 1, .sites = {site}};
+}
+
+/* Whether the flow knows all of a function's callers, as the relations ask: new passes its
+ * arguments as a call does, so a constructed function's parameters still take what calls pass. */
+static bool ta_relate_callers_known(const ta_resolved_flow *flow, uint32_t function)
+{
+    return (flow->escape[function] & ~TA_ESCAPE_CONSTRUCTED) == 0;
 }
 
 static tinyparse_tree_cursor *ta_relate_cursor(ta_relate_walk *walk)
@@ -2771,8 +2777,8 @@ static ta_relate_counts ta_relate_count(const ta_relate_walk *walk)
 }
 
 /* The list walk's work at a function: its simple parameters' bindings in order (a pattern's
- * position none, nothing after a rest), whether it is async or a generator or a method (whose
- * result is anything), and a named function expression whose own name is referred to. */
+ * position none, nothing after a rest), and whether it is async or a generator or a method (whose
+ * result is anything). */
 static void ta_relate_list_function(ta_relate_walk *walk, uint32_t function, ta_grammar_symbol symbol)
 {
     const ta_syntax *syntax = walk->request->syntax;
@@ -2786,10 +2792,6 @@ static void ta_relate_list_function(ta_relate_walk *walk, uint32_t function, ta_
         ta_grammar_symbol kind = ta_symbol(syntax, child);
         ta_grammar_field field = ta_field(syntax, child);
         if (kind == TA_GRAMMAR_kw_async || kind == TA_GRAMMAR_TOKEN_ASTERISK) relations->results[function] = ta_relation_unknown;
-        if (field == TA_GRAMMAR_FIELD_name && kind == TA_GRAMMAR_identifier && symbol == TA_GRAMMAR_function_expression) {
-            uint32_t self = ta_relate_declared(walk, tinyparse_tree_cursor_start_byte(child));
-            if (self != TA_RESOLVE_NONE && walk->reference_counts[self] != 0) walk->self_named[function] = true;
-        }
         if (field != TA_GRAMMAR_FIELD_parameters) continue;
         if (kind == TA_GRAMMAR_identifier) {
             if (walk->parameters_seen < walk->parameter_capacity)
@@ -2813,15 +2815,6 @@ static void ta_relate_list_function(ta_relate_walk *walk, uint32_t function, ta_
         } while (tinyparse_tree_cursor_goto_next_sibling(parameter));
     } while (tinyparse_tree_cursor_goto_next_sibling(child));
     relations->parameter_count[function] = walk->parameters_seen - relations->parameter_first[function];
-}
-
-/* Marks every module binding named name exported: its callers are not all in the source. */
-static void ta_relate_export_name(ta_relate_walk *walk, ta_bytes name)
-{
-    const ta_resolved_source *out = walk->out;
-    for (uint32_t binding = 0; binding < out->binding_count; ++binding)
-        if (out->scopes[out->bindings[binding].scope].kind == TA_SCOPE_MODULE && ta_resolve_same_name(out->bindings[binding].name, name))
-            walk->exported[binding] = true;
 }
 
 /* Notes a write by name at the walk's node (a binding, TA_RESOLVE_NONE for none). */
@@ -2854,8 +2847,8 @@ static void ta_relate_note_target(ta_relate_walk *walk, const tinyparse_tree_cur
     }
 }
 
-/* The list walk's work on entering a node: sites and their names, functions' parameters, exports,
- * writes by name. */
+/* The list walk's work on entering a node: sites and their names, functions' parameters, writes
+ * by name. */
 static void ta_relate_list(ta_relate_walk *walk, ta_relate_frame *frame)
 {
     const ta_syntax *syntax = walk->request->syntax;
@@ -2900,13 +2893,6 @@ static void ta_relate_list(ta_relate_walk *walk, ta_relate_frame *frame)
             ++walk->constructions_seen;
             relations->construction[frame->function] = site;
         }
-        if (symbol == TA_GRAMMAR_function_declaration && walk->depth > 0 && walk->frames[walk->depth - 1].symbol == TA_GRAMMAR_export_statement) {
-            tinyparse_tree_cursor_storage name = walk->storage;
-            if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&name, TA_GRAMMAR_FIELD_name)) {
-                uint32_t binding = ta_relate_declared(walk, tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&name));
-                if (binding != TA_RESOLVE_NONE) walk->exported[binding] = true;
-            }
-        }
         return;
     }
     if (symbol == TA_GRAMMAR_variable_declarator) {
@@ -2915,22 +2901,6 @@ static void ta_relate_list(ta_relate_walk *walk, ta_relate_frame *frame)
             ta_goto_field(syntax, (tinyparse_tree_cursor *)&value, TA_GRAMMAR_FIELD_value) && ta_only_child(syntax, (tinyparse_tree_cursor *)&target) &&
             ta_symbol(syntax, (tinyparse_tree_cursor *)&target) == TA_GRAMMAR_identifier)
             ta_relate_note_write(walk, ta_relate_declared(walk, tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&target)));
-    }
-    if (symbol == TA_GRAMMAR_variable_declarator && walk->depth > 1 && walk->frames[walk->depth - 2].symbol == TA_GRAMMAR_export_statement) {
-        tinyparse_tree_cursor_storage name = walk->storage;
-        if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&name, TA_GRAMMAR_FIELD_name)) {
-            uint32_t binding = ta_relate_declared(walk, tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&name));
-            if (binding != TA_RESOLVE_NONE) walk->exported[binding] = true;
-        }
-        return;
-    }
-    if (symbol == TA_GRAMMAR_export_specifier) {
-        tinyparse_tree_cursor_storage name = walk->storage;
-        if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&name, TA_GRAMMAR_FIELD_name)) {
-            tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&name;
-            uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
-            ta_relate_export_name(walk, (ta_bytes){walk->text.data + start, tinyparse_tree_cursor_end_byte(cursor) - start});
-        }
     }
 }
 
@@ -3174,24 +3144,47 @@ static bool ta_relate_arrays(const ta_relate_walk *walk, const ta_relation_value
     return true;
 }
 
+/* Unknown code may get value: whatever it stores in an array literal among value's sites, or in an
+ * array literal a field or an element of those sites holds, the elements of that literal may hold.
+ * Deeper nesting, and a value past TA_RELATION_WIDTH sites (top), are not followed: facts are
+ * predictions, which a guarded read or write checks. */
+static void ta_relate_escape(ta_relate_walk *walk, const ta_relation_value *value)
+{
+    const ta_relation_site *sites = walk->relations->sites;
+    for (uint32_t i = 0; !value->top && i < value->count; ++i) {
+        if (value->sites[i] & TA_RELATION_FUNCTION) continue;
+        const ta_relation_site *site = &sites[value->sites[i]];
+        if (site->fields == NULL) continue;
+        bool array = site->symbol == TA_GRAMMAR_array;
+        for (uint32_t slot = 0; slot < (array ? 1u : site->field_count); ++slot) {
+            ta_relation_value held = *ta_relate_read(walk, ta_relate_field_fact(walk, site, slot));
+            for (uint32_t j = 0; !held.top && j < held.count; ++j) {
+                const ta_relation_site *inner = (held.sites[j] & TA_RELATION_FUNCTION) ? NULL : &sites[held.sites[j]];
+                if (inner != NULL && inner->symbol == TA_GRAMMAR_array && inner->fields != NULL)
+                    ta_relate_fact(walk, ta_relate_field_fact(walk, inner, 0), &ta_relation_unknown);
+            }
+        }
+        if (array) ta_relate_fact(walk, ta_relate_field_fact(walk, site, 0), &ta_relation_unknown);
+    }
+}
+
 /* A write of value into a member of a receiver's sites: an object literal's field it lists, or
- * an array literal's elements (an index, its name empty). */
+ * an array literal's elements (an index, its name empty). Where no fact keeps it (a receiver not
+ * followed, a field a literal does not list, a function's), code the walk does not follow may read
+ * it: it escapes. */
 static void ta_relate_write(ta_relate_walk *walk, const ta_relate_member *member, const ta_relation_value *value)
 {
     const ta_relation_value *receiver = member->receiver;
     ta_bytes name = member->name;
-    if (receiver->top) return;
-    for (uint32_t i = 0; i < receiver->count; ++i) {
-        if (receiver->sites[i] & TA_RELATION_FUNCTION) continue;
-        ta_relation_site *site = &walk->relations->sites[receiver->sites[i]];
-        if (site->fields == NULL) continue;
-        if (site->symbol == TA_GRAMMAR_array) {
-            if (name.length == 0) ta_relate_fact(walk, ta_relate_field_fact(walk, site, 0), value);
-            continue;
-        }
-        uint32_t slot = name.length ? ta_relate_slot(site, name) : TA_RESOLVE_NONE;
+    bool kept = !receiver->top && !receiver->other;
+    for (uint32_t i = 0; !receiver->top && i < receiver->count; ++i) {
+        ta_relation_site *site = (receiver->sites[i] & TA_RELATION_FUNCTION) ? NULL : &walk->relations->sites[receiver->sites[i]];
+        uint32_t slot = site == NULL || site->fields == NULL ? TA_RESOLVE_NONE : site->symbol == TA_GRAMMAR_array ? (name.length == 0 ? 0 : TA_RESOLVE_NONE) :
+            name.length ? ta_relate_slot(site, name) : TA_RESOLVE_NONE;
         if (slot != TA_RESOLVE_NONE) ta_relate_fact(walk, ta_relate_field_fact(walk, site, slot), value);
+        else kept = false;
     }
+    if (!kept) ta_relate_escape(walk, value);
 }
 
 /* What a call of callee may return: the join of its functions' results; anything when a site is
@@ -3294,6 +3287,85 @@ static void ta_relate_note_member(ta_relate_walk *walk, uint32_t start, uint32_t
     walk->predicted[tail] = predicted ? (ta_resolved_member){.start = start, .ordinal = ordinal} : (ta_resolved_member){0};
 }
 
+/* What a call of one of Array.prototype's natives does with an array literal it is called on
+ * (ta_relate_array_method), by the native: what the call gives, what it may store in the literal's
+ * elements, and what guest code it calls with (a callback, an element's toString, an iterator's
+ * reader) gets. A derived result (slice, map, ...) is made by the receiver's species, which may
+ * return the receiver itself or anything (a.constructor = {[Symbol.species]: () => a} makes
+ * a.map(f) === a): it is the receiver's sites and anything, never a fresh array, and what the
+ * method writes into it, the receiver's elements may hold. Holes and an empty array give undefined,
+ * which adds no site. Any other method of an array literal may store anything in it. */
+typedef enum {
+    TA_RELATE_GIVES_OTHER,    /* Something that is not the literal or its elements. */
+    TA_RELATE_GIVES_ELEMENT,  /* One of its elements, or undefined. */
+    TA_RELATE_GIVES_DERIVED,  /* An array the species made: the receiver's sites, and anything. */
+    TA_RELATE_GIVES_RECEIVER, /* The receiver itself. */
+} ta_relate_gives;
+typedef enum {
+    TA_RELATE_STORES_NOTHING,   /* Its own elements again, or holes. */
+    TA_RELATE_STORES_ARGUMENTS, /* Every argument (push, unshift). */
+    TA_RELATE_STORES_FIRST,     /* The first argument (fill). */
+    TA_RELATE_STORES_AFTER_ONE, /* The arguments after the first (with). */
+    TA_RELATE_STORES_AFTER_TWO, /* The arguments after the second (splice, toSpliced). */
+    TA_RELATE_STORES_SPREAD,    /* Each argument, or an array argument's elements (concat). */
+    TA_RELATE_STORES_RESULTS,   /* What the callback returns (map). */
+    TA_RELATE_STORES_ANYTHING,  /* Elements of elements (flat, flatMap). */
+} ta_relate_stores;
+enum { TA_RELATE_SHOWS_ELEMENTS = 1, TA_RELATE_SHOWS_ARRAY = 2 }; /* What the guest code it calls gets. */
+static const struct {
+    uint16_t native;
+    uint8_t gives, stores, shows;
+} ta_relate_array_methods[] = {
+    {TA_NATIVE_ARRAY_APPEND, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_ARGUMENTS, 0},
+    {TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_ARGUMENTS, 0},
+    {TA_NATIVE_ARRAY_POP, TA_RELATE_GIVES_ELEMENT, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_SHIFT, TA_RELATE_GIVES_ELEMENT, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_ARRAY_AT, TA_RELATE_GIVES_ELEMENT, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_FIND, TA_RELATE_GIVES_ELEMENT, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_FINDLAST, TA_RELATE_GIVES_ELEMENT, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_SLICE, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_SPLICE, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_AFTER_TWO, 0},
+    {TA_NATIVE_PROTO_ARRAY_TOSPLICED, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_AFTER_TWO, 0},
+    {TA_NATIVE_ARRAY_WITH, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_AFTER_ONE, 0},
+    {TA_NATIVE_ARRAY_TO_REVERSED, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_TOSORTED, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS},
+    {TA_NATIVE_PROTO_ARRAY_CONCAT, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_SPREAD, 0},
+    {TA_NATIVE_PROTO_ARRAY_FILTER, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_MAP, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_RESULTS, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_FLAT, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_ANYTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_FLATMAP, TA_RELATE_GIVES_DERIVED, TA_RELATE_STORES_ANYTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_SORT, TA_RELATE_GIVES_RECEIVER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS},
+    {TA_NATIVE_PROTO_ARRAY_REVERSE, TA_RELATE_GIVES_RECEIVER, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_RELATE_GIVES_RECEIVER, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_FILL, TA_RELATE_GIVES_RECEIVER, TA_RELATE_STORES_FIRST, 0},
+    {TA_NATIVE_PROTO_ARRAY_FOREACH, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_SOME, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_EVERY, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_FINDINDEX, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_FINDLASTINDEX, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_REDUCE, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_PROTO_ARRAY_REDUCERIGHT, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY},
+    {TA_NATIVE_ARRAY_KEYS, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_ARRAY_VALUES, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS},
+    {TA_NATIVE_ARRAY_ENTRIES, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS},
+    {TA_NATIVE_ARRAY_INDEX_OF, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_ARRAY_LAST_INDEX_OF, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_ARRAY_INCLUDES, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, 0},
+    {TA_NATIVE_PROTO_ARRAY_JOIN, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS},
+    {TA_NATIVE_PROTO_ARRAY_TOSTRING, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS},
+    {TA_NATIVE_PROTO_ARRAY_TOLOCALESTRING, TA_RELATE_GIVES_OTHER, TA_RELATE_STORES_NOTHING, TA_RELATE_SHOWS_ELEMENTS},
+};
+
+/* The row of ta_relate_array_methods for a member call of a chain whose receiver is array literals
+ * (ta_relate_arrays): the Array.prototype native the member's name is, + 1; 0 for any other. */
+static uint32_t ta_relate_array_method(const ta_relate_walk *walk, const ta_relate_frame *chain)
+{
+    if (!chain->member || chain->name.length == 0 || !ta_relate_arrays(walk, &chain->receiver)) return 0;
+    for (uint32_t row = 0; row < sizeof ta_relate_array_methods / sizeof ta_relate_array_methods[0]; ++row)
+        if (ta_equal(chain->name, ta_text(ta_native_method_at(ta_relate_array_methods[row].native)->name))) return row + 1;
+    return 0;
+}
+
 /* A call_tail just left (the cursor on it): one step of the member_or_call of the frame below. */
 static void ta_relate_step(ta_relate_walk *walk)
 {
@@ -3339,15 +3411,17 @@ static void ta_relate_step(ta_relate_walk *walk)
     }
     tail = walk->storage;
     if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&tail, TA_GRAMMAR_FIELD_arguments)) {
-        /* An array literal's push and the like: what the elements hold, or the array itself. */
-        if (chain->member && chain->name.length != 0 && ta_relate_arrays(walk, &chain->receiver)) {
-            ta_bytes name = chain->name;
-            if (ta_equal(name, ta_text("pop")) || ta_equal(name, ta_text("shift")) || ta_equal(name, ta_text("at")))
-                chain->chain = ta_relate_elements(walk, &chain->receiver);
-            else if (ta_equal(name, ta_text("slice")) || ta_equal(name, ta_text("filter")) || ta_equal(name, ta_text("concat")))
-                chain->chain = chain->receiver;
-            else chain->chain = ta_relation_unknown;
-        } else chain->chain = ta_relate_result(walk, &chain->chain);
+        /* An array literal's method: what its native gives (ta_relate_array_methods). */
+        uint32_t row = ta_relate_array_method(walk, chain);
+        if (row != 0) {
+            switch (ta_relate_array_methods[row - 1].gives) {
+            case TA_RELATE_GIVES_ELEMENT: chain->chain = ta_relate_elements(walk, &chain->receiver); break;
+            case TA_RELATE_GIVES_DERIVED: chain->chain = chain->receiver; chain->chain.other = true; break;
+            case TA_RELATE_GIVES_RECEIVER: chain->chain = chain->receiver; break;
+            default: chain->chain = ta_relation_unknown; break;
+            }
+        } else if (chain->member && chain->name.length != 0 && ta_relate_arrays(walk, &chain->receiver)) chain->chain = ta_relation_unknown;
+        else chain->chain = ta_relate_result(walk, &chain->chain);
         chain->member = false;
         return;
     }
@@ -3363,6 +3437,11 @@ static void ta_relate_assign(ta_relate_walk *walk, const ta_relate_binding_write
     const ta_relation_value *value = write->value;
     bool replaces = write->replaces;
     ta_relate_fact(walk, binding, value);
+    /* An export, a script's global or a binding an eval sees: code the walk does not follow reads it. */
+    const ta_resolved_scope *scope = &walk->out->scopes[walk->out->bindings[binding].scope];
+    if ((walk->out->flow.binding_escape[binding] & TA_ESCAPE_EXPORTED) || scope->sees_eval || (scope->function != TA_RESOLVE_NONE && walk->out->functions[scope->function].sees_eval) ||
+        (scope->kind == TA_SCOPE_MODULE && !ta_source_module(walk->request->compilation, walk->request->source)))
+        ta_relate_escape(walk, value);
     if (!walk->flowing[binding]) return;
     ta_relate_write_site *writes = walk->writes + walk->write_first[binding];
     /* What a write wrote reaches the loops around it in the next walk of its function. */
@@ -3386,17 +3465,22 @@ static void ta_relate_pass(ta_relate_walk *walk, uint32_t binding, const ta_rela
 static void ta_relate_pass_arguments(ta_relate_walk *walk, const ta_relate_frame *frame, const ta_relation_value *callee)
 {
     ta_resolved_relations *relations = walk->relations;
-    if (callee->top) return;
-    for (uint32_t i = 0; i < callee->count; ++i) {
-        if (!(callee->sites[i] & TA_RELATION_FUNCTION)) continue;
+    /* Whether every function the call reaches binds each argument to a parameter the walk follows. */
+    bool followed = !callee->top && !callee->other;
+    for (uint32_t i = 0; !callee->top && i < callee->count; ++i) {
         uint32_t function = callee->sites[i] & ~TA_RELATION_FUNCTION;
-        if (!relations->callers_known[function]) continue;
+        if (!(callee->sites[i] & TA_RELATION_FUNCTION) || !ta_relate_callers_known(&walk->out->flow, function)) {
+            followed = false;
+            continue;
+        }
         uint32_t position = 0;
         bool spread = false;
         for (uint32_t at = frame->base; at < walk->entry_count; ++at) {
             const ta_relate_entry *entry = &walk->entries[at];
             if (!entry->expression) continue;
             spread = spread || entry->symbol == TA_GRAMMAR_spread_element;
+            followed = followed && !spread && position < relations->parameter_count[function] &&
+                relations->parameters[relations->parameter_first[function] + position] != TA_RESOLVE_NONE;
             for (uint32_t p = position; p < relations->parameter_count[function] && (p == position || spread); ++p) {
                 uint32_t binding = relations->parameters[relations->parameter_first[function] + p];
                 if (binding != TA_RESOLVE_NONE) ta_relate_pass(walk, binding, spread ? &ta_relation_unknown : &entry->value);
@@ -3404,11 +3488,55 @@ static void ta_relate_pass_arguments(ta_relate_walk *walk, const ta_relate_frame
             ++position;
         }
     }
+    for (uint32_t at = frame->base; !followed && at < walk->entry_count; ++at)
+        if (walk->entries[at].expression) ta_relate_escape(walk, &walk->entries[at].value);
+}
+
+/* The arguments of a member call on array literals (ta_relate_arrays): what the native the member
+ * names stores joins into the literals' elements, and what the guest code it calls gets escapes;
+ * any other method (a patched or an own one) may store anything, and gets the arguments too. A
+ * receiver that may also be something else may run a method of its own on the arguments. */
+static void ta_relate_array_arguments(ta_relate_walk *walk, const ta_relate_frame *frame, const ta_relate_frame *chain)
+{
+    uint32_t row = ta_relate_array_method(walk, chain);
+    const ta_relation_value *receiver = &chain->receiver;
+    uint8_t stores = row ? ta_relate_array_methods[row - 1].stores : TA_RELATE_STORES_ANYTHING;
+    uint8_t shows = row ? ta_relate_array_methods[row - 1].shows : TA_RELATE_SHOWS_ELEMENTS | TA_RELATE_SHOWS_ARRAY;
+    ta_relate_member elements = {.receiver = receiver};
+    if (stores == TA_RELATE_STORES_ANYTHING) ta_relate_write(walk, &elements, &ta_relation_unknown);
+    if (shows & TA_RELATE_SHOWS_ELEMENTS) {
+        ta_relation_value held = ta_relate_elements(walk, receiver);
+        ta_relate_escape(walk, &held);
+    }
+    if (shows & TA_RELATE_SHOWS_ARRAY) ta_relate_escape(walk, receiver);
+    uint32_t position = 0;
+    for (uint32_t at = frame->base; at < walk->entry_count; ++at) {
+        const ta_relate_entry *entry = &walk->entries[at];
+        if (!entry->expression) continue;
+        bool spread = entry->symbol == TA_GRAMMAR_spread_element;
+        const ta_relation_value *value = spread ? &ta_relation_unknown : &entry->value;
+        bool stored = stores == TA_RELATE_STORES_ARGUMENTS || stores == TA_RELATE_STORES_SPREAD ||
+            (stores == TA_RELATE_STORES_FIRST && position == 0) || (stores == TA_RELATE_STORES_AFTER_ONE && position >= 1) ||
+            (stores == TA_RELATE_STORES_AFTER_TWO && position >= 2) || (spread && stores != TA_RELATE_STORES_NOTHING);
+        if (stored) ta_relate_write(walk, &elements, value);
+        if (stores == TA_RELATE_STORES_SPREAD) {
+            ta_relation_value spread_elements = ta_relate_elements(walk, value);
+            ta_relate_write(walk, &elements, &spread_elements);
+        }
+        if (stores == TA_RELATE_STORES_RESULTS && position == 0) {
+            ta_relation_value results = ta_relate_result(walk, value);
+            ta_relate_write(walk, &elements, &results);
+        }
+        /* A callback's thisArg, an argument a method of the receiver's own gets. */
+        if ((shows & TA_RELATE_SHOWS_ARRAY) || receiver->other) ta_relate_escape(walk, value);
+        ++position;
+    }
 }
 
 /* Arguments just left: what each passes joins into the parameter it binds, of each function the
- * call may reach whose callers are all known; an array literal's push or unshift joins them into
- * its elements. A spread passes anything from its position on. */
+ * call may reach whose callers are all known; an argument that reaches code the walk does not follow
+ * escapes (ta_relate_escape). A member call on array literals is ta_relate_array_arguments's. A
+ * spread passes anything from its position on. */
 static void ta_relate_arguments(ta_relate_walk *walk, const ta_relate_frame *frame)
 {
     if (walk->depth >= 1 && walk->frames[walk->depth - 1].symbol == TA_GRAMMAR_new_expression) {
@@ -3421,15 +3549,11 @@ static void ta_relate_arguments(ta_relate_walk *walk, const ta_relate_frame *fra
         walk->frames[walk->depth - 2].symbol != TA_GRAMMAR_member_or_call) return;
     const ta_relate_frame *chain = &walk->frames[walk->depth - 2];
     if (chain->member && chain->name.length != 0 && ta_relate_arrays(walk, &chain->receiver)) {
-        if (!ta_equal(chain->name, ta_text("push")) && !ta_equal(chain->name, ta_text("unshift"))) return;
-        for (uint32_t at = frame->base; at < walk->entry_count; ++at) {
-            const ta_relate_entry *entry = &walk->entries[at];
-            if (!entry->expression) continue;
-            ta_relate_write(walk, &(ta_relate_member){.receiver = &chain->receiver},
-                entry->symbol == TA_GRAMMAR_spread_element ? &ta_relation_unknown : &entry->value);
-        }
+        ta_relate_array_arguments(walk, frame, chain);
         return;
     }
+    /* A method's this is no fact the walk follows. */
+    if (chain->member) ta_relate_escape(walk, &chain->receiver);
     ta_relate_pass_arguments(walk, frame, &chain->chain);
 }
 
@@ -3503,7 +3627,8 @@ static ta_relation_value ta_relate_value(ta_relate_walk *walk, const ta_relate_f
     case TA_GRAMMAR_kw_this: {
         /* In a function new makes objects of, what new makes. */
         uint32_t function = frame->function;
-        return function != TA_RESOLVE_NONE && relations->constructed[function] && relations->construction[function] != TA_RESOLVE_NONE ?
+        return function != TA_RESOLVE_NONE && (walk->out->flow.escape[function] & TA_ESCAPE_CONSTRUCTED) &&
+            relations->construction[function] != TA_RESOLVE_NONE ?
             ta_relation_site_value(relations->construction[function]) : ta_relation_unknown;
     }
     case TA_GRAMMAR_new_expression: {
@@ -3540,7 +3665,13 @@ static ta_relation_value ta_relate_value(ta_relate_walk *walk, const ta_relate_f
         return ta_relation_unknown;
     }
     case TA_GRAMMAR_for_in_of: {
-        const ta_relate_entry *left = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_left);
+        const ta_relate_entry *left = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_left),
+            *right = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_right), *operator = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_operator);
+        if (right != NULL && (operator == NULL || operator->symbol != TA_GRAMMAR_kw_in)) {
+            /* for-of binds each element where no fact keeps it. */
+            ta_relation_value held = ta_relate_elements(walk, &right->value);
+            ta_relate_escape(walk, &held);
+        }
         if (left != NULL && left->symbol == TA_GRAMMAR_identifier && ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_kind) == NULL) {
             uint32_t binding = ta_relate_referred(walk, left->start);
             if (binding != TA_RESOLVE_NONE) ta_relate_assign(walk, &(ta_relate_binding_write){.binding = binding, .value = &ta_relation_unknown, .replaces = false});
@@ -3577,6 +3708,9 @@ static ta_relation_value ta_relate_value(ta_relate_walk *walk, const ta_relate_f
             if (walk->entries[at].expression) (void)ta_relation_join(&value, &walk->entries[at].value);
         if (frame->symbol == TA_GRAMMAR_return_statement && frame->function != TA_RESOLVE_NONE)
             ta_relate_fact(walk, ta_relate_result_fact(walk, frame->function), &value);
+        /* What a catch binds, or a caller the walk does not know gets, escapes. */
+        if (frame->symbol == TA_GRAMMAR_throw_statement || frame->function == TA_RESOLVE_NONE || !ta_relate_callers_known(&walk->out->flow, frame->function))
+            ta_relate_escape(walk, &value);
         /* The innermost part of the function that may not run never reaches its end from here. */
         for (uint32_t depth = walk->depth; depth > 0 && !ta_relate_function_symbol((ta_grammar_symbol)walk->frames[depth - 1].symbol); --depth)
             if (walk->frames[depth - 1].skippable) {
@@ -3595,9 +3729,11 @@ static ta_relation_value ta_relate_value(ta_relate_walk *walk, const ta_relate_f
         if (frame->function == TA_RESOLVE_NONE || (walk->depth > 0 && walk->frames[walk->depth - 1].function == frame->function))
             return ta_relation_unknown;
         if (frame->symbol == TA_GRAMMAR_arrow_function) {
-            for (uint32_t at = frame->base; at < walk->entry_count; ++at)
-                if (walk->entries[at].symbol == TA_GRAMMAR_arrow_body)
-                    ta_relate_fact(walk, ta_relate_result_fact(walk, frame->function), &walk->entries[at].value);
+            for (uint32_t at = frame->base; at < walk->entry_count; ++at) {
+                if (walk->entries[at].symbol != TA_GRAMMAR_arrow_body) continue;
+                ta_relate_fact(walk, ta_relate_result_fact(walk, frame->function), &walk->entries[at].value);
+                if (!ta_relate_callers_known(&walk->out->flow, frame->function)) ta_relate_escape(walk, &walk->entries[at].value);
+            }
         }
         return ta_relation_site_value(TA_RELATION_FUNCTION | frame->function);
     }
@@ -3642,6 +3778,12 @@ static ta_relation_value ta_relate_value(ta_relate_walk *walk, const ta_relate_f
     }
     case TA_GRAMMAR_array_element:
         return ta_relate_last(walk, frame);
+    case TA_GRAMMAR_spread_element: case TA_GRAMMAR_yield_expression: case TA_GRAMMAR_await: {
+        /* What a spread copies lands where no fact keeps it; a yield's or an await's operand goes to code the walk does not follow. */
+        ta_relation_value operand = ta_relate_last(walk, frame);
+        ta_relate_escape(walk, &operand);
+        return ta_relation_unknown;
+    }
     case TA_GRAMMAR_member_or_call:
         return frame->chain;
     case TA_GRAMMAR_arguments:
@@ -3747,48 +3889,24 @@ static bool ta_relate_walk_tree(ta_relate_walk *walk)
     }
 }
 
-/* The functions a binding names for good (ta_resolve_named_function), and whether each function's
- * callers are all known: a function declaration of a function's body a stable captured callee
- * (ta_resolve_stable_callee), every reference to its name a plain call or a new, its name not
- * exported, not a script's global, not where an eval can see it, and no reference to a function
- * expression's own name. Bindings start with what they hold: their
- * function, nothing yet, or anything (a pattern's, a catch's, an import, a parameter of a function
- * whose callers are not all known). */
-static void ta_relate_bindings(ta_relate_walk *walk, const uint32_t *references, const uint32_t *calls)
+/* Bindings start with what they hold (ta_resolved_flow.origin): their function, nothing yet, or
+ * anything (an open binding, an import, a parameter of a function whose callers are not all known). */
+static void ta_relate_bindings(ta_relate_walk *walk)
 {
     ta_resolved_source *out = walk->out;
     ta_resolved_relations *relations = walk->relations;
-    bool module = ta_source_module(walk->request->compilation, walk->request->source);
+    const ta_resolved_flow *flow = &out->flow;
     for (uint32_t index = 0; index < out->binding_count; ++index) {
-        const ta_resolved_binding *binding = &out->bindings[index];
-        const ta_resolved_scope *scope = &out->scopes[binding->scope];
-        uint32_t function = ta_resolve_named_function(out, index);
-        relations->binding_function[index] = function;
-        if (function == TA_RESOLVE_NONE) continue;
-        bool eval = scope->sees_eval || (scope->function != TA_RESOLVE_NONE && out->functions[scope->function].sees_eval);
-        /* A function declaration of a function's body is a stable captured callee, its closure
-         * the same for every call from inside the function. */
-        bool stable = binding->kind != TA_BIND_FUNCTION || scope->kind != TA_SCOPE_FUNCTION || ta_resolve_stable_callee(out, index) == function;
-        relations->callers_known[function] = stable && !eval && !walk->exported[index] && !walk->self_named[function] &&
-            !(scope->kind == TA_SCOPE_MODULE && !module) && references[index] == calls[index];
-    }
-    for (uint32_t index = 0; index < out->binding_count; ++index) {
-        const ta_resolved_binding *binding = &out->bindings[index];
         ta_relation_value *fact = &relations->bindings[index];
-        *fact = (ta_relation_value){0};
-        if (relations->binding_function[index] != TA_RESOLVE_NONE) {
-            *fact = ta_relation_site_value(TA_RELATION_FUNCTION | relations->binding_function[index]);
-            continue;
-        }
-        bool open = binding->redeclared || binding->pattern || binding->for_head ||
-            (binding->kind != TA_BIND_VAR && binding->kind != TA_BIND_LET && binding->kind != TA_BIND_CONST && binding->kind != TA_BIND_PARAMETER);
-        if (open) *fact = ta_relation_unknown;
+        uint8_t origin = flow->origin[index];
+        *fact = origin == TA_ORIGIN_FUNCTION ? ta_relation_site_value(TA_RELATION_FUNCTION | flow->binding_function[index]) :
+            origin == TA_ORIGIN_OPEN || origin == TA_ORIGIN_IMPORT ? ta_relation_unknown : (ta_relation_value){0};
     }
     /* A parameter takes what calls pass only from known callers; any other may hold anything. */
     for (uint32_t function = 0; function < out->function_count; ++function) {
         for (uint32_t p = 0; p < relations->parameter_count[function]; ++p) {
             uint32_t binding = relations->parameters[relations->parameter_first[function] + p];
-            if (binding != TA_RESOLVE_NONE && !relations->callers_known[function]) relations->bindings[binding] = ta_relation_unknown;
+            if (binding != TA_RESOLVE_NONE && !ta_relate_callers_known(flow, function)) relations->bindings[binding] = ta_relation_unknown;
         }
     }
     /* A parameter bound by a pattern elsewhere in a list, or after a rest, was not listed: anything. */
@@ -3799,12 +3917,6 @@ static void ta_relate_bindings(ta_relate_walk *walk, const uint32_t *references,
         for (uint32_t p = 0; function != TA_RESOLVE_NONE && p < relations->parameter_count[function]; ++p)
             listed = listed || relations->parameters[relations->parameter_first[function] + p] == index;
         if (!listed) relations->bindings[index] = ta_relation_unknown;
-    }
-    for (uint32_t index = 0; index < out->call_count; ++index) {
-        const ta_resolved_call *call = &out->calls[index];
-        uint32_t binding = out->references[call->reference].binding;
-        if (call->construct && binding != TA_RESOLVE_NONE && relations->binding_function[binding] != TA_RESOLVE_NONE)
-            relations->constructed[relations->binding_function[binding]] = true;
     }
     /* The locals followed in document order: a parameter, or a var or let written after its
      * declaration, that no other function refers to and no eval can see. */
@@ -3833,13 +3945,154 @@ static void ta_relate_bindings(ta_relate_walk *walk, const uint32_t *references,
     }
 }
 
+/* Marks every module binding named name exported. */
+static void ta_flow_export_name(ta_resolved_source *out, ta_bytes name)
+{
+    for (uint32_t binding = 0; binding < out->binding_count; ++binding)
+        if (out->scopes[out->bindings[binding].scope].kind == TA_SCOPE_MODULE && ta_resolve_same_name(out->bindings[binding].name, name))
+            out->flow.binding_escape[binding] |= TA_ESCAPE_EXPORTED;
+}
+
+/* Marks the bindings a top-level export statement exports: a function declaration's name, each
+ * declarator's name, and, by name, each specifier's local name (a re-export's too). */
+static void ta_flow_exports(const ta_resolve_request *request, ta_resolved_source *out)
+{
+    const ta_syntax *syntax = request->syntax;
+    ta_bytes text = request->compilation->sources[request->source].text;
+    ta_resolve_table bindings = {out->bindings, out->binding_count, sizeof *out->bindings};
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor_init(&storage, syntax->tree);
+    tinyparse_tree_cursor *statement = (tinyparse_tree_cursor *)&storage;
+    if (!tinyparse_tree_cursor_goto_first_child(statement)) return;
+    do {
+        if (ta_symbol(syntax, statement) != TA_GRAMMAR_export_statement) continue;
+        tinyparse_tree_cursor_storage part_storage = storage;
+        tinyparse_tree_cursor *part = (tinyparse_tree_cursor *)&part_storage;
+        if (!tinyparse_tree_cursor_goto_first_child(part)) continue;
+        do {
+            ta_grammar_symbol symbol = ta_symbol(syntax, part);
+            tinyparse_tree_cursor_storage name_storage = part_storage;
+            tinyparse_tree_cursor *name = (tinyparse_tree_cursor *)&name_storage;
+            if (symbol == TA_GRAMMAR_function_declaration) {
+                uint32_t binding = ta_goto_field(syntax, name, TA_GRAMMAR_FIELD_name) ?
+                    ta_resolve_find(bindings, tinyparse_tree_cursor_start_byte(name)) : TA_RESOLVE_NONE;
+                if (binding != TA_RESOLVE_NONE) out->flow.binding_escape[binding] |= TA_ESCAPE_EXPORTED;
+                continue;
+            }
+            bool declaration = symbol == TA_GRAMMAR_lexical_declaration || symbol == TA_GRAMMAR_variable_declaration;
+            if (!declaration && symbol != TA_GRAMMAR_export_clause) continue;
+            if (!tinyparse_tree_cursor_goto_first_child(name)) continue;
+            do {
+                tinyparse_tree_cursor_storage field_storage = name_storage;
+                tinyparse_tree_cursor *field = (tinyparse_tree_cursor *)&field_storage;
+                ta_grammar_symbol child = ta_symbol(syntax, name);
+                if (child != (declaration ? TA_GRAMMAR_variable_declarator : TA_GRAMMAR_export_specifier) ||
+                    !ta_goto_field(syntax, field, TA_GRAMMAR_FIELD_name)) continue;
+                uint32_t start = tinyparse_tree_cursor_start_byte(field);
+                if (!declaration) {
+                    ta_flow_export_name(out, (ta_bytes){text.data + start, tinyparse_tree_cursor_end_byte(field) - start});
+                    continue;
+                }
+                uint32_t binding = ta_resolve_find(bindings, start);
+                if (binding != TA_RESOLVE_NONE) out->flow.binding_escape[binding] |= TA_ESCAPE_EXPORTED;
+            } while (tinyparse_tree_cursor_goto_next_sibling(name));
+        } while (tinyparse_tree_cursor_goto_next_sibling(part));
+    } while (tinyparse_tree_cursor_goto_next_sibling(statement));
+}
+
+/* The function expression whose own name binding is, or TA_RESOLVE_NONE (a class's own name). */
+static uint32_t ta_flow_self_function(const ta_resolved_source *out, uint32_t binding)
+{
+    uint32_t start = out->bindings[binding].start;
+    uint32_t function = ta_resolve_function_before(out, start);
+    if (function == TA_RESOLVE_NONE) return TA_RESOLVE_NONE;
+    const ta_resolved_function *entry = &out->functions[function];
+    return entry->symbol == TA_GRAMMAR_function_expression && entry->start < start && start < entry->parameters ? function : TA_RESOLVE_NONE;
+}
+
+/* The source's flow (ta_resolved_flow): what each binding names and holds, what each call by name
+ * calls, and why a function's callers may not all be in the source. A function's callers are all
+ * known when one binding names it for good (ta_resolve_named_function) and every reference to that
+ * binding is a call or a new by name; the binding is not exported, not a Script's global, not where
+ * a direct eval can see it; a nested declaration is a stable captured callee (its closure the same
+ * for every call from inside its function); and a function expression's own name is not referred to. */
+static void ta_resolve_flow(const ta_resolve_request *request, ta_resolved_source *out)
+{
+    ta_compilation *compilation = request->compilation;
+    ta_resolved_flow *flow = &out->flow;
+    *flow = (ta_resolved_flow){
+        .binding_function = ta_table(compilation, out->binding_count, sizeof *flow->binding_function),
+        .origin = ta_table(compilation, out->binding_count, sizeof *flow->origin),
+        .binding_escape = ta_table(compilation, out->binding_count, sizeof *flow->binding_escape),
+        .escape = ta_table(compilation, out->function_count, sizeof *flow->escape),
+        .call_target = ta_table(compilation, out->call_count, sizeof *flow->call_target)};
+    /* Whether each reference is the callee of a call or a new by name: the walk's own, given back. */
+    bool *callee = ta_table(compilation, out->reference_count, sizeof *callee);
+    if (!flow->binding_function || !flow->origin || !flow->binding_escape || !flow->escape || !flow->call_target || !callee) {
+        if (callee) ta_arena_trim(&compilation->arena, callee + out->reference_count + 1, (size_t)out->reference_count + 1);
+        *flow = (ta_resolved_flow){0};
+        return;
+    }
+    ta_zero(flow->binding_escape, (size_t)out->binding_count * sizeof *flow->binding_escape);
+    ta_zero(callee, (size_t)out->reference_count);
+    for (uint32_t index = 0; index < out->call_count; ++index) {
+        const ta_resolved_call *call = &out->calls[index];
+        uint32_t binding = call->tagged || call->direct_eval || call->reference >= out->reference_count ? TA_RESOLVE_NONE :
+            out->references[call->reference].binding;
+        flow->call_target[index] = binding;
+        if (binding == TA_RESOLVE_NONE) continue;
+        callee[call->reference] = true;
+        if (call->construct) flow->binding_escape[binding] |= TA_ESCAPE_CONSTRUCTED;
+    }
+    for (uint32_t index = 0; index < out->reference_count; ++index)
+        if (out->references[index].binding != TA_RESOLVE_NONE && !callee[index])
+            flow->binding_escape[out->references[index].binding] |= TA_ESCAPE_VALUE_USE;
+    ta_arena_trim(&compilation->arena, callee + out->reference_count + 1, (size_t)out->reference_count + 1);
+    ta_flow_exports(request, out);
+    bool module = ta_source_module(compilation, request->source);
+    for (uint32_t function = 0; function < out->function_count; ++function) flow->escape[function] = TA_ESCAPE_VALUE_USE;
+    for (uint32_t index = 0; index < out->binding_count; ++index) {
+        const ta_resolved_binding *binding = &out->bindings[index];
+        const ta_resolved_scope *scope = &out->scopes[binding->scope];
+        uint32_t function = ta_resolve_named_function(out, index);
+        bool eval = scope->sees_eval || (scope->function != TA_RESOLVE_NONE && out->functions[scope->function].sees_eval);
+        uint16_t *escape = &flow->binding_escape[index];
+        if (binding->assigned || binding->redeclared) *escape |= TA_ESCAPE_ASSIGNED;
+        if (eval) *escape |= TA_ESCAPE_EVAL;
+        if (scope->kind == TA_SCOPE_MODULE && !module) *escape |= TA_ESCAPE_SCRIPT_GLOBAL;
+        flow->binding_function[index] = function;
+        flow->origin[index] = function != TA_RESOLVE_NONE ? TA_ORIGIN_FUNCTION :
+            eval || binding->redeclared || binding->pattern || binding->for_head ? TA_ORIGIN_OPEN :
+            binding->kind == TA_BIND_PARAMETER ? TA_ORIGIN_PARAMETER : binding->kind == TA_BIND_IMPORT ? TA_ORIGIN_IMPORT :
+            binding->kind == TA_BIND_VAR || binding->kind == TA_BIND_LET || binding->kind == TA_BIND_CONST ? TA_ORIGIN_LOCAL :
+            TA_ORIGIN_OPEN;
+        if (function != TA_RESOLVE_NONE) {
+            if (binding->kind == TA_BIND_FUNCTION && scope->kind == TA_SCOPE_FUNCTION && ta_resolve_stable_callee(out, index) != function)
+                *escape |= TA_ESCAPE_UNSTABLE_CAPTURE;
+            flow->escape[function] = *escape;
+        } else if (binding->kind == TA_BIND_FUNCTION) {
+            uint32_t declaration = ta_resolve_declaration_of(out, binding);
+            if (declaration != TA_RESOLVE_NONE) flow->escape[declaration] |= TA_ESCAPE_ASSIGNED;
+        }
+    }
+    for (uint32_t index = 0; index < out->reference_count; ++index) {
+        uint32_t binding = out->references[index].binding;
+        uint32_t function = binding != TA_RESOLVE_NONE && out->bindings[binding].kind == TA_BIND_SELF ?
+            ta_flow_self_function(out, binding) : TA_RESOLVE_NONE;
+        if (function != TA_RESOLVE_NONE) flow->escape[function] |= TA_ESCAPE_SELF_NAMED;
+    }
+}
+
 bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *out)
 {
     ta_compilation *compilation = request->compilation;
-    /* Code compiled at run time stays cheap to compile: it gets no relations. */
-    if (request->source == 0 && (compilation->wrapped.eval || compilation->wrapped.body_close != 0)) return true;
     /* Discovery scans a source for its specifiers only: nothing it scans is lowered. */
     if (compilation->lookup != NULL && compilation->lookup->recording) return true;
+    ta_resolve_flow(request, out);
+    /* Code compiled at run time stays cheap to compile: it gets no relations; nor does a source
+     * whose flow did not fit. */
+    if (request->source == 0 && (compilation->wrapped.eval || compilation->wrapped.body_close != 0)) return true;
+    if (out->flow.binding_function == NULL) return true;
     ta_relate_walk walk = {.request = request, .out = out, .relations = &out->relations, .text = compilation->sources[request->source].text};
     walk.names.request = request;
     walk.names.text = walk.text;
@@ -3849,14 +4102,11 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.object_sites = counts.sites;
     relations->sites = ta_table(compilation, relations->site_count, sizeof *relations->sites);
     relations->construction = ta_table(compilation, out->function_count, sizeof *relations->construction);
-    relations->constructed = ta_table(compilation, out->function_count, sizeof *relations->constructed);
     relations->bindings = ta_table(compilation, out->binding_count, sizeof *relations->bindings);
-    relations->binding_function = ta_table(compilation, out->binding_count, sizeof *relations->binding_function);
     relations->parameters = ta_table(compilation, out->binding_count, sizeof *relations->parameters);
     relations->results = ta_table(compilation, out->function_count, sizeof *relations->results);
     relations->parameter_first = ta_table(compilation, out->function_count, sizeof *relations->parameter_first);
     relations->parameter_count = ta_table(compilation, out->function_count, sizeof *relations->parameter_count);
-    relations->callers_known = ta_table(compilation, out->function_count, sizeof *relations->callers_known);
     walk.field_names = ta_table(compilation, counts.fields, sizeof *walk.field_names);
     walk.field_values = ta_table(compilation, counts.fields, sizeof *walk.field_values);
     walk.field_capacity = counts.fields;
@@ -3869,13 +4119,12 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.reader_capacity = 4 * (out->reference_count + counts.tails) + 64;
     size_t work_bytes = (size_t)counts.depth * sizeof *walk.frames + (size_t)counts.entries * sizeof *walk.entries +
         (size_t)counts.tails * (sizeof *walk.predicted + sizeof *walk.tail_start) + 2 * bindings * sizeof(ta_relation_value) +
-        (5 * bindings + 2 * functions) * sizeof(uint32_t) + 3 * ((size_t)out->reference_count + bindings) * sizeof(ta_relate_write_site) +
+        (3 * bindings + 2 * functions) * sizeof(uint32_t) + 3 * ((size_t)out->reference_count + bindings) * sizeof(ta_relate_write_site) +
         (size_t)walk.reader_capacity * sizeof(ta_relate_reader) + 2 * facts * sizeof(uint32_t) +
-        3 * bindings + 2 * functions + 64;
+        bindings + 2 * functions + 64;
     uint8_t *work = ta_allocate(&compilation->arena, work_bytes, 8);
-    if (!relations->sites || !relations->bindings || !relations->binding_function || !relations->parameters || !relations->results ||
-        !relations->parameter_first || !relations->parameter_count || !relations->callers_known || !walk.field_names ||
-        !relations->construction || !relations->constructed ||
+    if (!relations->sites || !relations->bindings || !relations->parameters || !relations->results ||
+        !relations->parameter_first || !relations->parameter_count || !walk.field_names || !relations->construction ||
         !walk.field_values || !work) {
         /* Relations only predict slots: a workspace too small for them compiles without them. */
         if (work) ta_arena_trim(&compilation->arena, work + work_bytes, work_bytes);
@@ -3885,9 +4134,7 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     ta_zero(work, work_bytes);
     ta_zero(relations->results, (size_t)out->function_count * sizeof *relations->results);
     ta_zero(relations->parameter_count, (size_t)out->function_count * sizeof *relations->parameter_count);
-    ta_zero(relations->callers_known, (size_t)out->function_count * sizeof *relations->callers_known);
     ta_zero(walk.field_values, (size_t)counts.fields * sizeof *walk.field_values);
-    ta_zero(relations->constructed, (size_t)out->function_count * sizeof *relations->constructed);
     for (uint32_t function = 0; function < out->function_count; ++function) relations->construction[function] = TA_RESOLVE_NONE;
     uint8_t *at = work;
     walk.frames = (ta_relate_frame *)(void *)at;
@@ -3904,13 +4151,12 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.entry = (ta_relation_value *)(void *)at;
     walk.current = walk.entry + bindings;
     at += 2 * bindings * sizeof(ta_relation_value);
-    uint32_t *references = (uint32_t *)(void *)at, *calls = references + bindings;
-    walk.locals = calls + bindings;
+    walk.locals = (uint32_t *)(void *)at;
     walk.local_first = walk.locals + bindings;
     walk.local_count = walk.local_first + functions;
     walk.write_first = walk.local_count + functions;
     walk.write_count = walk.write_first + bindings;
-    at += (5 * bindings + 2 * functions) * sizeof(uint32_t);
+    at += (3 * bindings + 2 * functions) * sizeof(uint32_t);
     walk.writes = (ta_relate_write_site *)(void *)at;
     walk.write_capacity = out->reference_count + out->binding_count;
     ta_relate_write_site *noted = walk.writes + walk.write_capacity;
@@ -3922,18 +4168,8 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.reader_first = (uint32_t *)(void *)at;
     walk.last_reader = walk.reader_first + facts;
     at += 2 * facts * sizeof(uint32_t);
-    walk.exported = (bool *)at;
-    walk.flowing = walk.exported + bindings;
-    walk.self_named = walk.flowing + bindings;
-    walk.dirty = walk.self_named + bindings;
-    for (uint32_t index = 0; index < out->reference_count; ++index)
-        if (out->references[index].binding != TA_RESOLVE_NONE) ++references[out->references[index].binding];
-    for (uint32_t index = 0; index < out->call_count; ++index) {
-        const ta_resolved_call *call = &out->calls[index];
-        uint32_t binding = out->references[call->reference].binding;
-        if (!call->tagged && !call->direct_eval && binding != TA_RESOLVE_NONE) ++calls[binding];
-    }
-    walk.reference_counts = references;
+    walk.flowing = (bool *)at;
+    walk.dirty = walk.flowing + bindings;
     walk.phase = TA_RELATE_LIST;
     bool good = ta_relate_walk_tree(&walk);
     /* The writes noted in document order, grouped by binding. */
@@ -3949,7 +4185,7 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
         walk.writes[walk.write_first[binding] + walk.write_count[binding]++] = noted[index];
     }
     walk.noted = noted;
-    if (good) ta_relate_bindings(&walk, references, calls);
+    if (good) ta_relate_bindings(&walk);
     walk.phase = TA_RELATE_FLOW;
     for (uint32_t pass = 0; good && pass < TA_RELATE_PASSES; ++pass) {
         walk.pass = pass;

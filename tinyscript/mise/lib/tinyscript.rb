@@ -28,7 +28,11 @@ module Tinyscript
   def sxml(workspace = nil) = ENV['SXML'] || workspace&.sxml || 'sxml'
 
   # Jobs for one build: half the CPUs, or $JOBS (agents share the machine).
-  def jobs = Integer(ENV.fetch('JOBS', [Etc.nprocessors / 2, 1].max))
+  def jobs
+    jobs = Integer(ENV.fetch('JOBS', [Etc.nprocessors / 2, 1].max), exception: false)
+    abort "JOBS must be a positive whole number, not #{ENV['JOBS'].inspect}" unless jobs&.positive?
+    jobs
+  end
 
   # The build of this tree (Build), with the pinned toolchain. The SCXML
   # programs link tinyactors-core's release build and read the W3C suite,

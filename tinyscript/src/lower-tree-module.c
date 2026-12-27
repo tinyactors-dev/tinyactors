@@ -967,7 +967,6 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
             if (!ta_tree_keep_slot(lowering, &lowering->spare, slot)) return arena->capacity = top, false;
     ta_ir_begin(&lowering->ir, arena);
     lowering->ir.program = body->program;
-    lowering->own_test.node = 0;
     const ta_place *saved = body->place;
     body->place = lowering->place;
     uint32_t root = ta_module_build(lowering, program, script);

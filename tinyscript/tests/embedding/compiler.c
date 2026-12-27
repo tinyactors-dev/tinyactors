@@ -1625,6 +1625,40 @@ static int export_parameter_widening(regions memory)
                  "a number reaches a widened parameter as a value: new Set(12.345) throws");
 }
 
+/* The host calls an entry's export with any argument, whatever the modules pass it: here the
+ * consumer the entry imports calls it with numbers only (an import cycle), so a link between the
+ * modules must not close it. Its parameter is passed on, so its export takes the host's string as
+ * it is (export_parameter_widening); closed with the consumer's numbers, it would take a number. */
+static int imported_export_host(regions memory)
+{
+    const ta_tinyscript_source inputs[] = {
+        {ta_text("entry.js"), ta_text("import './consumer.js';\nexport function identity(x) { return String(x); }\n")},
+        {ta_text("consumer.js"), ta_text("import { identity } from './entry.js';\nidentity(1); identity(2);\n")}};
+    ta_tinyscript_compile_request request = {
+        .sources = inputs, .source_count = 2, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile an export its importer calls with numbers")) return 0;
+    ta_tinyscript_program_request prepare = {.image = {code.image.data, code.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result image;
+    if (!check(ta_tinyscript_program_open(&prepare, &image.module, &image.diagnostic) == TA_TINYSCRIPT_OK,
+               "prepare an export its importer calls with numbers")) return 0;
+    const uint8_t units[] = {'i', 0, 'n', 0, 'v', 0, 'o', 0, 'i', 0, 'c', 0, 'e', 0};
+    ta_tinyscript_value invoice = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, sizeof units}};
+    call_start call = {.name = ta_text("identity"), .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}, .values = &invoice};
+    ta_tinyscript_session *state = NULL;
+    ta_tinyscript_step outcome;
+    uint8_t bytes[64];
+    ta_buffer storage = {bytes, sizeof bytes, 0};
+    ta_tinyscript_value value;
+    int passed = check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+                       ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE &&
+                       ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_OK &&
+                       value.kind == TA_TINYSCRIPT_STRING_VALUE && ta_equal(value.bytes, (ta_bytes){units, sizeof units}),
+                       "the host calls an imported export with a string and gets the string back");
+    if (state) ta_tinyscript_session_close(state);
+    return passed;
+}
+
 static int typed_exports(regions memory)
 {
     ta_tinyscript_source input = {ta_text("values.ts"), ta_text(

@@ -191,21 +191,56 @@ typedef struct {
 } ta_relation_site;
 
 /* The relations of a source, joined over the whole source to a fixed point: per binding, per
- * function's result, per site's field. A function's callers are known when every reference to its
- * name is a plain call; only then do its parameters take what its calls pass. */
+ * function's result, per site's field. Only a function whose callers the source's flow
+ * (ta_resolved_flow) knows takes what its calls pass in its parameters. */
 typedef struct {
     ta_relation_site *sites;
     ta_relation_value *bindings, *results;
-    uint32_t *binding_function; /* Per binding, the function it names for good, or TA_RESOLVE_NONE. */
     uint32_t *parameters;       /* Per function from parameter_first[f], parameter_count[f] bindings (TA_RESOLVE_NONE for a pattern). */
     uint32_t *parameter_first, *parameter_count;
-    bool *callers_known;
     /* Per function, the site of the object new makes of it (the this.name = v its body's
-     * statements write first, in order), or TA_RESOLVE_NONE; whether a new of its name is in the source. */
+     * statements write first, in order), or TA_RESOLVE_NONE. */
     uint32_t *construction;
-    bool *constructed;
     uint32_t site_count;
 } ta_resolved_relations;
+
+/* Why a function's callers are not all known, a bit each (ta_resolved_flow.escape). A binding's
+ * bits say the same of the function it names; a function no binding names for good has VALUE_USE.
+ * Each consumer masks them by its own semantics: the relations ignore CONSTRUCTED (new passes its
+ * arguments as a call does); the scalar summaries (compiler.c) take every bit, and clear EXPORTED
+ * only through explicit links between modules. */
+enum {
+    TA_ESCAPE_EXPORTED = 1u << 0,         /* An export of the module: callers outside the source. */
+    TA_ESCAPE_ASSIGNED = 1u << 1,         /* Written by name or redeclared: no function for good. */
+    TA_ESCAPE_VALUE_USE = 1u << 2,        /* A reference that is not a call by name (or no binding names it). */
+    TA_ESCAPE_EVAL = 1u << 3,             /* A direct eval can see the binding. */
+    TA_ESCAPE_SELF_NAMED = 1u << 4,       /* A function expression's own name is referred to. */
+    TA_ESCAPE_SCRIPT_GLOBAL = 1u << 5,    /* A Script's top-level binding: a global other code reaches. */
+    TA_ESCAPE_UNSTABLE_CAPTURE = 1u << 6, /* A nested declaration that is no stable captured callee (ta_resolve_stable_callee). */
+    TA_ESCAPE_CONSTRUCTED = 1u << 7       /* A new of its name: the result is the object new makes. */
+};
+
+/* Where a binding's value comes from (ta_resolved_flow.origin). OPEN: anything (a pattern's, a
+ * catch's, a for head's, a redeclared name, a class's or a function expression's own name, one a
+ * direct eval can see). */
+typedef enum {
+    TA_ORIGIN_OPEN, TA_ORIGIN_FUNCTION, TA_ORIGIN_PARAMETER, TA_ORIGIN_IMPORT, TA_ORIGIN_LOCAL
+} ta_binding_origin;
+
+/* The identity facts of one source (docs/compiler.md, "Relations across calls"), computed once by
+ * resolve for the relations and the scalar summaries alike, whether or not the relations run.
+ * They never look outside the source: an import is only IMPORT here; compiler.c links modules.
+ * A nested declaration's stable closure is ta_resolve_stable_callee's and ta_resolved_binding's
+ * closure. Every table is NULL when the arena ran out: then no function's callers are known. */
+typedef struct {
+    uint32_t *binding_function; /* Per binding, the function it names for good, or TA_RESOLVE_NONE. */
+    uint8_t *origin;            /* Per binding, a ta_binding_origin. */
+    uint16_t *binding_escape;   /* Per binding, TA_ESCAPE_* bits. */
+    uint16_t *escape;           /* Per function, TA_ESCAPE_* bits. */
+    /* Per call, the binding it calls when it is a call (plain or optional) or a new of a name;
+     * TA_RESOLVE_NONE for a tagged template, a direct eval or an unresolved name. */
+    uint32_t *call_target;
+} ta_resolved_flow;
 
 /* Each table is an array and its count, in the compilation's arena. */
 typedef struct {
@@ -222,6 +257,7 @@ typedef struct {
     uint32_t scope_count, binding_count, reference_count, function_count, class_count, element_count,
         call_count, shape_count, member_count;
     uint32_t member_capacity; /* The entries members has room for. */
+    ta_resolved_flow flow; /* ta_resolve_relate's first step; zero when it did not run. */
     ta_resolved_relations relations; /* ta_resolve_relate's; zero when it did not run. */
     /* The symbols of the nodes the walks enter (an erased type's own, not its contents'), a bit
      * each, and whether one of them is a node the parser inserted: what the lowering's coverage
@@ -312,7 +348,8 @@ void ta_resolve_lift(ta_resolved_source *resolved);
  * Whether it is a generator or async is the closure's (ta_stable_closures, binding.c). */
 uint32_t ta_resolve_stable_callee(const ta_resolved_source *resolved, uint32_t binding);
 
-/* Infers the source's relations (ta_resolved_relations) and gives each `.name` member that has no
+/* Fills the source's flow (ta_resolved_flow), for every source but one discovery scans, then
+ * infers the source's relations (ta_resolved_relations) and gives each `.name` member that has no
  * entry yet and whose receiver's sites agree on the name's slot an entry of members: a read when a
  * site lists the name, a write only when every site does. Bounded: TA_RELATION_WIDTH sites a value,
  * a few walks of the tree, tables sized by the source's counts in the compilation's arena. False

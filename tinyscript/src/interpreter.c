@@ -1463,7 +1463,6 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_VALUE_TO_NUMBER: case TA_INTRINSIC_VALUE_NUMERIC_PLUS: case TA_INTRINSIC_VALUE_TO_BIGINT:
         return ta_value_convert(invocation, intrinsic);
     case TA_INTRINSIC_VALUE_NUMBER_PREDICATE: return ta_value_predicate(invocation);
-    case TA_INTRINSIC_ARRAY_PLAIN_VISIT: return ta_array_plain_visit(invocation);
     case TA_INTRINSIC_VALUE_BIT_NOT: {
         ta_binary64 operand = invocation->hot.values[--invocation->hot.value_count];
         return ta_to_numeric(invocation, &operand) && ta_value_bits(invocation, (ta_operands){operand, operand}, TA_BITWISE_NOT);
@@ -3482,7 +3481,8 @@ static bool ta_bc_inline_native(uint32_t id)
     if (id >= TA_NATIVE_STRING_CHAR_CODE_AT && id <= TA_NATIVE_STRING_TO_WELL_FORMED) return true;
     switch (id) {
         case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_MIN: case TA_NATIVE_STATIC_MATH_MAX:
-        case TA_NATIVE_STATIC_MATH_FLOOR: case TA_NATIVE_ASYNC_ITERATOR: case TA_NATIVE_PROTO_ARRAY_JOIN:
+        case TA_NATIVE_STATIC_MATH_FLOOR: case TA_NATIVE_STATIC_MATH_CLZ32: case TA_NATIVE_PROTO_FUNCTION_CALL: case TA_NATIVE_ASYNC_ITERATOR:
+        case TA_NATIVE_PROTO_ARRAY_JOIN:
         case TA_NATIVE_STATIC_JSON_STRINGIFY: case TA_NATIVE_ARRAY_APPEND: case TA_NATIVE_STATIC_OBJECT_KEYS:
         case TA_NATIVE_STATIC_REFLECT_HAS: case TA_NATIVE_STATIC_REFLECT_GET: case TA_NATIVE_STATIC_REFLECT_SET:
         case TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY: case TA_NATIVE_PROTO_REGEXP_EXEC: case TA_NATIVE_STATIC_ARRAY_ISARRAY:
@@ -5573,6 +5573,24 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             if (x >= -2147483648.0 && x < 2147483648.0) {
                                 int32_t iv = (int32_t)x;
                                 locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(x < (double)iv ? iv - 1 : iv));
+                                remaining -= cost;
+                                ++ip;
+                                TA_BC_NEXT;
+                            }
+                        }
+                        if (nid == TA_NATIVE_STATIC_MATH_CLZ32 && supplied >= 1u && ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER) {
+                            locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)ta_integer_count(TA_OP_I32_CLZ, ta_number_word(locals[regs[2]].number)));
+                            remaining -= cost;
+                            ++ip;
+                            TA_BC_NEXT;
+                        }
+                        /* hasOwnProperty.call(o, k) of the original hasOwnProperty, a plain record and a
+                         * string key: the own key's answer, as ta_native_quick gives it. */
+                        if (nid == TA_NATIVE_PROTO_FUNCTION_CALL && supplied == 2u &&
+                            locals[regs[0]].bits == (ta_tag_prefix(TA_NATIVE) | TA_NATIVE_HASOWNPROPERTY)) {
+                            ta_bc_binary_op op = {.left = locals[regs[2]], .right = locals[regs[3]]};
+                            if (ta_bc_own_answer(invocation, TA_INTRINSIC_OBJECT_HAS_OWN, &op)) {
+                                locals[ip->dst] = ta_pack_value(TA_BOOLEAN, op.result.number != 0);
                                 remaining -= cost;
                                 ++ip;
                                 TA_BC_NEXT;

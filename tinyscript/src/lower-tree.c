@@ -1435,7 +1435,6 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     lowering->values = (uint32_t *)(stacks + TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES);
     ta_ir_begin(&lowering->ir, arena);
     lowering->ir.program = body->program;
-    lowering->own_test.node = 0;
     const ta_place *saved = body->place;
     body->place = lowering->place;
     lowering->math_generic = lowering->generic == NULL || lowering->widening->generic_math;

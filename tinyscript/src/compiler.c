@@ -133,7 +133,7 @@ typedef struct {
     const ta_resolved_source *resolved;
     uint32_t *definitions, *targets;
     uint8_t *bindings;
-    bool *called, *direct;
+    bool *called;
     ta_summary_node *nodes;
     ta_bytes text;
     uint32_t count;
@@ -163,10 +163,7 @@ static ta_summary_budget ta_summary_cost(const ta_tree_unit *unit, const ta_prog
     cost.memory = (size_t)cost.nodes * sizeof(ta_summary_node) + bytes +
         ((size_t)resolved->function_count + 4) * (sizeof(ta_function_summary) + 2 * sizeof(uint32_t)) +
         ((size_t)resolved->binding_count + 1) * (sizeof(uint32_t) + 1) +
-        (size_t)resolved->call_count + resolved->reference_count + 64;
-    /* The name table uses less than four slots per possible function/import. */
-    cost.memory += ((size_t)resolved->function_count + resolved->binding_count + 4) * 4 *
-        (sizeof(ta_bytes) + 2 * sizeof(uint32_t));
+        (size_t)resolved->call_count + 64;
     if (cost.memory > TA_SUMMARY_MEMORY) return (ta_summary_budget){0};
     size_t rounded = 1;
     while (rounded < cost.memory) { rounded *= 2; ++cost.bucket; }
@@ -243,10 +240,11 @@ static uint32_t ta_summary_call_target(const ta_summary_walk *walk, uint32_t sta
     const ta_resolved_source *resolved = walk->source->resolved;
     uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
         sizeof *resolved->calls}, start);
-    if (call == TA_RESOLVE_NONE || resolved->calls[call].construct || resolved->calls[call].optional ||
-        resolved->calls[call].tagged || resolved->calls[call].reference >= resolved->reference_count) return UINT32_MAX;
+    /* new gives the object it makes, not the callee's result; an optional call of a binding that
+     * names a function for good always calls it (ta_resolved_flow.call_target). */
+    if (call == TA_RESOLVE_NONE || resolved->calls[call].construct) return UINT32_MAX;
     walk->source->called[call] = true;
-    uint32_t binding = resolved->references[resolved->calls[call].reference].binding;
+    uint32_t binding = resolved->flow.call_target[call];
     return binding == TA_RESOLVE_NONE ? UINT32_MAX : walk->source->targets[binding];
 }
 
@@ -459,17 +457,24 @@ flattened:
     return true;
 }
 
-typedef struct { ta_bytes name; uint32_t source, target; } ta_summary_name;
-typedef struct { ta_summary_name *entries; uint32_t capacity; } ta_summary_names;
-
-static ta_summary_name *ta_summary_name_slot(ta_summary_names names, ta_summary_name key)
+/* Per source, whether something other than an import linked to a binding can reach its exports:
+ * the host (the entry's exports, which it calls by name with any arguments), a namespace object
+ * (import * as, import(), import defer, a computed import()), or a re-export (export ... from,
+ * export * from), whose importers are linked through it only when they name the function. */
+static bool *ta_summary_reached(const ta_tree_unit *unit, const ta_program *program, ta_arena *arena)
 {
-    uint32_t hash = key.source;
-    for (size_t b = 0; b < key.name.length; ++b) hash = (hash ^ key.name.data[b]) * 16777619u;
-    uint32_t slot = hash & (names.capacity - 1);
-    while (names.entries[slot].name.data && (names.entries[slot].source != key.source ||
-            !ta_equal(names.entries[slot].name, key.name))) slot = (slot + 1) & (names.capacity - 1);
-    return &names.entries[slot];
+    const ta_compilation *compilation = unit->compilation;
+    uint32_t count = compilation->source_count;
+    bool *reached = ta_allocate(arena, (size_t)count + 1, 1);
+    if (!reached) return NULL;
+    bool every = program->computed_imports || program->eval_imports || program->computed_defers;
+    for (uint32_t s = 0; s < count; ++s)
+        reached[s] = every || s == compilation->request->entry_source || (program->namespace_module && program->namespace_module[s]);
+    for (uint32_t s = 0; s < count; ++s)
+        if (program->plans && program->plans[s].deferred && program->plans[s].deferred <= count) reached[program->plans[s].deferred - 1] = true;
+    for (const ta_export_entry *e = program->exports; e; e = e->next)
+        if (e->target < count) reached[e->target] = true;
+    return reached;
 }
 
 bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
@@ -492,12 +497,11 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
         bucket->nodes += cost.nodes;
         if (bucket->nodes > TA_SUMMARY_NODES) bucket->nodes = TA_SUMMARY_NODES + 1;
     }
-    ta_summary_budget room = {.memory = TA_SUMMARY_MEMORY -
-        (size_t)compilation->source_count * sizeof(ta_summary_source) - 512,
-        .bytes = TA_SUMMARY_BYTES, .nodes = TA_SUMMARY_NODES};
-    size_t overhead = (size_t)compilation->source_count * sizeof(ta_summary_source) + 512;
+    /* The sources' records, and the links' marks: a source's reached, a function's open. */
+    size_t overhead = (size_t)compilation->source_count * (sizeof(ta_summary_source) + 1) + count + 512;
     size_t available = ta_arena_room(arena);
-    if (available <= overhead) return true;
+    if (available <= overhead || overhead >= TA_SUMMARY_MEMORY) return true;
+    ta_summary_budget room = {.memory = TA_SUMMARY_MEMORY - overhead, .bytes = TA_SUMMARY_BYTES, .nodes = TA_SUMMARY_NODES};
     if (room.memory > available - overhead) room.memory = available - overhead;
     uint32_t admitted = 0, selected = 0;
     for (uint32_t b = 0; b < TA_SUMMARY_BUCKETS; ++b) {
@@ -527,12 +531,13 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
     if (!summaries || !sources || !functions) goto opt_out;
     ta_zero(summaries, (size_t)selected * sizeof *summaries);
     ta_zero(sources, (size_t)compilation->source_count * sizeof *sources);
-    uint32_t name_count = selected;
     for (uint32_t s = 0; s < compilation->source_count; ++s) {
         ta_summary_budget cost = ta_summary_cost(unit, program, s);
         if (!cost.memory || !(admitted & (1u << cost.bucket))) continue;
         ta_summary_source *source = &sources[s];
         const ta_resolved_source *resolved = &program->sources[s]->tree_facts->resolved;
+        /* A source without its flow knows none of its functions' callers. */
+        if (!resolved->flow.binding_function) continue;
         bool eval = false;
         for (uint32_t c = 0; c < resolved->call_count; ++c) eval = eval || resolved->calls[c].direct_eval;
         /* Eval invalidates only its own module's closed-world graph. */
@@ -542,16 +547,13 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
         source->targets = ta_allocate(arena, ((size_t)resolved->binding_count + 1) * sizeof(uint32_t), _Alignof(uint32_t));
         source->bindings = ta_allocate(arena, (size_t)resolved->binding_count + 1, 1);
         source->called = ta_allocate(arena, (size_t)resolved->call_count + 1, 1);
-        source->direct = ta_allocate(arena, (size_t)resolved->reference_count + 1, 1);
-        if (!source->definitions || !source->targets || !source->bindings || !source->called || !source->direct) {
+        if (!source->definitions || !source->targets || !source->bindings || !source->called) {
             arena->used = mark;
             continue;
         }
         source->resolved = resolved;
-        name_count += resolved->binding_count;
         ta_zero(source->bindings, (size_t)resolved->binding_count + 1);
         ta_zero(source->called, (size_t)resolved->call_count + 1);
-        ta_zero(source->direct, (size_t)resolved->reference_count + 1);
         for (uint32_t r = 0; r < resolved->function_count; ++r) source->definitions[r] = UINT32_MAX;
     }
     uint32_t next = 0;
@@ -563,15 +565,10 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
             function->parameter_count > TA_MAX_PARAMETERS) continue;
         functions[next] = f;
         function->summary = &summaries[next++];
-        function->summary->escapes = function->exported || function->rebound ||
+        /* What its own body does, which no caller changes: the scalar summaries' own reasons. */
+        function->summary->escapes = function->rebound ||
             function->generator || function->async || function->names_arguments || !ta_plain_parameters(function);
     }
-    uint32_t capacity = 8;
-    while (capacity < name_count * 2) capacity *= 2;
-    ta_summary_names names = {.capacity = capacity,
-        .entries = ta_allocate(arena, (size_t)capacity * sizeof(ta_summary_name), _Alignof(ta_summary_name))};
-    if (!names.entries) goto opt_out;
-    ta_zero(names.entries, (size_t)capacity * sizeof *names.entries);
     for (uint32_t f = 0; f < count; ++f) {
         ta_function *function = &program->functions[f];
         if (!function->summary) continue;
@@ -581,50 +578,6 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
             sizeof *resolved->functions}, function->text_start);
         if (own != TA_RESOLVE_NONE) source->definitions[own] = f;
         else function->summary->escapes = true;
-        if (!function->script && !function->rebound && !function->closure_entry && function->name.data) {
-            ta_summary_name entry = {function->name, function->source, f};
-            *ta_summary_name_slot(names, entry) = entry;
-        }
-    }
-    for (uint32_t i = 0; i < program->import_count; ++i) {
-        const ta_import *import = &program->imports[i];
-        if (!import->resolved.binding && import->resolved.function < count &&
-            program->functions[import->resolved.function].summary && import->source < compilation->source_count &&
-            sources[import->source].resolved) {
-            ta_summary_name entry = {import->name, import->source, import->resolved.function};
-            *ta_summary_name_slot(names, entry) = entry;
-        }
-    }
-    for (uint32_t s = 0; s < compilation->source_count; ++s) {
-        ta_summary_source *source = &sources[s];
-        const ta_resolved_source *resolved = source->resolved;
-        if (!resolved) continue;
-        for (uint32_t b = 0; b < resolved->binding_count; ++b) {
-            const ta_resolved_binding *binding = &resolved->bindings[b];
-            uint32_t target = UINT32_MAX;
-            if (binding->lifted) {
-                uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
-                    sizeof *resolved->functions}, binding->lifted - 1);
-                if (own != TA_RESOLVE_NONE) target = source->definitions[own];
-            } else if (resolved->scopes[binding->scope].kind == TA_SCOPE_MODULE &&
-                    (binding->kind == TA_BIND_FUNCTION || binding->kind == TA_BIND_IMPORT)) {
-                const ta_summary_name *entry = ta_summary_name_slot(names, (ta_summary_name){binding->name, s, 0});
-                if (entry->name.data) target = entry->target;
-            }
-            source->targets[b] = target;
-            if (target != UINT32_MAX && (binding->assigned || binding->redeclared)) program->functions[target].summary->escapes = true;
-        }
-        for (uint32_t c = 0; c < resolved->call_count; ++c) {
-            const ta_resolved_call *call = &resolved->calls[c];
-            if (call->reference < resolved->reference_count && !call->construct && !call->optional && !call->tagged)
-                source->direct[call->reference] = true;
-        }
-        for (uint32_t r = 0; r < resolved->reference_count; ++r) {
-            uint32_t b = resolved->references[r].binding;
-            uint32_t target = b == TA_RESOLVE_NONE ? UINT32_MAX : source->targets[b];
-            if (target == UINT32_MAX) continue;
-            if (!source->direct[r]) program->functions[target].summary->escapes = true;
-        }
     }
     for (uint32_t s = 0; s < compilation->source_count; ++s) {
         if (!sources[s].resolved) continue;
@@ -639,12 +592,51 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
             arena->used = mark;
         }
     }
+    /* A binding's target: the definition of the function resolve's flow says it names for good. */
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        ta_summary_source *source = &sources[s];
+        const ta_resolved_source *resolved = source->resolved;
+        for (uint32_t b = 0; resolved && b < resolved->binding_count; ++b) {
+            uint32_t function = resolved->flow.binding_function[b];
+            source->targets[b] = function == TA_RESOLVE_NONE ? UINT32_MAX : source->definitions[function];
+        }
+    }
+    /* The links between modules: each import of an exported function, by the binding it declares,
+     * targets that function. An export stays open when a link reaches an importer that is not
+     * summarized or that uses its binding other than by calling it (or exports it again). */
+    bool *open = ta_allocate(arena, (size_t)count + 1, 1);
+    bool *reached = ta_summary_reached(unit, program, arena);
+    if (!open || !reached) goto opt_out;
+    ta_zero(open, (size_t)count + 1);
     for (uint32_t i = 0; i < program->import_count; ++i) {
         const ta_import *import = &program->imports[i];
-        if (import->resolved.binding || import->resolved.function >= count ||
-            (import->source < compilation->source_count && sources[import->source].resolved)) continue;
-        ta_function_summary *summary = program->functions[import->resolved.function].summary;
-        if (summary) summary->escapes = true;
+        uint32_t function = import->resolved.function;
+        if (import->resolved.binding || function >= count || !program->functions[function].summary) continue;
+        ta_summary_source *source = import->source < compilation->source_count ? &sources[import->source] : NULL;
+        const ta_resolved_source *resolved = source ? source->resolved : NULL;
+        uint32_t binding = resolved ? ta_resolve_find((ta_resolve_table){resolved->bindings, resolved->binding_count,
+            sizeof *resolved->bindings}, import->binding) : TA_RESOLVE_NONE;
+        if (binding == TA_RESOLVE_NONE || resolved->flow.origin[binding] != TA_ORIGIN_IMPORT) {
+            open[function] = true;
+            continue;
+        }
+        source->targets[binding] = function;
+        if (resolved->flow.binding_escape[binding] != 0) open[function] = true;
+    }
+    /* Every reason resolve's flow gives counts, but an export's when only links reach it: none
+     * opens it, its module is neither the entry nor reached otherwise, and its binding is not
+     * written (a live binding is no function for good, so the flow leaves it VALUE_USE). */
+    for (uint32_t i = 0; i < next; ++i) {
+        ta_function *function = &program->functions[functions[i]];
+        const ta_resolved_source *resolved = sources[function->source].resolved;
+        uint32_t own = resolved ? ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+            sizeof *resolved->functions}, function->text_start) : TA_RESOLVE_NONE;
+        if (own == TA_RESOLVE_NONE) continue;
+        uint32_t reasons = resolved->flow.escape[own];
+        bool exported = function->exported || (reasons & TA_ESCAPE_EXPORTED);
+        if (exported && !open[functions[i]] && !reached[function->source]) reasons &= ~(uint32_t)TA_ESCAPE_EXPORTED;
+        else if (exported || open[functions[i]]) reasons |= TA_ESCAPE_EXPORTED;
+        if (reasons) function->summary->escapes = true;
     }
     for (uint32_t i = 0; i < next; ++i) {
         ta_function *function = &program->functions[functions[i]];
@@ -671,9 +663,8 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
             ta_summary_evaluate(&walk, source->count);
             const ta_resolved_source *resolved = source->resolved;
             for (uint32_t c = 0; c < resolved->call_count; ++c) {
-                const ta_resolved_call *call = &resolved->calls[c];
-                if (source->called[c] || call->reference >= resolved->reference_count) continue;
-                uint32_t binding = resolved->references[call->reference].binding;
+                if (source->called[c]) continue;
+                uint32_t binding = resolved->flow.call_target[c];
                 uint32_t target = binding == TA_RESOLVE_NONE ? UINT32_MAX : source->targets[binding];
                 if (target != UINT32_MAX)
                     for (uint32_t p = 0; p < program->functions[target].parameter_count; ++p)

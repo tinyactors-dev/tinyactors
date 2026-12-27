@@ -14,9 +14,17 @@
 #USAGE
 #USAGE The default is the commit the workspace is based on, so that the table shows the
 #USAGE workspace's own change only, whatever landed on origin since.
+#USAGE
+#USAGE --only counts the workspace on the workloads named and compares them with REF's kept
+#USAGE counts (REF is counted in full once, then read from cg-<commit>/callgrind.tsv). --build
+#USAGE build/NAME reuses the warm objects of the agent's own build directory: the engines link
+#USAGE the same library, and the build remakes any file whose command changed.
+#USAGE
+#USAGE   mise run callgrind:compare --build build/NAME --only requests,recent
 #USAGE """
 #USAGE arg "[ref]" default="base" help="the commit to compare with"
 #USAGE flag "--build <dir>" help="the workspace's build directory (default build/callgrind)"
+#USAGE flag "--only <workloads>" help="compare only these workloads, comma-separated"
 #USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
 
@@ -31,13 +39,20 @@ begin
 
   index = ARGV.index('--build')
   build = index ? ARGV.slice!(index, 2).last : 'build/callgrind'
+  index = ARGV.index('--only')
+  if index
+    list = ARGV.slice!(index, 2)[1]
+    only = list.to_s.split(',').map(&:strip).reject(&:empty?)
+    abort 'callgrind:compare: --only needs one or more workloads, comma-separated' if only.empty?
+  end
   reference = ARGV.first || 'base'
   commit, cache = workspace.reference_export(reference)
   puts "callgrind:compare: #{reference} is #{commit[0, 12]} (#{cache})"
   reference_counter = Tinyscript::Callgrind.new(cache, build: 'build/cg', workspace: workspace)
   workspace_counter = Tinyscript::Callgrind.new(workspace.directory, build: build, workspace: workspace)
   before = reference_counter.counts(cache: cache.join('callgrind.tsv'))
-  after = workspace_counter.counts
+  after = workspace_counter.counts(only: only)
+  before = before.slice(*only) if only
 
   flagged = 0
   rows = (before.keys | after.keys).sort.map do |name|

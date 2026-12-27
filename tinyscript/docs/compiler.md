@@ -400,27 +400,19 @@ the table, with no `dispatch_slot` lookup. Register bytecode keeps its
 dispatch call, whose call site cache already reaches the entry without the
 dispatch driver.
 
-### Guarded built-in calls
+### Built-in calls through dispatch
 
-A few calls name a built-in the program usually leaves alone:
-`hasOwnProperty.call(o, k)` and a captured `clz32(x)` that is no stable
-closure (`ta_tree_native_guard` in `src/lower-tree-expression.c`). The name only
-picks the site. The lowering evaluates the receiver, the callee and the
-arguments into locals in the call's order, then branches on the values it
-already has. When the callee is the realm's original native, it does the work in line.
-For `call`, its receiver must also be the original
-`Object.prototype.hasOwnProperty`, with a record and a string key: the arm is
-`object_has_own`. For `clz32`, a number: the arm is `number_int32` and
-`i32.clz`, with no box to make. Otherwise it makes the same dispatch the
-call makes unguarded. Nothing is read twice, and nothing is remembered: a
-patched built-in, a replaced binding or an operand of another kind takes the
-dispatch at that call. Where only its truth is used (an `if`'s test, `!`), `hasOwnProperty.call` gives
-its answer as an `i32` in the guarded arm and the dispatch's truth in the
-other, with no box and no `value_truth` (`ta_tree_own_truth`). Both
-targets guard the same calls. `push` is not guarded: the runtime answers a
-dense push from its call's operands before any window (`ta_native_quick`),
-and a guard in every function that pushes made the code larger without
-making it faster.
+`hasOwnProperty.call(o, k)`, `Math.clz32(x)` and other calls of a
+built-in through a value are ordinary dispatched calls: the compiler does
+not pick them by the name at the call. The run time decides by the
+callee it gets. Register bytecode's dispatch answers them in the run loop
+once the site has seen the native (`ta_bc_inline_native`): `clz32` of a
+number, and `call` whose receiver is the realm's original
+`Object.prototype.hasOwnProperty` with a plain record and a string key.
+WebAssembly's native call answers the same calls from its operands before
+any window (`ta_native_quick`), as it answers a dense `push`. A patched
+built-in, a replaced binding, a proxy or an operand of another kind takes
+the general call.
 
 ## Object shapes
 
@@ -539,6 +531,22 @@ analysis budget runs out. A function that escapes can have unknown
 callers. Its callers cannot collectively prove its parameter types.
 An explicit scalar contract still applies at a dynamic entry.
 
+Which callers are known comes from one table per source, its *flow*, which
+resolve fills once for these summaries and for the relations below alike:
+the function each binding names for good, the binding each call or `new`
+by name calls (an optional call is a call: the binding always holds that
+function), and why a function's callers may not all be in the source.
+The summaries take every reason, `new` included, since `new` gives the
+object it makes and not the callee's result; the relations ignore `new`,
+which passes its arguments as a call does. An export escapes unless the
+links between modules close it: a link is an import, by the binding it
+declares in its source, and the function it resolves to. An export stays
+escaped when an importer uses its binding other than by calling it, when
+its binding is written (a live binding), when its module is the entry
+(the host calls the entry's exports with any arguments) or is reached by
+a namespace object, `import()`, `import defer` or a re-export, and in a
+program with scripts or a linked image, where nothing is summarized.
+
 At a direct call the compiler keeps scalar arguments available to the
 inliner before boxing for a generic parameter. It evaluates arguments
 once in source order, even when the body does not use them. In the shared
@@ -573,9 +581,35 @@ functions alike:
   site, so `{push: function (chunk) {...}}` records which function `push`
   holds;
 - a write `o.name = v` joins `v` into that field of each site `o` may
-  hold, and `o[i] = v`, `o.push(v)` and `o.unshift(v)` into an array
-  literal's elements, which `o[i]`, `o.pop()`, `o.shift()` and `o.at(i)`
-  read;
+  hold, and `o[i] = v` into an array literal's elements, which `o[i]`
+  reads;
+- a method call on array literals does what the Array.prototype native of
+  that name does, from one table keyed by the native
+  (`ta_relate_array_methods` in `src/resolve.c`). `pop`, `shift`, `at`,
+  `find` and `findLast` give an element. `sort`, `reverse`, `fill` and
+  `copyWithin` give the receiver. The species makes the result of `slice`,
+  `splice`, `filter`, `concat`, `map`, `flat` and `flatMap`, and the
+  analysis also treats `with`, `toSpliced`, `toReversed` and `toSorted`
+  this way. A species constructor may return the receiver itself
+  (`a.constructor = {[Symbol.species]: () => a}` makes `a.map(f) === a`),
+  so such a result is the receiver's sites and anything else, never a
+  fresh array. The native's stores join into the receiver's elements:
+  `push` and `unshift` store their arguments, `splice` and `toSpliced`
+  the arguments after the second, `fill` its first, `with` its second,
+  `concat` its arguments and their elements, and `map` its callback's
+  result. `flat` and `flatMap` store anything. Any other method of an
+  array literal (a patched or an own one) may store anything in it;
+- a value escapes where code the analysis does not follow can get it:
+  an argument of a call that reaches anything other than functions whose
+  callers are known and whose parameter at that position it follows, a
+  method call's receiver, what a callback, an element's `toString` or an
+  iterator gets from an array method, a write no fact keeps (a receiver it
+  does not follow, a field a literal does not list), an export, a
+  script's global or a binding an eval sees, a `throw`, a `yield`, an
+  `await`, a spread, the elements a `for-of` binds, and a `return` from
+  a function whose callers are not known. An array literal among an
+  escaped value's sites, or held in one of their fields or elements, may
+  then hold anything in its elements;
 - a function that a `new` of its name constructs has a site for the object
   it makes: the fields its body's statements write as `this.name = v`
   first, in the order they run, up to the first statement that uses `this`
@@ -601,7 +635,10 @@ lifted function's is (a function declaration of a function's body or of the
 module, or an arrow or anonymous function named by a `const` or an
 unwritten `let`); when a function declaration of a function's body is also
 a stable captured callee (see "Stable captured callees"); and when every
-reference to that name is a plain call or a `new`. A reference that is not
+reference to that name is a call (an optional one too) or a `new`: the
+source's flow says so (see "Specialization across calls"). The relations
+run before modules are linked, so an export's callers are never known
+here. A reference that is not
 a call (passed as a value, stored, read as `f.call`, a tagged template), a
 write of the name from anywhere, an export, a script's global, a direct
 eval that can see the name, or a reference to a function expression's own
@@ -1176,8 +1213,26 @@ work.
 - `mise run estree` compares the ESTree form of every test262 test with
   acorn's; `tests/estree-known.txt` lists the known differences, each a
   place where the grammar reads the source differently.
+- `mise run check --build build/NAME` is the check to run after each
+  edit. It rebuilds the agent's own build directory incrementally, runs
+  `ir-test` and `embedding-test`, and runs a subset of the CLI cases on
+  both backends: `tests/cases/analysis-probes.xml` every time, the case
+  files of the areas the workspace changed (its `FOCUS` table), the case
+  files it changed, and any `--file`. The probes are small programs whose
+  expected results were worked out by hand and checked against node. They
+  cover call sites warmed and then changed (prototypes, builtins, a native's
+  own `call`, inherited index setters, layouts), builtin aliases against
+  unrelated functions of the same name, the shapes of arrays callees return
+  and change, callers in other modules and live `export let` bindings, and
+  boolean forms with NaN and side effects. Wasmtime keeps the code it
+  compiles in the build directory (`TINYSCRIPT_WASMTIME_CACHE`), so only
+  the first WebAssembly run after the runtime changes pays for compiling
+  it. The full pass (`mise run test`) still runs every case.
 - `mise run callgrind:compare` counts the instructions each benchmark
-  runs, on two builds side by side.
+  runs, on two builds side by side. With `--only requests,recent` it
+  counts only those workloads on the workspace, against the base's kept
+  counts, and with `--build build/NAME` it reuses the agent's warm
+  objects.
 
 ## Why this design
 

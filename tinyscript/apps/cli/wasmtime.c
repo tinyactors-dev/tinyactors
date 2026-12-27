@@ -648,6 +648,17 @@ static int ta_cli_wasm_start(ta_cli_wasmtime *host)
     wasmtime_config_wasm_bulk_memory_set(config, true);
     wasmtime_config_wasm_reference_types_set(config, true);
     wasmtime_config_consume_fuel_set(config, true);
+    /* TINYSCRIPT_WASMTIME_CACHE names a Wasmtime cache configuration (TOML): code compiled from the
+     * runtime and the program is kept there, keyed by their bytes and the engine's settings, and
+     * the next run that brings the same bytes loads it instead of compiling. Unset, nothing is kept. */
+    const char *cache = getenv("TINYSCRIPT_WASMTIME_CACHE");
+    if (cache && *cache) {
+        host->error = wasmtime_config_cache_config_load(config, cache);
+        if (host->error) {
+            wasm_config_delete(config);
+            return ta_cli_wasm_fail(host, "could not load the Wasmtime cache configuration TINYSCRIPT_WASMTIME_CACHE names");
+        }
+    }
     host->engine = wasm_engine_new_with_config(config);
     if (!host->engine) return ta_cli_wasm_fail(host, "could not open Wasmtime engine");
     host->store = wasmtime_store_new(host->engine, NULL, NULL);

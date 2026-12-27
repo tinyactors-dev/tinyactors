@@ -50,10 +50,6 @@ uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site
     switch (ir->nodes[value].type) {
         case TA_BOOLEAN: return value;
         case TA_DYNAMIC:
-            if (value == lowering->own_test.node) {
-                uint32_t own = ta_tree_own_truth(lowering);
-                if (own != 0 || ir->failed) return own;
-            }
             return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TRUTH,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){value}, 1}});
         case TA_FUNCTION: case TA_NATIVE: case TA_RECORD: case TA_NULL: case TA_SYMBOL: case TA_WEAK_REF: case TA_WEAK_SET:

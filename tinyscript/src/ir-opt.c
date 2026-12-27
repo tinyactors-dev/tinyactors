@@ -2600,9 +2600,157 @@ static void ta_ir_refine(ta_ir *ir, uint32_t root)
     ta_ir_flow_end(&flow);
 }
 
+/* ---- Truth tests decided inside their operand. ToBoolean (value_truth) of an if is the if with
+ * the test in each arm, of a sequence the sequence with the test on its last value, and of a boxed
+ * boolean or number the scalar's own test. In the tree a node's value has one consumer, its
+ * parent, so the test is the only use of the value it consumes; an if that a branch leaves with
+ * a value is left alone. ToBoolean calls nothing, so moving it changes no order and no effect. */
+
+/* The types whose ToBoolean is exact without a runtime call (a never value has none to test). */
+static bool ta_ir_truth_exact(uint8_t type)
+{
+    return type == TA_DYNAMIC || type == TA_BOOLEAN || type == TA_NUMBER || type == TA_VOID || type == TA_IR_NEVER;
+}
+
+/* ToBoolean of a detached value of an exact type, as a boolean; a boolean or a never value is itself. */
+static uint32_t ta_ir_truth_of(ta_ir *ir, uint32_t value, uint32_t site)
+{
+    switch (ir->nodes[value].type) {
+        case TA_DYNAMIC:
+            return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TRUTH, .type = TA_BOOLEAN,
+                .site = site, .arguments = {&value, 1}});
+        case TA_NUMBER: /* abs(x) > 0 is false for NaN and for both zeros. */
+            return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_GT, .type = TA_BOOLEAN, .site = site,
+                .left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_ABS, .type = TA_NUMBER, .site = site, .operand = value}),
+                .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0, .site = site})});
+        case TA_VOID: {
+            uint32_t falsity = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN, .site = site});
+            return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_BOOLEAN, .site = site, .body = {(uint32_t[]){value, falsity}, 2}});
+        }
+        default: return value;
+    }
+}
+
+/* A container's last child, its value, replaced by the value's truth. */
+static void ta_ir_truth_last(ta_ir *ir, uint32_t container, uint32_t site)
+{
+    uint32_t value = ir->nodes[container].last, previous = 0;
+    if (ir->nodes[value].type == TA_BOOLEAN || ir->nodes[value].type == TA_IR_NEVER) return;
+    for (uint32_t child = ir->nodes[container].first; child != value; child = ir->nodes[child].next) previous = child;
+    if (previous != 0) ir->nodes[previous].next = 0;
+    else ir->nodes[container].first = 0;
+    ir->nodes[container].last = previous;
+    ir->nodes[value].parent = 0;
+    ta_ir_attach(ir, container, ta_ir_truth_of(ir, value, site));
+}
+
+/* The scalar a box holds when its truth is the scalar's own: box_handle's i64.or of a boolean's
+ * extended word and the boolean tag, or box_number's value_number. 0 for anything else. */
+static uint32_t ta_ir_truth_payload(const ta_ir *ir, uint32_t box)
+{
+    const ta_ir_node *entry = &ir->nodes[box];
+    uint32_t first = entry->first, second = first != 0 ? ir->nodes[first].next : 0;
+    if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_NUMBER && first != 0 && second == 0 &&
+        ir->nodes[first].type == TA_NUMBER) return first;
+    if (entry->kind != TA_IR_BINARY || entry->opcode != TA_IR_OP_I64_OR || second == 0 || ir->nodes[second].next != 0) return 0;
+    const ta_ir_node *word = &ir->nodes[first], *tag = &ir->nodes[second];
+    if (word->kind != TA_IR_UNARY || word->opcode != TA_IR_OP_I64_EXTEND_I32_U || word->first == 0 || ir->nodes[word->first].next != 0 ||
+        tag->kind != TA_IR_I64_CONST || tag->bits != ta_tag_prefix(TA_BOOLEAN) || ir->nodes[word->first].type != TA_BOOLEAN) return 0;
+    return word->first;
+}
+
+/* ToBoolean of a tagged constant, 0 or 1; -1 for a handle, which only the runtime reads. */
+static int32_t ta_ir_truth_constant(uint64_t bits)
+{
+    uint8_t kind = ta_tag_kind(bits);
+    uint32_t payload = (uint32_t)bits;
+    if (kind == TA_NUMBER) {
+        double number = ((ta_binary64){.bits = bits}).number;
+        return number != 0 && number == number;
+    }
+    if (kind == TA_BOOLEAN && payload <= 1u) return (int32_t)payload;
+    if ((kind == TA_VOID || kind == TA_NULL) && payload == 0u) return 0;
+    return -1;
+}
+
+/* An if of a value whose arms both end in a value of an exact type, and that no branch leaves. */
+static bool ta_ir_truth_if(const ta_ir *ir, uint32_t node)
+{
+    uint32_t condition = ir->nodes[node].first;
+    uint32_t consequent = condition != 0 ? ir->nodes[condition].next : 0;
+    uint32_t alternative = consequent != 0 ? ir->nodes[consequent].next : 0;
+    if (alternative == 0 || ir->nodes[consequent].kind != TA_IR_THEN || ir->nodes[alternative].kind != TA_IR_ELSE) return false;
+    uint32_t taken = ir->nodes[consequent].last, other = ir->nodes[alternative].last;
+    return taken != 0 && other != 0 && ta_ir_truth_exact(ir->nodes[taken].type) && ta_ir_truth_exact(ir->nodes[other].type) &&
+        !ta_ir_has_target(ir, node, node);
+}
+
+/* The test's simpler form, linked in its place, or 0 when it has none. */
+static uint32_t ta_ir_truth_simplify(ta_ir *ir, uint32_t test)
+{
+    uint32_t value = ir->nodes[test].first, site = ir->nodes[test].site;
+    if (ir->nodes[test].parent == 0 || value == 0 || ir->nodes[value].next != 0 || ir->nodes[value].type != TA_DYNAMIC) return 0;
+    uint8_t kind = ir->nodes[value].kind;
+    uint32_t result = value;
+    if (kind == TA_IR_SEQUENCE) {
+        uint32_t last = ir->nodes[value].last;
+        if (last == 0 || !ta_ir_truth_exact(ir->nodes[last].type)) return 0;
+    } else if (kind == TA_IR_IF) {
+        if (!ta_ir_truth_if(ir, value)) return 0;
+    } else if (kind == TA_IR_I64_CONST) {
+        int32_t truth = ta_ir_truth_constant(ir->nodes[value].bits);
+        if (truth < 0) return 0;
+        result = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = truth, .type = TA_BOOLEAN, .site = site});
+    } else {
+        uint32_t payload = ta_ir_truth_payload(ir, value);
+        if (payload == 0) return 0;
+        uint32_t holder = ir->nodes[payload].parent;
+        ir->nodes[holder].first = ir->nodes[holder].last = 0;
+        ir->nodes[payload].parent = 0;
+        result = ta_ir_truth_of(ir, payload, site);
+    }
+    if (ir->failed || result == 0) return 0;
+    if (result == value) {
+        ir->nodes[test].first = ir->nodes[test].last = 0;
+        ir->nodes[value].parent = 0;
+    }
+    ta_ir_replace_link(ir, test, result);
+    if (result != value) return result;
+    if (kind == TA_IR_IF) {
+        uint32_t consequent = ir->nodes[ir->nodes[value].first].next, alternative = ir->nodes[consequent].next;
+        ta_ir_truth_last(ir, consequent, site);
+        ta_ir_truth_last(ir, alternative, site);
+        ir->nodes[consequent].type = ir->nodes[alternative].type = TA_BOOLEAN;
+    } else ta_ir_truth_last(ir, value, site);
+    ir->nodes[value].type = TA_BOOLEAN;
+    return ir->failed ? 0 : value;
+}
+
+/* Walks the tree once in document order; a simplified test is visited again in its new form, and
+ * the tests it pushed into arms and sequences are reached below it. */
+static void ta_ir_truth_tests(ta_ir *ir, uint32_t root)
+{
+    for (uint32_t at = root; at != 0 && !ir->failed;) {
+        if (ir->nodes[at].kind == TA_IR_CALL_INTRINSIC && ir->nodes[at].index == TA_INTRINSIC_VALUE_TRUTH) {
+            uint32_t simpler = ta_ir_truth_simplify(ir, at);
+            if (simpler != 0) {
+                at = simpler;
+                continue;
+            }
+        }
+        if (ir->nodes[at].first != 0) {
+            at = ir->nodes[at].first;
+            continue;
+        }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+}
+
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
 {
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
+    ta_ir_truth_tests(ir, *root);
     if (!ta_ir_rewrite(ir, root)) return false;
     ta_ir_refine(ir, *root);
     if (ta_ir_fuse_captures(ir, *root) && !ta_ir_rewrite(ir, root)) return false;

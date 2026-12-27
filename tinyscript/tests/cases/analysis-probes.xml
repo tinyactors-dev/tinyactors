@@ -1,0 +1,1135 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="analysis-probes">
+  <case id="probe-prototype-rebound">
+    <description>Semantic probe for the inner loop. After warm-up through an order class and its subclass (super call), the prototype method is replaced, a module-level rate and a module-level formatter that call sites captured are reassigned, an own method shadows the prototype, then all is restored and an instance's prototype is swapped. Catches a caller analysis that keeps a warmed callee or a captured binding's value as a constant after it changes, or that ties a site to the class rather than the receiver's current prototype chain.</description>
+    <file name="orders.js"><![CDATA[
+class Order {
+  constructor(qty, price) { this.qty = qty; this.price = price; }
+  total() { return this.qty * this.price; }
+}
+class RushOrder extends Order {
+  total() { return super.total() + 7; }
+}
+let taxRate = 2;
+let format = (n) => '$' + n;
+function tax(order) { return order.total() * taxRate; }
+function label(order) { return format(tax(order)); }
+export function main() {
+  const out = [];
+  const order = new Order(3, 5), rush = new RushOrder(1, 1);
+  let sum = 0;
+  for (let i = 0; i < 50; i++) sum += tax(i % 2 ? order : rush);
+  out.push(sum, label(order), label(rush));
+  const original = Order.prototype.total;
+  Order.prototype.total = function () { return this.qty + this.price; };
+  out.push(tax(order), tax(rush));
+  taxRate = 3;
+  out.push(tax(order));
+  format = (n) => 'EUR' + n;
+  out.push(label(order));
+  order.total = () => 100;
+  out.push(tax(order), tax(new Order(1, 2)));
+  delete order.total;
+  Order.prototype.total = original;
+  taxRate = 2;
+  format = (n) => '$' + n;
+  out.push(label(order), label(rush));
+  Object.setPrototypeOf(rush, Order.prototype);
+  out.push(tax(rush));
+  return out.join('|');
+}
+]]></file>
+    <command args="run orders.js"><stdout>"1150|$30|$16|16|18|24|EUR24|300|9|$30|$16|2"</stdout></command>
+    <command args="run --target wasm orders.js"><stdout>"1150|$30|$16|16|18|24|EUR24|300|9|$30|$16|2"</stdout></command>
+  </case>
+  <case id="probe-layout-redefined">
+    <description>Semantic probe: invoices of one warmed layout get a getter in place of a data field (reads counted), a read-only field, a frozen record, a deleted field re-added, a getter turned back into data, and a getter on Object.prototype for a field one record lacks. Catches a field cache or summary that keeps a warmed slot after the property's kind, writability or presence changes, or misses the strict-mode TypeError on a write.</description>
+    <file name="invoices.js"><![CDATA[
+function invoice(n) { return { id: n, amount: n * 10, paid: false }; }
+function due(inv) { return inv.paid ? 0 : inv.amount; }
+function pay(inv) { inv.paid = true; return inv.paid; }
+function attempt(f) { try { return f(); } catch (e) { return e.constructor.name; } }
+export function main() {
+  const out = [];
+  const all = [];
+  for (let i = 0; i < 40; i++) all.push(invoice(i));
+  let sum = 0;
+  for (const inv of all) sum += due(inv);
+  out.push(sum);
+  const x = all[5], y = all[6], z = all[7];
+  let reads = 0;
+  Object.defineProperty(x, 'amount', { get() { reads++; return 999; }, configurable: true });
+  out.push(due(x), reads);
+  Object.defineProperty(x, 'paid', { value: false, writable: false });
+  out.push(attempt(() => pay(x)), due(x), reads);
+  Object.freeze(y);
+  out.push(attempt(() => pay(y)), due(y), Object.isFrozen(y));
+  delete z.paid;
+  out.push(due(z), 'paid' in z, pay(z), due(z));
+  z.paid = 0;
+  out.push(due(z));
+  Object.defineProperty(x, 'amount', { value: 55, writable: true });
+  out.push(due(x), reads);
+  Object.defineProperty(Object.prototype, 'paid', { get() { return true; }, configurable: true });
+  const bare = { id: 1, amount: 3 };
+  out.push(due(bare), due(all[8]));
+  delete Object.prototype.paid;
+  out.push(due(bare));
+  sum = 0;
+  for (const inv of all) sum += due(inv);
+  out.push(sum);
+  return out.join('|');
+}
+]]></file>
+    <command args="run invoices.js"><stdout>"7800|999|1|TypeError|999|2|TypeError|60|true|70|false|true|0|70|55|2|0|80|3|7805"</stdout></command>
+    <command args="run --target wasm invoices.js"><stdout>"7800|999|1|TypeError|999|2|TypeError|60|true|70|false|true|0|70|55|2|0|80|3|7805"</stdout></command>
+  </case>
+  <case id="probe-builtin-patched">
+    <description>Semantic probe: call sites of push, hasOwnProperty, Math.max, Math.clz32, Map.prototype.get, Function.prototype.call and apply, warmed on carts and price maps, see each builtin patched and then restored, and a native (String) and a closure given an own call or apply. Catches identity-driven builtins that decide by the name at the call or by a value seen at warm-up instead of the value the property holds now.</description>
+    <file name="cart.js"><![CDATA[
+function addLine(cart, sku) { return cart.push(sku); }
+function owns(record, key) { return record.hasOwnProperty(key); }
+function biggest(a, b) { return Math.max(a, b); }
+function width(n) { return Math.clz32(n); }
+function lookup(prices, sku) { return prices.get(sku); }
+function viaCall(f, x) { return f.call(null, x); }
+function viaApply(f, x) { return f.apply(null, [x]); }
+export function main() {
+  const out = [];
+  const record = { sku: 'a1' };
+  const prices = new Map([['a1', 4], ['b2', 9]]);
+  const double = (x) => x * 2;
+  let acc = 0;
+  for (let i = 0; i < 40; i++) {
+    acc += addLine([], i) + (owns(record, 'sku') ? 1 : 0) + biggest(i, 20) + width(i + 1) + lookup(prices, 'a1');
+    acc += viaCall(double, i) + viaApply(double, 1) + viaCall(String, i).length;
+  }
+  out[out.length] = acc;
+  const push = Array.prototype.push;
+  Array.prototype.push = function (x) { return 'pushed:' + x; };
+  out[out.length] = addLine([], 'b');
+  Array.prototype.push = push;
+  out[out.length] = addLine(['a'], 'b');
+  const hasOwn = Object.prototype.hasOwnProperty;
+  Object.prototype.hasOwnProperty = function (key) { return key === 'ghost'; };
+  out[out.length] = owns(record, 'sku') + '/' + owns(record, 'ghost');
+  Object.prototype.hasOwnProperty = hasOwn;
+  out[out.length] = owns(record, 'sku') + '/' + owns(record, 'ghost');
+  const max = Math.max, clz32 = Math.clz32;
+  Math.max = (a, b) => a + b;
+  Math.clz32 = (n) => 'w' + n;
+  out[out.length] = biggest(3, 4) + '/' + width(1);
+  Math.max = max;
+  Math.clz32 = clz32;
+  out[out.length] = biggest(3, 4) + '/' + width(1);
+  const get = Map.prototype.get;
+  Map.prototype.get = function (k) { return 'got:' + k + this.size; };
+  out[out.length] = lookup(prices, 'b2');
+  Map.prototype.get = get;
+  out[out.length] = lookup(prices, 'b2');
+  const call = Function.prototype.call, apply = Function.prototype.apply;
+  Function.prototype.call = function (self, x) { return 'call:' + x; };
+  Function.prototype.apply = function (self, args) { return 'apply:' + args.length; };
+  out[out.length] = viaCall(double, 5) + '/' + viaApply(double, 5) + '/' + viaCall(String, 5);
+  Function.prototype.call = call;
+  Function.prototype.apply = apply;
+  out[out.length] = viaCall(double, 5) + '/' + viaApply(double, 5) + '/' + viaCall(String, 5);
+  String.call = function (self, x) { return 'own:' + x; };
+  double.apply = () => 'own-apply';
+  out[out.length] = viaCall(String, 6) + '/' + viaApply(double, 6) + '/' + viaApply(String, 6);
+  delete String.call;
+  delete double.apply;
+  out[out.length] = viaCall(String, 6) + '/' + viaApply(double, 6);
+  return out.join('|');
+}
+]]></file>
+    <command args="run cart.js"><stdout>"4037|pushed:b|2|false/true|true/false|7/w1|4/31|got:b22|9|call:5/apply:1/call:5|10/10/5|own:6/own-apply/6|6/12"</stdout></command>
+    <command args="run --target wasm cart.js"><stdout>"4037|pushed:b|2|false/true|true/false|7/w1|4/31|got:b22|9|call:5/apply:1/call:5|10/10/5|own:6/own-apply/6|6/12"</stdout></command>
+  </case>
+  <case id="probe-builtin-aliases">
+    <description>Semantic probe: local aliases of builtins (Object.prototype.hasOwnProperty, a destructured Math.max, Array.prototype.push) keep their identity when the builtin is patched, while unrelated functions that share a name do not act as the builtin: a ledger record's push, a dispatcher's call and apply, a user clz32, a local binding named Math, a record's own hasOwnProperty, and imported bindings named parseInt, isArray, JSON and clz32. Catches a builtin chosen by spelling rather than by the callee's identity, and an alias resolved late to the patched builtin.</description>
+    <file name="catalog/main.js"><![CDATA[
+import { parseInt, isArray, JSON, clz32 as width } from './util.js';
+const has = Object.prototype.hasOwnProperty;
+const { max } = Math;
+const append = Array.prototype.push;
+function clz32(n) { return n * 3; }
+const ledger = { entries: [], push(x) { this.entries[this.entries.length] = x * 2; return 'ledger'; } };
+const dispatcher = { call(a, b) { return 'svc:' + a + b; }, apply(a) { return 'ap:' + a; } };
+const shadowed = { hasOwnProperty() { return 'record'; } };
+function local() {
+  const Math = { max(a, b) { return 'mine' + a + b; }, clz32(n) { return -n; } };
+  return Math.max(1, 2) + Math.clz32(4);
+}
+function probe(i, lines) {
+  return [has.call({ id: i }, 'id'), ledger.push(i), dispatcher.call(i, 1), dispatcher.apply(i), clz32(i),
+    local(), append.call(lines, i), max(i, 3), parseInt('7'), isArray([]), JSON.stringify(i), width(i),
+    shadowed.hasOwnProperty('x'), Math.clz32(i)].join(',');
+}
+export function main() {
+  const lines = [];
+  let last;
+  for (let i = 0; i < 40; i++) last = probe(i, lines);
+  const out = [last, lines.length, ledger.entries.length];
+  const hasOwn = Object.prototype.hasOwnProperty, mathMax = Math.max, push = Array.prototype.push;
+  Object.prototype.hasOwnProperty = () => 'patched';
+  Math.max = () => 'patched';
+  Array.prototype.push = () => 'patched';
+  out[out.length] = [has.call({}, 'id'), ({ id: 1 }).hasOwnProperty('id'), max(1, 2), Math.max(1, 2),
+    append.call(lines, 1), [].push(1), ledger.push(1), local(), shadowed.hasOwnProperty('id')].join(',');
+  Object.prototype.hasOwnProperty = hasOwn;
+  Math.max = mathMax;
+  Array.prototype.push = push;
+  out.push(probe(2, []), lines.length);
+  return out.join('|');
+}
+]]></file>
+    <file name="catalog/util.js"><![CDATA[
+export function parseInt(text) { return 'sku:' + text; }
+export function isArray(value) { return typeof value === 'string'; }
+export const JSON = { stringify(value) { return 'json:' + value; } };
+export function clz32(n) { return n + 1; }
+]]></file>
+    <command args="run catalog/main.js"><stdout>"true,ledger,svc:391,ap:39,117,mine12-4,40,39,sku:7,false,json:39,40,record,26|40|40|false,patched,2,patched,41,patched,ledger,mine12-4,record|true,ledger,svc:21,ap:2,6,mine12-4,1,3,sku:7,false,json:2,3,record,30|41"</stdout></command>
+    <command args="run --target wasm catalog/main.js"><stdout>"true,ledger,svc:391,ap:39,117,mine12-4,40,39,sku:7,false,json:39,40,record,26|40|40|false,patched,2,patched,41,patched,ledger,mine12-4,record|true,ledger,svc:21,ap:2,6,mine12-4,1,3,sku:7,false,json:2,3,record,30|41"</stdout></command>
+  </case>
+  <case id="probe-array-results">
+    <description>Semantic probe: callees return arrays of mixed kinds, arrays with holes whose length the caller shrinks and grows, one shared array returned to two callers and mutated by one, an array escaping through closures that keep pushing, push, splice and unshift results, and an array grown far past its capacity then written past its end. Catches an array summary that assumes a returned array is fresh, dense, of one element kind or of a fixed length, or that a push or splice result is not used.</description>
+    <file name="lines.js"><![CDATA[
+function row(i) { return i % 3 === 0 ? [i, 'sku' + i, null] : [i, i + 0.5, { qty: i }]; }
+function holes() { return [1, , 3]; }
+const shared = [1, 2];
+function current() { return shared; }
+function basket() {
+  const items = ['a'];
+  return [items, (x) => items.push(x), () => items.length];
+}
+function head(a) { return a[0]; }
+function count(a) { return a.length; }
+function lastOf(a) { return a[a.length - 1]; }
+function describe(v) { return v === null ? 'null' : typeof v === 'object' ? 'o' + v.qty : typeof v === 'string' ? v : String(v); }
+export function main() {
+  const out = [];
+  let sum = 0;
+  for (let i = 0; i < 45; i++) {
+    const r = row(i);
+    sum += head(r) + count(r) + count(current()) + count(holes()) + (typeof r[1] === 'number' ? r[1] : 0);
+  }
+  out.push(sum);
+  const a = row(3), b = row(4);
+  out.push(describe(a[1]) + describe(a[2]) + describe(b[1]) + describe(b[2]));
+  const h = holes();
+  out.push(String(1 in h) + h.length + String(h[1]) + h.map((x) => x * 2).join('/') + Object.keys(h).join(''));
+  h.length = 1;
+  out.push(count(h) + ':' + lastOf(h) + ':' + h[2]);
+  h.length = 4;
+  out.push(count(h) + ':' + lastOf(h) + ':' + (2 in h));
+  const first = current(), second = current();
+  first.push(3);
+  second.length = 2;
+  out.push(first === second, first.join('/'), count(current()));
+  const [items, add, size] = basket();
+  for (let i = 0; i < 40; i++) add(i);
+  items.length = 3;
+  out.push(add('z'), size(), items.join(''));
+  const list = [5, 6, 7, 8];
+  out.push(list.push(9, 10), list.splice(1, 2).join('/'), list.splice(0, 0).length, list.unshift(0), list.join('/'));
+  const grown = [];
+  for (let i = 0; i < 1000; i++) grown.push(i * 2);
+  grown[grown.length + 5] = 'tail';
+  out.push(count(grown), lastOf(grown), grown[999], grown[1002], grown.indexOf('tail'));
+  return out.join('|');
+}
+]]></file>
+    <command args="run lines.js"><stdout>"2040|sku3null4.5o4|false3undefined2//602|1:1:undefined|4:undefined:false|true|1/2|2|4|4|a01z|6|6/7|0|5|0/5/8/9/10|1006|tail|1998||1005"</stdout></command>
+    <command args="run --target wasm lines.js"><stdout>"2040|sku3null4.5o4|false3undefined2//602|1:1:undefined|4:undefined:false|true|1/2|2|4|4|a01z|6|6/7|0|5|0/5/8/9/10|1006|tail|1998||1005"</stdout></command>
+  </case>
+  <case id="probe-array-likes">
+    <description>Semantic probe: functions warmed on ticket arrays get an object whose prototype is an array (and that array then grows), a record given an array prototype, array-likes with holes, a string, an arguments object and a sparse array; callees that push to, sort or conditionally copy their argument report identity and contents. Catches an analysis that treats a value as an array because the site saw arrays, or a summary that gets wrong whether a callee returns its argument or a copy, or mutates it.</description>
+    <file name="tickets.js"><![CDATA[
+function first(list) { return list[0] + ':' + list.length; }
+function joined(list) { return Array.prototype.join.call(list, '+'); }
+function tag(list) { list.push('seen'); return list; }
+function sorted(list) { return list.sort((a, b) => a - b); }
+function copyOrSame(list, copy) { return copy ? list.slice() : list; }
+function args() { return first(arguments) + '/' + joined(arguments); }
+export function main() {
+  const out = [];
+  let warm = '';
+  for (let i = 0; i < 40; i++) warm = first([i, i + 1]) + joined([i, 'x']);
+  out.push(warm);
+  const base = ['t1', 't2'];
+  const queue = Object.create(base);
+  out.push(first(queue), joined(queue), Array.isArray(queue), queue.hasOwnProperty('length'));
+  base.push('t3');
+  out.push(first(queue));
+  const record = { id: 9 };
+  Object.setPrototypeOf(record, base);
+  out.push(record[2] + record.length + record.id);
+  out.push(first({ 0: 'like', length: 5 }), joined({ 0: 'a', 2: 'c', length: 3 }), first('ticket'), args('p', 'q', 'r'));
+  const sparse = [];
+  sparse[100] = 'late';
+  let visits = 0;
+  sparse.forEach(() => visits++);
+  out.push(sparse.length, visits, sparse.indexOf(undefined), sparse.includes(undefined), first(sparse));
+  for (let i = 0; i < 40; i++) tag([i]);
+  const mine = [3];
+  const tagged = tag(mine);
+  out.push(tagged === mine, mine.length, mine.join(''));
+  const nums = [3, 1, 2];
+  for (let i = 0; i < 40; i++) sorted([i, 2, 1]);
+  out.push(sorted(nums) === nums, nums.join(''));
+  let same = 0;
+  for (let i = 0; i < 40; i++) if (copyOrSame(nums, true) === nums) same++;
+  const alias = copyOrSame(nums, false);
+  alias.push(4);
+  const copy = copyOrSame(nums, true);
+  copy.push(5);
+  out.push(same, nums.join(''), copy.join(''), alias === nums);
+  return out.join('|');
+}
+]]></file>
+    <command args="run tickets.js"><stdout>"39:239+x|t1:2|t1+t2|false|false|t1:3|t339|like:5|a++c|t:6|p:3/p+q+r|101|1|-1|true|undefined:101|true|2|3seen|true|123|0|1234|12345|true"</stdout></command>
+    <command args="run --target wasm tickets.js"><stdout>"39:239+x|t1:2|t1+t2|false|false|t1:3|t339|like:5|a++c|t:6|p:3/p+q+r|101|1|-1|true|undefined:101|true|2|3seen|true|123|0|1234|12345|true"</stdout></command>
+  </case>
+  <case id="probe-module-live-bindings">
+    <description>Semantic probe across modules: an exported price function is called from two modules with numbers, numeric strings, an object with valueOf and a BigInt; an export let rate is reassigned after importers warmed, read directly, through a renamed re-export, an export-star namespace and an import-star namespace; a default export is called through a local alias and a re-export. Catches ESM-local facts linked across imports that freeze a live binding, assume one argument kind for an exported function, or treat namespaces and re-exports as different bindings.</description>
+    <file name="orders/main.js"><![CDATA[
+import { cost, currentRate, markdown, pricing } from './index.js';
+import * as P from './pricing.js';
+import discount, { price, currency, setRate, rate } from './pricing.js';
+import { reportLine } from './report.js';
+const reduce = discount;
+function quote(n) { return price(n) + cost(n) + P.price(n) + pricing.price(n) + rate + currentRate; }
+export function main() {
+  const out = [];
+  let s = 0, line = '';
+  for (let i = 0; i < 40; i++) {
+    s += quote(i) + reduce(i) + markdown(i);
+    line = reportLine(String(i)) + currency(i);
+  }
+  out.push(s, line);
+  setRate(5);
+  out.push(quote(2), rate, currentRate, P.rate, pricing.rate, reportLine('3'), reduce(10));
+  setRate('3');
+  out.push(quote(2), reportLine('3'), currency(price({ valueOf() { return 4; } })));
+  setRate(2n);
+  let error = '';
+  try { quote(2); } catch (e) { error = e.constructor.name; }
+  out.push(error, price(3n), currency(price(3n)));
+  setRate(2);
+  out.push(quote(1), reportLine('1'), P === pricing, P.default === reduce);
+  return out.join('|');
+}
+]]></file>
+    <file name="orders/pricing.js"><![CDATA[
+export let rate = 2;
+export function setRate(r) { rate = r; }
+export function price(x) { return x * rate; }
+export function currency(x) { return typeof x + ':' + x; }
+export default function discount(x) { return x - 1; }
+]]></file>
+    <file name="orders/index.js"><![CDATA[
+export { price as cost, rate as currentRate, default as markdown } from './pricing.js';
+export * as pricing from './pricing.js';
+]]></file>
+    <file name="orders/report.js"><![CDATA[
+import { price, currency, rate } from './pricing.js';
+export function reportLine(sku) { return currency(price(sku)) + '@' + rate; }
+]]></file>
+    <command args="run orders/main.js"><stdout>"7880|number:78@2number:39|50|5|5|5|5|number:15@5|9|2433|number:9@3|number:12|TypeError|6|bigint:6|12|number:2@2|true|true"</stdout></command>
+    <command args="run --target wasm orders/main.js"><stdout>"7880|number:78@2number:39|50|5|5|5|5|number:15@5|9|2433|number:9@3|number:12|TypeError|6|bigint:6|12|number:2@2|true|true"</stdout></command>
+  </case>
+  <case id="probe-module-cycle-mutation">
+    <description>Semantic probe: two modules in an import cycle; one reassigns an exported surcharge function, wraps a method on the other's class prototype and changes an imported settings object (then a getter, then a deleted field) after the main module warmed calls on carts. Catches a cross-module analysis that keeps a class method, an imported object's field or an export let callee as it was when the importer warmed, or orders the cycle's evaluation wrongly.</description>
+    <file name="cart/main.js"><![CDATA[
+import { Cart, checkout, settings } from './model.js';
+import { launch, weekend, surcharge } from './promo.js';
+function fee() { return settings.fee; }
+export function main() {
+  const out = [];
+  const carts = [];
+  for (let i = 0; i < 40; i++) carts.push(new Cart([i, 1]));
+  let s = 0, last = '';
+  for (const c of carts) { s += c.total() + fee(); last = checkout(c); }
+  out.push(s, last, surcharge(carts[0]));
+  const end = launch();
+  out.push(carts[3].total(), checkout(carts[3]), fee(), surcharge(carts[3]));
+  end();
+  out.push(carts[3].total(), fee(), surcharge(carts[3]));
+  const reads = weekend();
+  out.push(carts[3].total(), fee(), checkout(carts[0]), reads());
+  delete settings.fee;
+  out.push(carts[3].total(), fee());
+  settings.fee = 1;
+  s = 0;
+  for (const c of carts) s += c.total() + fee();
+  out.push(s);
+  return out.join('|');
+}
+]]></file>
+    <file name="cart/model.js"><![CDATA[
+import { surcharge, audit } from './promo.js';
+export class Cart {
+  constructor(items) { this.items = items; }
+  subtotal() { return this.items.reduce((s, x) => s + x, 0); }
+  total() { return this.subtotal() + surcharge(this) + settings.fee; }
+}
+export const settings = { fee: 1 };
+export function checkout(cart) { return audit(cart.total()); }
+]]></file>
+    <file name="cart/promo.js"><![CDATA[
+import { Cart, settings } from './model.js';
+export let surcharge = (cart) => 0;
+export function audit(n) { return 'ok' + n; }
+export function launch() {
+  surcharge = (cart) => cart.items.length * 10;
+  const subtotal = Cart.prototype.subtotal;
+  Cart.prototype.subtotal = function () { return subtotal.call(this) * 2; };
+  settings.fee = 5;
+  return () => {
+    surcharge = (cart) => 0;
+    Cart.prototype.subtotal = subtotal;
+    settings.fee = 1;
+  };
+}
+export function weekend() {
+  let reads = 0;
+  Object.defineProperty(settings, 'fee', { get() { reads++; return 100; }, configurable: true });
+  return () => reads;
+}
+]]></file>
+    <command args="run cart/main.js"><stdout>"900|ok41|0|33|ok33|5|20|5|1|0|104|100|ok101|3|NaN||900"</stdout></command>
+    <command args="run --target wasm cart/main.js"><stdout>"900|ok41|0|33|ok33|5|20|5|1|0|104|100|ok101|3|NaN||900"</stdout></command>
+  </case>
+  <case id="probe-array-summaries-modules">
+    <description>Semantic probe: exported callees that push to and return their argument, copy it, keep it in module state and push to it later, return it or a copy by a flag, and sum it, called from two modules with arrays, a record with its own push, an array-like and a string. Catches an array summary linked across imports that assumes a callee does not keep or mutate its argument, returns a fresh array, or only ever gets arrays.</description>
+    <file name="inventory/main.js"><![CDATA[
+import { reserve, snapshot, keep, later, maybe, tally } from './stock.js';
+import { audit } from './audit.js';
+export function main() {
+  const out = [];
+  let w = 0;
+  for (let i = 0; i < 40; i++) w += reserve([i], 1).length + snapshot([i]).length + tally([i, 1]) + maybe([i], i % 2).length;
+  out.push(w);
+  const shelf = [5];
+  const r = reserve(shelf, 6), copy = snapshot(shelf);
+  out.push(r === shelf, copy === shelf, shelf.length);
+  shelf.push(7);
+  out.push(copy.length, tally(shelf), tally(copy));
+  out.push(keep(shelf), later(8), shelf.length, tally(shelf));
+  const same = maybe(shelf, true), other = maybe(shelf, false);
+  same.length = 1;
+  out.push(shelf.length, other.length, later(9), shelf.join('/'));
+  out.push(audit());
+  const mixed = [1, 'x', 2];
+  out.push(tally(mixed), tally(reserve([1.5], 0.25)));
+  return out.join('|');
+}
+]]></file>
+    <file name="inventory/stock.js"><![CDATA[
+let kept = [];
+export function reserve(list, n) { list.push(n); return list; }
+export function snapshot(list) { return list.slice(); }
+export function keep(list) { kept = list; return list.length; }
+export function later(x) { kept.push(x); return kept.length; }
+export function maybe(list, same) { return same ? list : [...list]; }
+export function tally(list) { let s = 0; for (let i = 0; i < list.length; i++) s += list[i]; return s; }
+]]></file>
+    <file name="inventory/audit.js"><![CDATA[
+import { reserve, tally } from './stock.js';
+export function audit() {
+  const journal = { lines: '', push(n) { this.lines += '#' + n; return 0; } };
+  let last;
+  for (let i = 0; i < 40; i++) last = reserve(journal, i % 3);
+  return [last === journal, journal.lines.length, tally({ length: 3, 0: 1, 1: 2, 2: 4 }), tally('123')].join(',');
+}
+]]></file>
+    <command args="run inventory/main.js"><stdout>"980|true|false|2|2|18|11|3|4|4|26|1|4|2|5/9|true,80,7,0123|1x2|1.75"</stdout></command>
+    <command args="run --target wasm inventory/main.js"><stdout>"980|true|false|2|2|18|11|3|4|4|26|1|4|2|5/9|true,80,7,0123|1x2|1.75"</stdout></command>
+  </case>
+  <case id="probe-truthy-values">
+    <description>Semantic probe: !!x, and the values of and, or and nullish coalescing over 0, empty string, NaN, -0, null, undefined, 0n, objects, arrays, a string zero, new Boolean(false), false and 1n; a branch on a value later used as a value (1/x keeps the sign of -0); a guarded field read. Catches a boolean simplification that turns an operand into a boolean, replaces a falsy value by false or 0, or loses -0.</description>
+    <file name="session.js"><![CDATA[
+function show(v) {
+  if (Object.is(v, -0)) return '-0';
+  if (typeof v === 'bigint') return v + 'n';
+  if (v instanceof Boolean) return 'B';
+  if (Array.isArray(v)) return 'A';
+  if (typeof v === 'object' && v !== null) return 'O';
+  if (typeof v === 'string') return "'" + v + "'";
+  return String(v);
+}
+function truthy(v) { return !!v; }
+function both(a, b) { return a && b; }
+function either(a, b) { return a || b; }
+function fallback(a, b) { return a ?? b; }
+function notNot(v) { return !!v === true ? 'T' : 'F'; }
+function reciprocal(x) { if (!x) return 1 / x; return x; }
+function token(session) { const t = session.token || 0; if (t) return typeof t; return 1 / t; }
+function pick(v) { const r = v && v.id; return r === undefined ? 'u' : show(r); }
+export function main() {
+  const values = [0, '', NaN, -0, null, undefined, 0n, {}, [], '0', 1, new Boolean(false), false, 1n];
+  let warm = 0;
+  for (let k = 0; k < 4; k++) for (const v of values) warm += truthy(v) + (both(v, 1) ? 1 : 0) + (either(v, 0) ? 1 : 0);
+  const rows = values.map((v) => (truthy(v) ? 1 : 0) + show(both(v, 'y')) + show(either(v, 'n')) + show(fallback(v, 'd')) + notNot(v));
+  const zeros = [reciprocal(0), reciprocal(-0), reciprocal(''), reciprocal(5), token({ token: -0 }), token({ token: 'abc' }), token({})];
+  const picks = [pick(null), pick(0), pick(''), pick({ id: 0 }), pick({ id: -0 }), pick({}), pick(0n)];
+  return [warm, rows.join(','), zeros.join(','), picks.join(',')].join('|');
+}
+]]></file>
+    <command args="run session.js"><stdout>"72|00'n'0F,0'''n'''F,0NaN'n'NaNF,0-0'n'-0F,0null'n''d'F,0undefined'n''d'F,00n'n'0nF,1'y'OOT,1'y'AAT,1'y''0''0'T,1'y'11T,1'y'BBT,0false'n'falseF,1'y'1n1nT|Infinity,-Infinity,Infinity,5,Infinity,string,Infinity|null,0,'',0,-0,u,0n"</stdout></command>
+    <command args="run --target wasm session.js"><stdout>"72|00'n'0F,0'''n'''F,0NaN'n'NaNF,0-0'n'-0F,0null'n''d'F,0undefined'n''d'F,00n'n'0nF,1'y'OOT,1'y'AAT,1'y''0''0'T,1'y'11T,1'y'BBT,0false'n'falseF,1'y'1n1nT|Infinity,-Infinity,Infinity,5,Infinity,string,Infinity|null,0,'',0,-0,u,0n"</stdout></command>
+  </case>
+  <case id="probe-boolean-forms">
+    <description>Semantic probe: De Morgan pairs and a guarded branch whose operands log their evaluation (order and short-circuit), !(a less than b) against a greater-or-equal with NaN, undefined, null, strings and objects whose valueOf logs calls, == null against the strict pair with an object whose valueOf gives null, a nested conditional where NaN must reach the last arm, comparison chains and new Boolean(false). Catches a rewrite of a negated comparison into its opposite, of a short-circuit into an eager form, or of an object into false.</description>
+    <file name="refunds.js"><![CDATA[
+let log = '';
+function t(name, v) { log += name; return v; }
+function dm1(a, b) { return !(t('a', a) && t('b', b)); }
+function dm2(a, b) { return !t('a', a) || !t('b', b); }
+function dm3(a, b) { return !(t('a', a) || t('b', b)); }
+function dm4(a, b) { return !t('a', a) && !t('b', b); }
+function guard(a, b) { if (!(t('a', a) && t('b', b))) return 'deny'; return 'allow'; }
+function notLess(a, b) { return !(a < b); }
+function atLeast(a, b) { return a >= b; }
+function notMore(a, b) { return !(a > b) ? 'in' : 'out'; }
+function isNullish(x) { return x == null; }
+function isNullishStrict(x) { return x === null || x === undefined; }
+function tier(n) { return n > 100 ? (n > 1000 ? 'gold' : 'silver') : n > 10 ? 'bronze' : n >= 0 ? 'basic' : 'invalid'; }
+function chain(a, b, c) { return [a < b < c, a > b > c, a == b == c].map(Number).join(''); }
+export function main() {
+  const out = [];
+  const pairs = [[true, true], [true, false], [false, true], [false, false], [1, 0], ['', 'x'], [NaN, {}]];
+  for (let i = 0; i < 40; i++) { const [a, b] = pairs[i % 4]; dm1(a, b); dm2(a, b); dm3(a, b); dm4(a, b); guard(a, b); }
+  for (const [a, b] of pairs) {
+    log = '';
+    const r = [dm1(a, b), dm2(a, b), dm3(a, b), dm4(a, b), guard(a, b)].map((x) => typeof x === 'boolean' ? Number(x) : x).join('');
+    out.push(r + ':' + log);
+  }
+  let calls = '';
+  const price = (name, v) => ({ valueOf() { calls += name; return v; } });
+  let w = 0;
+  for (let i = 0; i < 40; i++) w += notLess(i, 20) + atLeast(i, 20) + (notMore(i, 20) === 'in');
+  out.push(w, notLess(NaN, 1), atLeast(NaN, 1), notMore(NaN, 1), notLess(undefined, 0), atLeast(null, 0), notLess('10', '9'), atLeast('10', 9));
+  out.push(notLess(price('x', 3), price('y', 5)), atLeast(price('x', 3), price('y', 5)), notMore(price('x', NaN), price('y', 1)), calls);
+  const nullish = [null, undefined, 0, '', false, NaN, { valueOf() { return null; } }];
+  for (let i = 0; i < 35; i++) isNullish(nullish[i % 7]) + isNullishStrict(nullish[i % 7]);
+  out.push(nullish.map((x) => Number(isNullish(x)) + '' + Number(isNullishStrict(x))).join(','));
+  for (let i = 0; i < 40; i++) tier(i * 37);
+  out.push([5000, 500, 50, 5, 0, -0, -5, NaN, '20', undefined].map(tier).join(','));
+  out.push(chain(1, 2, 3), chain(3, 2, 1), chain(1, 1, 1), chain(2, 2, true));
+  const flag = new Boolean(false);
+  out.push((flag ? 'T' : 'F') + (!flag) + (flag == false) + (flag && 1) + (!!flag) + (flag === false));
+  return out.join('|');
+}
+]]></file>
+    <command args="run refunds.js"><stdout>"0000allow:ababaaab|1100deny:ababaaab|1100deny:aaababa|1111deny:aaababa|1100deny:ababaaab|1100deny:aaababa|1100deny:aaababa|61|true|false|in|true|true|false|true|false|false|in|xyxyxy|11,11,00,00,00,00,00|gold,silver,bronze,basic,basic,basic,invalid,invalid,bronze,invalid|100|100|101|101|Tfalsetrue1truefalse"</stdout></command>
+    <command args="run --target wasm refunds.js"><stdout>"0000allow:ababaaab|1100deny:ababaaab|1100deny:aaababa|1111deny:aaababa|1100deny:ababaaab|1100deny:aaababa|1100deny:aaababa|61|true|false|in|true|true|false|true|false|false|in|xyxyxy|11,11,00,00,00,00,00|gold,silver,bronze,basic,basic,basic,invalid,invalid,bronze,invalid|100|100|101|101|Tfalsetrue1truefalse"</stdout></command>
+  </case>
+  <case id="probe-getters-hot">
+    <description>Semantic probe: a ticket's getter is read twice in one expression (reads counted), a getter changes a field read on both sides of it, a setter and getter pair is used in a warmed update, then the prototype getter is replaced, shadowed by an own data property, restored, and the same sites get plain records and an object inheriting from a ticket. Catches a getter folded into one read, a field read hoisted across a getter call, or a site cached on a getter after it changes.</description>
+    <file name="tickets.js"><![CDATA[
+class Ticket {
+  constructor(p) { this._p = p; this.reads = 0; this.level = 1; this.log = ''; }
+  get priority() { this.reads++; return this._p; }
+  get escalated() { return ++this.level; }
+  set status(v) { this.log += v[0]; }
+  get status() { return this.log.length; }
+}
+function score(t) { return t.priority * 2 + t.priority; }
+function drift(t) { return t.level + t.escalated + t.level; }
+function update(t, s) { t.status = s; return t.status; }
+export function main() {
+  const out = [];
+  const tickets = [];
+  for (let i = 0; i < 40; i++) tickets.push(new Ticket(i));
+  let s = 0;
+  for (const t of tickets) s += score(t) + update(t, 'open');
+  out.push(s, tickets[7].reads, tickets[7].log);
+  const t = tickets[3];
+  out.push(drift(t), drift(t), t.level);
+  const getter = Object.getOwnPropertyDescriptor(Ticket.prototype, 'priority');
+  Object.defineProperty(Ticket.prototype, 'priority', { get() { return 100; }, configurable: true });
+  out.push(score(t), t.reads);
+  Object.defineProperty(t, 'priority', { value: 1, configurable: true });
+  out.push(score(t), score(tickets[4]));
+  delete t.priority;
+  Object.defineProperty(Ticket.prototype, 'priority', getter);
+  out.push(score(t), t.reads, score({ priority: 4 }), score(Object.create(t)), t.reads);
+  out.push(update(t, 'closed'), t.log, update({ status: 0 }, 'x'));
+  return out.join('|');
+}
+]]></file>
+    <command args="run tickets.js"><stdout>"2380|2|o|5|8|3|300|2|3|300|9|4|12|9|4|2|oc|x"</stdout></command>
+    <command args="run --target wasm tickets.js"><stdout>"2380|2|o|5|8|3|300|2|3|300|9|4|12|9|4|2|oc|x"</stdout></command>
+  </case>
+  <case id="probe-closures-recursion">
+    <description>Semantic probe: forty session closures each keep their own counter, let and var loop closures differ, recursion through a reassigned function expression, a reassigned function declaration and a replaced method (this.size) makes the old function call the new one, and named function expressions recurse within their own instance's limit. Catches a closure analysis that shares one instance's captures between calls, or a recursive call bound to the function itself rather than to its binding.</description>
+    <file name="sessions.js"><![CDATA[
+function session(start) { let n = start; return { touch: () => ++n, age: () => n }; }
+function each(fns) { let s = 0; for (const f of fns) s += f(); return s; }
+let total = function (n) { return n <= 1 ? 1 : n * total(n - 1); };
+function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); }
+const tree = { size(n) { return n === 0 ? 1 : 1 + this.size(n - 1); } };
+function makeRetry(limit) { return function retry(n) { return n >= limit ? n : retry(n + 1); }; }
+export function main() {
+  const out = [];
+  const sessions = [];
+  for (let i = 0; i < 40; i++) sessions.push(session(i));
+  out.push(each(sessions.map((x) => x.touch)), each(sessions.map((x) => x.touch)), sessions[5].age(), sessions[39].age());
+  const lets = [], vars = [];
+  for (let i = 0; i < 5; i++) lets.push(() => i);
+  for (var j = 0; j < 5; j++) vars.push(() => j);
+  out.push(each(lets), each(vars));
+  let f = 0, d = 0, z = 0;
+  for (let i = 0; i < 40; i++) { f += total(5); d += depth(6); z += tree.size(4); }
+  out.push(f, d, z);
+  const factorial = total;
+  total = (n) => 100;
+  out.push(factorial(5), factorial(1));
+  total = factorial;
+  out.push(factorial(5));
+  const measure = depth;
+  depth = function (n) { return 1000; };
+  out.push(measure(3), depth(3));
+  depth = measure;
+  out.push(measure(3));
+  const size = tree.size;
+  tree.size = (n) => -50;
+  out.push(size.call(tree, 3), tree.size(3));
+  tree.size = size;
+  out.push(tree.size(3));
+  const retries = [makeRetry(3), makeRetry(10)];
+  let r = 0;
+  for (let i = 0; i < 40; i++) r += retries[i % 2](0);
+  out.push(r, retries[0](7), retries[1](2));
+  return out.join('|');
+}
+]]></file>
+    <command args="run sessions.js"><stdout>"820|860|7|41|10|25|4800|240|200|500|1|120|1001|1000|3|-49|-50|4|260|7|10"</stdout></command>
+    <command args="run --target wasm sessions.js"><stdout>"820|860|7|41|10|25|4800|240|200|500|1|120|1001|1000|3|-49|-50|4|260|7|10"</stdout></command>
+  </case>
+  <case id="probe-native-own-call">
+    <description>Semantic probe: call sites warmed on natives that have no constructor slot (Object.prototype.hasOwnProperty through call, apply and bind, Math.max through apply and call, Array.prototype.push and String.prototype.trim through call, all held in module aliases) see each native given its own call, apply or bind by assignment, then deleted, then given one by defineProperty with a getter (reads counted), then deleted again. Catches an implementation that resolves call, apply or bind on a native from a cache of Function.prototype's methods rather than looking up the native's own properties.</description>
+    <file name="billing.js"><![CDATA[
+const has = Object.prototype.hasOwnProperty;
+const max = Math.max;
+const push = Array.prototype.push;
+const trim = String.prototype.trim;
+function owns(o, k) { return has.call(o, k); }
+function ownsApply(o, k) { return has.apply(o, [k]); }
+function peak(xs) { return max.apply(null, xs); }
+function peakCall(a, b) { return max.call(null, a, b); }
+function append(list, x) { return push.call(list, x); }
+function clean(s) { return trim.call(s); }
+function bound(o, k) { return has.bind(o)(k); }
+function round(invoice) {
+  return [owns(invoice, 'id'), ownsApply(invoice, 'id'), peak([1, invoice.id, 3]), peakCall(invoice.id, 2),
+    append([], invoice.id), clean(' ' + invoice.id + ' '), bound(invoice, 'total')].join(',');
+}
+export function main() {
+  const out = [];
+  let last;
+  for (let i = 0; i < 45; i++) last = round({ id: i, total: i * 2 });
+  out.push(last);
+  const inv = { id: 7, total: 9 };
+  has.call = function (o, k) { return 'hasCall:' + k; };
+  has.apply = function (o, args) { return 'hasApply:' + args[0]; };
+  max.apply = (self, xs) => 'maxApply:' + xs.length;
+  max.call = (self, a, b) => 'maxCall:' + a;
+  push.call = (list, x) => 'pushCall:' + x;
+  trim.call = (s) => 'trimCall:' + s.length;
+  has.bind = (o) => (k) => 'hasBind:' + k;
+  out.push(round(inv));
+  delete has.call; delete has.apply; delete max.apply; delete max.call;
+  delete push.call; delete trim.call; delete has.bind;
+  out.push(round(inv));
+  let reads = 0;
+  for (const [f, name] of [[has, 'call'], [max, 'apply'], [push, 'call'], [trim, 'call']]) {
+    Object.defineProperty(f, name, { get() { reads++; return function () { return 'getter:' + name; }; }, configurable: true });
+  }
+  out.push(round(inv), reads);
+  delete has.call; delete max.apply; delete push.call; delete trim.call;
+  out.push(round(inv), reads, has.hasOwnProperty('call'), 'call' in has);
+  for (let i = 0; i < 40; i++) last = round({ id: i, total: i });
+  out.push(last);
+  return out.join('|');
+}
+]]></file>
+    <command args="run billing.js"><stdout>"true,true,44,44,1,44,true|hasCall:id,hasApply:id,maxApply:3,maxCall:7,pushCall:7,trimCall:3,hasBind:total|true,true,7,7,1,7,true|getter:call,true,getter:apply,7,getter:call,getter:call,true|4|true,true,7,7,1,7,true|4|false|true|true,true,39,39,1,39,true"</stdout></command>
+    <command args="run --target wasm billing.js"><stdout>"true,true,44,44,1,44,true|hasCall:id,hasApply:id,maxApply:3,maxCall:7,pushCall:7,trimCall:3,hasBind:total|true,true,7,7,1,7,true|getter:call,true,getter:apply,7,getter:call,getter:call,true|4|true,true,7,7,1,7,true|4|false|true|true,true,39,39,1,39,true"</stdout></command>
+  </case>
+  <case id="probe-inherited-index-setters">
+    <description>Semantic probe: appends warmed on order lines (a[a.length] = v, filling the holes of new Array(n) index by index, and writing at count inside the spare capacity left by shrinking length) run again after index setters and getters are defined on Array.prototype, then on Object.prototype, with the setter's calls and values counted, then deleted, and appends work again; an inherited index getter shows through holes. Catches a fast append or hole fill that stores the element directly when the array lacks its own element, skipping a setter on the prototype chain.</description>
+    <file name="orders.js"><![CDATA[
+function append(list, v) { list[list.length] = v; return list.length; }
+function fill(n, base) { const a = new Array(n); for (let i = 0; i < n; i++) a[i] = base + i; return a; }
+function atCount(list, count, v) { list[count] = v; return list; }
+function spare() { const a = [1, 2, 3, 4]; a.length = 2; return a; }
+function round(i) {
+  const lines = [];
+  append(lines, i); append(lines, i + 1);
+  const f = fill(3, i);
+  const s = atCount(spare(), 2, i);
+  return lines.length + f.length + s.length + (2 in s ? 1 : 0) + f[2] + s[2];
+}
+function trial(proto, label) {
+  let calls = 0, stored = '';
+  const keys = ['0', '1', '2'];
+  for (const k of keys) {
+    Object.defineProperty(proto, k, { set(v) { calls++; stored += k + '=' + v + ';'; }, get() { return 'g' + k; }, configurable: true });
+  }
+  const lines = [];
+  const n1 = append(lines, 'a'), n2 = append(lines, 'b');
+  const f = fill(3, 10);
+  const s = atCount(spare(), 2, 'x');
+  const res = [label, n1, n2, lines.length, lines[0], f.length, f[0], f[2], Object.keys(f).length, s.length, s[2], 2 in s, Object.keys(s).join(''), calls, stored].join(',');
+  for (const k of keys) delete proto[k];
+  const after = [];
+  append(after, 'c'); append(after, 'd');
+  const f2 = fill(3, 20), s2 = atCount(spare(), 2, 'y');
+  return res + '/' + [after.join(''), Object.keys(after).length, f2.join(''), s2.join(''), Object.keys(s2).length].join(',');
+}
+export function main() {
+  const out = [];
+  let w = 0;
+  for (let i = 0; i < 50; i++) w += round(i);
+  out.push(w);
+  out.push(trial(Array.prototype, 'array'));
+  for (let i = 0; i < 40; i++) w += round(i);
+  out.push(w);
+  out.push(trial(Object.prototype, 'object'));
+  let w2 = 0;
+  for (let i = 0; i < 40; i++) w2 += round(i);
+  out.push(w2);
+  let gets = 0;
+  Object.defineProperty(Array.prototype, '1', { get() { gets++; return 'inherited'; }, configurable: true });
+  const holes = new Array(3);
+  holes[0] = 'h';
+  const sp = spare();
+  out.push(holes[1], sp[2] === undefined, holes.join('-'), gets);
+  delete Array.prototype[1];
+  out.push(holes.join('-'), round(1));
+  return out.join('|');
+}
+]]></file>
+    <command args="run orders.js"><stdout>"3000|array,0,0,0,g0,3,g0,g2,0,2,g2,true,01,6,0=a;0=b;0=10;1=11;2=12;2=x;/cd,2,202122,12y,3|5000|object,0,0,0,g0,3,g0,g2,0,2,g2,true,01,6,0=a;0=b;0=10;1=11;2=12;2=x;/cd,2,202122,12y,3|2000|inherited|true|h-inherited-|2|h--|13"</stdout></command>
+    <command args="run --target wasm orders.js"><stdout>"3000|array,0,0,0,g0,3,g0,g2,0,2,g2,true,01,6,0=a;0=b;0=10;1=11;2=12;2=x;/cd,2,202122,12y,3|5000|object,0,0,0,g0,3,g0,g2,0,2,g2,true,01,6,0=a;0=b;0=10;1=11;2=12;2=x;/cd,2,202122,12y,3|2000|inherited|true|h-inherited-|2|h--|13"</stdout></command>
+  </case>
+  <case id="probe-live-binding-reread">
+    <description>Semantic probe: an imported export let rate is read before and after a call into its module in one function body: directly through setRate, through a method of an imported object, through a callback the caller passes, inside a callback the module calls, through a namespace (fx.rate, fx.setRate), mixed named and namespace reads, and a branch whose second test follows a reassigning call. Catches an analysis that treats an imported binding as fixed because the importing module never writes it, and shares the first read with the second.</description>
+    <file name="ledger/main.js"><![CDATA[
+import { rate, setRate, desk, withRate } from './rates.js';
+import * as fx from './rates.js';
+function both(n) { const a = n * rate; setRate(n); const b = n * rate; return a + ':' + b; }
+function viaMethod(n) { const a = n + rate; desk.bump(n * 10); const b = n + rate; return a + ':' + b; }
+function viaCallback(n, notify) { const a = rate; notify(n); const b = rate; return a + ':' + b; }
+function viaWith(n) { const a = rate; const inner = withRate(n, () => rate); return a + ':' + inner + ':' + rate; }
+function ns(n) { const a = n * fx.rate; fx.setRate(n + 1); const b = n * fx.rate; return a + ':' + b + ':' + (fx.rate === rate); }
+function mixed(n) { const a = fx.rate; setRate(n); const b = rate; desk.bump(n + 1); return a + ':' + b + ':' + fx.rate; }
+function branch(n) { if (rate > 3) { setRate(1); return rate > 3 ? 'stale' : 'live' + rate; } return 'low' + rate; }
+export function main() {
+  const out = [];
+  let last = '';
+  for (let i = 0; i < 40; i++) {
+    setRate(2);
+    last = [both(3), viaMethod(1), viaCallback(4, (r) => setRate(r)), viaWith(5), ns(6), mixed(7), branch(8)].join(',');
+  }
+  out.push(last, rate);
+  setRate(2);
+  out.push(both(5), rate);
+  out.push(viaMethod(2), rate);
+  out.push(viaCallback(9, setRate), viaCallback(3, (r) => desk.bump(r * 2)), rate);
+  out.push(viaWith(11), ns(4), mixed(20), rate);
+  setRate(10);
+  out.push(branch(0), branch(0));
+  return out.join('|');
+}
+]]></file>
+    <file name="ledger/rates.js"><![CDATA[
+export let rate = 2;
+export function setRate(r) { rate = r; return r; }
+export const desk = { bump(r) { rate = r; return 'desk'; } };
+export function withRate(r, f) { rate = r; return f(); }
+]]></file>
+    <command args="run ledger/main.js"><stdout>"6:9,4:11,10:4,4:5:5,30:42:true,7:7:8,live1|1|10:25|5|7:22|20|20:9|9:6|6|6:11:11|44:20:true|5:20:21|21|live1|low1"</stdout></command>
+    <command args="run --target wasm ledger/main.js"><stdout>"6:9,4:11,10:4,4:5:5,30:42:true,7:7:8,live1|1|10:25|5|7:22|20|20:9|9:6|6|6:11:11|44:20:true|5:20:21|21|live1|low1"</stdout></command>
+  </case>
+  <case id="probe-flow-host-cycle">
+    <description>Semantic probe: the entry's main is imported by a module the entry imports (an import cycle), which calls it with numbers only; the host then calls it with its argument array. Catches a link between modules that closes an export the host can call, so that the importer's numbers specialize its parameter.</description>
+    <file name="entry.js"><![CDATA[
+import './consumer.js';
+export function main(x) { return typeof x + ':' + x.length; }
+]]></file>
+    <file name="consumer.js"><![CDATA[
+import { main } from './entry.js';
+main(1); main(2);
+]]></file>
+    <command args="run entry.js"><stdout>"object:0"</stdout></command>
+    <command args="run --target wasm entry.js"><stdout>"object:0"</stdout></command>
+  </case>
+  <case id="probe-flow-imported-mixed">
+    <description>Semantic probe: an exported formatter its own module calls with numbers in a loop is imported and called with a string and a boolean. Catches links that close the export from one side only, or that keep the internal callers' number as its parameter's type.</description>
+    <file name="main.js"><![CDATA[
+import { fmt, inner } from './lib.js';
+export function main() {
+  return [inner(), fmt('invoice'), fmt(true), inner()].join('|');
+}
+]]></file>
+    <file name="lib.js"><![CDATA[
+export function fmt(v) { return '[' + v + ']'; }
+export function inner() { let s = ''; for (let i = 0; i < 20; i++) s = fmt(i * 2); return s + fmt(3); }
+]]></file>
+    <command args="run main.js"><stdout>"[38][3]|[invoice]|[true]|[38][3]"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"[38][3]|[invoice]|[true]|[38][3]"</stdout></command>
+  </case>
+  <case id="probe-flow-live-export">
+    <description>Semantic probe: an exported function declaration and an exported let arrow, both called through imports with numbers, are reassigned by their module (live bindings) and then called with strings. Catches an assigned export kept closed or bound to its first function.</description>
+    <file name="main.js"><![CDATA[
+import { rate, change, pick, swap } from './lib.js';
+export function main() {
+  const out = [];
+  for (let i = 0; i < 20; i++) out[0] = rate(i);
+  out.push(pick(4));
+  change();
+  swap();
+  out.push(rate('x'), pick('y'), rate(2), pick(3));
+  return out.join('|');
+}
+]]></file>
+    <file name="lib.js"><![CDATA[
+export function rate(n) { return n * 2; }
+export let pick = (n) => n + 1;
+export function change() { rate = function (s) { return s + '?'; }; }
+export function swap() { pick = (s) => s + '!'; }
+]]></file>
+    <command args="run main.js"><stdout>"38|5|x?|y!|2?|3!"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"38|5|x?|y!|2?|3!"</stdout></command>
+  </case>
+  <case id="probe-flow-import-cycle">
+    <description>Semantic probe: two modules import each other; even and odd recurse across the cycle with numbers and a label they share is also called with a string from the entry. Catches links that miss a caller across a cycle.</description>
+    <file name="main.js"><![CDATA[
+import { even } from './a.js';
+import { label } from './b.js';
+export function main() {
+  return [even(10), even(7), label(3), label('order')].join('|');
+}
+]]></file>
+    <file name="a.js"><![CDATA[
+import { odd, label } from './b.js';
+export function even(n) { return n === 0 ? label(0) : odd(n - 1); }
+]]></file>
+    <file name="b.js"><![CDATA[
+import { even } from './a.js';
+export function odd(n) { return n === 0 ? label(1) : even(n - 1); }
+export function label(v) { return 'p' + v; }
+]]></file>
+    <command args="run main.js"><stdout>"p0|p1|p3|porder"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"p0|p1|p3|porder"</stdout></command>
+  </case>
+  <case id="probe-flow-call-and-value">
+    <description>Semantic probe: an imported and a local function are called with numbers, then passed to map and called through other bindings with strings. Catches a function used as a value whose callers are still taken as known.</description>
+    <file name="main.js"><![CDATA[
+import { total } from './lib.js';
+function local(n) { return n * 10; }
+export function main() {
+  const out = [total(1), local(2)];
+  out.push([1, 2].map(total).join(','), ['a', 'b'].map(local).join(','));
+  const g = total, h = local;
+  out.push(g('s'), h('t'), total(5), local(6));
+  return out.join('|');
+}
+]]></file>
+    <file name="lib.js"><![CDATA[
+export function total(n) { return n + 1; }
+]]></file>
+    <command args="run main.js"><stdout>"2|20|2,3|NaN,NaN|s1|NaN|6|60"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"2|20|2,3|NaN,NaN|s1|NaN|6|60"</stdout></command>
+  </case>
+  <case id="probe-flow-constructed">
+    <description>Semantic probe: a local and an imported function that return numbers are called in a loop and constructed with new. Catches new taken as a call whose value is the callee's scalar result.</description>
+    <file name="main.js"><![CDATA[
+import { make } from './lib.js';
+function twice(n) { return n * 2; }
+export function main() {
+  const out = [];
+  for (let i = 0; i < 10; i++) out[0] = twice(i) + make(i);
+  const a = new twice(3), b = new make(4);
+  out.push(typeof a, typeof b, a instanceof twice, b instanceof make, twice(5), make(6), b.n);
+  return out.join('|');
+}
+]]></file>
+    <file name="lib.js"><![CDATA[
+export function make(n) { this && (this.n = n); return n + 1; }
+]]></file>
+    <command args="run main.js"><stdout>"28|object|object|true|true|10|7|4"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"28|object|object|true|true|10|7|4"</stdout></command>
+  </case>
+  <case id="probe-flow-recursion">
+    <description>Semantic probe: an imported recursive function, a local one and a function expression recursing through its own name, called with numbers and then strings. Catches a recursive or self-named function whose callers are taken as only the calls that start it.</description>
+    <file name="main.js"><![CDATA[
+import { fact } from './lib.js';
+function depth(n) { return n <= 0 ? 0 : 1 + depth(n - 1); }
+const walk = function w(n) { return n > 0 ? w(n - 1) + 1 : 'end' + n; };
+export function main() {
+  return [fact(5), depth(4), walk(3), walk('x'), fact('2'), depth('3')].join('|');
+}
+]]></file>
+    <file name="lib.js"><![CDATA[
+export function fact(n) { return n <= 1 ? 1 : n * fact(n - 1); }
+]]></file>
+    <command args="run main.js"><stdout>"120|4|end0111|endx|2|3"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"120|4|end0111|endx|2|3"</stdout></command>
+  </case>
+  <case id="probe-flow-closure-instances">
+    <description>Semantic probe: nested function declarations are closures over a parameter; instances made with a number and with a string are called with numbers and strings, one returned out of its function. Catches a nested callee's facts joined across instances or taken from one instance's calls.</description>
+    <file name="main.js"><![CDATA[
+function account(start) {
+  function step(d) { return start + d; }
+  return step;
+}
+function ledger(base) {
+  function add(d) { return base + d; }
+  let s = 0;
+  for (let i = 0; i < 10; i++) s = add(i);
+  return [s, add('x')].join(',');
+}
+export function main() {
+  const a = account(10), b = account('acct-');
+  const out = [];
+  for (let i = 0; i < 10; i++) out[0] = a(i);
+  out.push(b(1), a('z'), ledger(5), ledger('b'));
+  return out.join('|');
+}
+]]></file>
+    <command args="run main.js"><stdout>"19|acct-1|10z|14,5x|b9,bx"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"19|acct-1|10z|14,5x|b9,bx"</stdout></command>
+  </case>
+  <case id="probe-flow-optional-calls">
+    <description>Semantic probe: local, arrow and imported functions called only through optional calls with numbers, and some also with strings. Catches optional calls counted as calls in one analysis and ignored in another, so a callee closed on numbers takes a string.</description>
+    <file name="main.js"><![CDATA[
+import { fmt } from './lib.js';
+function scale(n) { return n * 2; }
+function only(n) { return n + 1; }
+const arrow = (n) => n * 3;
+export function main() {
+  const out = [];
+  for (let i = 0; i < 10; i++) out[0] = scale?.(i) + only?.(i) + arrow?.(i);
+  out.push(scale('x'), fmt?.(1), fmt?.('s'), only?.(4), arrow?.('a'));
+  return out.join('|');
+}
+]]></file>
+    <file name="lib.js"><![CDATA[
+export function fmt(v) { return '{' + v + '}'; }
+]]></file>
+    <command args="run main.js"><stdout>"55|NaN|{1}|{s}|5|NaN"</stdout></command>
+    <command args="run --target wasm main.js"><stdout>"55|NaN|{1}|{s}|5|NaN"</stdout></command>
+  </case>
+<case id="probe-native-identity">
+    <description>Semantic probe: hasOwnProperty.call through the global name and an alias, as a value and as an if's test, and Math.clz32, warmed on accounts, then Function.prototype.call replaced, Object.prototype.hasOwnProperty replaced, a Proxy whose getOwnPropertyDescriptor trap logs, keys whose toString runs (counted), number, symbol and array keys, a string and null as the object, Math.clz32 replaced and restored, and clz32 of an object with valueOf (counted), a numeric string, -1, NaN, 2**32+1, 0 and undefined. Catches a built-in chosen by the spelling at the call, or a fast path that skips ToPropertyKey, a trap or ToNumber.</description>
+    <file name="accounts.js"><![CDATA[
+// hasOwnProperty.call and Math.clz32 decided by the value at the call, never by the name.
+const hasOwn = Object.prototype.hasOwnProperty;
+function owns(o, k) { return hasOwnProperty.call(o, k); }
+function ownsIf(o, k) { if (hasOwnProperty.call(o, k)) return 'y'; return 'n'; }
+function viaAlias(o, k) { return hasOwn.call(o, k) ? 1 : 0; }
+function lead(x) { return Math.clz32(x); }
+function round(account) {
+  return [owns(account, 'id'), ownsIf(account, 'owner'), viaAlias(account, 'balance'), lead(account.balance)].join(',');
+}
+export function main() {
+  const out = [];
+  let last;
+  for (let i = 0; i < 40; i++) last = round({ id: i, balance: i * 1000 });
+  out.push(last);
+  const acct = { id: 1, balance: 255 };
+  // Function.prototype.call replaced: every .call site sees the replacement.
+  const savedCall = Function.prototype.call;
+  Function.prototype.call = function (o, k) { return 'fp:' + k; };
+  out.push(round(acct));
+  Function.prototype.call = savedCall;
+  // Object.prototype.hasOwnProperty replaced: the global name reads it through the prototype.
+  Object.prototype.hasOwnProperty = function (k) { return 'op:' + k; };
+  out.push(owns(acct, 'id'), ownsIf(acct, 'nope'), viaAlias(acct, 'balance'));
+  Object.prototype.hasOwnProperty = hasOwn;
+  // A proxy: its getOwnPropertyDescriptor trap runs.
+  const log = [];
+  const p = new Proxy({ id: 3 }, { getOwnPropertyDescriptor(t, k) { log.push(String(k)); return Reflect.getOwnPropertyDescriptor(t, k); } });
+  out.push(owns(p, 'id'), ownsIf(p, 'zz'), viaAlias(p, 'id'), log.join('+'));
+  // Keys that are not strings, whose toString runs code (once per call).
+  let calls = 0;
+  const key = { toString() { calls++; return 'id'; } };
+  out.push(owns(acct, key), ownsIf(acct, key), viaAlias(acct, key), calls);
+  out.push(owns(acct, 1), owns([5], 0), owns('ab', 1), owns(acct, Symbol.iterator));
+  let thrown = '';
+  try { owns(null, 'x'); } catch (e) { thrown = e.constructor.name; }
+  out.push(thrown);
+  // Math.clz32 replaced, then of objects with valueOf.
+  const savedClz = Math.clz32;
+  Math.clz32 = (x) => 'clz:' + x;
+  out.push(lead(8));
+  Math.clz32 = savedClz;
+  let reads = 0;
+  const amount = { valueOf() { reads++; return 1; } };
+  out.push(lead(amount), lead('16'), lead(-1), lead(NaN), lead(2 ** 32 + 1), lead(0), lead(undefined), reads);
+  for (let i = 0; i < 40; i++) last = round({ id: i, owner: 'o', balance: i + 1 });
+  out.push(last);
+  return out.join('|');
+}
+]]></file>
+    <command args="run accounts.js"><stdout>"true,n,1,16|fp:id,y,1,24|op:id|y|1|true|n|1|id+zz+id|true|y|1|3|false|true|true|false|TypeError|clz:8|31|27|0|32|31|32|32|1|true,y,1,26"</stdout></command>
+    <command args="run --target wasm accounts.js"><stdout>"true,n,1,16|fp:id,y,1,24|op:id|y|1|true|n|1|id+zz+id|true|y|1|3|false|true|true|false|TypeError|clz:8|31|27|0|32|31|32|32|1|true,y,1,26"</stdout></command>
+  </case><case id="probe-native-shadowed">
+    <description>Semantic probe: a parameter named Math whose clz32 is a user function, the real Math passed through it, a record whose hasOwnProperty.call is a user method, and a block-scoped Math. Catches a built-in call chosen by the name of the callee or of its receiver.</description>
+    <file name="shadow.js"><![CDATA[
+// A local binding named Math, and a user hasOwnProperty named like the built-in.
+function score(Math, x) { return Math.clz32(x); }
+const ledger = { hasOwnProperty: { call(o, k) { return 'ledger:' + k; } } };
+function owns(o, k) { return ledger.hasOwnProperty.call(o, k); }
+function lead(x) { return Math.clz32(x); }
+export function main() {
+  const out = [];
+  const fake = { clz32(x) { return 'fake' + x; } };
+  let last;
+  for (let i = 0; i < 40; i++) last = [score(fake, i), score(globalThis.Math, i + 1), owns({}, 'k' + i), lead(i)].join(',');
+  out.push(last);
+  {
+    const Math = { clz32: () => 'block' };
+    out.push(Math.clz32(1), lead(1));
+  }
+  out.push(score({ clz32: (x) => x * 2 }, 21));
+  return out.join('|');
+}
+]]></file>
+    <command args="run shadow.js"><stdout>"fake39,26,ledger:k39,26|block|31|42"</stdout></command>
+    <command args="run --target wasm shadow.js"><stdout>"fake39,26,ledger:k39,26|block|31|42"</stdout></command>
+  </case><case id="probe-array-species-mutators">
+    <description>Semantic probe: array literals of shipments read by field after warm-up while map, filter and concat return the receiver itself or another literal through a species constructor (map's results written into it), splice, sort, reverse, fill, copyWithin, unshift, an index write and a length write put other shapes in, the array escapes to a function that pushes another shape, through a mapped wrapper and through Array.prototype.push called on a field, holes and pop, shift and at on empty or holey arrays read undefined, and a getter on Array.prototype shows through a hole (reads counted). Catches array relations that treat a derived result as fresh or not aliasing its receiver, or miss what a mutator or unknown code stores.</description>
+    <file name="shipments.js"><![CDATA[
+// Array literals whose elements change shape through species, mutators, escapes, holes and getters.
+function weight(list, i) { return list[i].kg; }
+function label(list, i) { return list[i].code + ':' + list[i].kg; }
+function warm() {
+  const parcels = [{ code: 'p', kg: 1 }, { code: 'q', kg: 2 }];
+  let s = 0;
+  for (let i = 0; i < 40; i++) s += weight(parcels, i % 2) + weight(parcels.slice(0), 1) + weight(parcels.filter(() => true), 0);
+  return s;
+}
+function addOther(list) { list.push({ kg: 'other', code: 'x', extra: true }); return list.length; }
+export function main() {
+  const out = [warm()];
+  // The species example: map returns the receiver itself, which map writes into.
+  const a = [1, 2];
+  a.constructor = { [Symbol.species]: function () { return a; } };
+  out.push(a.map((x) => x + 2) === a, a[0]);
+  // Species returning another literal: map's results land in that literal.
+  const sink = [{ kg: 9, code: 's' }];
+  const crates = [{ code: 'c', kg: 3 }, { code: 'd', kg: 4 }];
+  crates.constructor = { [Symbol.species]: function () { return sink; } };
+  const mapped = crates.map((c) => ({ kg: c.kg * 10, code: c.code }));
+  out.push(mapped === sink, label(sink, 0), label(sink, 1), sink.length);
+  const kept = crates.filter((c) => c.kg > 3);
+  out.push(kept === sink, label(kept, 0), crates.concat([{ code: 'z', kg: 0 }]) === sink, label(sink, 0));
+  // splice, fill, sort, reverse and copyWithin put other shapes in, then fields are read.
+  const boxes = [{ code: 'b1', kg: 5 }, { code: 'b2', kg: 6 }, { code: 'b3', kg: 7 }];
+  for (let i = 0; i < 30; i++) weight(boxes, i % 3);
+  boxes.splice(1, 1, { kg: 'spliced', code: 'sp', more: 1 });
+  out.push(label(boxes, 1));
+  boxes.sort((x, y) => (x.code < y.code ? -1 : 1));
+  out.push(label(boxes, 0), label(boxes, 2));
+  boxes.reverse();
+  out.push(label(boxes, 0));
+  boxes.fill({ weight: 1, kg: 'filled', code: 'f' }, 2);
+  out.push(label(boxes, 2));
+  boxes.copyWithin(0, 2);
+  out.push(label(boxes, 0));
+  boxes.unshift({ zz: 0, code: 'u', kg: 'unshift' });
+  boxes[5] = { a: 1, b: 2, code: 'i', kg: 'index' };
+  out.push(label(boxes, 0), label(boxes, 5), String(boxes[4]));
+  boxes.length = 1;
+  out.push(boxes.length, label(boxes, 0));
+  // An array escaping to a function that pushes another shape.
+  const pallets = [{ code: 'e', kg: 8 }];
+  for (let i = 0; i < 30; i++) weight(pallets, 0);
+  const keep = { list: pallets };
+  out.push(addOther(pallets), label(pallets, 1), [pallets].map((l) => l.push({ q: 1, kg: 'mapped', code: 'm' }))[0], label(pallets, 2));
+  const unknown = globalThis['Ar' + 'ray'].prototype.push;
+  unknown.call(keep.list, { r: 2, kg: 'called', code: 'k' });
+  out.push(label(pallets, 3));
+  // Holes and pop, shift, at on an empty or holey literal read undefined.
+  const holes = [{ code: 'h', kg: 1 }, , { code: 'j', kg: 2 }];
+  out.push(String(holes[1]), holes.at(5), [].pop(), [].shift(), holes.pop().code, holes.shift().code, String(holes.shift()));
+  // A getter on Array.prototype shows through a hole.
+  const gaps = [{ code: 'g0', kg: 0 }, , { code: 'g2', kg: 2 }];
+  for (let i = 0; i < 30; i++) weight(gaps, i % 2 ? 0 : 2);
+  let reads = 0;
+  Object.defineProperty(Array.prototype, 1, { get() { reads++; return { code: 'proto', kg: 'getter' }; }, configurable: true });
+  out.push(label(gaps, 1), weight(gaps, 1), reads);
+  delete Array.prototype[1];
+  out.push(String(gaps[1]));
+  return out.join('|');
+}
+]]></file>
+    <command args="run shipments.js"><stdout>"180|true|3|true|c:30|d:40|2|true|d:4|true|c:3|sp:spliced|b1:5|sp:spliced|sp:spliced|f:filled|f:filled|u:unshift|i:index|undefined|1|u:unshift|2|x:other|3|m:mapped|k:called|undefined||||j|h|undefined|proto:getter|getter|3|undefined"</stdout></command>
+    <command args="run --target wasm shipments.js"><stdout>"180|true|3|true|c:30|d:40|2|true|d:4|true|c:3|sp:spliced|b1:5|sp:spliced|sp:spliced|f:filled|f:filled|u:unshift|i:index|undefined|1|u:unshift|2|x:other|3|m:mapped|k:called|undefined||||j|h|undefined|proto:getter|getter|3|undefined"</stdout></command>
+  </case><case id="probe-truth-tests">
+    <description>Semantic probe: if conditions, logical not, and/or, conditionals and loop tests over 0, -0, NaN, 0n, 1n, empty and non-empty strings, null, undefined, booleans, objects, arrays, new Number(0), new Boolean(false) and a coupon whose valueOf and toString log (ToBoolean must call neither); nested conditionals and and/or inside if conditions; a condition whose arms mix a number, a comparison and a value, and literal arms (undefined, null, 0, -0, NaN, empty string); getters read inside the arms of a condition with the order of evaluation logged; hasOwnProperty through call as a condition, negated and in an and, then patched to return falsy and truthy non-booleans. Catches a truth test moved into an if's arms, a sequence or a box that changes a value's truth, runs a conversion, reorders or drops an arm's effects, or keeps the native's boolean fast path when the call goes to the patched function.</description>
+    <file name="checkout.js"><![CDATA[
+const log = [];
+function note(tag, value) { log.push(tag); return value; }
+// A coupon whose conversions log: ToBoolean must call neither.
+function coupon(code) {
+  return { code, valueOf() { log.push('valueOf:' + code); return 0; }, toString() { log.push('toString:' + code); return ''; } };
+}
+function test(v) { if (v) return 'T'; return 'F'; }
+function choose(flag, a, b) { return (flag ? a : b) ? 'T' : 'F'; }
+function guarded(flag, a, b) { if (flag && a) return 'T'; if (!(flag || b)) return 'N'; return 'F'; }
+function nested(a, b, c, d) { if ((a ? b : c) && (d || (b ? c : a))) return 'T'; return 'F'; }
+function sequenced(a, b) { if ((note('s', a), b)) return 'T'; return 'F'; }
+// Arms of one condition mix a number, a comparison and a value: each arm's own truth.
+function mixed(kind, price, label) { if (kind === 0 ? price * 1 : kind === 1 ? price < 5 : label) return 'T'; return 'F'; }
+function ordered(flag, order) {
+  if ((note('c', flag)) ? (note('t', order.total)) : (note('e', order.discount))) return note('yes', 'T');
+  return note('no', 'F');
+}
+function owns(record, key) { if (Object.prototype.hasOwnProperty.call(record, key)) return 'T'; return 'F'; }
+function ownsNot(record, key) { return !Object.prototype.hasOwnProperty.call(record, key) ? 'N' : 'Y'; }
+function ownsBoth(record, a, b) { return Object.prototype.hasOwnProperty.call(record, a) && Object.prototype.hasOwnProperty.call(record, b) ? 'T' : 'F'; }
+function literal(kind, v) { return (kind === 0 ? undefined : kind === 1 ? null : kind === 2 ? 0 : kind === 3 ? -0 : kind === 4 ? NaN : kind === 5 ? '' : kind === 6 ? 2 : v) ? 'T' : 'F'; }
+function count(items) { let n = 0; while (n < items.length && (items[n] ? items[n].qty : 0)) n++; return n; }
+export function main() {
+  const values = [0, -0, NaN, 0n, 1n, '', '0', null, undefined, false, true, 3, {}, [], coupon('a'), new Number(0), new Boolean(false)];
+  const out = [];
+  let warm = 0;
+  for (let k = 0; k < 3; k++) for (const v of values) warm += (test(v) === 'T') + (choose(k & 1, v, 0) === 'T') + (guarded(1, v, v) === 'T');
+  log.length = 0;
+  out.push(warm, values.map(test).join(''));
+  out.push(values.map((v) => choose(true, v, 1) + choose(false, 1, v)).join(''));
+  out.push(values.map((v) => guarded(true, v, v) + guarded(false, v, v)).join(''));
+  out.push(values.map((v) => nested(v, 1, v, 0) + nested(0, v, 1, v)).join(''));
+  out.push(values.map((v) => sequenced(1, v)).join(''));
+  out.push([0, 1, 2].map((kind) => [0, -0, NaN, 4, 7].map((p) => mixed(kind, p, kind === 2 ? p : '')).join('')).join('/'));
+  out.push(log.join(','));
+  log.length = 0;
+  const order = { get total() { log.push('total'); return -0; }, get discount() { log.push('discount'); return NaN; } };
+  const rich = { get total() { log.push('total'); return 12; }, get discount() { log.push('discount'); return 'x'; } };
+  out.push(ordered(1, order) + ordered(0, order) + ordered(1, rich) + ordered(0, rich), log.join(','));
+  log.length = 0;
+  const record = { id: 0, note: '' };
+  out.push(owns(record, 'id') + owns(record, 'note') + owns(record, 'gone') + ownsNot(record, 'gone') + ownsBoth(record, 'id', 'note') + ownsBoth(record, 'id', 'x'));
+  const original = Object.prototype.hasOwnProperty;
+  const answers = [0, -0, NaN, '', 0n, coupon('h'), 'no', 1];
+  let at = 0;
+  Object.prototype.hasOwnProperty = function () { return answers[at++ % answers.length]; };
+  const patched = [];
+  for (let i = 0; i < answers.length; i++) patched.push(owns(record, 'id') + ownsNot(record, 'id'));
+  Object.prototype.hasOwnProperty = original;
+  out.push(patched.join(','), owns(record, 'id'), log.join(','));
+  out.push(count([{ qty: 1 }, { qty: 2 }, { qty: -0 }, { qty: 1 }]), count([{ qty: 'a' }, null]), count([{ qty: NaN }]));
+  out.push([0, 1, 2, 3, 4, 5, 6, 7].map((k) => literal(k, k === 7 ? coupon('l') : 0)).join(''), log.join(','));
+  return out.join('|');
+}
+]]></file>
+    <command args="run checkout.js"><stdout>"63|FFFFTFTFFFTTTTTTT|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FNFNFNFNTFFNTFFNFNFNTFTFTFTFTFTFTF|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FFFFTFTFFFTTTTTTT|FFFTT/TTFTF/FFFTT|s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s|FFTT|c,total,t,no,c,discount,e,no,c,total,t,yes,c,discount,e,yes|TTFNTF|FN,FN,FY,TY,FN,FN,FY,TY|T||2|1|0|FFFFFFTT|"</stdout></command>
+    <command args="run --target wasm checkout.js"><stdout>"63|FFFFTFTFFFTTTTTTT|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FNFNFNFNTFFNTFFNFNFNTFTFTFTFTFTFTF|FFFFFFFFTTFFTTFFFFFFTTTTTTTTTTTTTT|FFFFTFTFFFTTTTTTT|FFFTT/TTFTF/FFFTT|s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s,s|FFTT|c,total,t,no,c,discount,e,no,c,total,t,yes,c,discount,e,yes|TTFNTF|FN,FN,FY,TY,FN,FN,FY,TY|T||2|1|0|FFFFFFTT|"</stdout></command>
+  </case></cases>

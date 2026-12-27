@@ -1,0 +1,162 @@
+#!/usr/bin/env ruby
+#MISE description="The inner loop: build in your own build directory, then run the IR and embedding programs, the probes and the focused cases on both backends"
+#MISE depends=["tools"]
+#USAGE long_about """
+#USAGE The check an agent runs after every edit, against a warm build directory of its own. It
+#USAGE makes the tool and the IR and embedding test programs incrementally, runs ir-test and
+#USAGE embedding-test, then runs the CLI cases that matter for the change, each of which runs its
+#USAGE programs on register bytecode and on WebAssembly:
+#USAGE
+#USAGE   - tests/cases/analysis-probes.xml, always: small programs with expected results worked
+#USAGE     out by hand and checked against node. They cover post-warm mutation, aliases against
+#USAGE     unrelated names, array result shapes, cross-module callers and boolean forms;
+#USAGE   - the case files of the areas the change touches (FOCUS below; the change is what differs
+#USAGE     from the workspace's base, read from the same base export callgrind:compare uses);
+#USAGE   - the case files changed or added in the workspace, and every --file named.
+#USAGE
+#USAGE It prints the time of each step and ends with one line, ok or failed. It is not the full
+#USAGE pass: mise run test, mise run cases, callgrind:compare, wall time and memory run at
+#USAGE integration, on the candidate.
+#USAGE
+#USAGE   mise run check --build build/NAME
+#USAGE   mise run check --build build/NAME --file tests/cases/native-calls.xml
+#USAGE   mise run check --build build/NAME --case probe-identity-builtins
+#USAGE """
+#USAGE flag "--build <dir>" help="the build directory (default build)"
+#USAGE flag "--file <path>" var=#true help="also run the cases of this file"
+#USAGE flag "--case <id>" var=#true help="run only these cases (of the files the check selects)"
+#USAGE flag "--jobs <n>" help="cases at once (default: $JOBS, else half the CPUs)"
+#USAGE flag "--lint" help="also run the ast-grep lint (about 4 s)"
+# vim:ft=ruby
+
+require 'fileutils'
+require 'open3'
+require 'optparse'
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/cases'
+require_relative '../lib/tinyscript/workspace'
+
+PROBES = 'tests/cases/analysis-probes.xml'
+# The case files a change to these paths runs (paths under tinyscript/, matched as File.fnmatch
+# patterns with FNM_PATHNAME off). An area not listed runs the probes and the changed case files only.
+ANALYSIS = %w[inferred-relations stable-callees summary-facts call-specialization closure-values flow-types
+              typeof-sharing scalar-calls scalar-annotations scalar-bindings scalar-results scalar-objects
+              field-contracts typed-field-contracts modules linked].freeze
+CACHES = %w[field-caches native-calls predicted-slots construction-writes].freeze
+FOCUS = {
+  'src/lower-*' => ANALYSIS + %w[native-calls],
+  'src/ir*' => ANALYSIS + %w[native-calls],
+  'src/resolve*' => ANALYSIS,
+  'src/compiler*' => ANALYSIS,
+  'src/analysis*' => ANALYSIS,
+  'src/hints*' => ANALYSIS,
+  'src/commonjs.c' => %w[modules linked],
+  'src/imports.c' => %w[modules linked],
+  'src/emit*' => %w[stable-callees closure-values native-calls scalar-calls],
+  'src/field-cache*' => CACHES,
+  'src/interpreter.c' => CACHES + %w[dispatch],
+  'src/property.c' => CACHES,
+  'src/own-property.c' => CACHES,
+  'src/object.c' => CACHES,
+  'src/native.c' => %w[native-calls],
+  'src/builtin*' => %w[native-calls field-caches],
+  'src/array*' => %w[native-calls field-caches],
+  'tools/wasm-runtime/*' => CACHES + %w[wasm wasm-shared]
+}.freeze
+
+options = { build: Tinyscript.build_directory, files: [], cases: [], jobs: Tinyscript.jobs, lint: false }
+OptionParser.new do |o|
+  o.on('--file PATH') { |v| options[:files] << v }
+  o.on('--case ID') { |v| options[:cases] << v }
+  o.on('--jobs N', Integer) do |v|
+    abort "check: --jobs must be at least 1, not #{v}" unless v.positive?
+    options[:jobs] = v
+  end
+  o.on('--lint') { options[:lint] = true }
+end.parse!(ARGV)
+
+root = Tinyscript::ROOT
+steps = []
+step = lambda do |name, &block|
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  ok = block.call
+  seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+  steps << format('%s %.1f s', name, seconds)
+  puts format('check: %-14s %s  %.1f s', name, ok ? 'ok' : 'FAILED', seconds)
+  next if ok
+
+  puts "check: failed (#{steps.join(', ')})"
+  exit 1
+end
+
+# What differs from the base: the files under tinyscript/ whose content is not the base export's,
+# and the base's files the workspace deleted.
+workspace = Tinyscript::Workspace.current
+changed = []
+step.call('change') do
+  if workspace
+    _, base = workspace.reference_export('base')
+    base_root = base.join('tinyscript')
+    Dir.chdir(root) do
+      changed = Dir['{src,tools,apps,tests/cases}/**/*'].select do |path|
+        File.file?(path) && (!base_root.join(path).file? || File.binread(path) != base_root.join(path).binread)
+      end
+      Dir.chdir(base_root) do
+        changed += Dir['{src,tools,apps,tests/cases}/**/*'].select { |path| File.file?(path) && !root.join(path).exist? }
+      end
+    end
+  end
+  true
+end
+puts "check: changed #{changed.empty? ? 'nothing' : changed.join(' ')}" unless changed.empty?
+
+goals = %w[tinyscript ir-test embedding-test]
+goals << 'lint' if options[:lint]
+build = Tinyscript.build(build: options[:build], workspace: workspace)
+step.call('build') do
+  build.run(*goals)
+  true
+rescue Tinyscript::Build::Failed => e
+  warn e.message
+  false
+end
+
+directory = root.join(options[:build])
+# A test program's output is shown only when it fails.
+program = lambda do |name|
+  output, status = Open3.capture2e(directory.join(name).to_s, chdir: root.to_s)
+  puts output unless status.success?
+  status.success?
+end
+step.call('ir-test') { program.call('ir-test') }
+step.call('embedding') { program.call('embedding-test') }
+
+# Every case file the check can select must exist: a missing probe file, a FOCUS entry naming no file
+# (checked on every run, whatever changed) or a --file that is not there fails the check rather than
+# running fewer cases. A case file the
+# workspace deleted is not run.
+areas = changed.flat_map { |path| FOCUS.select { |pattern, _| File.fnmatch(pattern, path) }.values.flatten }.uniq
+requested = options[:files].map { |f| Pathname.new(File.expand_path(f, ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd))).relative_path_from(root).to_s }
+missing = [PROBES, *FOCUS.values.flatten.uniq.map { |area| "tests/cases/#{area}.xml" }, *requested].reject { |file| root.join(file).file? }
+unless missing.empty?
+  puts "check: failed: no such case file #{missing.join(', ')}"
+  exit 1
+end
+files = [PROBES, *areas.map { |area| "tests/cases/#{area}.xml" },
+         *changed.grep(%r{\Atests/cases/.*\.xml\z}).select { |file| root.join(file).file? }, *requested].uniq
+puts "check: cases of #{files.map { |f| File.basename(f, '.xml') }.join(' ')}"
+# Wasmtime keeps the code it compiles from the runtime and the programs in the build directory, so
+# only the first WebAssembly run after the runtime changes compiles it (about 3 s); the others
+# load it (under 0.1 s). The full pass runs without it.
+cache = directory.join('wasmtime-cache')
+FileUtils.mkdir_p(cache)
+directory.join('wasmtime-cache.toml').write("[cache]\ndirectory = #{cache.to_s.dump}\n")
+ENV['TINYSCRIPT_WASMTIME_CACHE'] = directory.join('wasmtime-cache.toml').to_s
+step.call('cases') do
+  next true if files.empty?
+
+  Tinyscript::Cases.new(binary: directory.join('tinyscript').to_s, sxml: Tinyscript.sxml(workspace),
+                        files: files.map { |f| root.join(f).to_s }, jobs: options[:jobs],
+                        only: options[:cases].empty? ? nil : options[:cases]).run
+end
+puts "check: ok (#{steps.join(', ')})"

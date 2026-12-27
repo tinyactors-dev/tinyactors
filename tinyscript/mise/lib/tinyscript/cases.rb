@@ -23,6 +23,7 @@ module Tinyscript
       @sxml = sxml
       @files = files
       @only = only
+      abort "cases: --jobs must be at least 1, not #{jobs}" unless jobs.is_a?(Integer) && jobs.positive?
       @jobs = jobs
       @verbose = verbose
     end

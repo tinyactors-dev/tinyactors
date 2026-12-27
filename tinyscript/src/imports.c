@@ -1214,9 +1214,11 @@ static bool ta_binding_name(const ta_module_reader *reader, const ta_syntax_node
 }
 
 /* An imported binding is a strict-mode BindingIdentifier: never eval or
- * arguments. */
-static bool ta_import_binding(const ta_module_reader *reader, const ta_syntax_node *node, ta_bytes *name)
+ * arguments. Sets the import's name and where its source binds it. */
+static bool ta_import_binding(const ta_module_reader *reader, const ta_syntax_node *node, ta_import *item)
 {
+    item->binding = ta_node_start(node);
+    ta_bytes *name = &item->name;
     ta_bytes text = ta_node_text(reader->tree, node);
     if (ta_equal(text, ta_text("eval")) || ta_equal(text, ta_text("arguments"))) {
         ta_place place = ta_reader_place(reader, ta_node_start(node));
@@ -1263,10 +1265,10 @@ static bool ta_named_import(const ta_module_reader *reader, const ta_syntax_node
     ta_import item = {.source = reader->tree->source, .offset = ta_node_start(specifier)};
     if (!ta_export_name(reader, &name, &item.original)) return false;
     if (ta_node_field(&alias, TA_GRAMMAR_FIELD_alias)) {
-        if (!ta_import_binding(reader, &alias, &item.name)) return false;
+        if (!ta_import_binding(reader, &alias, &item)) return false;
     } else {
         ta_syntax_node inner = name;
-        if (!ta_node_first(&inner) || !ta_import_binding(reader, &inner, &item.name)) return false;
+        if (!ta_node_first(&inner) || !ta_import_binding(reader, &inner, &item)) return false;
     }
     if (type) return true;
     ta_import *added = ta_new_import(reader, ta_node_start(specifier));
@@ -1867,7 +1869,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
             ta_import *item = ta_new_import(reader, ta_node_start(&child));
             if (!item) return false;
             item->original = ta_text("moduleSource");
-            if (!ta_import_binding(reader, &child, &item->name)) return false;
+            if (!ta_import_binding(reader, &child, item)) return false;
             bindings = true;
         } else if (symbol == TA_GRAMMAR_kw_defer) {
             deferred = true;
@@ -1879,7 +1881,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
             ta_import *item = ta_new_import(reader, ta_node_start(&child));
             if (!item) return false;
             item->original = ta_namespace_binding();
-            if (!ta_import_binding(reader, &name, &item->name)) return false;
+            if (!ta_import_binding(reader, &name, item)) return false;
             namespace_import = program->import_count - 1;
             bindings = true;
         } else if (symbol == TA_GRAMMAR_import_attributes) {
@@ -1898,7 +1900,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
                     ta_import *item = ta_new_import(reader, ta_node_start(&part));
                     if (!item) return false;
                     item->original = kind == TA_GRAMMAR_namespace_import ? ta_namespace_binding() : ta_text("default");
-                    if (!ta_import_binding(reader, &name, &item->name)) return false;
+                    if (!ta_import_binding(reader, &name, item)) return false;
                     if (kind == TA_GRAMMAR_namespace_import) namespace_import = program->import_count - 1;
                     bindings = true;
                 } else if (kind == TA_GRAMMAR_named_imports) {
