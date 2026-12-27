@@ -653,7 +653,8 @@ export interface QuickJSOptions {
  * API returns one: keeping one keeps nothing alive in the host, two for
  * one actor are `equals` (key a `Map` by `id`), and one whose actor ended
  * refuses what needs the actor (`StaleError`). Every call that takes a
- * session takes an Actor. */
+ * session takes an Actor of that host; an Actor of another host, or an
+ * object that is not an Actor, is a `TypeError`. */
 export class Actor {
   /** An Actor of `host` for session `id`; `host.actor(id)` checks it is live. */
   constructor(host: Host, id: bigint);
@@ -850,10 +851,11 @@ export class Host implements Disposable, AsyncDisposable {
    * `ChartRef` (a version), and returns it. It runs in a later turn.
    * Throws `TA_ERROR_INVALID` for a chart the host does not have. */
   spawn(chart: string | ChartRef, options?: SpawnOptions): Actor;
-  /** The live actor `which` names: a session, an Actor, the name it was
-   * spawned with (newest segment first), or an address of this system
-   * (text or an `Address`). Throws `StaleError` for no live actor,
-   * `InvalidError` for another system's address. */
+  /** The live actor `which` names: a session, an Actor of this host, the
+   * name it was spawned with (newest segment first), or an address of this
+   * system (text or an `Address`). Throws `StaleError` for no live actor,
+   * `InvalidError` for another system's address, `TypeError` for another
+   * host's Actor or a value that is none of these. */
   actor(which: Session | Actor | string | Address): Actor;
   /** Every live actor of the host (`actorList`, a page at a time), or the
    * actors of the chart named `options.chart`. */

@@ -266,8 +266,15 @@ bool ta_napi_room_grow(ta_napi_room *room, size_t capacity);
 bool ta_napi_text_kept(napi_env env, napi_value value, ta_napi_room *room);
 
 /* A session an input takes: a bigint from 1 to 2^64-1 or a number that is
- * a safe integer from 1; false with a TypeError for anything else. */
-bool ta_napi_session_of(napi_env env, napi_value value, uint64_t *session);
+ * a safe integer from 1, or an Actor (the application layer's) when `host`
+ * is given: its own Host's, refused when it is another Host's. An object
+ * that is not a real Actor (no brand) is refused too. false with a
+ * TypeError for anything else. */
+typedef struct ta_napi_session_input {
+    napi_value value;
+    napi_value host; /* the Host's wrapper an Actor must be of; NULL: any real Actor */
+} ta_napi_session_input;
+bool ta_napi_session_of(napi_env env, const ta_napi_session_input *input, uint64_t *session);
 
 /* Optional text: undefined or null is none (an empty view), a string its
  * UTF-8 in text->arena, anything else a TypeError saying text->what. */

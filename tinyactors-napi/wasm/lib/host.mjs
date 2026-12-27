@@ -1883,8 +1883,8 @@ export class Host {
 
   // a live actor's {chart, hibernated}, or undefined
   actorInfo(session) {
-    const id = sessionOf(session);
     const state = checked(this, true);
+    const id = sessionOf(session, this);
     return state.call(() => {
       const answer = state.fn.ta_web_host_actor_info(state.pointer, Number(id & 0xFFFFFFFFn), Number(id >> 32n));
       if (answer < 0) return undefined;
@@ -2036,7 +2036,7 @@ export class Host {
   terminate(session) {
     const state = checked(this, true);
     return state.call(() => {
-      const id = sessionOf(session);
+      const id = sessionOf(session, this);
       const status = state.fn.ta_web_host_terminate(state.pointer, Number(id & 0xFFFFFFFFn), Number(id >> 32n));
       if (status !== TA_OK) throw refusal(state.module.statusName(status), 'the terminate was refused');
       state.schedule();
@@ -2079,7 +2079,7 @@ export class Host {
   hibernate(session) {
     const state = checked(this, true);
     return state.call(() => {
-      const id = sessionOf(session);
+      const id = sessionOf(session, this);
       state.taken = null;
       const status = state.fn.ta_web_host_hibernate(state.pointer, Number(id & 0xFFFFFFFFn), Number(id >> 32n));
       if (status !== TA_OK) {
@@ -2099,7 +2099,7 @@ export class Host {
   wake(session, blob) {
     const state = checked(this, true);
     return state.call(() => {
-      const id = sessionOf(session);
+      const id = sessionOf(session, this);
       const bytes = bytesOf(blob, 'wake takes the blob hibernate gave: a Uint8Array or an ArrayBuffer');
       const module = state.module;
       const [at, length] = module.copyIn(state.scratch, bytes);
@@ -2132,7 +2132,7 @@ export class Host {
           if (chart.length === 0) throw new RangeError('migrate\'s chart is a chart\'s name; leave it out for every chart');
           name = module.text(state.scratch, chart);
         }
-        if (given !== undefined) session = sessionOf(given);
+        if (given !== undefined) session = sessionOf(given, this);
         if (wake !== undefined) {
           if (typeof wake !== 'boolean') throw new TypeError('migrate\'s wake is a boolean');
           flags = wake ? MIGRATE_WAKE : 0;
@@ -2237,7 +2237,7 @@ function eventOf(state, message) {
 function targetOf(state, target) {
   const value = isAddress(target) ? target.text : target;
   if (typeof value !== 'string') {
-    if (typeof value === 'bigint' || typeof value === 'number' || (value !== null && typeof value === 'object')) return sessionOf(value);
+    if (typeof value === 'bigint' || typeof value === 'number' || (value !== null && typeof value === 'object')) return sessionOf(value, state.host());
     throw new TypeError('a target is an Actor, a session (a bigint or a safe integer) or a local address (a string or an Address)');
   }
   const module = state.module;

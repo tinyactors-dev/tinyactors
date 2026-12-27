@@ -406,7 +406,7 @@ class Scenario {
   // "@alias" at any depth: that actor's address.
   value(value) {
     if (typeof value === 'string' && value.startsWith('@') && this.aliases.has(value.slice(1))) {
-      return `#_scxml_${this.aliases.get(value.slice(1)).id}`;
+      return `#_scxml_${this.aliases.get(value.slice(1))}`;
     }
     if (Array.isArray(value)) return value.map((item) => this.value(item));
     if (value !== null && typeof value === 'object' && !ArrayBuffer.isView(value)) {
@@ -457,7 +457,7 @@ class Scenario {
         throw error;
       }
     } else if ('spawn' in step) {
-      this.aliases.set(step.spawn, host.spawn(step.chart, { name: step.spawn, params: this.value(step.params) }));
+      this.aliases.set(step.spawn, host.spawn(step.chart, { name: step.spawn, params: this.value(step.params) }).id);
     } else if ('send' in step) {
       host.send(this.session(step.send), step.event, this.value(step.data));
     } else if ('sendMany' in step) {
@@ -470,8 +470,8 @@ class Scenario {
     } else if ('advance' in step) {
       this.clock.increment(Number(step.advance)); // ticksPerSecond 1000: ticks are milliseconds
     } else if ('hibernate' in step) {
-      const actor = this.session(step.hibernate);
-      this.store.save(actor.id, host.hibernate(actor));
+      const session = this.session(step.hibernate);
+      this.store.save(session, host.hibernate(session));
     } else if ('snapshot' in step) {
       this.snapshots.set(step.snapshot, host.snapshot());
     } else if ('restore' in step) {

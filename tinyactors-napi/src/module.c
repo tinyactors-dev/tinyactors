@@ -293,7 +293,7 @@ static ta_napi_instance *ta_napi_instance_new(napi_env env) {
         napi_throw_error(env, NULL, "@tinyactors/node: napi_set_instance_data failed");
         return NULL;
     }
-    napi_value classes, class, global, object, prototype, keys, handlers;
+    napi_value classes, class, global, object, prototype, keys, handlers, symbol, symbol_for, actor_name, actor;
     if (ta_napi_error_classes(env, &classes) != napi_ok ||
         napi_create_reference(env, classes, 1, &instance->errors) != napi_ok ||
         napi_get_element(env, classes, 0, &class) != napi_ok ||
@@ -306,6 +306,13 @@ static ta_napi_instance *ta_napi_instance_new(napi_env env) {
         napi_create_string_utf8(env, "tinyactors.handlers", NAPI_AUTO_LENGTH, &handlers) != napi_ok ||
         napi_create_symbol(env, handlers, &handlers) != napi_ok ||
         napi_set_named_property(env, keys, "handlers", handlers) != napi_ok ||
+        /* the brand an Actor (lib/convenience.mjs) carries its Host under,
+         * the same well-known symbol Symbol.for gives both realms */
+        napi_get_named_property(env, global, "Symbol", &symbol) != napi_ok ||
+        napi_get_named_property(env, symbol, "for", &symbol_for) != napi_ok ||
+        napi_create_string_utf8(env, "tinyactors.actor", NAPI_AUTO_LENGTH, &actor_name) != napi_ok ||
+        napi_call_function(env, symbol, symbol_for, 1, &actor_name, &actor) != napi_ok ||
+        napi_set_named_property(env, keys, "actor", actor) != napi_ok ||
         napi_create_reference(env, keys, 1, &instance->keys) != napi_ok) {
         bool pending = false;
         napi_is_exception_pending(env, &pending);

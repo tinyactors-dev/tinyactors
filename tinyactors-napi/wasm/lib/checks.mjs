@@ -2,11 +2,23 @@
 // src/values.c): each a TypeError naming what was expected, never a value
 // wrapped or saturated.
 
-// A session an input takes: a bigint from 1 to 2^64-1, or a number that is
-// a safe integer from 1; as a bigint.
-export function sessionOf(value) {
-  // an Actor (the application layer's): its id, a bigint
-  if (value !== null && typeof value === 'object' && typeof value.id === 'bigint') value = value.id;
+// The brand an Actor carries its Host under (../lib/convenience.mjs); the
+// addon's src/module.c reads the same well-known symbol.
+const ACTOR_BRAND = Symbol.for('tinyactors.actor');
+
+// A session an input takes: a bigint from 1 to 2^64-1, a number that is a
+// safe integer from 1, or an Actor (the application layer's) of `host` when
+// one is given; as a bigint.
+export function sessionOf(value, host) {
+  if (value !== null && typeof value === 'object') {
+    if (!Object.hasOwn(value, ACTOR_BRAND)) {
+      throw new TypeError('a session is an Actor, a bigint from 1 to 2^64-1 or a safe integer from 1');
+    }
+    if (host !== undefined && host !== null && value[ACTOR_BRAND] !== host) {
+      throw new TypeError('the Actor is of another Host');
+    }
+    value = value.id;
+  }
   if (typeof value === 'bigint') {
     if (value >= 1n && value < 1n << 64n) return value;
   } else if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1) return BigInt(value);

@@ -126,12 +126,21 @@ function onlyKnown(object, known, what) {
 // ---- the typed methods: a promise when given no handler ------------------------
 
 /** The direct typed method `direct` as one that returns a promise of its
- * result when it is given no handler; a `session` param may be an Actor. */
+ * result when it is given no handler; a `session` param may be an Actor
+ * of this Host. */
 function promising(direct) {
   return function (params, onResult, onError) {
     const session = params !== null && typeof params === 'object' ? Object.getOwnPropertyDescriptor(params, 'session') : undefined;
-    if (session !== undefined && session.value instanceof Actor) params = { ...params, session: session.value.id };
-    if (onResult !== undefined || (onError !== undefined && onError !== null)) return direct.call(this, params, onResult, onError);
+    const handlers = onResult !== undefined || (onError !== undefined && onError !== null);
+    if (session !== undefined && session.value instanceof Actor) {
+      if (session.value.host !== this) {
+        const error = new TypeError('the Actor is of another Host');
+        if (handlers) throw error;
+        return Promise.reject(error);
+      }
+      params = { ...params, session: session.value.id };
+    }
+    if (handlers) return direct.call(this, params, onResult, onError);
     return new Promise((resolve, reject) => {
       direct.call(this, params, resolve, reject);
     });
@@ -150,6 +159,10 @@ const TYPED_METHODS = [
 // The system id the binding reserves for ask()'s reply addresses: a host
 // may not take it as its own.
 const ASK_SYSTEM = 'tinyactors-ask';
+
+// The brand an Actor carries its Host under: the addon's ta_napi_session_of
+// reads the same well-known symbol (src/module.c).
+const ACTOR_BRAND = Symbol.for('tinyactors.actor');
 
 const HOST_OPTIONS = new Set([
   'system', 'ioProcessors', 'config', 'clock', 'store', 'resident', 'log', 'telemetry', 'services', 'transport',
@@ -318,8 +331,10 @@ export class Host extends DirectHost {
    * of this system (a string or an Address); StaleError for none. */
   actor(which) {
     let session;
-    if (which instanceof Actor) session = which.id;
-    else if (typeof which === 'bigint' || typeof which === 'number') session = which;
+    if (which instanceof Actor) {
+      if (which.host !== this) throw new TypeError('the Actor is of another Host');
+      session = which.id;
+    } else if (typeof which === 'bigint' || typeof which === 'number') session = which;
     else if (typeof which === 'string' && !which.startsWith('tinyactors://')) return this.#named(which);
     else if (typeof which === 'string' || which instanceof Address) {
       const address = which instanceof Address ? which : new Address(which);
@@ -383,6 +398,9 @@ export class Actor {
     }
     Object.defineProperty(this, 'host', { value: host, enumerable: false });
     Object.defineProperty(this, 'id', { value: id, enumerable: true });
+    // the brand the addon's ta_napi_session_of reads, so a duck-typed
+    // `{id}` is refused and an Actor of another Host is not accepted
+    Object.defineProperty(this, ACTOR_BRAND, { value: host });
     Object.freeze(this);
   }
 

@@ -370,8 +370,8 @@ test('wake refuses another host\'s blob for a session of the same number; a rest
   const logs = new Logs();
   const one = hostWith({ counter: counter() }, { log: logs.handler });
   const two = hostWith({ counter: counter() }); // the same config, system id and image
-  const session = one.spawn(one.chart('counter'));
-  equal(two.spawn(two.chart('counter')).id, session.id, 'the same session number');
+  const session = one.spawn(one.chart('counter')).id;
+  equal(two.spawn(two.chart('counter')).id, session, 'the same session number');
   one.send(session, 'inc', 1);
   await one.idle();
   await two.idle();

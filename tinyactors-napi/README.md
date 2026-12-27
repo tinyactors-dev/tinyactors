@@ -280,7 +280,9 @@ number that is a safe integer, since that is what a database or JSON
 gives back), of a name or of an address, and throws `StaleError` for one
 that is not live; two `Actor`s of one session are `equals`, not `===`.
 The host's own inputs take an `Actor` or a session alike:
-`host.send(actor, event, data)`, `host.terminate(actor.id)`.
+`host.send(actor, event, data)`, `host.terminate(actor.id)`. An `Actor`
+belongs to its host: passing one from another host, or an object that only
+looks like one (`{id}`), throws `TypeError`.
 
 The views a handler gets hold the session as a `bigint` (`send.session`,
 with `send.sender` its `Actor`; `console.log` prints `1n`, and

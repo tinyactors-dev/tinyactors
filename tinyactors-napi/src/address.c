@@ -168,7 +168,7 @@ static napi_value ta_napi_address_from(napi_env env, napi_callback_info info) {
     uint64_t id = 0;
     bool ok = ta_napi_text_of(env, argv[0], &system);
     if (ok && session) {
-        ok = ta_napi_session_of(env, argv[1], &id);
+        ok = ta_napi_session_of(env, &(ta_napi_session_input){argv[1], NULL}, &id);
     } else if (ok) ok = ta_napi_text_of(env, argv[1], &name);
     if (ok) {
         size_t room = session ? TA_ADDRESS_SESSION_MAX : 13u + (size_t)system.view.length + 2u + 3u * (size_t)name.view.length;

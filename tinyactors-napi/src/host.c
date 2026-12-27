@@ -1232,17 +1232,35 @@ static napi_value ta_napi_input_status(napi_env env, const ta_napi_refusal *refu
 
 /* A session: a bigint from 1 to 2^64-1, or a number that is a safe
  * integer from 1 (2^53-1 at most: a number past it has lost bits, and
- * napi_get_value_int64 would saturate silently). spawn gives bigints. */
-bool ta_napi_session_of(napi_env env, napi_value value, uint64_t *session) {
+ * napi_get_value_int64 would saturate silently). spawn gives bigints.
+ * An Actor (the application layer's) is its own Host's only: its brand
+ * symbol must be present and, when a Host is given, carry that Host's
+ * wrapper; any other object is refused, a duck-typed `{id}` included. */
+bool ta_napi_session_of(napi_env env, const ta_napi_session_input *input, uint64_t *session) {
     bool lossless = false;
     double number = 0;
     napi_valuetype type = napi_undefined;
+    napi_value value = input->value;
     bool ok = napi_typeof(env, value, &type) == napi_ok;
-    napi_value id;
-    /* an Actor (the application layer's): its id, a bigint */
-    if (ok && type == napi_object && napi_get_named_property(env, value, "id", &id) == napi_ok &&
-        napi_typeof(env, id, &type) == napi_ok && type == napi_bigint)
-        value = id;
+    if (ok && type == napi_object) {
+        ta_napi_instance *instance = ta_napi_instance_of(env);
+        napi_value keys, brand, actor_host, id;
+        bool own = false, same = false;
+        ok = instance != NULL && napi_get_reference_value(env, instance->keys, &keys) == napi_ok &&
+             napi_get_named_property(env, keys, "actor", &brand) == napi_ok &&
+             napi_has_own_property(env, value, brand, &own) == napi_ok && own &&
+             napi_get_property(env, value, brand, &actor_host) == napi_ok;
+        if (ok && input->host != NULL) {
+            ok = napi_strict_equals(env, actor_host, input->host, &same) == napi_ok && same;
+            if (!ok) {
+                napi_throw_type_error(env, NULL, "the Actor is of another Host");
+                return false;
+            }
+        }
+        if (ok) ok = napi_get_named_property(env, value, "id", &id) == napi_ok &&
+                     napi_typeof(env, id, &type) == napi_ok && type == napi_bigint;
+        if (ok) value = id;
+    }
     if (ok && type == napi_bigint)
         ok = napi_get_value_bigint_uint64(env, value, session, &lossless) == napi_ok && lossless;
     else if (ok && type == napi_number) {
@@ -1405,30 +1423,31 @@ static napi_value ta_napi_host_resident_count(napi_env env, napi_callback_info i
 static napi_value ta_napi_host_actor_info(napi_env env, napi_callback_info info) {
     ta_napi_arguments arguments = {1, {NULL}, NULL};
     ta_napi_call call;
+    if (!ta_napi_arguments_of(env, info, &arguments) || !ta_napi_enter(env, arguments.self, &call)) return NULL;
     uint64_t session = 0;
-    if (!ta_napi_arguments_of(env, info, &arguments) || !ta_napi_session_of(env, arguments.argv[0], &session) ||
-        !ta_napi_enter(env, arguments.self, &call))
-        return NULL;
-    napi_value result = NULL, chart, hibernated;
-    ta_host_location location;
-    ta_system *system = ta_host_locate(call.host->host, session, &location) == TA_OK ? ta_host_system(call.host->host, location.segment)
-                                                                                      : NULL;
-    ta_actor_info actor;
-    memset(&actor, 0, sizeof actor);
-    actor.size = sizeof actor;
-    ta_host_segment_info segment;
-    memset(&segment, 0, sizeof segment);
-    segment.size = sizeof segment;
-    if (system != NULL && ta_actor_info_get(system, location.actor, &actor) == TA_OK &&
-        ta_host_segment_info_get(call.host->host, location.segment, &segment) == TA_OK && segment.image != NULL) {
-        ta_string_view name = ta_image_chart_name(segment.image, actor.chart);
-        if (napi_create_object(env, &result) != napi_ok ||
-            napi_create_string_utf8(env, name.pointer != NULL ? name.pointer : "", name.length, &chart) != napi_ok ||
-            napi_get_boolean(env, actor.state == TA_ACTOR_HIBERNATED, &hibernated) != napi_ok ||
-            napi_set_named_property(env, result, "chart", chart) != napi_ok ||
-            napi_set_named_property(env, result, "hibernated", hibernated) != napi_ok)
-            result = NULL;
-    } else napi_get_undefined(env, &result);
+    napi_value result = NULL;
+    if (ta_napi_session_of(env, &(ta_napi_session_input){arguments.argv[0], arguments.self}, &session)) {
+        napi_value chart, hibernated;
+        ta_host_location location;
+        ta_system *system = ta_host_locate(call.host->host, session, &location) == TA_OK ? ta_host_system(call.host->host, location.segment)
+                                                                                          : NULL;
+        ta_actor_info actor;
+        memset(&actor, 0, sizeof actor);
+        actor.size = sizeof actor;
+        ta_host_segment_info segment;
+        memset(&segment, 0, sizeof segment);
+        segment.size = sizeof segment;
+        if (system != NULL && ta_actor_info_get(system, location.actor, &actor) == TA_OK &&
+            ta_host_segment_info_get(call.host->host, location.segment, &segment) == TA_OK && segment.image != NULL) {
+            ta_string_view name = ta_image_chart_name(segment.image, actor.chart);
+            if (napi_create_object(env, &result) != napi_ok ||
+                napi_create_string_utf8(env, name.pointer != NULL ? name.pointer : "", name.length, &chart) != napi_ok ||
+                napi_get_boolean(env, actor.state == TA_ACTOR_HIBERNATED, &hibernated) != napi_ok ||
+                napi_set_named_property(env, result, "chart", chart) != napi_ok ||
+                napi_set_named_property(env, result, "hibernated", hibernated) != napi_ok)
+                result = NULL;
+        } else napi_get_undefined(env, &result);
+    }
     ta_napi_leave(&call);
     return result;
 }
@@ -1515,7 +1534,7 @@ static napi_value ta_napi_host_hibernate(napi_env env, napi_callback_info info) 
     ta_napi_host *host = call.host;
     napi_value result = NULL;
     uint64_t session = 0;
-    if (ta_napi_session_of(env, arguments.argv[0], &session)) {
+    if (ta_napi_session_of(env, &(ta_napi_session_input){arguments.argv[0], arguments.self}, &session)) {
         ta_bytes taken;
         ta_status status = ta_host_hibernate(host->host, session, &taken);
         if (status == TA_OK) result = ta_napi_host_output(env, host, &(ta_napi_output){taken, session});
@@ -1549,7 +1568,7 @@ static napi_value ta_napi_host_wake(napi_env env, napi_callback_info info) {
     napi_value result = NULL;
     uint64_t session = 0;
     ta_napi_bytes blob = {"wake takes the blob hibernate gave: a Uint8Array or an ArrayBuffer", {NULL, 0}};
-    if (ta_napi_session_of(env, arguments.argv[0], &session)) {
+    if (ta_napi_session_of(env, &(ta_napi_session_input){arguments.argv[0], arguments.self}, &session)) {
         if (ta_napi_bytes_of(env, arguments.argv[1], &blob)) {
             call.host->native.reason[0] = '\0';
             ta_status status = ta_host_wake(call.host->host, session, blob.view);
@@ -1572,6 +1591,7 @@ static napi_value ta_napi_host_wake(napi_env env, napi_callback_info info) {
 typedef struct ta_napi_migrate_in {
     ta_napi_host *host;
     napi_value given;
+    napi_value self;
 } ta_napi_migrate_in;
 
 /* migrate's options read into `request`; false with an exception thrown. */
@@ -1597,7 +1617,9 @@ static bool ta_napi_migration_of(napi_env env, const ta_napi_migrate_in *call, t
         }
         request->name = name.view;
     }
-    if (!ta_napi_is(env, session, napi_undefined) && !ta_napi_session_of(env, session, &request->session)) return false;
+    if (!ta_napi_is(env, session, napi_undefined) &&
+        !ta_napi_session_of(env, &(ta_napi_session_input){session, call->self}, &request->session))
+        return false;
     if (!ta_napi_is(env, wake, napi_undefined)) {
         bool on = false;
         if (!ta_napi_is(env, wake, napi_boolean) || napi_get_value_bool(env, wake, &on) != napi_ok) {
@@ -1635,7 +1657,7 @@ static napi_value ta_napi_host_migrate(napi_env env, napi_callback_info info) {
     if (!ta_napi_arguments_of(env, info, &arguments) || !ta_napi_enter(env, arguments.self, &call)) return NULL;
     napi_value result = NULL;
     ta_host_migration request;
-    if (ta_napi_migration_of(env, &(ta_napi_migrate_in){call.host, arguments.argv[0]}, &request)) {
+    if (ta_napi_migration_of(env, &(ta_napi_migrate_in){call.host, arguments.argv[0], arguments.self}, &request)) {
         ta_napi_advance(env, call.host); /* the timeout counts from the host's clock now */
         uint32_t migration = 0;
         ta_status status = ta_host_migrate(call.host->host, &request, &migration);
@@ -1725,7 +1747,7 @@ static bool ta_napi_target_of(napi_env env, const ta_napi_call *call, ta_napi_ev
     uint64_t *session = &event->in.session;
     if (!ta_napi_is(env, value, napi_string)) {
         if (ta_napi_is(env, value, napi_bigint) || ta_napi_is(env, value, napi_number) || ta_napi_is(env, value, napi_object))
-            return ta_napi_session_of(env, value, session);
+            return ta_napi_session_of(env, &(ta_napi_session_input){value, ta_napi_self(env, call->host)}, session);
         napi_throw_type_error(env, NULL, "a target is an Actor, a session (a bigint or a safe integer) or a local address (a string or an Address)");
         return false;
     }
@@ -1915,7 +1937,7 @@ static napi_value ta_napi_host_terminate(napi_env env, napi_callback_info info) 
     if (!ta_napi_arguments_of(env, info, &arguments) || !ta_napi_enter(env, arguments.self, &call)) return NULL;
     napi_value result = NULL;
     uint64_t session = 0;
-    if (ta_napi_session_of(env, arguments.argv[0], &session)) {
+    if (ta_napi_session_of(env, &(ta_napi_session_input){arguments.argv[0], arguments.self}, &session)) {
         ta_status status = ta_host_terminate(call.host->host, session);
         if (status == TA_OK) ta_napi_schedule(env, call.host);
         result = ta_napi_input_status(env, &(ta_napi_refusal){status, "the terminate was refused"});

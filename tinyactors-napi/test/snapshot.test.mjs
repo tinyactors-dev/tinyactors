@@ -67,7 +67,7 @@ const same = sameBytes;
 test('a host goes on after a restore: variables, _event, a waiting payload, a delayed send on a new clock', async () => {
   let logs = new Logs();
   let host = hostOf(COUNTER, { log: logs.handler });
-  const session = host.spawn(host.chart('counter'));
+  const session = host.spawn(host.chart('counter')).id;
   host.send(session, 'inc', { k: 1 });
   host.send(session, 'inc', 'two');
   host.send(session, 'wait');
@@ -80,7 +80,7 @@ test('a host goes on after a restore: variables, _event, a waiting payload, a de
   logs = new Logs();
   const clock = new SimulatedClock();
   host = restore(blob, { log: logs.handler, clock });
-  host.send(session, 'report', String(session.id));
+  host.send(session, 'report', String(session));
   await host.idle();
   equal(logs.labelled('late').length, 0, 'no late yet');
   clock.increment(999);
@@ -89,7 +89,7 @@ test('a host goes on after a restore: variables, _event, a waiting payload, a de
   clock.increment(1);
   await host.idle();
   const other = host.spawn(host.chart('counter'));
-  if (other === session) throw new Error('a new actor got a restored session id');
+  if (other.id === session) throw new Error('a new actor got a restored session id');
   host.close();
   equal(logs.labelled('n').join('|'), '3 [{"k":1},"two",3] report true', 'the variables and the waiting payload');
   equal(logs.labelled('late').join('|'), '{"k":2}', 'the delayed send, due on the new clock');
@@ -120,7 +120,7 @@ test('a host of both datamodels snapshots and restores both; its snapshot is the
     runtime: counter().replace('datamodel="' + DATAMODEL + '"', 'datamodel="node"').replace('name="counter"', 'name="runtime"') }));
   const sessions = [];
   for (const chart of ['portable', 'runtime']) {
-    const session = host.spawn(chart);
+    const session = host.spawn(chart).id;
     host.send(session, 'inc', { chart });
     host.send(session, 'wait');
     sessions.push(session);
@@ -150,10 +150,10 @@ test('a hibernated actor wakes after a restore', async () => {
   const logs = new Logs();
   const store = new MemoryStore();
   let host = hostOf(COUNTER, { store });
-  const session = host.spawn(host.chart('counter'));
+  const session = host.spawn(host.chart('counter')).id;
   host.send(session, 'inc', 1);
   await host.idle();
-  store.save(session.id, host.hibernate(session));
+  store.save(session, host.hibernate(session));
   const blob = host.snapshot();
   host.close();
   host = restore(blob, { log: logs.handler, store, clock: new SimulatedClock() });
@@ -249,9 +249,9 @@ test('one image in two segments keeps each session its own chart', async () => {
   const bytes = image({ counter: counter({ more: '<transition event="stop" target="f"/>' }).replace('</scxml>', '<final id="f"/>\n</scxml>') });
   let host = new Host([], { ...CONFIG, ...ENGINE, clock });
   host.addImage(bytes);
-  const first = host.spawn(host.chart('counter'));
+  const first = host.spawn(host.chart('counter')).id;
   host.addImage(bytes); // the same image again: another segment
-  const second = host.spawn(host.chart('counter'));
+  const second = host.spawn(host.chart('counter')).id;
   await host.idle();
   const blob = host.snapshot();
   host.close();
@@ -296,7 +296,7 @@ test('a value nests as deep in a snapshot as in a send', async () => {
   for (let i = 0; i < 62; i++) deep = [deep];
   const logs = new Logs();
   let host = hostOf(COUNTER);
-  const session = host.spawn(host.chart('counter'));
+  const session = host.spawn(host.chart('counter')).id;
   host.send(session, 'inc', deep);
   await host.idle();
   const blob = host.snapshot();
@@ -345,7 +345,7 @@ test('a chart\'s scripts: ecmascript\'s globals come back with the snapshot, a "
   </state>`);
   let host = new Host([], { ...CONFIG, ...ENGINE, clock: new SimulatedClock() });
   host.addImage(image({ decl: declaring }));
-  const session = host.spawn(host.chart('decl'));
+  const session = host.spawn(host.chart('decl')).id;
   host.send(session, 'add', 2);
   host.send(session, 'add', 3);
   await host.idle();

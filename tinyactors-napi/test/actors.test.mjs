@@ -249,6 +249,53 @@ test('a store and a resident bound: the surplus hibernated after a turn, a WAKE 
   throws(() => hostWith({ counter: COUNTER }, { store, resident: 0 }), typeError, 'resident 0');
 });
 
+test('an Actor of another host and a duck-typed {id} are refused', async () => {
+  const host1 = hostWith({ counter: COUNTER });
+  const host2 = hostWith({ counter: COUNTER });
+  const actor1 = host1.spawn('counter');
+  const actor2 = host2.spawn('counter');
+  equal(actor1.id, actor2.id, 'each host starts at session 1');
+  for (const refuse of [
+    () => host2.actor(actor1),
+    () => host2.send(actor1, 'inc'),
+    () => host2.send({ target: actor1, event: 'inc' }),
+    () => host2.sendMany([{ target: actor1, event: 'inc' }]),
+    () => host2.fail(actor1),
+    () => host2.terminate(actor1),
+    () => host2.hibernate(actor1),
+    () => host2.wake(actor1, new Uint8Array(1)),
+    () => host2.migrate({ session: actor1 }),
+    () => host2.actorState({ session: actor1 }, () => {}),
+    () => host2.actorContext({ session: actor1 }, () => {}),
+    () => host2.actorGet({ session: actor1 }, () => {}),
+  ]) throws(refuse, typeError, 'another host\'s Actor');
+  let rejected;
+  await host2.actorState({ session: actor1 }).catch((error) => { rejected = error; });
+  equal(rejected instanceof TypeError, true, 'a typed method\'s promise rejects for another host\'s Actor');
+  for (const value of [{ id: actor2.id }, { id: actor2.id, host: host2 }]) {
+    for (const refuse of [
+      () => host2.send(value, 'inc'),
+      () => host2.send({ target: value, event: 'inc' }),
+      () => host2.sendMany([{ target: value, event: 'inc' }]),
+      () => host2.fail(value),
+      () => host2.terminate(value),
+      () => host2.hibernate(value),
+      () => host2.wake(value, new Uint8Array(1)),
+      () => host2.migrate({ session: value }),
+      () => Address.fromSession('t', value),
+    ]) throws(refuse, typeError, 'a duck-typed {id}');
+  }
+  // nothing reached either host's session 1
+  host1.send(actor1, 'inc');
+  host2.send(actor2, 'inc');
+  await host1.idle();
+  await host2.idle();
+  equal((await actor1.context()).variables.n, 1, 'host 1\'s actor got only its own event');
+  equal((await actor2.context()).variables.n, 1, 'host 2\'s actor got only its own event');
+  host1.close();
+  host2.close();
+});
+
 test('a store whose save throws wakes the actor back; one whose methods return promises is awaited', async () => {
   const errors = [];
   const failing = { save() { throw new Error('disk full'); }, load() { throw new Error('never'); }, delete() {} };
