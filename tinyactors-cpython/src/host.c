@@ -755,6 +755,20 @@ static int ta_python_host_datamodels(ta_python_host *host, PyObject *datamodels)
     return 0;
 }
 
+/* Refuse an async def where the host calls the handler or store method in
+ * its turn: it would return a coroutine that nothing awaits. 0 when it is
+ * not one, -1 with TypeError naming it. */
+static int ta_python_refuse_async(ta_python_module_state *state, PyObject *handler, const char *name) {
+    PyObject *answer = PyObject_CallFunctionObjArgs(state->coroutine_function, handler, NULL);
+    int is_async = answer ? PyObject_IsTrue(answer) : -1;
+    Py_XDECREF(answer);
+    if (is_async <= 0) return is_async;
+    PyErr_Format(PyExc_TypeError,
+                 "%s is an async def: write it as a plain function, and do asynchronous work in a task it starts",
+                 name);
+    return -1;
+}
+
 /* Host(...) from its parsed options. */
 static PyObject *ta_python_host_build(PyTypeObject *type, const ta_python_options *options) {
     PyObject *config = options->config, *handlers = options->handlers, *log = options->log, *clock = options->clock;
@@ -765,6 +779,11 @@ static PyObject *ta_python_host_build(PyTypeObject *type, const ta_python_option
     ta_string_view restored_id = {NULL, 0};
     ta_python_module_state *state = ta_python_state_of_type(type);
     if (!state) return NULL;
+    if (ta_python_refuse_async(state, log, "log") < 0 ||
+        ta_python_refuse_async(state, options->on_done, "on_done") < 0 ||
+        ta_python_refuse_async(state, options->on_error, "on_error") < 0 ||
+        ta_python_refuse_async(state, options->on_handler_error, "on_handler_error") < 0)
+        return NULL;
     if (services != Py_None && !PyDict_Check(services)) {
         PyErr_SetString(PyExc_TypeError, "services is a dict of an invoke's type -> handler");
         return NULL;
@@ -810,15 +829,19 @@ static PyObject *ta_python_host_build(PyTypeObject *type, const ta_python_option
     }
     if (options->store != Py_None) {
         static const char *const methods[] = {"save", "load", "delete"};
+        static const char *const names[] = {"store.save", "store.load", "store.delete"};
         for (int i = 0; i < 3; i++) {
             PyObject *method = PyObject_GetAttrString(options->store, methods[i]);
             int callable = method && PyCallable_Check(method);
-            Py_XDECREF(method);
             if (!callable) {
+                Py_XDECREF(method);
                 PyErr_Clear();
                 PyErr_Format(PyExc_TypeError, "store is an object with save(session, blob), load(session) and delete(session): it has no %s", methods[i]);
                 goto fail;
             }
+            int refused = ta_python_refuse_async(state, method, names[i]);
+            Py_DECREF(method);
+            if (refused < 0) goto fail;
         }
     }
     if (telemetry != Py_None) {

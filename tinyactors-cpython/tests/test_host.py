@@ -5,6 +5,7 @@ import asyncio
 import gc
 import sys
 import threading
+import types
 import unittest
 import weakref
 
@@ -141,6 +142,38 @@ class Bounds(unittest.TestCase):
         with self.assertRaises(TypeError):
             host.send_many([(session, "inc")] * 300 + [("bad",)])
         host.close()
+
+
+class PlainHandlers(unittest.TestCase):
+    def test_async_handlers_and_store_methods_are_refused_at_creation(self):
+        async def handler(*args):
+            pass
+
+        for keyword in ("log", "on_done", "on_error", "on_handler_error"):
+            with self.subTest(keyword=keyword):
+                with self.assertRaises(TypeError) as raised:
+                    tinyactors.Host([], system="t", datamodels=BOTH, **{keyword: handler})
+                self.assertIn(keyword, str(raised.exception))
+        for method in ("save", "load", "delete"):
+            store = types.SimpleNamespace(save=lambda session, blob: None, load=lambda session: b"",
+                                          delete=lambda session: None)
+            setattr(store, method, handler)
+            with self.subTest(method=method):
+                with self.assertRaises(TypeError) as raised:
+                    tinyactors.Host([], system="t", datamodels=BOTH, store=store)
+                self.assertIn("store." + method, str(raised.exception))
+
+    def test_restore_refuses_async_handlers(self):
+        async def handler(*args):
+            pass
+
+        with tinyactors.Host([], system="t", config={"system": {"ticksPerSecond": 1000}},
+                             datamodels=BOTH) as host:
+            blob = host.snapshot()
+        with self.assertRaises(TypeError) as raised:
+            tinyactors.Host.restore(blob, [], system="t", config={"system": {"ticksPerSecond": 1000}},
+                                    datamodels=BOTH, log=handler)
+        self.assertIn("log", str(raised.exception))
 
 
 class Processors(unittest.TestCase):

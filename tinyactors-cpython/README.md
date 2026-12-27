@@ -148,9 +148,13 @@ from the host the first time you access it. A view is valid until its
 batch is acknowledged. Reading a field afterwards raises
 `TinyactorsError` with `status == "TA_ERROR_STALE"`, so read what you need
 inside the handler. What you have already read is a normal Python object
-and stays valid. An `async def` handler receives a **record** instead:
-every field is copied before the handler is scheduled, so it can answer
-after the batch is gone.
+and stays valid. An `async def` handler (an I/O processor, telemetry or
+the transport) receives a **record** instead: every field is copied
+before the handler is scheduled, so it can answer after the batch is
+gone. `log`, `on_done`, `on_error`, `on_handler_error` and a store's
+`save`, `load` and `delete` are called inside the turn and must be plain
+functions; an `async def` there is refused with `TypeError` when the host
+is made.
 
 When a handler raises, the host still finishes the turn and acknowledges
 the batch, and then the driver raises the first exception, unless the
@@ -226,8 +230,13 @@ async def main():
 asyncio.run(main())
 ```
 
-An `async def` handler needs the asyncio driver. Entering a host that has
-one with a plain `with` raises `TypeError` naming the handler.
+An `async def` I/O processor, telemetry or transport handler needs the
+asyncio driver. Entering a host that has one with a plain `with` raises
+`TypeError` naming the handler. The handlers that run inside the turn
+(`log`, `on_done`, `on_error`, `on_handler_error`) and the store's
+`save`, `load` and `delete` must be plain functions: an `async def` is
+refused with `TypeError` when the host is made; do asynchronous work in
+a task the handler starts.
 
 ### Typed methods
 
@@ -335,7 +344,9 @@ telemetry, store, migration or typed-method handler). A send whose
 processor raised is failed for it either way (`error.communication` for
 its sender). Without the hook, the driver raises the first exception
 after the turn. A `KeyboardInterrupt` or `SystemExit` always reaches the
-driver.
+driver. `on_done`, `on_error` and `on_handler_error` must be plain
+functions, not `async def` (a `TypeError` when the host is made); do
+asynchronous work in a task one starts.
 
 ## Two kinds of chart
 
@@ -625,9 +636,10 @@ host = tinyactors.Host(compiled, system="shop", store=store, resident=1000)
 ```
 
 - **`store`** is any object with `save(session, blob)`, `load(session)
-  -> bytes` and `delete(session)`. `tinyactors.SQLiteStore(path)` keeps
-  the blobs in one table of an SQLite file (`close()` it after the host);
-  `tinyactors.MemoryStore()` in a dict, for tests.
+  -> bytes` and `delete(session)`, all plain functions (an `async def` is
+  a `TypeError` when the host is made). `tinyactors.SQLiteStore(path)`
+  keeps the blobs in one table of an SQLite file (`close()` it after the
+  host); `tinyactors.MemoryStore()` in a dict, for tests.
 - **`resident`** is the most actors kept in memory. After a turn that
   left more, the host takes the coldest past the bound (the CLOCK sweep:
   actors that did not run since the previous sweep), hibernates them and
