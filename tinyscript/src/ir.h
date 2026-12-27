@@ -8,6 +8,10 @@
 /* The globals a tree may treat as fixed, at most this many: more are not optimized, never wrong. */
 enum { TA_IR_FIXED_GLOBALS = 32 };
 
+/* ta_tree_assert_scalar marks the sequence's otherwise unused opcode byte, so optimization can
+ * identify the explicit assertion without matching its generated mask and branch structure. */
+enum { TA_IR_ASSERT_SCALAR_MARK = 0xff };
+
 /* Index 0 is no node: a link that is 0 ends a list, a child that is 0 is absent. */
 typedef struct {
     uint64_t bits; /* An i32, i64 or f64 constant. */

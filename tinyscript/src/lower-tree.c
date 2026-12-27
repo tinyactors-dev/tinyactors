@@ -576,7 +576,10 @@ uint32_t ta_tree_assert_scalar(ta_tree_lowering *lowering, uint32_t value, uint8
     uint32_t trap = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
     uint32_t checked = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = condition,
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&trap, 1}})});
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = want, .body = {(uint32_t[]){set, checked, unboxed}, 3}});
+    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = want,
+        .body = {(uint32_t[]){set, checked, unboxed}, 3}});
+    if (sequence != 0) ir->nodes[sequence].opcode = TA_IR_ASSERT_SCALAR_MARK;
+    return sequence;
 }
 
 bool ta_tree_widen_result(ta_tree_lowering *lowering)

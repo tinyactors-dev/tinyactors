@@ -473,7 +473,12 @@ static bool ta_test_scalar_objects(ta_test_pair *pair)
         uint32_t effect = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
             .intrinsic = TA_INTRINSIC_VALUE_READ_FIELD, .type = TA_DYNAMIC, .site = TA_TEST_SITE,
             .arguments = {effect_arguments, 2}});
-        uint32_t second = ta_test_local(ir, 1, TA_DYNAMIC);
+        /* Use two observable reads: an unwritten parameter needs no initializer store. */
+        uint32_t second_arguments[] = {ta_test_local(ir, 1, TA_DYNAMIC),
+            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 16, .type = TA_STRING})};
+        uint32_t second = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_VALUE_READ_FIELD, .type = TA_DYNAMIC, .site = TA_TEST_SITE,
+            .arguments = {second_arguments, 2}});
         uint32_t arguments[] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}), effect, second};
         uint32_t literal = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
             .intrinsic = TA_ALL_INTRINSICS + 1, .type = TA_RECORD, .arguments = {arguments, 3}});
@@ -539,7 +544,8 @@ static bool ta_test_scalar_objects(ta_test_pair *pair)
         if (replaced) {
             uint32_t parent = ir->nodes[effect].parent;
             /* Dead-store elimination can drop the unused first value, but never its call. */
-            checked = checked && ir->nodes[parent].kind == TA_IR_DROP && ir->nodes[parent].next != 0;
+            checked = checked && ir->nodes[parent].kind == TA_IR_DROP && ir->nodes[parent].next != 0 &&
+                ir->nodes[parent].next == ir->nodes[second].parent;
         }
         if (!checked) fprintf(stderr, "ir-test: scalar object scenario %u failed\n", scenario);
         passed &= checked;
