@@ -173,6 +173,7 @@ __attribute__((noinline)) ta_array *ta_writable_image_array(ta_tinyscript_execut
     ta_array *copy = ta_allocate(arena, sizeof *copy, _Alignof(ta_array));
     if (!copy) return NULL;
     *copy = *array;
+    copy->is_prototype = true; /* The image's objects may be prototypes: not tracked (as its records). */
     if (copy->capacity) {
         copy->values = ta_allocate(arena, (size_t)copy->capacity * sizeof *copy->values, _Alignof(uint64_t));
         if (!copy->values) return NULL;

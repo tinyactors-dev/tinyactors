@@ -217,7 +217,7 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
     ta_tree_switch_zones(request->syntax, &facts->resolved);
     ta_tree_eval_zones(&facts->resolved);
     ta_resolve_lift(&facts->resolved);
-    return true;
+    return ta_resolve_relate(request, &facts->resolved);
 }
 
 
@@ -1435,6 +1435,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     lowering->values = (uint32_t *)(stacks + TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES);
     ta_ir_begin(&lowering->ir, arena);
     lowering->ir.program = body->program;
+    lowering->own_test.node = 0;
     const ta_place *saved = body->place;
     body->place = lowering->place;
     lowering->math_generic = lowering->generic == NULL || lowering->widening->generic_math;

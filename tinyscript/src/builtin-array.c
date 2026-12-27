@@ -441,12 +441,16 @@ bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call)
     ta_binary64 result = ta_pack_value(TA_VOID, 0);
     if (id == TA_NATIVE_ARRAY_APPEND) {
         if (length > safe - args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array-like length exceeds safe integer");
+        /* An array whose chain is plain and no read-only index in the session: the indices past its
+         * end meet no setter and are writable, so none is looked up. */
+        bool plain = false;
+        if (array && !ta_has_read_only_index(state) && !ta_array_chain_plain(state, receiver, &plain)) return false;
         for (uint32_t i = 0; i < args.count; ++i) {
             ta_map_pair item = {.key = ta_index_key(length), .value = args.values[i].bits};
-            if (ta_readonly_property(state, receiver, &item.key))
+            if (!plain && ta_readonly_property(state, receiver, &item.key))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only index");
             uint64_t held;
-            if (ta_has_guest_accessors(state) && ta_chain_lookup(state, (ta_key_query){receiver, &item.key}, &held) &&
+            if (!plain && ta_has_guest_accessors(state) && ta_chain_lookup(state, (ta_key_query){receiver, &item.key}, &held) &&
                 ta_tag_kind(held) == TA_ACCESSOR) return ta_unsupported(state, "a built-in calling an index setter");
             if (array) {
                 if (!ta_array_put(state, array, &item)) return false;
@@ -832,7 +836,8 @@ static bool ta_splice_packed(ta_tinyscript_executor *state, ta_array *array, con
         for (uint32_t i = tail; i > 0; --i) values[added + i - 1] = values[splice->removed + i - 1];
     for (uint32_t i = 0; i < added; ++i) values[i] = splice->items.values[i].bits;
     array->count = array->length = length;
-    ta_invalidate_fields(state);
+    /* Nothing to invalidate, even when the array is a prototype: no cache keeps an index or a length
+     * (ta_read_field_miss, ta_bc_cache_slow_result), so an element write does not invalidate either. */
     return true;
 }
 

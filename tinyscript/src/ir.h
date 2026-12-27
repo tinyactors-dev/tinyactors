@@ -94,6 +94,10 @@ static inline uint64_t ta_ir_double_bits(double number)
 /* The array grows from the arena's top; ta_ir_end gives it back when nothing took the top since. */
 void ta_ir_begin(ta_ir *ir, ta_arena *arena);
 void ta_ir_end(ta_ir *ir);
+/* Room for `room` more nodes, so that adding them cannot fail; false, with the array, the arena
+ * and ir->failed unchanged, when the arena has no room for the larger array. An optimization
+ * that adds nodes reserves them first and declines on false. */
+bool ta_ir_reserve(ta_ir *ir, uint32_t room);
 /* A node, its type from its kind's rules when the kind fixes it; 0 when the arena is spent. */
 uint32_t ta_ir_add(ta_ir *ir, ta_ir_node node);
 /* Appends child to parent's children; a 0 child is an absent optional one. */

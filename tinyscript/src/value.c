@@ -1112,11 +1112,29 @@ bool ta_value_bits(ta_tinyscript_executor *state, ta_operands operands, uint8_t 
         if (!ta_managed_store(state, result)) return false;
         return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
     }
-    uint32_t a = ta_number_word(left.number);
-    uint32_t bits = complement ? ~a : ta_integer_binary(opcode, a, ta_number_word(right.number));
-    double result = bits;
-    if (opcode != TA_OP_I32_SHR_U && bits > INT32_MAX) result -= 4294967296.0;
-    return ta_push(state, result);
+    if (complement) return ta_push(state, (double)(int32_t)~ta_number_word(left.number));
+    ta_binary64 result;
+    return ta_number_arithmetic(operands, opcode, &result) ? ta_push_slot(state, result) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
+bool ta_number_arithmetic(ta_operands operands, int32_t opcode, ta_binary64 *result)
+{
+    double left = operands.left.number, right = operands.right.number, value;
+    switch (opcode) {
+        case TA_OP_F64_SUB: value = left - right; break;
+        case TA_OP_F64_MUL: value = left * right; break;
+        case TA_OP_F64_DIV: value = left / right; break;
+        case TA_NUMERIC_POWER: value = ta_number_power(left, right); break;
+        case TA_NUMERIC_REMAINDER: value = ta_number_remainder(left, right); break;
+        default: {
+            if (opcode < TA_OP_I32_AND || opcode > TA_OP_I32_SHR_U) return false;
+            uint32_t bits = ta_integer_binary((uint8_t)opcode, ta_number_word(left), ta_number_word(right));
+            value = opcode == TA_OP_I32_SHR_U ? (double)bits : (double)(int32_t)bits;
+            break;
+        }
+    }
+    *result = ta_pack_value(TA_NUMBER, value);
+    return true;
 }
 
 bool ta_value_arithmetic(ta_tinyscript_executor *state)
@@ -1142,15 +1160,9 @@ bool ta_value_arithmetic(ta_tinyscript_executor *state)
             !ta_bigint_instruction(state, operation)) return false;
         return ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
     }
-    double result;
-    switch (opcode) {
-        case TA_OP_F64_SUB: result = left.number - right.number; break;
-        case TA_OP_F64_MUL: result = left.number * right.number; break;
-        case TA_OP_F64_DIV: result = left.number / right.number; break;
-        case TA_NUMERIC_POWER: result = ta_number_power(left.number, right.number); break;
-        default: result = ta_number_remainder(left.number, right.number); break;
-    }
-    return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
+    ta_binary64 result;
+    ta_number_arithmetic((ta_operands){left, right}, opcode, &result);
+    return ta_push_slot(state, result);
 }
 
 bool ta_value_add(ta_tinyscript_executor *state)

@@ -1,0 +1,186 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Stable captured callees">
+  <case id="stable-callee-instances">
+    <description>A function declaration called by its name from a sibling enters the closure its binding holds directly. Two ledgers alive at once, made by two invocations of one function, each keep their own state: interleaved calls through sibling and nested callers (an arrow, a method) reach their own instance's captures on both targets.</description>
+    <file name="ledgers.ts"><![CDATA[
+function ledger(name: string) {
+  let total = 0;
+  const entries: string[] = [];
+  function describe() { return name + ':' + total + '[' + entries.join(',') + ']'; }
+  function add(amount: number, memo?: string) { total += amount; entries.push(memo ?? String(amount)); return describe(); }
+  function refund(amount: number) { return add(-amount, 'refund'); }
+  return {
+    add, refund, describe,
+    batch(amounts: number[]) { return amounts.map((amount) => add(amount)).join('|'); },
+    later() { return () => refund(1); },
+  };
+}
+export function main() {
+  const a = ledger('A'), b = ledger('B');
+  const undo = a.later();
+  return [a.add(5), b.add(7, 'seed'), a.refund(1), b.batch([1, 2]), a.batch([3]), undo(), b.refund(2),
+    a.describe(), b.describe()].join(' ');
+}
+]]></file>
+    <command args="run ledgers.ts"><stdout>"A:5[5] B:7[seed] A:4[5,refund] B:8[seed,1]|B:10[seed,1,2] A:7[5,refund,3] A:6[5,refund,3,refund] B:8[seed,1,2,refund] A:6[5,refund,3,refund] B:8[seed,1,2,refund]"</stdout></command>
+    <command args="build -o ledgers.tsb ledgers.ts"/>
+    <command args="ledgers.tsb"><stdout>"A:5[5] B:7[seed] A:4[5,refund] B:8[seed,1]|B:10[seed,1,2] A:7[5,refund,3] A:6[5,refund,3,refund] B:8[seed,1,2,refund] A:6[5,refund,3,refund] B:8[seed,1,2,refund]"</stdout></command>
+    <command args="build --target wasm --no-link -o ledgers.wasm ledgers.ts"/>
+    <command args="ledgers.wasm"><stdout>"A:5[5] B:7[seed] A:4[5,refund] B:8[seed,1]|B:10[seed,1,2] A:7[5,refund,3] A:6[5,refund,3,refund] B:8[seed,1,2,refund] A:6[5,refund,3,refund] B:8[seed,1,2,refund]"</stdout></command>
+  </case>
+  <case id="stable-callee-recursion">
+    <description>Self, mutual and tail recursion between sibling declarations, and a declaration called from a function nested two levels inside its own function, give the same results on both targets.</description>
+    <file name="orders.ts"><![CDATA[
+function orders() {
+  function even(n: number): boolean { return n === 0 ? true : odd(n - 1); }
+  function odd(n: number): boolean { return n === 0 ? false : even(n - 1); }
+  function factorial(n: number): number { return n <= 1 ? 1 : n * factorial(n - 1); }
+  function count(n: number, done: number): number { return n === 0 ? done : count(n - 1, done + 1); }
+  function line(sku: string) { return 'sku-' + sku; }
+  function receipt(skus: string[]) {
+    return skus.map((sku) => [sku].map((inner) => line(inner)).join('')).join(',');
+  }
+  return [even(10), odd(7), factorial(10), count(400, 0), receipt(['a', 'b'])].join(' ');
+}
+export function main() { return orders(); }
+]]></file>
+    <command args="run orders.ts"><stdout>"true true 3628800 400 sku-a,sku-b"</stdout></command>
+    <command args="build --target wasm --no-link -o orders.wasm orders.ts"/>
+    <command args="orders.wasm"><stdout>"true true 3628800 400 sku-a,sku-b"</stdout></command>
+  </case>
+  <case id="stable-callee-frames">
+    <description>A direct call of a captured declaration passes undefined as this and new.target and the real argument count: arguments, defaults, a destructured parameter, a rest parameter, more and fewer arguments than parameters, and a getter of an object passed through, read once, behave as through the dispatch.</description>
+    <file name="frames.ts"><![CDATA[
+function frames() {
+  function shape(this: any, a?: any, b?: any) {
+    return [this === undefined, arguments.length, new.target === undefined, typeof a, typeof b].join('/');
+  }
+  function fees(base = 1, { rate = 2 } = {}, ...extra: number[]) { return base + rate + extra.length; }
+  function viaArrow() { return (() => shape(1))(); }
+  function double(order: any) { return order.total * 2; }
+  let reads = 0;
+  const order = { get total() { reads++; return 21; } };
+  return [shape(), shape(1, 2, 3), viaArrow(), fees(), fees(5, { rate: 7 }, 1, 2, 3), double(order) + '/' + reads].join(' ');
+}
+export function main() { return frames(); }
+]]></file>
+    <command args="run frames.ts"><stdout>"true/0/true/undefined/undefined true/3/true/number/number true/1/true/number/undefined 3 15 42/1"</stdout></command>
+    <command args="build --target wasm --no-link -o frames.wasm frames.ts"/>
+    <command args="frames.wasm"><stdout>"true/0/true/undefined/undefined true/3/true/number/number true/1/true/number/undefined 3 15 42/1"</stdout></command>
+  </case>
+  <case id="stable-callee-throws">
+    <description>An exception thrown by a directly called declaration unwinds through try, catch and finally in its caller, and an uncaught one reports the throw's position, on both targets.</description>
+    <file name="payments.ts"><![CDATA[
+function payments() {
+  const log: string[] = [];
+  function fail(order: string) { throw new Error('refused ' + order); }
+  function settle() {
+    try { fail('A1'); } catch (e: any) { log.push(e.message); } finally { log.push('finally'); }
+    try { return fail('A2'); } finally { log.push('finally2'); }
+  }
+  try { settle(); } catch (e: any) { log.push(e.message); }
+  return log.join(';');
+}
+export function main() { return payments(); }
+]]></file>
+    <file name="checkout.ts"><![CDATA[
+function checkout(order: string) {
+  function fail(reason: string) { throw new Error(order + ' ' + reason); }
+  function charge(amount: number) { if (amount > 10) fail('over limit'); return amount; }
+  return charge(5) + charge(20);
+}
+export function main() { return checkout('order-7'); }
+]]></file>
+    <command args="run payments.ts"><stdout>"refused A1;finally;finally2;refused A2"</stdout></command>
+    <command args="build --target wasm --no-link -o payments.wasm payments.ts"/>
+    <command args="payments.wasm"><stdout>"refused A1;finally;finally2;refused A2"</stdout></command>
+    <command args="run checkout.ts"><exit>failure</exit><contains stream="stderr">Error: order-7 over limit</contains><contains stream="stderr">at checkout.ts:2:41</contains></command>
+    <command args="build --target wasm --no-link -o checkout.wasm checkout.ts"/>
+    <command args="checkout.wasm"><exit>failure</exit><contains stream="stderr">Error: order-7 over limit</contains></command>
+  </case>
+  <case id="stable-callee-suspending-callers">
+    <description>An async function and a generator call their own nested declarations directly across await and yield, in split and merged WebAssembly as in bytecode.</description>
+    <file name="quotes.ts"><![CDATA[
+async function quote(base: number) {
+  function price(amount: number) { return base + amount * 2; }
+  const first = await Promise.resolve(1);
+  return price(first) + price(await Promise.resolve(2));
+}
+function* invoices(prefix: string) {
+  function label(n: number) { return prefix + '-' + n; }
+  const seen: number = yield label(1);
+  yield label(seen);
+  return label(3);
+}
+export function main() {
+  const lines = invoices('inv');
+  const out = [lines.next().value, lines.next(7).value, lines.next().value];
+  quote(10).then((total) => console.log('quote ' + total));
+  return out.join(',');
+}
+]]></file>
+    <command args="run quotes.ts"><stdout>quote 26
+"inv-1,inv-7,inv-3"</stdout></command>
+    <command args="build --target wasm --no-link -o quotes.wasm quotes.ts"/>
+    <command args="quotes.wasm"><stdout>quote 26
+"inv-1,inv-7,inv-3"</stdout></command>
+    <command args="build --target wasm -o merged.wasm quotes.ts"/>
+    <command args="merged.wasm"><stdout>quote 26
+"inv-1,inv-7,inv-3"</stdout></command>
+  </case>
+  <case id="stable-callee-unstable">
+    <description>A declaration that is assigned (in its function or from a function nested in it), one in a loop body or a block, one whose function makes a direct eval, a generator, an async function and code compiled by Function stay ordinary calls and keep their meaning on both targets.</description>
+    <file name="subscriptions.ts"><![CDATA[
+function rebound() {
+  function plan() { return 'basic'; }
+  function upgrade() { plan = function () { return 'pro'; }; }
+  const before = plan();
+  upgrade();
+  return before + ',' + plan();
+}
+function deepRebound() {
+  function rate() { return 'base'; }
+  const outer = () => { const inner = () => { rate = () => 'deep'; }; inner(); };
+  const first = rate();
+  outer();
+  return first + ',' + rate();
+}
+function blocks() {
+  const out: (() => string)[] = [];
+  for (let i = 0; i < 3; i++) {
+    function item() { return 'item' + i; }
+    out.push(() => item());
+  }
+  {
+    function inner() { return 'inner'; }
+    out.push(() => inner());
+  }
+  return out.map((f) => f()).join(',');
+}
+function evaluated() {
+  function price() { return 1; }
+  function total() { return price(); }
+  const before = total();
+  eval('price = function () { return 2; }');
+  return before + ',' + total();
+}
+function suspended() {
+  function* renewals() { yield 'jan'; yield 'feb'; }
+  async function charge() { return 'charged'; }
+  function run() { charge().then((value) => console.log(value)); return [...renewals()].join(''); }
+  return run();
+}
+function compiled() {
+  const make = new Function('function inner() { return this === undefined; } function outer() { return inner(); } return outer();');
+  return make();
+}
+export function main() {
+  return [rebound(), deepRebound(), blocks(), evaluated(), suspended(), compiled()].join(' ');
+}
+]]></file>
+    <command args="run subscriptions.ts"><stdout>charged
+"basic,pro base,deep item0,item1,item2,inner 1,2 janfeb true"</stdout></command>
+    <command args="build --target wasm --no-link -o subscriptions.wasm subscriptions.ts"/>
+    <command args="subscriptions.wasm"><stdout>charged
+"basic,pro base,deep item0,item1,item2,inner 1,2 janfeb true"</stdout></command>
+  </case>
+</cases>

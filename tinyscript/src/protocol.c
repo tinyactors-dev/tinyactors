@@ -538,6 +538,46 @@ bool ta_build_compact_dispatch(ta_program *program)
     return true;
 }
 
+/* A closure adapter (TA_CALL_CLOSURE): the receiver, the closure and count arguments, then the
+ * closure's table slot; the generic entry's lanes in their order (the arguments padded with
+ * undefined, the closure as the callee, undefined as new.target, the count), called through the
+ * table at that slot, as the dispatch driver calls the slot dispatch_slot finds. */
+static bool ta_build_closure_adapter(ta_program *program, uint32_t count)
+{
+    program->closure_adapters[count] = program->function_count + 1u;
+    ta_function *function = ta_generic_entry(program, count + 3u);
+    if (function == NULL) return false;
+    ta_body body = {.function = function, .program = program, .writer = {&program->code, false}};
+    ta_ir tree;
+    ta_ir *ir = &tree;
+    ta_ir_begin(ir, program->scratch);
+    ir->program = program;
+    ir->result = TA_DYNAMIC;
+    uint32_t call = ta_ir_call_indirect(ir, (ta_ir_call_indirect_fields){.type = TA_DYNAMIC});
+    ta_ir_attach(ir, call, ta_search_local(ir, 0, TA_DYNAMIC));
+    for (uint32_t lane = 0; lane < program->arity; ++lane)
+        ta_ir_attach(ir, call, lane < count ? ta_search_local(ir, 2u + lane, TA_DYNAMIC) : ta_search_undefined(ir));
+    ta_ir_attach(ir, call, ta_search_local(ir, 1, TA_DYNAMIC));
+    ta_ir_attach(ir, call, ta_search_undefined(ir));
+    ta_ir_attach(ir, call, ta_search_word(ir, (int32_t)count));
+    ta_ir_attach(ir, call, ta_search_local(ir, count + 2u, TA_BOOLEAN));
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {&call, 1}});
+    bool written = ta_ir_prepare(ir, &root, true) && ta_ir_emit_code(ir, &body, root);
+    ta_ir_end(ir);
+    return written && ta_body_finish(&body) && ta_body_written(&body);
+}
+
+bool ta_build_closure_adapters(ta_program *program)
+{
+    uint32_t wanted[TA_CLOSURE_ADAPTERS] = {0};
+    for (const ta_call_site *call = program->calls; call != NULL; call = call->previous)
+        if (ta_call_adapter(call->function) && call->function - TA_CALL_ADAPTER < TA_CLOSURE_ADAPTERS)
+            wanted[call->function - TA_CALL_ADAPTER] = 1;
+    for (uint32_t count = 0; count < TA_CLOSURE_ADAPTERS; ++count)
+        if (wanted[count] && program->closure_adapters[count] == 0 && !ta_build_closure_adapter(program, count)) return false;
+    return true;
+}
+
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program)
 {
     uint32_t definitions = program->function_count;

@@ -85,6 +85,10 @@ typedef struct {
     /* A function declaration at a function's top level that a call by its name may reach as a
      * definition of the program (ta_resolve_lift): one past its declaration's start; 0 otherwise. */
     uint32_t lifted;
+    /* A stable captured callee's (ta_resolve_stable_callee) one closure in the program, one-based,
+     * when it is neither a generator nor async (ta_stable_closures, set by the closures' inventory,
+     * binding.c); 0 otherwise. A call by the name enters that closure's generic entry directly. */
+    uint32_t closure;
 } ta_resolved_binding;
 
 /* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the
@@ -160,6 +164,49 @@ typedef struct {
     uint32_t nested; /* One-based entry of shapes, or 0. */
 } ta_resolved_member;
 
+/* Inferred relations between values (docs/compiler.md, "Relations across calls"): what an expression
+ * may hold, as at most TA_RELATION_WIDTH sites (an object or array literal of the source, the
+ * object new makes of a function, or a function), and whether it may hold something else the
+ * analysis does not follow (other: a primitive, an object from an unknown caller); top when more
+ * sites than that may reach it. Nothing (no site, not other) is a value not known yet, or only
+ * null and undefined. Each fact is only a prediction: it can give a member a predicted slot,
+ * never a contract. */
+enum { TA_RELATION_WIDTH = 8 };
+static const uint32_t TA_RELATION_FUNCTION = UINT32_C(0x80000000); /* A site that is a function's index. */
+
+typedef struct {
+    uint8_t count;
+    bool top, other;
+    uint32_t sites[TA_RELATION_WIDTH]; /* In increasing order: an index of sites, or TA_RELATION_FUNCTION | a function. */
+} ta_relation_value;
+
+/* An object literal's fields in slot order (the listing resolve gives a literal's shape, at most
+ * TA_LITERAL_FIELDS) and what each may hold; an array literal's one value, what its elements may hold. */
+typedef struct {
+    uint32_t start;
+    uint16_t symbol;
+    uint8_t field_count;
+    const ta_bytes *names;
+    ta_relation_value *fields;
+} ta_relation_site;
+
+/* The relations of a source, joined over the whole source to a fixed point: per binding, per
+ * function's result, per site's field. A function's callers are known when every reference to its
+ * name is a plain call; only then do its parameters take what its calls pass. */
+typedef struct {
+    ta_relation_site *sites;
+    ta_relation_value *bindings, *results;
+    uint32_t *binding_function; /* Per binding, the function it names for good, or TA_RESOLVE_NONE. */
+    uint32_t *parameters;       /* Per function from parameter_first[f], parameter_count[f] bindings (TA_RESOLVE_NONE for a pattern). */
+    uint32_t *parameter_first, *parameter_count;
+    bool *callers_known;
+    /* Per function, the site of the object new makes of it (the this.name = v its body's
+     * statements write first, in order), or TA_RESOLVE_NONE; whether a new of its name is in the source. */
+    uint32_t *construction;
+    bool *constructed;
+    uint32_t site_count;
+} ta_resolved_relations;
+
 /* Each table is an array and its count, in the compilation's arena. */
 typedef struct {
     uint32_t source;
@@ -174,6 +221,8 @@ typedef struct {
     ta_resolved_member *members;
     uint32_t scope_count, binding_count, reference_count, function_count, class_count, element_count,
         call_count, shape_count, member_count;
+    uint32_t member_capacity; /* The entries members has room for. */
+    ta_resolved_relations relations; /* ta_resolve_relate's; zero when it did not run. */
     /* The symbols of the nodes the walks enter (an erased type's own, not its contents'), a bit
      * each, and whether one of them is a node the parser inserted: what the lowering's coverage
      * check asks of every function in one look (ta_tree_covers). */
@@ -245,6 +294,30 @@ uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **
  * expression named by a const or a let never written. Its closure stays for every other use of the name.
  * Call after the eval zones are marked (sees_eval). */
 void ta_resolve_lift(ta_resolved_source *resolved);
+
+/* A stable captured callee: the function declaration whose name binding is, when that binding is
+ * one whose value never changes once its function's declarations are instantiated. binding is a
+ * function declaration directly in the body of a function F (a function, an arrow or a method,
+ * not a class field or static block): its scope is F's, not a block's or a loop's, which make a
+ * new binding on each entry; the only binding of its name there (no parameter, var or second
+ * function shares it); never written by name, from F or from a function inside it; and no direct
+ * eval can reach it (F's scope, F, and the declaration itself see none). F's instantiation makes
+ * the declaration's closure and initializes the binding with it before any statement of F runs
+ * or any closure F makes can be called (a parameter default runs earlier, but sees only the
+ * parameters, ta_lookup, and so do the closures it makes), so a reference inside F, or inside a
+ * function nested in F, always reads the closure that same invocation of F made, and a function
+ * that reads a binding X of F (or of a function around F) through the same chain of cells holds
+ * the cell that closure holds for X (or, for a parameter captured by value, a cell holding the
+ * same value, which never changes). The declaration's resolved function, or TA_RESOLVE_NONE.
+ * Whether it is a generator or async is the closure's (ta_stable_closures, binding.c). */
+uint32_t ta_resolve_stable_callee(const ta_resolved_source *resolved, uint32_t binding);
+
+/* Infers the source's relations (ta_resolved_relations) and gives each `.name` member that has no
+ * entry yet and whose receiver's sites agree on the name's slot an entry of members: a read when a
+ * site lists the name, a write only when every site does. Bounded: TA_RELATION_WIDTH sites a value,
+ * a few walks of the tree, tables sized by the source's counts in the compilation's arena. False
+ * when the arena runs out (the compilation's status says so). Call after ta_resolve_lift. */
+bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *resolved);
 
 
 #endif

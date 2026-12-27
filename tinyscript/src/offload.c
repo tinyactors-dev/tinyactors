@@ -1470,6 +1470,18 @@ static void ta_get_record(ta_reload *reload, ta_object *object)
 }
 
 /* A handle and its payload, into its slot, which the reload reserved. */
+/* An array's prototype mark is not in the format: each array a reloaded record or array names as its
+ * prototype is marked again, as ta_mark_prototype marked it when the link was made. */
+static void ta_mark_reloaded_prototypes(ta_tinyscript_executor *state)
+{
+    for (uint32_t id = 1; id <= state->hot.object_count; ++id) {
+        const ta_object *slot = ta_handle_slot(state, id);
+        ta_binary64 parent = slot->kind == TA_OBJECT_RECORD ? slot->value.ordinary.record->prototype :
+            slot->kind == TA_OBJECT_ARRAY ? slot->value.array->prototype : ta_pack_value(TA_VOID, 0);
+        if (ta_tag_kind(parent.bits) == TA_ARRAY) ta_mark_prototype(state, parent);
+    }
+}
+
 static void ta_get_object(ta_reload *reload, uint32_t *previous, unsigned rank)
 {
     ta_tinyscript_executor *state = reload->state;
@@ -1571,6 +1583,7 @@ static void ta_get_object(ta_reload *reload, uint32_t *previous, unsigned rank)
             array->length_read_only = flags >> 1 & 1;
             array->has_own_accessors = flags >> 2 & 1;
             array->descriptor_log = flags >> 3 & 1;
+            array->is_prototype = false; /* Marked again from the prototypes reloaded (ta_mark_reloaded_prototypes). */
             array->concat_high = ta_get_vu32(reload);
             ta_ordered_table elements;
             ta_get_table(reload, &elements);
@@ -1837,6 +1850,7 @@ static void ta_get_state(ta_reload *reload)
     hot->builtins_patched = flags >> 3 & 1;
     hot->has_proxies = flags >> 4 & 1;
     hot->has_prototype_proxies = flags >> 5 & 1;
+    hot->has_prototype_accessors = hot->has_guest_accessors; /* Not kept: assumed wherever a guest accessor is. */
     ta_refresh_shared_epoch(state);
     state->session.host_globals = flags >> 6 & 1;
     state->session.started = flags >> 7 & 1;
@@ -1906,6 +1920,7 @@ static void ta_get_state(ta_reload *reload)
             hot->free_head = id;
         }
     }
+    ta_mark_reloaded_prototypes(state);
     if (ta_get_u8(reload)) {
         state->session.symbols = ta_get_room(reload, (ta_room_span){sizeof *state->session.symbols, _Alignof(ta_ordered_table)});
         if (state->session.symbols) ta_get_table(reload, state->session.symbols);

@@ -361,6 +361,67 @@ start byte, and every table is in document order: `ta_resolve_find` finds
 an entry by binary search. The tables stay for the whole compilation; the
 walk's own stack of frames is given back when the pass returns.
 
+### Stable captured callees
+
+A function declaration nested in another function is compiled as a closure.
+A call of it by its name usually reads the closure from its binding's cell,
+then enters it through the dispatch driver, which looks up the closure's
+table slot at run time. Some of these bindings never change, so the compiler
+knows which closure a call reaches. Such a binding is a *stable captured
+callee* (`ta_resolve_stable_callee` in `src/resolve.c`). It must meet all of
+these conditions:
+
+- it is a function declaration directly in the body of a function, an arrow
+  or a method, not in a block, a loop or a class field;
+- it is the only binding of its name in that scope: no parameter, `var` or
+  second declaration shares the name;
+- nothing writes the name, neither its function nor a function nested in it;
+- no direct eval can reach it: its function, the scope and the declaration
+  itself see none.
+
+The function's declaration instantiation makes the closure and stores it
+in the binding before any of the function's statements run. A parameter
+default runs earlier, but it sees only the parameters. Every read of the
+binding therefore gets the closure that same invocation made. Two
+invocations make two instances of the closure, each with its own cells, and
+each binding holds its own instance.
+
+The closures' inventory (`ta_inventory_closures` in `src/binding.c`) records
+the one closure of each such declaration that is neither a generator nor
+async (`ta_stable_closures`). It stores the closure on the binding
+(`ta_resolved_binding.closure`). A plain call `f(...)` of such a binding,
+with no spread, `?.` or tag, keeps the dispatch's operands: undefined as the
+receiver, the closure read from the binding as the callee, and the
+arguments. Its target names the closure instead of the dispatch. The
+generic entry still binds `this`, `arguments` and `new.target` exactly as a
+dispatched call does. WebAssembly passes the closure's own table slot to a
+small adapter for the argument count. The adapter calls the entry through
+the table, with no `dispatch_slot` lookup. Register bytecode keeps its
+dispatch call, whose call site cache already reaches the entry without the
+dispatch driver.
+
+### Guarded built-in calls
+
+A few calls name a built-in the program usually leaves alone:
+`hasOwnProperty.call(o, k)` and a captured `clz32(x)` that is no stable
+closure (`ta_tree_native_guard` in `src/lower-tree-expression.c`). The name only
+picks the site. The lowering evaluates the receiver, the callee and the
+arguments into locals in the call's order, then branches on the values it
+already has. When the callee is the realm's original native, it does the work in line.
+For `call`, its receiver must also be the original
+`Object.prototype.hasOwnProperty`, with a record and a string key: the arm is
+`object_has_own`. For `clz32`, a number: the arm is `number_int32` and
+`i32.clz`, with no box to make. Otherwise it makes the same dispatch the
+call makes unguarded. Nothing is read twice, and nothing is remembered: a
+patched built-in, a replaced binding or an operand of another kind takes the
+dispatch at that call. Where only its truth is used (an `if`'s test, `!`), `hasOwnProperty.call` gives
+its answer as an `i32` in the guarded arm and the dispatch's truth in the
+other, with no box and no `value_truth` (`ta_tree_own_truth`). Both
+targets guard the same calls. `push` is not guarded: the runtime answers a
+dense push from its call's operands before any window (`ta_native_quick`),
+and a guard in every function that pushes made the code larger without
+making it faster.
+
 ## Object shapes
 
 A *shape* is the order of an object's fields, as far as the compiler can
@@ -487,6 +548,93 @@ uses of a fresh record are private field reads, the optimizer can replace
 the record with its fields. Returning the record to an unknown caller or
 passing it to an unknown function preserves its identity and allocation.
 
+### Relations across calls
+
+A shape also reaches a receiver that has no annotation and no literal of
+its own, through the values the source passes around. After resolving a
+source, and before any body is lowered, the compiler works out what each
+binding, each function's result and each field of a literal may hold. The
+answer is a *value*: a set of at most eight *sites*, and whether the value
+may also be something the analysis does not follow (a primitive, an object
+from an unknown caller); past eight sites it is anything. A site is an
+object literal, an array literal, a function of the source, or the object
+`new` makes of a function. The compiler joins these facts over the whole
+source, whichever function the code is in, closures and top-level
+functions alike:
+
+- a declarator's initializer and each `=`, `||=`, `&&=` and `??=` join into
+  their binding; any other write of the name (a compound assignment, an
+  update, a destructuring target, a `for-in` or `for-of` head) makes it
+  anything;
+- a `return`, or an arrow's expression body, joins into its function's
+  result, so a factory that returns one of two literals has both;
+- a literal's field values join into its site's fields, in the order
+  resolve lists the literal's shape; a function value is kept as its
+  site, so `{push: function (chunk) {...}}` records which function `push`
+  holds;
+- a write `o.name = v` joins `v` into that field of each site `o` may
+  hold, and `o[i] = v`, `o.push(v)` and `o.unshift(v)` into an array
+  literal's elements, which `o[i]`, `o.pop()`, `o.shift()` and `o.at(i)`
+  read;
+- a function that a `new` of its name constructs has a site for the object
+  it makes: the fields its body's statements write as `this.name = v`
+  first, in the order they run, up to the first statement that uses `this`
+  otherwise; inside the function `this` holds that site, and `new f()` does
+  when `f` returns no value;
+- a call's value is the join of its callee's results; a call's arguments
+  join into the callee's parameters, by position, only when all of the
+  callee's callers are known.
+
+A local that no other function refers to, a parameter or a `var` or `let`
+written after its declaration, is followed through its function in
+document order: a write replaces what it holds; a part that may not run
+(a branch, a loop, a `switch` case, a `try` block, the right side of `&&`,
+`||` or `??`) joins what the local held before it back when it ends,
+unless it always ends in a `return` or a `throw`; a loop and a `catch` or
+`finally` block start with what the writes inside them wrote. Any other
+binding holds the join of everything written to it. So a parameter reused
+for another value, as minifiers do, keeps its callers' facts until it is
+written.
+
+A function's callers are known when a binding names it for good, as a
+lifted function's is (a function declaration of a function's body or of the
+module, or an arrow or anonymous function named by a `const` or an
+unwritten `let`); when a function declaration of a function's body is also
+a stable captured callee (see "Stable captured callees"); and when every
+reference to that name is a plain call or a `new`. A reference that is not
+a call (passed as a value, stored, read as `f.call`, a tagged template), a
+write of the name from anywhere, an export, a script's global, a direct
+eval that can see the name, or a reference to a function expression's own
+name makes the callers unknown, and its parameters may hold anything. A
+parameter that a destructuring pattern binds, or that follows a rest, may
+hold anything too.
+
+Facts only grow, a site at a time up to eight and then to anything, so
+the join reaches a fixed point; a literal is one site however deep a
+recursive builder nests it. The walks over the tree repeat until no fact
+changes, at most sixteen times. The compiler notes which functions read
+each fact (a binding, a function's result, a literal's field), and after
+the first walk a walk enters only the functions that read a fact that
+changed since they were last walked, or that hold such a function, so the
+later walks cost what changed. The facts are in the compilation's
+workspace, sized by the source's counts; code compiled at run time gets
+none, and neither does the scan that finds a program's imports.
+
+Each walk of a member notes what the facts predict for it, in place of what
+an earlier walk noted, so once no fact changes each `.name` member that
+resolve gave no entry gets an entry of the members table when its
+receiver's object sites agree on the name's slot: a read when at least
+one lists the name, even if the receiver may also hold something else; a
+write only when every site
+lists it and nothing else may reach it, so a write that adds a field is
+never a slot write, and `this.name = v` in a constructor, which makes the
+field, never is. The member then lowers to `shape_read` or `shape_write`
+with that slot, exactly as for an annotated shape. These facts are only
+predictions: they make no scalar contract, no check, no trap and no change
+of representation. A getter defined later, a deleted or added field, a
+Proxy or an object from an unknown caller only misses the predicted slot,
+and the ordinary lookup runs.
+
 ## Lowering from the tree
 
 To *lower* a function is to turn its part of the syntax tree into IR. The
@@ -547,7 +695,10 @@ Cases share helpers the frame provides:
 - **Each function is a unit of its own.** A nested function captures the
   outer locals it uses as cells, in the order `closure_capture` lists
   them, and binds its parameters through `ta_tree_bind`, as a declaration
-  does.
+  does. Its prologue looks each cell up with `closure_cell`; a capture the
+  function only reads, outside loops, is read at each use with
+  `closure_value` instead, which finds the cell and reads it in one
+  operation (docs/ir.md, "Capture values").
 - **A closed nested declaration is also a definition.** A function
   declaration directly in a function's body, the only binding of its name
   there, never written, with no function or class inside it, and whose code

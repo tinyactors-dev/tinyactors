@@ -817,7 +817,11 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = methods})) return false;
         pair.value = ta_pack_value(TA_ACCESSOR, ta_pop(state)).bits;
         pair.key.read_only = methods.set.bits == undef.bits;
-        ta_note_guest_accessor(state);
+        /* An accessor of a plain record or array that is no prototype is on no chain past it; one of
+         * a function or a collection's properties may be (their prototype marks are not kept). */
+        bool plain = ta_tag_kind(target.bits) == kind && !(record ? writable_record->is_prototype : writable_array->is_prototype);
+        if (plain) ta_note_guest_accessor(state);
+        else ta_note_prototype_accessor(state);
         if (record) writable_record->has_own_accessors = true;
         else writable_array->has_own_accessors = true;
     } else {

@@ -1705,6 +1705,110 @@ void ta_load_native_routes(ta_tinyscript_executor *state)
     state->hot.collection_plain[0] = state->hot.collection_plain[1] = 0;
 }
 
+/* push on an array that ta_call_window's routes would send to ta_array_mutate's plain arm: dense,
+ * extensible, a writable length, no accessor of its own or on its chain, and no read-only index in
+ * the session. Its new length in *out. */
+static __attribute__((always_inline)) bool ta_quick_push(ta_tinyscript_executor *state, const ta_native_invocation *call, ta_binary64 *out)
+{
+    if (ta_tag_kind(call->receiver.bits) != TA_ARRAY || state->hot.has_read_only_index) return false;
+    uint32_t ref = (uint32_t)call->receiver.bits;
+    if (ref - 1u >= state->hot.object_count) return false; /* The image's arrays are copied first: the general call. */
+    const ta_object *object = state->hot.objects - ref;
+    if (object->kind != TA_OBJECT_ARRAY) return false;
+    ta_array *array = object->value.array;
+    if (array->sparse || array->nonextensible || array->length_read_only || array->has_own_accessors ||
+        array->length != array->count || (uint64_t)array->length + call->args.count >= UINT32_MAX) return false;
+    bool plain = !state->hot.has_guest_accessors;
+    if (!plain && !ta_array_chain_plain(state, call->receiver, &plain)) return false;
+    if (!plain) return false;
+    uint32_t count = call->args.count;
+    if ((uint64_t)array->length + count > array->capacity) {
+        ta_arena *arena = &state->hot.managed;
+        uint64_t capacity = array->capacity ? array->capacity : 4u;
+        while (capacity < (uint64_t)array->length + count) capacity *= 2u;
+        if (capacity > UINT32_MAX / 2 || capacity > ta_arena_room(arena) / sizeof *array->values) return false;
+        uint64_t *values = ta_allocate(arena, (size_t)capacity * sizeof *values, _Alignof(uint64_t));
+        if (values == NULL) return false;
+        if (array->count) ta_copy(values, array->values, (size_t)array->count * sizeof *values);
+        array->values = values;
+        array->capacity = (uint32_t)capacity;
+    }
+    for (uint32_t i = 0; i < count; ++i) array->values[array->length + i] = call->args.values[i].bits;
+    array->count = array->length += count;
+    *out = ta_pack_value(TA_NUMBER, (double)array->length);
+    return true;
+}
+
+/* hasOwnProperty or Object.hasOwn of a record or an array that is no Proxy and a key whose
+ * ToPropertyKey runs no guest code: the order of ToPropertyKey and ToObject cannot be seen. */
+static bool ta_quick_own(ta_tinyscript_executor *state, ta_property_query query, ta_binary64 *out)
+{
+    uint8_t kind = ta_tag_kind(query.receiver.bits), key = ta_tag_kind(query.name.bits);
+    if ((kind != TA_RECORD && kind != TA_ARRAY) || (key != TA_STRING && key != TA_NUMBER && key != TA_SYMBOL) ||
+        (state->hot.has_proxies && ta_proxy_object(state, query.receiver))) return false;
+    if (!ta_own_test(state, TA_NATIVE_HASOWNPROPERTY, query)) return false;
+    *out = ta_pack_value(TA_BOOLEAN, ta_pop(state) != 0);
+    return true;
+}
+
+/* A called native whose answer runs no guest code and throws nothing, answered before the window's
+ * routes and forwards (ta_call_window), with the callee already the original native: the call's
+ * receiver, native and arguments in call, its result in *out. False, with nothing
+ * observable changed, when the general call must answer; then an error pending (out of memory) is
+ * the caller's to report. The WebAssembly runtime asks it too, before a native's window
+ * (ta_host_native); ta_call_window keeps it in line. */
+__attribute__((always_inline)) bool ta_native_quick(ta_tinyscript_executor *state, const ta_native_invocation *call, ta_binary64 *out)
+{
+    uint32_t id = (uint32_t)call->method.bits, count = call->args.count;
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0), receiver = call->receiver;
+    ta_binary64 first = count ? call->args.values[0] : undefined, second = count > 1 ? call->args.values[1] : undefined;
+    switch (id) {
+        case TA_NATIVE_ARRAY_APPEND: return ta_quick_push(state, call, out);
+        case TA_NATIVE_PROTO_FUNCTION_CALL: /* hasOwnProperty.call(o, k): o its receiver, k its argument. */
+            return receiver.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_HASOWNPROPERTY).bits && ta_quick_own(state, (ta_property_query){first, second}, out);
+        case TA_NATIVE_HASOWNPROPERTY: return ta_quick_own(state, (ta_property_query){receiver, first}, out);
+        case TA_NATIVE_STATIC_OBJECT_HASOWN: return ta_quick_own(state, (ta_property_query){first, second}, out);
+        case TA_NATIVE_MAP_CLEAR: case TA_NATIVE_SET_CLEAR: case TA_NATIVE_PROTO_MAP_FOREACH: case TA_NATIVE_PROTO_SET_FOREACH: {
+            /* Of an empty collection: nothing to delete or visit, once forEach's callback is callable. */
+            uint8_t owner = id == TA_NATIVE_MAP_CLEAR || id == TA_NATIVE_PROTO_MAP_FOREACH ? TA_MAP : TA_SET;
+            bool visits = id == TA_NATIVE_PROTO_MAP_FOREACH || id == TA_NATIVE_PROTO_SET_FOREACH;
+            if (ta_tag_kind(receiver.bits) != owner || (visits && !ta_callable(first))) return false;
+            const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(receiver), owner);
+            if (!table || table->size != 0) return false;
+            *out = undefined;
+            return true;
+        }
+        case TA_NATIVE_STATIC_MATH_CLZ32:
+            if (ta_tag_kind(first.bits) != TA_NUMBER) return false;
+            *out = ta_pack_value(TA_NUMBER, (double)ta_integer_count(TA_OP_I32_CLZ, ta_number_word(first.number)));
+            return true;
+        case TA_NATIVE_STATIC_ARRAY_ISARRAY: {
+            uint8_t kind = ta_tag_kind(first.bits);
+            if (kind == TA_ARRAY) { *out = ta_pack_value(TA_BOOLEAN, 1); return true; }
+            /* A Proxy answers for its target (IsArray, 7.2.2): the general call. */
+            if (ta_object_type(kind) && (kind != TA_RECORD || (state->hot.has_proxies && ta_proxy_object(state, first)))) return false;
+            *out = ta_pack_value(TA_BOOLEAN, 0);
+            return true;
+        }
+        case TA_NATIVE_PROTO_REGEXP_EXEC: {
+            if (ta_tag_kind(receiver.bits) != TA_RECORD || ta_tag_kind(first.bits) != TA_STRING ||
+                state->hot.managed.capacity - state->hot.managed.used < state->session.collect_below ||
+                state->hot.value_count >= TA_VALUE_DEPTH) return false;
+            ta_bc_binary_op op = {.left = receiver, .right = first};
+            if (!ta_bc_regexp_exec(state, &op, TA_REGEXP_EXEC_ARRAY)) return false;
+            *out = op.result;
+            return true;
+        }
+        default:
+            if (id >= TA_NATIVE_SET_ADD && id <= TA_NATIVE_WEAK_SET_DELETE)
+                return ta_bc_collection_call(state, &(ta_method_call){id, receiver, first, second}, out);
+            if (id >= TA_NATIVE_STRING_CHAR_CODE_AT && id <= TA_NATIVE_STRING_TO_WELL_FORMED && count <= 2 &&
+                ta_tag_kind(receiver.bits) == TA_STRING)
+                return ta_bc_text_method(state, &(ta_method_call){id, receiver, first, second}, out);
+            return false;
+    }
+}
+
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
 {
     uint32_t width = shape.width;
@@ -1716,6 +1820,15 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
      * them as one list (d-call-overflow); room is how many the window can grow to. */
     uint32_t room = TA_VALUE_DEPTH - base - 2;
     if (count > width && !ta_overflow_window(state, &(ta_overflow_frame){frame, width, count})) return false;
+    if (!construct && !has_receiver && !shape.replayed && ta_tag_kind(frame[1].bits) == TA_NATIVE && state->session.guest_realm == 0) {
+        uint32_t running = state->hot.status;
+        ta_binary64 quick;
+        if (ta_native_quick(state, &(ta_native_invocation){frame[0], frame[1], {frame + 2, count}}, &quick)) {
+            state->hot.value_count = base;
+            return ta_push_slot(state, quick);
+        }
+        if (state->hot.status != running || state->hot.pending_error) return false;
+    }
     ta_binary64 receiver = has_receiver ? state->hot.values[--base] : ta_pack_value(TA_VOID, 0);
     /* Forward native call/apply in their operand window. Only the eventual
      * guest target gets a WASM frame, preserving ordinary effects and throws. */

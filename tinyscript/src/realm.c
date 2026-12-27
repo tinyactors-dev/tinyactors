@@ -219,6 +219,7 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         .builtins_patched = hot->builtins_patched,
         .has_proxies = hot->has_proxies,
         .has_prototype_proxies = hot->has_prototype_proxies,
+        .has_prototype_accessors = hot->has_prototype_accessors,
         .has_shared = hot->has_shared,
         .has_read_only_index = hot->has_read_only_index};
 }
@@ -247,6 +248,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->builtins_patched = kept->builtins_patched;
     hot->has_proxies = kept->has_proxies;
     hot->has_prototype_proxies = kept->has_prototype_proxies;
+    hot->has_prototype_accessors = kept->has_prototype_accessors;
     hot->has_shared = kept->has_shared;
     hot->image_top = module->image.top;
     hot->image_count = module->image.count;
@@ -1062,6 +1064,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_session_request *r
     ta_copy(state->hot.well_known, module->image.well_known, sizeof state->hot.well_known);
     state->hot.root = module->image.root;
     state->hot.has_guest_accessors = module->image.has_guest_accessors;
+    state->hot.has_prototype_accessors = module->image.has_guest_accessors; /* Its built-ins are prototypes. */
     state->hot.image_top = module->image.top;
     state->hot.image_count = module->image.count;
     if (module->table_count) {

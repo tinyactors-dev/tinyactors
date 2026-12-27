@@ -1,0 +1,443 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Field caches">
+  <case id="field-cache-overrides">
+    <description>A method a cached read found (an array's push, a native's call, a string's indexOf, a Map's get) is read again once a program replaces it on the prototype, puts its own on the receiver, or restores the original, on both targets.</description>
+    <file name="overrides.js"><![CDATA[
+const has = Object.prototype.hasOwnProperty;
+function addLine(lines, sku) { return lines.push(sku); }
+function owns(order, key) { return has.call(order, key); }
+function code(sku) { return sku.indexOf('-'); }
+function price(prices, sku) { return prices.get(sku); }
+export function main() {
+  const lines = [], prices = new Map([['A-1', 5]]), order = { id: 'o1' };
+  let warm = 0;
+  for (let i = 0; i < 40; i++) warm += addLine(lines, 'A-1') + (owns(order, 'id') ? 1 : 0) + code('A-1') + price(prices, 'A-1');
+  const push = Array.prototype.push, call = Function.prototype.call, indexOf = String.prototype.indexOf, get = Map.prototype.get;
+  Array.prototype.push = function () { return -1; };
+  Function.prototype.call = function () { return 'called'; };
+  String.prototype.indexOf = function () { return 77; };
+  Map.prototype.get = function () { return 900; };
+  const patched = [addLine(lines, 'B-2'), owns(order, 'id'), code('B-2'), price(prices, 'A-1')];
+  Array.prototype.push = push; Function.prototype.call = call; String.prototype.indexOf = indexOf; Map.prototype.get = get;
+  prices.get = () => 3;
+  const restored = [addLine(lines, 'C-3'), owns(order, 'id'), code('C-3'), price(prices, 'A-1'), price(new Map([['A-1', 8]]), 'A-1')];
+  return [warm, patched.join(','), restored.join(','), lines.length].join(' ');
+}
+]]></file>
+    <command args="run overrides.js"><stdout>"1100 -1,called,77,900 41,true,1,3,8 41"</stdout></command>
+    <command args="build --target wasm --no-link -o overrides.wasm overrides.js"/>
+    <command args="overrides.wasm"><stdout>"1100 -1,called,77,900 41,true,1,3,8 41"</stdout></command>
+  </case>
+  <case id="field-cache-getters">
+    <description>With a getter defined elsewhere in the program, an own element and an inherited built-in still read as data; a getter later defined on Array.prototype, String.prototype or an index of Array.prototype runs, and an accessor element of the array itself runs, on both targets.</description>
+    <file name="getters.js"><![CDATA[
+function discount(cart) { return cart.discount; }
+function label(sku) { return sku.label; }
+function first(lines, i) { return lines[i]; }
+function count(lines) { return lines.length; }
+export function main() {
+  const cart = ['A', , 'C'];
+  let hits = 0, warm = 0;
+  // A getter elsewhere in the program: an own element and an inherited method still read plainly.
+  Object.defineProperty(Object.prototype, 'audit', { get() { hits++; return 1; }, configurable: true });
+  for (let i = 0; i < 40; i++) warm += (discount(cart) === undefined ? 1 : 0) + (first(cart, 0) === 'A' ? 1 : 0) + count(cart) + (cart.join === Array.prototype.join ? 1 : 0);
+  Object.defineProperty(Array.prototype, 'discount', { get() { hits++; return this.length * 10; }, configurable: true });
+  Object.defineProperty(String.prototype, 'label', { get() { hits++; return '#' + this; }, configurable: true });
+  Object.defineProperty(Array.prototype, 1, { get() { hits++; return 'B'; }, configurable: true });
+  const read = [discount(cart), label('A'), first(cart, 1), first(cart, 2)];
+  delete Array.prototype.discount; delete String.prototype.label; delete Array.prototype[1]; delete Object.prototype.audit;
+  Object.defineProperty(cart, 0, { get() { hits++; return 'a'; } });
+  const after = [discount(cart), label('A'), first(cart, 1), first(cart, 0), count(cart)];
+  return [warm, read.join(','), after.join(','), hits].join(' ');
+}
+]]></file>
+    <command args="run getters.js"><stdout>"240 30,#A,B,C ,,,a,3 4"</stdout></command>
+    <command args="build --target wasm --no-link -o getters.wasm getters.js"/>
+    <command args="getters.wasm"><stdout>"240 30,#A,B,C ,,,a,3 4"</stdout></command>
+  </case>
+  <case id="field-cache-prototypes">
+    <description>A cached answer follows the prototype: a write through another reference to the prototype, an array given another array or a record as its prototype and then the original back, and a record given an array as its prototype, read what the new chain holds, on both targets.</description>
+    <file name="prototypes.js"><![CDATA[
+function total(order) { return order.total; }
+function append(list) { return list.push; }
+function line(order, i) { return order[i]; }
+export function main() {
+  const base = { total: 10 }, order = Object.create(base), alias = base;
+  const lines = ['x'], same = lines;
+  let warm = 0;
+  for (let i = 0; i < 40; i++) warm += total(order) + (append(lines) === Array.prototype.push ? 1 : 0);
+  alias.total = 25;
+  const seen = [total(order)];
+  const original = Object.getPrototypeOf(lines);
+  const special = ['p0', 'p1']; special.push = function () { return 'special'; };
+  Object.setPrototypeOf(same, special);
+  seen.push(append(lines) === special.push, line(lines, 1), line(lines, 0));
+  Object.setPrototypeOf(lines, { push: 'record' });
+  seen.push(append(lines));
+  Object.setPrototypeOf(lines, original);
+  seen.push(append(lines) === Array.prototype.push, line(lines, 1) === undefined);
+  Object.setPrototypeOf(order, special);
+  seen.push(line(order, 1), total(order) === undefined);
+  return [warm, seen.join(',')].join(' ');
+}
+]]></file>
+    <command args="run prototypes.js"><stdout>"440 25,true,p1,x,record,true,true,p1,true"</stdout></command>
+    <command args="build --target wasm --no-link -o prototypes.wasm prototypes.js"/>
+    <command args="prototypes.wasm"><stdout>"440 25,true,p1,x,record,true,true,p1,true"</stdout></command>
+  </case>
+  <case id="field-cache-element-reads">
+    <description>A computed read of an array's own element or a record's field takes the general path for a hole (read through the chain), an index past the end, a negative or fractional index, an accessor element, a getter defined on a field after warm reads and a Proxy; a key whose evaluation changes another binding is read in order, on both targets.</description>
+    <file name="element-reads.js"><![CDATA[
+function at(items, i) { return items[i]; }
+function field(order, key) { return order[key]; }
+export function main() {
+  const items = ['tea', 'cup', 'pot'], order = { id: 'o7', status: 'open', total: 12 };
+  let warm = '';
+  for (let i = 0; i < 40; i++) warm = at(items, i % 3) + field(order, 'status');
+  const holes = ['a', , 'c'];
+  Array.prototype[1] = 'inherited';
+  const out = [at(holes, 1), at(holes, 5), at(holes, -1), at(holes, 1.5)];
+  delete Array.prototype[1];
+  out.push(at(holes, 1));
+  let calls = 0;
+  Object.defineProperty(items, 1, { get() { calls++; return 'saucer'; } });
+  out.push(at(items, 1));
+  Object.defineProperty(order, 'status', { get() { calls++; return 'paid'; } });
+  out.push(field(order, 'status'));
+  const proxied = new Proxy(order, { get(target, key) { calls++; return key === 'total' ? 99 : target[key]; } });
+  out.push(field(proxied, 'total'), field(proxied, 'id'));
+  let key = 'id';
+  const keyed = () => { key = 'total'; return 'status'; };
+  out.push(order[keyed()] + ':' + order[key]);
+  return [warm, out.join(','), calls].join(' ');
+}
+]]></file>
+    <command args="run element-reads.js"><stdout>"teaopen inherited,,,,,saucer,paid,99,o7,paid:12 5"</stdout></command>
+    <command args="build --target wasm --no-link -o element-reads.wasm element-reads.js"/>
+    <command args="element-reads.wasm"><stdout>"teaopen inherited,,,,,saucer,paid,99,o7,paid:12 5"</stdout></command>
+  </case>
+  <case id="field-cache-writes">
+    <description>A write of an own field through the layout cache leaves the general path to refuse a read-only or frozen field, to run a setter defined after warm writes, to skip a setter on the prototype that an own field shadows, to add a field back after a delete, and to write the receiver evaluated before the value even when evaluating the value rebinds it, on both targets.</description>
+    <file name="writes.js"><![CDATA[
+function setStatus(order, status) { order.status = status; return order.status; }
+export function main() {
+  const orders = [{ id: 'a', status: 'new', total: 1 }, { status: 'new', id: 'b', total: 2 }, { status: 'new' }];
+  let warm = '';
+  for (let i = 0; i < 60; i++) warm = setStatus(orders[i % 3], 'open' + i % 3);
+  const out = [];
+  const locked = orders[0];
+  Object.defineProperty(locked, 'status', { writable: false });
+  try { setStatus(locked, 'paid'); out.push('wrote'); } catch (e) { out.push(e.name); }
+  const frozen = orders[2];
+  Object.freeze(frozen);
+  try { setStatus(frozen, 'paid'); out.push('wrote'); } catch (e) { out.push(e.name); }
+  let seen = '';
+  const watched = orders[1];
+  Object.defineProperty(watched, 'status', { set(v) { seen = v; }, get() { return 'watched'; }, configurable: true });
+  out.push(setStatus(watched, 'shipped'), seen);
+  const shadowing = { status: 'own', total: 3, id: 'c' };
+  let protoHits = 0;
+  Object.defineProperty(Object.prototype, 'status', { set() { protoHits++; }, configurable: true });
+  out.push(setStatus(shadowing, 'kept'), protoHits);
+  delete Object.prototype.status;
+  const moved = { id: 'd', status: 'new', total: 4 };
+  for (let i = 0; i < 10; i++) setStatus(moved, 's' + i);
+  delete moved.status;
+  out.push(setStatus(moved, 'back'), Object.keys(moved).join('|'));
+  let target = { status: 'x', id: 'e', total: 5 };
+  const replace = () => { target = { status: 'other', id: 'f', total: 6 }; return 'late'; };
+  const first = target;
+  target.status = replace();
+  out.push(first.status, target.status);
+  return [warm, out.join(',')].join(' ');
+}
+]]></file>
+    <command args="run writes.js"><stdout>"open2 TypeError,TypeError,watched,shipped,kept,0,back,id|total|status,late,other"</stdout></command>
+    <command args="build --target wasm --no-link -o writes.wasm writes.js"/>
+    <command args="writes.wasm"><stdout>"open2 TypeError,TypeError,watched,shipped,kept,0,back,id|total|status,late,other"</stdout></command>
+  </case>
+  <case id="field-cache-splice-prototype">
+    <description>shift, unshift and splice of an array that some object inherits from, made so by Object.create, Object.setPrototypeOf, a __proto__ literal, a constructor's prototype, a class extending that constructor or Reflect.setPrototypeOf, are seen by reads through the inheriting object, on both targets.</description>
+    <file name="splice.js"><![CDATA[
+function head(o) { return o[0]; }
+function has1(o) { return 1 in o; }
+export function main() {
+  const out = [];
+  const queue = ['q1', 'q2', 'q3'];
+  const viaCreate = Object.create(queue);
+  for (let i = 0; i < 40; i++) head(viaCreate), has1(viaCreate);
+  queue.splice(0, 1); out.push(head(viaCreate), has1(viaCreate));
+  queue.shift(); out.push(head(viaCreate), has1(viaCreate));
+  queue.unshift('q0'); out.push(head(viaCreate), has1(viaCreate));
+  const viaSet = { id: 'job' }, list = ['a', 'b'];
+  for (let i = 0; i < 40; i++) head(viaSet);
+  Object.setPrototypeOf(viaSet, list); out.push(head(viaSet));
+  list.splice(0, 1, 'z'); out.push(head(viaSet));
+  const literalList = ['l'];
+  const viaLiteral = { __proto__: literalList };
+  for (let i = 0; i < 40; i++) head(viaLiteral);
+  literalList.splice(0, 1, 'm'); out.push(head(viaLiteral));
+  function Batch() {}
+  Batch.prototype = ['b0', 'b1'];
+  const viaNew = new Batch();
+  for (let i = 0; i < 40; i++) head(viaNew);
+  Batch.prototype.shift(); out.push(head(viaNew));
+  class Run extends Batch {}
+  const viaClass = new Run();
+  for (let i = 0; i < 40; i++) head(viaClass);
+  Batch.prototype.unshift('r'); out.push(head(viaClass));
+  const reflected = {}, reflectList = ['p'];
+  Reflect.setPrototypeOf(reflected, reflectList);
+  for (let i = 0; i < 40; i++) head(reflected);
+  reflectList.splice(0, 1, 'w'); out.push(head(reflected));
+  return out.join(',');
+}
+]]></file>
+    <command args="run splice.js"><stdout>"q2,true,q3,false,q0,true,a,z,m,b1,r,w"</stdout></command>
+    <command args="build --target wasm --no-link -o splice.wasm splice.js"/>
+    <command args="splice.wasm"><stdout>"q2,true,q3,false,q0,true,a,z,m,b1,r,w"</stdout></command>
+  </case>
+  <case id="field-cache-splice-index-keys">
+    <description>A splice of a prototype array is seen by an in test and a read with a string index key and by a numeric read through a record, after warm reads of each, on both targets.</description>
+    <file name="splice-keys.js"><![CDATA[
+function hasS(o) { return '1' in o; }
+function getS(o) { return o['0']; }
+function getN(o) { return o[0]; }
+function hasOwnLen(o) { return o.length; }
+export function main() {
+  const queue = ['q1', 'q2'];
+  const job = Object.create(queue);
+  const rec = { id: 1 };
+  Object.setPrototypeOf(rec, queue);
+  let w = 0;
+  for (let i = 0; i < 40; i++) w += (hasS(job) ? 1 : 0) + (getS(job) === 'q1' ? 1 : 0) + (getN(rec) === 'q1' ? 1 : 0) + hasOwnLen(job);
+  queue.splice(0, 1);
+  return [w, hasS(job), getS(job), getN(rec), hasOwnLen(job), hasS(rec), getS(rec)].join(',');
+}
+]]></file>
+    <command args="run splice-keys.js"><stdout>"200,false,q2,q2,1,false,q2"</stdout></command>
+    <command args="build --target wasm --no-link -o splice-keys.wasm splice-keys.js"/>
+    <command args="splice-keys.wasm"><stdout>"200,false,q2,q2,1,false,q2"</stdout></command>
+  </case>
+  <case id="field-cache-prototype-accessors">
+    <description>With guest getters only on an object no chain reaches, record and array writes and hole reads take their fast paths; a setter of the receiver itself, of an object that becomes its prototype, of a prototype replaced and restored, of Array.prototype defined while the written value is computed, of an array element, and a static setter a subclass inherits each still run, on both targets.</description>
+    <file name="prototype-accessors.js"><![CDATA[
+// esbuild's export getters: guest accessors on an object no chain reaches.
+const exported = {};
+for (const name of ['order', 'cart']) Object.defineProperty(exported, name, { get() { return name; }, enumerable: true });
+function setTotal(order, total) { order.total = total; return order; }
+function addLine(lines, i, sku) { lines[i] = sku; return lines.length; }
+function lineAt(lines, i) { return lines[i]; }
+export function main() {
+  let audited = 0, warm = 0;
+  for (let i = 0; i < 40; i++) {
+    warm += setTotal({ id: i }, i).total + addLine([], 0, 'A-1') + addLine(['A-1', , 'C-3'], 1, 'B-2');
+    warm += lineAt(['A-1', , 'C-3'], 1) === undefined ? 1 : 0;
+  }
+  // An accessor of the order itself, then of an object that becomes a prototype afterwards.
+  const audited1 = { id: 'o1', set total(v) { audited += v; }, get total() { return -1; } };
+  const base = { set total(v) { audited += 10 * v; } };
+  const plainBase = {};
+  const child = Object.create(base);
+  const own = [setTotal(audited1, 2).total, setTotal(child, 3).total];
+  // Replaced by a plain prototype and restored: the setter runs only while it is on the chain.
+  Object.setPrototypeOf(child, plainBase); setTotal(child, 4);
+  Object.setPrototypeOf(child, base); setTotal(child, 5);
+  // A setter and a getter on Array.prototype's index, defined while the value is being computed.
+  const lines = ['A-1', 'B-2'];
+  function late(sku) { Object.defineProperty(Array.prototype, 2, { set(v) { audited += 100; }, get() { return 'proto'; }, configurable: true }); return sku; }
+  const length = addLine(lines, 2, late('C-3'));
+  const hole = lineAt(['A-1', , 'C-3'], 2) + lineAt(['A-1', 'B-2'], 2);
+  delete Array.prototype[2];
+  // An accessor element of an array no prototype holds, and a static setter a subclass inherits.
+  const cart = ['A-1', 'B-2'];
+  Object.defineProperty(cart, 1, { set(v) { audited += 1000; }, get() { return 'held'; }, configurable: true });
+  const element = [addLine(cart, 1, 'X'), lineAt(cart, 1)];
+  class Ledger { static set total(v) { audited += 10000; } }
+  class Daily extends Ledger {}
+  setTotal(Daily, 1);
+  return [warm, own.join(','), child.total, length, lines.length, hole, element.join(','), Object.keys(Daily).length, audited].join(' ');
+}
+]]></file>
+    <command args="run prototype-accessors.js"><stdout>"980 -1, 5 2 2 C-3proto 2,held 0 11132"</stdout></command>
+    <command args="build --target wasm --no-link -o prototype-accessors.wasm prototype-accessors.js"/>
+    <command args="prototype-accessors.wasm"><stdout>"980 -1, 5 2 2 C-3proto 2,held 0 11132"</stdout></command>
+  </case>
+  <case id="field-cache-length-key">
+    <description>Reads by the name "length" (by a dot, a computed key and a pattern) of arrays, strings, plain objects, functions, typed arrays, collections, String objects, an object inheriting a getter, an array after its length is set, and a Proxy, on both targets.</description>
+    <file name="length-key.js"><![CDATA[
+// Reads by the name "length" of every kind of receiver, by a dot, a computed key and a pattern.
+function size(x) { return x.length; }
+function sizes(x) { const { length } = x; return length + x['length']; }
+function area(n) { const box = { length: n, width: 2 }; return box.length * box.width; }
+export function main() {
+  const receivers = [['A-1', 'B-2'], 'order', { length: 7 }, function (sku, qty) {}, new Uint8Array(5), new Map(), new String('ab')];
+  let warm = 0;
+  for (let i = 0; i < 40; i++) for (const x of receivers) warm += size(x) | 0;
+  const pricing = { get length() { return 42; } };
+  const quote = Object.create(pricing);
+  const read = [size(quote), sizes(['A-1']), sizes('cart'), area(3)];
+  Object.defineProperty(pricing, 'length', { value: 3 });
+  const lines = [];
+  for (let i = 0; i < 5; i++) lines.push(i);
+  lines.length = 2;
+  const proxy = new Proxy(['A-1'], { get(target, key) { return key === 'length' ? 77 : target[key]; } });
+  return [warm, read.join(','), size(quote), size(lines), size(proxy), receivers.map(size).join(',')].join(' ');
+}
+]]></file>
+    <command args="run length-key.js"><stdout>"920 42,2,8,6 3 2 77 2,5,7,2,5,,2"</stdout></command>
+    <command args="build --target wasm --no-link -o length-key.wasm length-key.js"/>
+    <command args="length-key.wasm"><stdout>"920 42,2,8,6 3 2 77 2,5,7,2,5,,2"</stdout></command>
+  </case>
+  <case id="field-cache-splice-inherited">
+    <description>An object whose prototype is an array reads its length, an element and a named field through it while splice, shift, unshift and push change the array, on both targets: no cache keeps an index or a length, so the array changing needs no invalidation.</description>
+    <file name="splice-inherited.js"><![CDATA[
+// An order that inherits from an array of lines reads its length and a named field through it while
+// splice, shift, unshift and push change the array.
+function count(order) { return order.length; }
+function first(order) { return order[0]; }
+function tag(order) { return order.tag; }
+export function main() {
+  const lines = ['A-1', 'B-2', 'C-3'];
+  lines.tag = 'open';
+  const order = Object.create(lines);
+  let warm = 0;
+  for (let i = 0; i < 40; i++) warm += count(order) + (first(order) === 'A-1' ? 1 : 0) + (tag(order) === 'open' ? 1 : 0);
+  const seen = [];
+  lines.splice(0, 1); seen.push(count(order), first(order), tag(order));
+  lines.shift(); seen.push(count(order), first(order));
+  lines.unshift('X-9', 'Y-8'); seen.push(count(order), first(order));
+  lines.push('Z-7'); lines.tag = 'closed'; seen.push(count(order), tag(order));
+  lines.splice(1, 2, 'Q-4'); seen.push(count(order), order[1]);
+  return [warm, seen.join(',')].join(' ');
+}
+]]></file>
+    <command args="run splice-inherited.js"><stdout>"200 2,B-2,open,1,C-3,3,X-9,4,closed,3,Q-4"</stdout></command>
+    <command args="build --target wasm --no-link -o splice-inherited.wasm splice-inherited.js"/>
+    <command args="splice-inherited.wasm"><stdout>"200 2,B-2,open,1,C-3,3,X-9,4,closed,3,Q-4"</stdout></command>
+  </case>
+  <case id="field-cache-inherited-fresh">
+    <description>Fresh records read a field their chain answers, or lacks, after a call site warmed: the answer is kept for the layout and the prototype, not per record, and is read again once the prototype or Object.prototype gains the key, a getter replaces it, it is deleted, or a record moves to another prototype, on both targets.</description>
+    <file name="inherited-fresh.js"><![CDATA[
+const base = { currency: 'EUR' };
+function make(id) { const line = Object.create(base); line.id = id; line.qty = 1; line.sku = 'A'; return line; }
+function plain(id) { return { id, qty: 1 }; }
+function discount(line) { return line.discount; }
+function currency(line) { return line.currency; }
+export function main() {
+  const out = [];
+  let warm = '';
+  for (let i = 0; i < 40; i++) warm = String(discount(make(i))) + currency(make(i)) + String(discount(plain(i)));
+  out.push(warm);
+  base.discount = 5;
+  out.push(discount(make(1)) + ':' + discount(plain(1)));
+  Object.prototype.discount = 7;
+  out.push(discount(make(2)) + ':' + discount(plain(2)));
+  Object.defineProperty(base, 'currency', { get() { return 'G' + this.id; }, configurable: true });
+  out.push(currency(make(3)));
+  delete base.discount;
+  delete Object.prototype.discount;
+  Object.defineProperty(base, 'currency', { value: 'USD', configurable: true, writable: true });
+  out.push(String(discount(make(4))) + currency(make(4)) + String(discount(plain(4))));
+  const other = { currency: 'JPY' };
+  const moved = make(5);
+  Object.setPrototypeOf(moved, other);
+  out.push(currency(moved) + currency(make(6)));
+  return out.join('/');
+}
+]]></file>
+    <command args="run inherited-fresh.js"><stdout>"undefinedEURundefined/5:undefined/5:7/G3/undefinedUSDundefined/JPYUSD"</stdout></command>
+    <command args="build --target wasm --no-link -o inherited-fresh.wasm inherited-fresh.js"/>
+    <command args="inherited-fresh.wasm"><stdout>"undefinedEURundefined/5:undefined/5:7/G3/undefinedUSDundefined/JPYUSD"</stdout></command>
+  </case>
+  <case id="field-cache-chain-answers">
+    <description>An array's, a string's and a function's field their chains lack (undefined) or hold, read at a warmed site, is read again once the array has its own, Array.prototype, String.prototype or Function.prototype gains the key or a getter for it, or loses it, on both targets.</description>
+    <file name="chain-answers.js"><![CDATA[
+function tag(x) { return x.$$typeof; }
+function props(x) { return x.defaultProps; }
+function label(x) { return x.displayName; }
+export function main() {
+  const out = [];
+  function Card() {}
+  const lines = [1, 2];
+  let warm = '';
+  for (let i = 0; i < 40; i++) warm = String(tag(lines)) + String(props('sku')) + String(label(Card));
+  out.push(warm);
+  const own = [3];
+  own.$$typeof = 'own';
+  out.push(String(tag(own)) + String(tag([4])));
+  Array.prototype.$$typeof = 'array';
+  String.prototype.defaultProps = 'string';
+  Object.defineProperty(Function.prototype, 'displayName', { get() { return 'fn:' + this.name; }, configurable: true });
+  out.push(tag([5]) + props('x') + label(Card));
+  Object.defineProperty(Array.prototype, '$$typeof', { get() { return 'len' + this.length; }, configurable: true });
+  out.push(tag([6, 7]));
+  delete Array.prototype.$$typeof;
+  delete String.prototype.defaultProps;
+  delete Function.prototype.displayName;
+  Card.displayName = 'CardView';
+  out.push(String(tag([8])) + String(props('y')) + label(Card) + String(label(function Row() {})));
+  return out.join('/');
+}
+]]></file>
+    <command args="run chain-answers.js"><stdout>"undefinedundefinedundefined/ownundefined/arraystringfn:Card/len2/undefinedundefinedCardViewundefined"</stdout></command>
+    <command args="build --target wasm --no-link -o chain-answers.wasm chain-answers.js"/>
+    <command args="chain-answers.wasm"><stdout>"undefinedundefinedundefined/ownundefined/arraystringfn:Card/len2/undefinedundefinedCardViewundefined"</stdout></command>
+  </case>
+  <case id="field-cache-element-writes">
+    <description>Writes through a computed key or the name length at a warmed site overwrite an array's element, add the one past the stored ones and resize it, and leave the rest to the general write: a fractional index, a hole past the end, an index setter on the chain, an array that is a prototype, a frozen array, a read-only length, an invalid length, a non-extensible array and a Proxy, on both targets.</description>
+    <file name="element-writes.js"><![CDATA[
+function put(list, key, value) { list[key] = value; }
+function resize(list, length) { list.length = length; }
+export function main() {
+  const out = [];
+  const queue = [1, 2, 3];
+  for (let i = 0; i < 40; i++) { put(queue, 0, i); put(queue, queue.length, i); resize(queue, 3); }
+  out.push(queue.join(','));
+  put(queue, 1.5, 'half');
+  put(queue, 5, 'gap');
+  out.push(queue.length + ':' + (4 in queue) + ':' + queue[1.5]);
+  let set = 0;
+  Object.defineProperty(Array.prototype, '3', { set(v) { set += v; }, get() { return 'inherited'; }, configurable: true });
+  const tasks = [1, 2, 3];
+  put(tasks, 3, 10);
+  out.push(set + ':' + tasks.length + ':' + tasks[3]);
+  delete Array.prototype[3];
+  const shared = [1, 2];
+  const child = Object.create(shared);
+  put(shared, 0, 'proto');
+  out.push(child[0]);
+  const frozen = Object.freeze([1, 2]);
+  let errors = '';
+  try { put(frozen, 0, 9); } catch (e) { errors += e.constructor.name; }
+  try { resize(frozen, 0); } catch (e) { errors += e.constructor.name; }
+  try { resize(queue, -1); } catch (e) { errors += e.constructor.name; }
+  out.push(errors + frozen.join(','));
+  const fixed = [1, 2, 3];
+  Object.defineProperty(fixed, 'length', { writable: false });
+  try { resize(fixed, 1); } catch (e) { errors = e.constructor.name; }
+  try { put(fixed, 3, 4); } catch (e) { errors += e.constructor.name; }
+  out.push(errors + fixed.length);
+  let trapped = '';
+  const proxy = new Proxy([1], { set(t, k, v) { trapped += String(k) + '=' + v + ';'; t[k] = v; return true; } });
+  put(proxy, 0, 5); put(proxy, 1, 6); resize(proxy, 1);
+  out.push(trapped + proxy.length);
+  const slots = new Array(4);
+  for (let i = 0; i < 3; i++) put(slots, i, 'v' + i);
+  let filled = 0;
+  Object.defineProperty(Array.prototype, '3', { set(v) { filled += v; }, configurable: true });
+  put(slots, 3, 50);
+  delete Array.prototype[3];
+  const closed = Object.preventExtensions(new Array(2));
+  try { put(closed, 0, 1); } catch (e) { filled += 1000; }
+  out.push(slots.length + ':' + (3 in slots) + ':' + filled + ':' + slots.join(',') + ':' + (0 in closed));
+  const alias = queue;
+  resize(alias, 1);
+  out.push(queue.length + ':' + queue[0]);
+  return out.join('/');
+}
+]]></file>
+    <command args="run element-writes.js"><stdout>"39,2,3/6:false:half/10:3:inherited/proto/TypeErrorTypeErrorRangeError1,2/TypeErrorTypeError3/0=5;1=6;length=1;1/4:false:1050:v0,v1,v2,:false/1:39"</stdout></command>
+    <command args="build --target wasm --no-link -o element-writes.wasm element-writes.js"/>
+    <command args="element-writes.wasm"><stdout>"39,2,3/6:false:half/10:3:inherited/proto/TypeErrorTypeErrorRangeError1,2/TypeErrorTypeError3/0=5;1=6;length=1;1/4:false:1050:v0,v1,v2,:false/1:39"</stdout></command>
+  </case>
+</cases>

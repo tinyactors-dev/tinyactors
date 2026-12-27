@@ -1,0 +1,630 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Native calls">
+  <case id="native-calls-push">
+    <description>push called as a method or through call on an array, a record and array-likes: a patched Array.prototype.push, an own push, another prototype with an index setter, an inherited index setter, a frozen, non-extensible or non-writable-length array, a getter for push, and arguments that replace the method or the receiver give what the specification gives, on both targets.</description>
+    <file name="push.js"><![CDATA[
+function warm(f, n) { let r; for (let i = 0; i < n; i++) r = f(); return r; }
+function pushAt(a, x) { return a.push(x); }
+function pushTwo(a, x, y) { return a.push(x, y); }
+function patchedPush() {
+  const out = [];
+  warm(() => pushAt([], 1), 50);
+  const orig = Array.prototype.push;
+  Array.prototype.push = function (x) { return 'patched:' + x; };
+  out.push.call; // no-op read
+  const r = pushAt([], 7);
+  Array.prototype.push = orig;
+  return r + ',' + pushAt([1], 2);
+}
+function ownPush() {
+  const a = [1];
+  warm(() => pushAt([], 1), 50);
+  a.push = (x) => 'own:' + x;
+  return pushAt(a, 3) + ',' + a.length;
+}
+function otherPrototype() {
+  const proto = Object.create(Array.prototype);
+  let hits = 0;
+  Object.defineProperty(proto, '2', { set(v) { hits += v; }, configurable: true });
+  const a = [10, 20];
+  Object.setPrototypeOf(a, proto);
+  const n = pushAt(a, 5);
+  const b = [1];
+  Object.setPrototypeOf(b, { push(x) { return 'proto:' + x; } });
+  return n + ',' + a.length + ',' + hits + ',' + Object.keys(a).join("/") + ',' + pushAt(b, 4);
+}
+function inheritedIndexSetter() {
+  warm(() => pushAt([], 1), 50);
+  let seen = '';
+  Object.defineProperty(Array.prototype, '3', { set(v) { seen += 's' + v; }, get() { return 'g'; }, configurable: true });
+  const a = [0, 1, 2];
+  let n, err = '';
+  try { n = pushAt(a, 9); } catch (e) { err = e.constructor.name; }
+  delete Array.prototype[3];
+  return n + ',' + seen + ',' + a.length + ',' + Object.keys(a).length + ',' + err;
+}
+function frozen() {
+  const r = [];
+  const a = Object.freeze([1]);
+  try { pushAt(a, 2); r.push('no'); } catch (e) { r.push(e.constructor.name); }
+  const b = [1];
+  Object.defineProperty(b, 'length', { writable: false });
+  try { pushAt(b, 2); r.push('no'); } catch (e) { r.push(e.constructor.name + b.length + (1 in b)); }
+  const c = Object.preventExtensions([1]);
+  try { pushAt(c, 2); r.push('no'); } catch (e) { r.push(e.constructor.name + c.length); }
+  return r.join(',');
+}
+function pushGetter() {
+  let reads = 0;
+  const orig = Array.prototype.push;
+  Object.defineProperty(Array.prototype, 'push', { get() { reads++; return orig; }, configurable: true });
+  const a = [];
+  for (let i = 0; i < 5; i++) pushAt(a, i);
+  Object.defineProperty(Array.prototype, 'push', { value: orig, writable: true, configurable: true });
+  return reads + ',' + a.length;
+}
+function argumentOrder() {
+  // The callee is read before the arguments run: the old push is called even though an argument replaces it.
+  const orig = Array.prototype.push;
+  const a = [];
+  const r = a.push((Array.prototype.push = function () { return 'late'; }, 1));
+  const r2 = a.push(2);
+  Array.prototype.push = orig;
+  // A receiver changed by an argument: the receiver was evaluated first.
+  let b = [1];
+  const r3 = b.push((b = [7, 8, 9], 2));
+  return r + ',' + r2 + ',' + a.length + ',' + r3 + ',' + b.length;
+}
+function pushNotArray() {
+  const o = { length: 2, push: Array.prototype.push };
+  const n = o.push('x');
+  const s = { length: 1 };
+  const n2 = Array.prototype.push.call(s, 'y', 'z');
+  return n + ',' + o[2] + ',' + o.length + ',' + n2 + ',' + s.length + ',' + pushTwo([1], 2, 3);
+}
+export function main() {
+  return [patchedPush(), ownPush(), otherPrototype(), inheritedIndexSetter(), frozen(), pushGetter(), argumentOrder(), pushNotArray()].join(' | ');
+}
+]]></file>
+    <command args="run push.js"><stdout>"patched:7,2 | own:3,1 | 3,3,5,0/1,proto:4 | 4,s9,4,3, | TypeError,TypeError1false,TypeError1 | 5,5 | 1,late,1,2,3 | 3,x,3,3,3,3"</stdout></command>
+    <command args="build --target wasm --no-link -o push.wasm push.js"/>
+    <command args="push.wasm"><stdout>"patched:7,2 | own:3,1 | 3,3,5,0/1,proto:4 | 4,s9,4,3, | TypeError,TypeError1false,TypeError1 | 5,5 | 1,late,1,2,3 | 3,x,3,3,3,3"</stdout></command>
+  </case>
+  <case id="native-calls-push-chains">
+    <description>push after its array is frozen through an alias, after an index setter is added to Array.prototype through an alias and removed, and while the array's prototype becomes one with an index setter or a Proxy and then Array.prototype again, on both targets; the answers remembered for a plain chain do not outlive the change.</description>
+    <file name="chains.js"><![CDATA[
+function warm(f, n) { let r; for (let i = 0; i < n; i++) r = f(); return r; }
+function pushMutations() {
+  const r = [];
+  const fill = (t, x) => t.push(x);
+  warm(() => fill([], 1), 40);
+  // An argument replaces the receiver's own push, Array.prototype.push, or the receiver binding.
+  let t = [];
+  r.push(t.push((t.push = () => 'own', 1)), t.push(2), t.length);
+  delete t.push;
+  const push = Array.prototype.push;
+  const u = [];
+  r.push(u.push((Array.prototype.push = () => 'proto', 1)), u.push(2));
+  Array.prototype.push = push;
+  let v = [9];
+  r.push(v.push((v = [], 3)), v.length);
+  return r.join(',');
+}
+function aliasing() {
+  const r = [];
+  const fill = (t, x) => t.push(x);
+  const a = [1], b = a;
+  warm(() => fill([], 0), 40);
+  fill(a, 2);
+  Object.freeze(b);
+  try { fill(a, 3); r.push('no'); } catch (e) { r.push(e.constructor.name); }
+  r.push(a.length);
+  // Two references to Array.prototype: an index setter added through the alias.
+  const proto = Array.prototype, alias = Object.getPrototypeOf([]);
+  let seen = 0;
+  Object.defineProperty(alias, '1', { set(x) { seen += x; }, configurable: true });
+  const c = [0];
+  r.push(fill(c, 5), seen, c.length, Object.keys(c).length);
+  delete proto[1];
+  r.push(fill(c, 6), c.length, c[1]);
+  return r.join(',');
+}
+function prototypeSwap() {
+  const r = [];
+  const fill = (t, x) => t.push(x);
+  const d = [];
+  for (let i = 0; i < 40; i++) fill(d, i);
+  // Mid-run, the array's prototype becomes one with an index setter, then the original again.
+  const odd = Object.create(Array.prototype);
+  let hits = 0;
+  Object.defineProperty(odd, '40', { set(x) { hits += 1; }, configurable: true });
+  Object.setPrototypeOf(d, odd);
+  r.push(fill(d, 'a'), hits, d.length, Object.keys(d).length);
+  Object.setPrototypeOf(d, Array.prototype);
+  r.push(fill(d, 'b'), d.length, d[41]);
+  // A Proxy as the prototype: its set trap runs for the index past the end.
+  const e = [1];
+  let traps = 0;
+  Object.setPrototypeOf(e, new Proxy(Array.prototype, { set(t, k, v, rcv) { traps++; return Reflect.set(t, k, v, rcv); } }));
+  r.push(fill(e, 2), traps, e.length);
+  Object.setPrototypeOf(e, Array.prototype);
+  r.push(fill(e, 3), traps, e.length);
+  // The same for hasOwnProperty: a record whose prototype changes says nothing about own keys.
+  const o = { a: 1 };
+  warm(() => owns(o, 'a'), 40);
+  Object.setPrototypeOf(o, { b: 2 });
+  r.push(owns(o, 'a'), owns(o, 'b'));
+  Object.setPrototypeOf(o, new Proxy({}, {}));
+  r.push(owns(o, 'a'), owns(o, 'b'));
+  return r.join(',');
+}
+var hasOwnProperty = Object.prototype.hasOwnProperty;
+function owns(o, k) { return hasOwnProperty.call(o, k); }
+export function main() {
+  return [pushMutations(), aliasing(), prototypeSwap()].join(' | ');
+}
+]]></file>
+    <command args="run chains.js"><stdout>"1,own,1,1,proto,2,0 | TypeError,2,2,5,2,1,3,3, | 41,1,41,40,42,42,b,2,1,2,3,1,3,true,false,true,false"</stdout></command>
+    <command args="build --target wasm --no-link -o chains.wasm chains.js"/>
+    <command args="chains.wasm"><stdout>"1,own,1,1,proto,2,0 | TypeError,2,2,5,2,1,3,3, | 41,1,41,40,42,42,b,2,1,2,3,1,3,true,false,true,false"</stdout></command>
+  </case>
+  <case id="native-calls-has-own">
+    <description>hasOwnProperty called through call on records, arrays, strings, a Proxy and symbol keys, with ToPropertyKey before ToObject; an arbitrary function's call calls that function; the binding, the receiver, Object.prototype.hasOwnProperty and Function.prototype.call replaced by an argument expression and restored, on both targets.</description>
+    <file name="own.js"><![CDATA[
+var hasOwnProperty = Object.prototype.hasOwnProperty;
+function warm(f, n) { let r; for (let i = 0; i < n; i++) r = f(); return r; }
+var hasOwn = Object.prototype.hasOwnProperty;
+function owns(o, k) { return hasOwn.call(o, k); }
+function hasOwnCases() {
+  const r = [];
+  warm(() => owns({ a: 1 }, 'a'), 50);
+  r.push(owns({ a: 1 }, 'a'), owns(Object.create({ a: 1 }), 'a'), owns([1], '0'), owns([1], 0), owns('ab', 1), owns('ab', 'length'));
+  const key = { toString() { r.push('ts'); return 'a'; } };
+  r.push(owns({ a: 1 }, key));
+  try { owns(null, { toString() { r.push('key-first'); return 'a'; } }); } catch (e) { r.push(e.constructor.name); }
+  const p = new Proxy({}, { getOwnPropertyDescriptor(t, k) { r.push('trap:' + String(k)); return undefined; } });
+  r.push(owns(p, 'q'));
+  const sym = Symbol('s');
+  r.push(owns({ [sym]: 1 }, sym));
+  // Patched later: the captured value is still the original.
+  Object.prototype.hasOwnProperty = function () { return 'patched'; };
+  r.push(owns({ a: 1 }, 'a'));
+  // Function.prototype.call patched: the call goes to the patch.
+  const call = Function.prototype.call;
+  Function.prototype.call = function () { return 'call-patched'; };
+  r.push(owns({ a: 1 }, 'a'));
+  Function.prototype.call = call;
+  // An own 'call' on the captured native is impossible to add without changing the function object: try it.
+  hasOwn.call = function () { return 'own-call'; };
+  r.push(owns({ a: 1 }, 'a'));
+  delete hasOwn.call;
+  Object.prototype.hasOwnProperty = hasOwn;
+  return r.join(',');
+}
+function arbitraryCall() {
+  const r = [];
+  warm(() => owns({ a: 1 }, 'a'), 40);
+  function f(k) { return 'f:' + (this && this.tag) + ':' + k; }
+  r.push(f.call({ tag: 't' }, 'k'));
+  const g = (o, k) => 'g:' + k;
+  r.push(g.call(null, 1, 2));
+  // A bound hasOwnProperty is a different function: called, not the native.
+  const bound = hasOwnProperty.bind({ x: 1 });
+  r.push(bound.call({ y: 1 }, 'x'));
+  return r.join(',');
+}
+function argumentMutations() {
+  const r = [];
+  warm(() => ownsIf({ a: 1 }, 'a'), 40);
+  const o = { a: 1 };
+  // The callee (hasOwnProperty.call) is read before the argument replaces the binding.
+  r.push(hasOwnProperty.call(o, (hasOwnProperty = function () { return 'replaced'; }, 'a')));
+  r.push(hasOwnProperty.call(o, 'a'));
+  hasOwnProperty = Object.prototype.hasOwnProperty;
+  // The receiver object is read before the argument replaces it.
+  let p = { a: 1 };
+  r.push(hasOwnProperty.call(p, (p = {}, 'a')), hasOwnProperty.call(p, 'a'));
+  // Object.prototype.hasOwnProperty and Function.prototype.call replaced in an argument, then restored.
+  const own = Object.prototype.hasOwnProperty, call = Function.prototype.call;
+  r.push(hasOwnProperty.call(o, (Object.prototype.hasOwnProperty = () => 'op', 'a')));
+  Object.prototype.hasOwnProperty = own;
+  r.push(hasOwnProperty.call(o, (Function.prototype.call = function () { return 'fp'; }, 'a')));
+  r.push(hasOwnProperty.call(o, 'a'));
+  Function.prototype.call = call;
+  r.push(hasOwnProperty.call(o, 'a'), ownsIf(o, 'b'));
+  return r.join(',');
+}
+function ownsIf(o, k) { if (hasOwnProperty.call(o, k)) return 'y'; return 'n'; }
+export function main() {
+  return [hasOwnCases(), arbitraryCall(), argumentMutations()].join(' | ');
+}
+]]></file>
+    <command args="run own.js"><stdout>"true,false,true,true,true,true,ts,true,key-first,TypeError,trap:q,false,true,true,call-patched,own-call | f:t:k,g:2,true | true,replaced,true,false,true,true,fp,true,n"</stdout></command>
+    <command args="build --target wasm --no-link -o own.wasm own.js"/>
+    <command args="own.wasm"><stdout>"true,false,true,true,true,true,ts,true,key-first,TypeError,trap:q,false,true,true,call-patched,own-call | f:t:k,g:2,true | true,replaced,true,false,true,true,fp,true,n"</stdout></command>
+  </case>
+  <case id="native-calls-others">
+    <description>Math.clz32 held in a variable (valueOf, a patched Math.clz32, an argument that replaces the binding), Map.prototype.get (patched, own, a subclass, a record), and String.prototype.indexOf (patched, on an array), on both targets.</description>
+    <file name="others.js"><![CDATA[
+function warm(f, n) { let r; for (let i = 0; i < n; i++) r = f(); return r; }
+var clz = Math.clz32 ? Math.clz32 : function (x) { return 99; };
+function lead(x) { return 32 - clz(x); }
+function clzCases() {
+  const r = [];
+  warm(() => lead(5), 50);
+  r.push(lead(1), lead(0), lead(-1), lead(2 ** 32 + 3), lead(0.5), lead(NaN), lead('8'));
+  r.push(lead({ valueOf() { r.push('vo'); return 16; } }));
+  Math.clz32 = () => 'patched';
+  r.push(lead(4));
+  return r.join(',');
+}
+var cache = new Map();
+function cached(k) { return cache.get(k); }
+function mapCases() {
+  const r = [];
+  cache.set('a', 1);
+  warm(() => cached('a'), 50);
+  r.push(cached('a'), cached('b'));
+  const get = Map.prototype.get;
+  Map.prototype.get = function (k) { return 'patched:' + k; };
+  r.push(cached('a'));
+  Map.prototype.get = get;
+  cache.get = (k) => 'own:' + k;
+  r.push(cached('a'));
+  delete cache.get;
+  class M extends Map { get(k) { return 'sub:' + k; } }
+  const saved = cache;
+  cache = new M();
+  r.push(cached('a'));
+  cache = { get(k) { return 'rec:' + k; } };
+  r.push(cached('a'));
+  cache = saved;
+  r.push(cached('a'));
+  return r.join(',');
+}
+function indexCases() {
+  const r = [];
+  const f = (s, t) => s.indexOf(t);
+  warm(() => f('abc', 'b'), 50);
+  r.push(f('abc', 'c'), f('abc', 'z'));
+  const io = String.prototype.indexOf;
+  String.prototype.indexOf = function () { return 'patched'; };
+  r.push(f('abc', 'c'));
+  String.prototype.indexOf = io;
+  r.push(f(['x', 'c'], 'c'));
+  return r.join(',');
+}
+var clz32 = Math.clz32;
+function clzMutations() {
+  const r = [];
+  warm(() => lead(9), 40);
+  r.push(clz32((clz32 = () => 'late', 1)), lead(1));
+  clz32 = Math.clz32;
+  r.push(lead(1), lead(-0), lead(Infinity), lead(2 ** 31));
+  return r.join(',');
+}
+export function main() {
+  return [clzCases(), mapCases(), indexCases(), clzMutations()].join(' | ');
+}
+]]></file>
+    <command args="run others.js"><stdout>"1,0,32,2,0,0,4,vo,5,3 | 1,,patched:a,own:a,sub:a,rec:a,1 | 2,-1,patched,1 | 31,1,1,0,0,32"</stdout></command>
+    <command args="build --target wasm --no-link -o others.wasm others.js"/>
+    <command args="others.wasm"><stdout>"1,0,32,2,0,0,4,vo,5,3 | 1,,patched:a,own:a,sub:a,rec:a,1 | 2,-1,patched,1 | 31,1,1,0,0,32"</stdout></command>
+  </case>
+  <case id="native-calls-guarded">
+    <description>The calls the compiler guards in line: hasOwnProperty.call as an if's test and negated, with Function.prototype.call patched to answer 0, the empty string or an object, and the binding replaced and restored; a key with a toString, number and symbol keys, arrays, strings, functions, a Map, null, undefined and a Proxy as the object; clz32 of every kind of number and of values that are not numbers; push on an array-like, arguments, a holey, a long, a sealed and a subclassed array and a string, on both targets.</description>
+    <file name="guarded.js"><![CDATA[
+var hasOwnProperty = Object.prototype.hasOwnProperty;
+var clz32 = Math.clz32;
+function warm(f, n) { for (let i = 0; i < n; i++) f(); }
+function tested(o, k) { if (hasOwnProperty.call(o, k)) return 'y'; return 'n'; }
+function negated(o, k) { return !hasOwnProperty.call(o, k) ? 'n' : 'y'; }
+function owned(o, k) { return hasOwnProperty.call(o, k); }
+function guardTruth() {
+  const r = [];
+  warm(() => tested({ a: 1 }, 'a') + negated({}, 'a'), 40);
+  r.push(tested({ a: 1 }, 'a'), tested({ a: 1 }, 'b'), negated({ a: 1 }, 'a'), negated([], 'length'));
+  // A patched call answers for the test with its own truth: 0, '' and an object.
+  const call = Function.prototype.call;
+  for (const answer of [0, '', {}, 'x']) {
+    Function.prototype.call = function () { return answer; };
+    r.push(tested({ a: 1 }, 'a') + negated({}, 'a'));
+  }
+  Function.prototype.call = call;
+  // hasOwnProperty replaced and restored between two tests of the same site.
+  const original = hasOwnProperty;
+  hasOwnProperty = function (k) { return k === 'z'; };
+  r.push(tested({ a: 1 }, 'a'), tested({}, 'z'));
+  hasOwnProperty = original;
+  r.push(tested({ a: 1 }, 'a'));
+  return r.join(',');
+}
+function guardOperands() {
+  const r = [];
+  warm(() => owned({ a: 1 }, 'a'), 40);
+  const order = [];
+  const key = { toString() { order.push('key'); return 'a'; } };
+  r.push(owned({ a: 1 }, key), order.join());
+  r.push(owned({ 0: 1 }, 0), owned([5], 0), owned([5], '1'), owned('abc', 'length'), owned('abc', 1));
+  const s = Symbol('s');
+  r.push(owned({ [s]: 1 }, s), owned(function f() {}, 'name'), owned(new Map(), 'size'));
+  try { owned(null, 'a'); r.push('no'); } catch (e) { r.push(e.constructor.name); }
+  try { owned(undefined, key); r.push('no'); } catch (e) { r.push(e.constructor.name, order.join()); }
+  let gets = 0;
+  const p = new Proxy({ a: 1 }, { getOwnPropertyDescriptor(t, k) { gets++; return Reflect.getOwnPropertyDescriptor(t, k); } });
+  r.push(owned(p, 'a'), owned(p, 'b'), gets);
+  return r.join(',');
+}
+function lead(x) { return clz32(x); }
+function guardClz() {
+  const r = [];
+  warm(() => lead(3), 40);
+  r.push(lead(1), lead(0), lead(-1), lead(-0), lead(2 ** 32), lead(2 ** 32 + 1), lead(-(2 ** 31)), lead(1e300), lead(NaN), lead(-Infinity), lead(0.9), lead(-0.9));
+  r.push(lead('16'), lead(true), lead(null), lead(undefined), lead([7]));
+  try { lead(1n); r.push('no'); } catch (e) { r.push(e.constructor.name); }
+  r.push(typeof lead(1), lead(1) + lead(1), Object.is(lead(2 ** 32), 32));
+  return r.join(',');
+}
+function add(t, x) { return t.push(x); }
+function guardPush() {
+  const r = [];
+  warm(() => add([], 1), 40);
+  const like = { length: 2, push: Array.prototype.push };
+  r.push(add(like, 'x'), like.length, like[2]);
+  const args = (function () { return arguments; })(1, 2);
+  args.push = Array.prototype.push;
+  r.push(add(args, 3), args.length);
+  const holey = [1, , 3];
+  r.push(add(holey, 4), holey.length, 1 in holey);
+  const big = [];
+  big.length = 5;
+  r.push(add(big, 'e'), big.length, big[5]);
+  const sealed = Object.seal([1]);
+  try { add(sealed, 2); r.push('no'); } catch (e) { r.push(e.constructor.name, sealed.length); }
+  class Sub extends Array {}
+  const sub = new Sub();
+  r.push(add(sub, 1), sub.length, sub instanceof Sub);
+  try { add('str', 1); r.push('no'); } catch (e) { r.push(e.constructor.name); }
+  return r.join(',');
+}
+export function main() {
+  return [guardTruth(), guardOperands(), guardClz(), guardPush()].join(' | ');
+}
+]]></file>
+    <command args="run guarded.js"><stdout>"y,n,y,y,nn,nn,yy,yy,n,y,y | true,key,true,true,false,true,true,true,true,false,TypeError,TypeError,key,key,true,false,2 | 31,32,0,32,32,31,0,32,32,32,32,32,27,31,32,32,29,TypeError,number,62,true | 3,3,x,3,3,4,4,false,6,6,e,TypeError,1,1,1,true,TypeError"</stdout></command>
+    <command args="build --target wasm --no-link -o guarded.wasm guarded.js"/>
+    <command args="guarded.wasm"><stdout>"y,n,y,y,nn,nn,yy,yy,n,y,y | true,key,true,true,false,true,true,true,true,false,TypeError,TypeError,key,key,true,false,2 | 31,32,0,32,32,31,0,32,32,32,32,32,27,31,32,32,29,TypeError,number,62,true | 3,3,x,3,3,4,4,false,6,6,e,TypeError,1,1,1,true,TypeError"</stdout></command>
+  </case>
+  <case id="native-calls-own-call">
+    <description>A native or a guest function given its own call, apply or bind (assigned, or defined as a getter) after a call site warmed answers with it, and with Function.prototype's again once it is deleted, on both targets: the cache of a native's inherited fields is invalidated when an own property shadows one.</description>
+    <file name="own-native-call.js"><![CDATA[
+// A native's own call, apply or bind, set after a call site warmed, shadows Function.prototype's.
+const has = Object.prototype.hasOwnProperty;
+function hasDiscount(order) { return has.call(order, 'discount') ? 1 : 0; }
+function replacedCall() {
+  const order = { id: 7, discount: 5 };
+  const before = hasDiscount(order);
+  has.call = () => 0;
+  const after = hasDiscount(order);
+  delete has.call;
+  return before * 100 + after * 10 + hasDiscount(order);
+}
+function definedCall() {
+  const describe = Object.prototype.toString;
+  const lines = [];
+  function kind() { return describe.call(lines); }
+  const before = kind();
+  Object.defineProperty(describe, 'call', { get() { return () => 'order lines'; }, configurable: true });
+  const during = kind();
+  delete describe.call;
+  return [before, during, kind()].join('/');
+}
+function replacedApply() {
+  const largest = Math.max;
+  function maxTotal(totals) { return largest.apply(null, totals); }
+  const before = maxTotal([12, 40, 7]);
+  largest.apply = () => -1;
+  const during = maxTotal([12, 40, 7]);
+  delete largest.apply;
+  return [before, during, maxTotal([12, 40, 7])].join('/');
+}
+function replacedBind() {
+  const append = Array.prototype.push;
+  function addItem(items, sku) { return append.bind(items)(sku); }
+  const before = addItem([], 'A-1');
+  append.bind = () => () => 'bound';
+  const during = addItem([], 'A-1');
+  delete append.bind;
+  return [before, during, addItem([], 'A-1')].join('/');
+}
+function guestCall() {
+  function total(price, quantity) { return price * quantity; }
+  function charge() { return total.call(null, 3, 4); }
+  const before = charge();
+  total.call = () => 'mine';
+  const during = charge();
+  delete total.call;
+  return [before, during, charge()].join('/');
+}
+export function main() {
+  return [replacedCall(), definedCall(), replacedApply(), replacedBind(), guestCall()].join(' ');
+}
+]]></file>
+    <command args="run own-native-call.js"><stdout>"101 [object Array]/order lines/[object Array] 40/-1/40 1/bound/1 12/mine/12"</stdout></command>
+    <command args="build --target wasm --no-link -o own-native-call.wasm own-native-call.js"/>
+    <command args="own-native-call.wasm"><stdout>"101 [object Array]/order lines/[object Array] 40/-1/40 1/bound/1 12/mine/12"</stdout></command>
+  </case>
+  <case id="native-calls-leaf-intrinsics">
+    <description>The intrinsics the WebAssembly runtime answers in its direct exports, and natives answered before their window, give what the specification gives on both targets: exceptions from mixed BigInt and Number operands, a Symbol, a throwing valueOf, a frozen array and a wrong receiver; conversions through valueOf and Symbol.toPrimitive in order; for-in over prototypes, deleted and added keys, a deleting getter, a Proxy, null prototypes, hidden, symbol and index keys; array literals that define past index setters on Array.prototype and Object.prototype; allocation across collections; generators suspended inside for-in; patched and own Map.prototype.get, empty and mutated Sets, and push after a freeze in its argument.</description>
+    <file name="leaf-intrinsics.js"><![CDATA[
+function warm(f, n) { for (let i = 0; i < n; i++) f(); }
+
+function thrown(f) { try { return 'no:' + String(f()); } catch (e) { return e.constructor.name; } }
+
+function exceptions() {
+  const r = [];
+  const sub = (a, b) => a - b, mul = (a, b) => a * b, or = (a, b) => a | b, plus = (a) => +a, shr = (a, b) => a >>> b;
+  warm(() => sub(3, 1) + mul(2, 2) + or(1, 2) + plus(4) + shr(-1, 0), 50);
+  r.push(thrown(() => sub(1n, 1)), thrown(() => mul(2, 3n)), thrown(() => or(1n, 1)), thrown(() => plus(Symbol('s'))));
+  r.push(thrown(() => plus(1n)), thrown(() => sub({ valueOf() { throw new RangeError('v'); } }, 1)));
+  r.push(sub(10n, 3n), or(5n, 2n), shr(-1, 0), or(-1, 0), mul(-0, 1), Object.is(mul(-0, 1), -0), sub(0.1, 0.3));
+  r.push(sub(2 ** 53, 1), 7 % -3, -7 % 3, 2 ** -1, (-8) ** (1 / 3), 1 / 0, -1 / 0, 0 / 0);
+  // A native that throws from its quick arm's fallback: hasOwnProperty on null, push on a frozen array.
+  const own = Object.prototype.hasOwnProperty;
+  r.push(thrown(() => own.call(null, 'a')), thrown(() => Object.freeze([1]).push(2)));
+  const m = new Map([['k', 1]]);
+  r.push(thrown(() => Map.prototype.get.call({}, 'k')), m.get('k'), thrown(() => ''.indexOf.call(null, 'a')));
+  return r.join(',');
+}
+
+function conversions() {
+  const r = [], log = [];
+  const sub = (a, b) => a - b, and = (a, b) => a & b, plus = (a) => +a, lsh = (a, b) => a << b;
+  warm(() => sub(5, 2) + and(6, 3) + plus(1) + lsh(1, 3), 50);
+  const v = (n, tag) => ({ valueOf() { log.push(tag); return n; } });
+  r.push(sub(v(9, 'a'), v(4, 'b')), and(v(6, 'c'), v(3, 'd')), plus(v(7, 'e')), lsh(v(1, 'f'), v(4, 'g')));
+  r.push(plus({ [Symbol.toPrimitive](hint) { log.push(hint); return 11; } }), plus('12'), plus(''), plus(' 0x10 '), plus(null), plus(undefined), plus(true), plus([5]), plus([1, 2]));
+  r.push(sub('8', '3'), and('7', 1), sub(new Date(5), 2), sub([3], [1]));
+  r.push(log.join(''));
+  return r.join(',');
+}
+
+function forIn(o) { const keys = []; for (const k in o) if (Object.prototype.hasOwnProperty.call(o, k)) keys.push(k); return keys.join('/'); }
+function forInAll(o) { const keys = []; for (const k in o) keys.push(k); return keys.join('/'); }
+
+function ownQueries() {
+  const r = [];
+  warm(() => forIn({ a: 1, b: 2 }) + forInAll({ c: 3 }), 50);
+  const proto = { inherited: 1 };
+  const child = Object.create(proto);
+  child.own = 2;
+  r.push(forIn(child), forInAll(child));
+  // Keys deleted or added while a for-in runs, and a getter that deletes a later key.
+  const live = { a: 1, b: 2, c: 3 };
+  const seen = [];
+  for (const k in live) { seen.push(k); if (k === 'a') { delete live.c; live.d = 4; } }
+  r.push(seen.join('/'));
+  const g = { get x() { delete this.y; return 1; }, y: 2, z: 3 };
+  r.push(forIn(g), Object.keys(g).join('/'));
+  // A Proxy's traps run for every query, in order.
+  const traps = [];
+  const p = new Proxy({ a: 1, b: 2 }, {
+    ownKeys(t) { traps.push('keys'); return Reflect.ownKeys(t); },
+    getOwnPropertyDescriptor(t, k) { traps.push('desc:' + String(k)); return Reflect.getOwnPropertyDescriptor(t, k); },
+    getPrototypeOf(t) { traps.push('proto'); return Reflect.getPrototypeOf(t); },
+  });
+  r.push(forInAll(p), traps.sort().join(' ')); // EnumerateObjectProperties leaves the traps' interleaving to the implementation.
+  // Non-enumerable, symbol and index keys; null-prototype records; arrays and strings.
+  const odd = Object.create(null);
+  odd.b = 1; odd[2] = 'two'; odd[Symbol('s')] = 3;
+  Object.defineProperty(odd, 'hidden', { value: 1, enumerable: false });
+  r.push(forInAll(odd), Object.keys(odd).join('/'), Object.getOwnPropertyNames(odd).join('/'));
+  r.push(forInAll([7, , 9]), forInAll('ab'), Object.keys('xyz').join('/'));
+  // An enumerable key shadowed by a non-enumerable own one is skipped.
+  const shadow = Object.create({ s: 1, t: 2 });
+  Object.defineProperty(shadow, 's', { value: 0, enumerable: false });
+  r.push(forInAll(shadow));
+  return r.join(',');
+}
+
+function literals() {
+  const r = [];
+  const pair = (a, b) => [a, b], rec = () => ({}), list = (n) => { const out = []; for (let i = 0; i < n; i++) out.push([i, { i }]); return out; };
+  warm(() => pair(1, 2).length + Object.keys(rec()).length + list(3).length, 50);
+  // Array literals define their elements: setters on Array.prototype or Object.prototype never run.
+  let hits = 0;
+  Object.defineProperty(Array.prototype, '0', { set(x) { hits++; }, get() { return 'proto'; }, configurable: true });
+  Object.defineProperty(Object.prototype, '1', { set(x) { hits++; }, configurable: true });
+  const made = pair('a', 'b');
+  r.push(made[0], made[1], made.length, hits, [][0]);
+  delete Array.prototype[0];
+  delete Object.prototype[1];
+  // A literal whose element expressions replace Array.prototype's members or freeze an alias.
+  const holder = [];
+  const odd = [holder.push(1), (Object.freeze(holder), 2), holder.length];
+  r.push(odd.join('/'), thrown(() => holder.push(3)));
+  // Records made in a loop keep their own prototype even when Object.prototype gains members.
+  Object.prototype.extra = 'x';
+  const o = rec();
+  r.push(o.extra, Object.keys(o).length, forInAll(o));
+  delete Object.prototype.extra;
+  const many = list(400);
+  let sum = 0;
+  for (const [i, box] of many) sum += i + box.i;
+  r.push(sum, many.length, many[399][1].i);
+  return r.join(',');
+}
+
+function pressure() {
+  // Allocation in leaf intrinsics while collections run: every value made is checked afterwards.
+  const keep = [];
+  let total = 0;
+  for (let round = 0; round < 300; round++) {
+    const o = {};
+    o['k' + round] = round;
+    const a = [round, round + 1, String(round)];
+    const keys = Object.keys(o);
+    keep.push([o, a, keys]);
+    for (let j = 0; j < 30; j++) total += [j, { j }].length + Object.keys({ j }).length;
+  }
+  let check = 0;
+  for (let i = 0; i < keep.length; i++) {
+    const [o, a, keys] = keep[i];
+    check += o['k' + i] + a[0] + a[1] + Number(a[2]) + (keys[0] === 'k' + i ? 1 : 0);
+  }
+  return total + ',' + check;
+}
+
+function* walk(o) { for (const k in o) { const pair = [k, o[k]]; yield pair; yield Object.keys({ [k]: 1 }); } }
+
+function suspension() {
+  const r = [];
+  const it = walk({ a: 1, b: 2, c: 3 });
+  const src = { x: 1 };
+  for (const step of it) { r.push(step.join(':')); src['y' + r.length] = r.length; }
+  const g2 = walk(src);
+  g2.next();
+  r.push(String(g2.return('done').value));
+  return r.join(' ');
+}
+
+function natives() {
+  const r = [];
+  const push = (t, x) => t.push(x), get = (m, k) => m.get(k), index = (s, x) => s.indexOf(x);
+  const add = (s, x) => s.add(x), clear = (s) => s.clear(), each = (s, f) => s.forEach(f);
+  warm(() => push([], 1) + get(new Map(), 'a') + index('abc', 'c'), 50);
+  const m = new Map([['a', 1]]), s = new Set();
+  r.push(get(m, 'a'), get(m, 'b'), index('hello', 'l'), index('hello', 'z'), index('aa', ''), add(s, 1) === s, s.size);
+  // The receiver is not what the quick arm takes: the general call answers, or throws.
+  r.push(thrown(() => get({ get: 1 }, 'a')), thrown(() => index(null, 'a')), push({ length: 1, push: [].push }, 'x'));
+  // Patched built-ins after warm-up.
+  const mget = Map.prototype.get;
+  Map.prototype.get = function (k) { return 'patched:' + k; };
+  r.push(get(m, 'a'));
+  Map.prototype.get = mget;
+  const own = new Map([['a', 2]]);
+  own.get = (k) => 'own:' + k;
+  r.push(get(own, 'a'), get(m, 'a'));
+  // forEach and clear on an empty Set, then on one with members; a callback that is not callable.
+  const empty = new Set();
+  r.push(String(each(empty, () => r.push('never'))), String(clear(empty)), thrown(() => each(empty, 1)));
+  const full = new Set([1, 2]);
+  const visits = [];
+  each(full, (v) => { visits.push(v); if (v === 1) full.add(3); });
+  r.push(visits.join('/'), String(clear(full)), full.size);
+  // A push whose argument evaluation replaces the array's push and freezes it.
+  const t = [];
+  let n = 0;
+  warm(() => push(t, n++), 20);
+  r.push(thrown(() => t.push((Object.freeze(t), 1))), t.length);
+  return r.join(',');
+}
+
+export function main() {
+  return [exceptions(), conversions(), ownQueries(), literals(), pressure(), suspension(), natives()].join(' | ');
+}
+]]></file>
+    <command args="run leaf-intrinsics.js"><stdout>"TypeError,TypeError,TypeError,TypeError,TypeError,RangeError,7,7,4294967295,-1,0,true,-0.19999999999999998,9007199254740991,1,-1,0.5,NaN,Infinity,-Infinity,NaN,TypeError,TypeError,TypeError,1,TypeError | 5,2,7,16,11,12,0,16,0,NaN,1,5,NaN,5,1,3,2,abcdefgnumber | own,own/inherited,a/b,x/y/z,x/y/z,a/b,desc:a desc:b keys proto,2/b,2/b,2/b/hidden,0/2,0/1,0/1/2,t | ,,2,0,proto,1/2/1,TypeError,x,0,extra,159600,400,399 | 27000,180000 | a:1 a b:2 b c:3 c done | 1,,2,-1,0,true,1,TypeError,TypeError,2,patched:a,own:a,1,undefined,undefined,TypeError,1/2/3,undefined,0,TypeError,20"</stdout></command>
+    <command args="build --target wasm --no-link -o leaf-intrinsics.wasm leaf-intrinsics.js"/>
+    <command args="leaf-intrinsics.wasm"><stdout>"TypeError,TypeError,TypeError,TypeError,TypeError,RangeError,7,7,4294967295,-1,0,true,-0.19999999999999998,9007199254740991,1,-1,0.5,NaN,Infinity,-Infinity,NaN,TypeError,TypeError,TypeError,1,TypeError | 5,2,7,16,11,12,0,16,0,NaN,1,5,NaN,5,1,3,2,abcdefgnumber | own,own/inherited,a/b,x/y/z,x/y/z,a/b,desc:a desc:b keys proto,2/b,2/b,2/b/hidden,0/2,0/1,0/1/2,t | ,,2,0,proto,1/2/1,TypeError,x,0,extra,159600,400,399 | 27000,180000 | a:1 a b:2 b c:3 c done | 1,,2,-1,0,true,1,TypeError,TypeError,2,patched:a,own:a,1,undefined,undefined,TypeError,1/2/3,undefined,0,TypeError,20"</stdout></command>
+  </case>
+</cases>

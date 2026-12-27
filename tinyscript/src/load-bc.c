@@ -456,7 +456,7 @@ static bool ta_bc_fast_shape(const ta_prepared_function *fn)
             case TA_BC_VALUE_ADD: case TA_BC_VALUE_ARITH: case TA_BC_VALUE_REL: case TA_BC_VALUE_EQUAL:
             case TA_BC_STRING_EQUAL: case TA_BC_VALUE_TRUTH: case TA_BC_VALUE_TYPEOF: case TA_BC_VALUE_READ_FIELD:
             case TA_BC_OBJECT_READ_FIELD: case TA_BC_SHAPE_READ: case TA_BC_CELL_READ: case TA_BC_CELL_WRITE:
-            case TA_BC_CLOSURE_CELL: case TA_BC_INTRINSIC_BINDING: case TA_BC_REQUIRE_OBJECT: case TA_BC_CASE_INDEX:
+            case TA_BC_CLOSURE_CELL: case TA_BC_CLOSURE_VALUE: case TA_BC_INTRINSIC_BINDING: case TA_BC_REQUIRE_OBJECT: case TA_BC_CASE_INDEX:
             case TA_BC_REMAINDER: case TA_BC_DEFAULT: case TA_BC_TO_NUMBER: case TA_BC_MAP_GET: case TA_BC_MAP_HAS:
             case TA_BC_ARRAY_READ: case TA_BC_DISPATCH_CALL:
                 break;

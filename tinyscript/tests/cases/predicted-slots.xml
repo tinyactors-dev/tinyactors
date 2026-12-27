@@ -1,0 +1,324 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="predicted-slots">
+  <case id="predicted-slot-call-mutates">
+    <description>Predicted reads of one receiver around a call that adds a field, deletes one, defines a getter or makes one read-only, and writes that add a field between reads, give ordinary Get results.</description>
+    <file name="mutate.ts">
+interface Order { id: number; total: any; status: any; note?: any; }
+let hook = (o: Order) => {};
+function touch(o: Order) { hook(o); }
+export function stretch(o: Order) {
+  const id = o.id, total = o.total, status = o.status;
+  touch(o);
+  const id2 = o.id, total2 = o.total, status2 = o.status, note = o.note;
+  return [id + total + status, id2, total2, status2, note];
+}
+export function writes(o: Order) {
+  const first = o.total, id = o.id;
+  o.note = id;
+  o.total = first;
+  const note = o.note, total = o.total;
+  return [first, note, total, Object.keys(o).join()];
+}
+export function main() {
+  const out: any[] = [];
+  out.push(stretch({id: 1, total: 10, status: 's'}));
+  hook = (o) => { (o as any).extra = 5; o.total = 20; };
+  out.push(stretch({id: 2, total: 10, status: 's'}));
+  hook = (o) => { delete (o as any).status; };
+  out.push(stretch({id: 3, total: 10, status: 's'}));
+  hook = (o) => { Object.defineProperty(o, 'total', {get() { return 'getter'; }}); };
+  out.push(stretch({id: 4, total: 10, status: 's'}));
+  hook = (o) => { Object.defineProperty(o, 'status', {value: 'frozen', writable: false}); };
+  out.push(stretch({id: 5, total: 10, status: 's'}));
+  out.push(writes({id: 6, total: 1, status: 'x'}));
+  out.push(writes({id: 7, total: 1, status: 'x', note: 'old'}));
+  const frozen = Object.freeze({id: 8, total: 1, status: 'x', note: 'f'});
+  try { writes(frozen); } catch (e) { out.push(String(e instanceof TypeError)); }
+  return JSON.stringify(out);
+}
+</file>
+    <command args="run --raw mutate.ts"><stdout>[["11s",1,10,"s",null],["12s",2,20,"s",null],["13s",3,10,null,null],["14s",4,"getter","s",null],["15s",5,10,"frozen",null],[1,6,1,"id,total,status,note"],[1,7,1,"id,total,status,note"],"true"]</stdout></command>
+    <command args="run --raw --target wasm mutate.ts"><stdout>[["11s",1,10,"s",null],["12s",2,20,"s",null],["13s",3,10,null,null],["14s",4,"getter","s",null],["15s",5,10,"frozen",null],[1,6,1,"id,total,status,note"],[1,7,1,"id,total,status,note"],"true"]</stdout></command>
+  </case>
+  <case id="predicted-slot-receivers">
+    <description>Where a layout is predicted, a class instance and a literal with the fields in another order, a getter on the prototype, a Proxy, a string and an array, alternately in one loop, give ordinary Get results and the same trap calls.</description>
+    <file name="receivers.ts">
+interface Line { price: any; qty: any; sku: any; }
+class Item { qty: any; sku: any; price: any; constructor(p: any, q: any, s: any) { this.qty = q; this.sku = s; this.price = p; } }
+export function cost(line: Line) {
+  const label = line.sku + ':';
+  return label + (line.price * line.qty) + ':' + line.sku + ':' + line.price;
+}
+export function main() {
+  let reads = '';
+  const proto = {get price() { reads += 'P'; return 7; }, sku: 'inherited'};
+  const derived = Object.create(proto);
+  derived.qty = 3;
+  const proxy = new Proxy({price: 2, qty: 5, sku: 'px'}, {get(t: any, k: any, r: any) { reads += String(k)[0]; return Reflect.get(t, k, r); }});
+  const rows: any[] = [{price: 1, qty: 2, sku: 'a'}, new Item(3, 4, 'b'), {sku: 'c', qty: 6, price: 5}, derived, proxy, 'str', [9]];
+  const out: any[] = [];
+  for (let round = 0; round &lt; 2; round++)
+    for (const row of rows) out.push(cost(row));
+  return JSON.stringify(out) + ' ' + reads;
+}
+</file>
+    <command args="run --raw receivers.ts"><stdout>["a:2:a:1","b:12:b:3","c:30:c:5","inherited:21:inherited:7","px:10:px:2","undefined:NaN:undefined:undefined","undefined:NaN:undefined:undefined","a:2:a:1","b:12:b:3","c:30:c:5","inherited:21:inherited:7","px:10:px:2","undefined:NaN:undefined:undefined","undefined:NaN:undefined:undefined"] PPspqspPPspqsp</stdout></command>
+    <command args="run --raw --target wasm receivers.ts"><stdout>["a:2:a:1","b:12:b:3","c:30:c:5","inherited:21:inherited:7","px:10:px:2","undefined:NaN:undefined:undefined","undefined:NaN:undefined:undefined","a:2:a:1","b:12:b:3","c:30:c:5","inherited:21:inherited:7","px:10:px:2","undefined:NaN:undefined:undefined","undefined:NaN:undefined:undefined"] PPspqspPPspqsp</stdout></command>
+  </case>
+  <case id="predicted-slot-narrowing">
+    <description>Inside a discriminant test or case, reads by the alternative's slots after a call that changes the discriminant and deletes a field, a discriminant getter that flips on every read, and a getter that changes the object between reads give ordinary Get results.</description>
+    <file name="narrowing.ts">
+type Paid = { kind: 'paid'; amount: any; fee: any };
+type Open = { kind: 'open'; due: any; owner: any };
+type Payment = Paid | Open;
+let after = (p: Payment) => {};
+function reopen(p: Payment) { after(p); }
+export function settle(p: Payment) {
+  if (p.kind === 'paid') {
+    const amount = p.amount, fee = p.fee;
+    reopen(p);
+    const kind = p.kind, again = p.amount, fee2 = p.fee;
+    return [amount + fee, kind, again, fee2];
+  }
+  const kind = p.kind, due = p.due, owner = p.owner;
+  return [kind, due, owner];
+}
+function describe(p: Payment) {
+  switch (p.kind) {
+    case 'paid': {
+      const a = p.amount;
+      reopen(p);
+      return 'paid ' + a + ' ' + p.fee + ' ' + p.kind;
+    }
+    case 'open': return 'open ' + p.due + ' ' + p.owner;
+  }
+  return 'none';
+}
+export function main() {
+  const out: any[] = [];
+  out.push(settle({kind: 'paid', amount: 10, fee: 1}));
+  after = (p) => { (p as any).kind = 'open'; delete (p as any).amount; (p as any).due = 3; };
+  out.push(settle({kind: 'paid', amount: 10, fee: 1}));
+  out.push(describe({kind: 'paid', amount: 20, fee: 2}));
+  after = () => {};
+  let flips = 0;
+  const tricky: any = {get kind() { flips++; return flips % 2 ? 'paid' : 'open'; }, amount: 5, fee: 6, due: 7, owner: 'o'};
+  out.push(settle(tricky));
+  out.push(describe(tricky));
+  out.push(settle({kind: 'open', due: 4, owner: 'q'}));
+  const swapping: any = {kind: 'paid', amount: 1, fee: 2};
+  Object.defineProperty(swapping, 'fee', {get() { swapping.kind = 'open'; delete swapping.amount; return 2; }, configurable: true});
+  out.push(settle(swapping));
+  return JSON.stringify(out) + ' ' + flips;
+}
+</file>
+    <command args="run --raw narrowing.ts"><stdout>[[11,"paid",10,1],[11,"open",null,1],"paid 20 2 open",[11,"open",5,6],"paid 5 6 open",["open",4,"q"],[3,"open",null,2]] 4</stdout></command>
+    <command args="run --raw --target wasm narrowing.ts"><stdout>[[11,"paid",10,1],[11,"open",null,1],"paid 20 2 open",[11,"open",5,6],"paid 5 6 open",["open",4,"q"],[3,"open",null,2]] 4</stdout></command>
+  </case>
+  <case id="predicted-slot-flow">
+    <description>A getter installed, a field deleted or a field written while a loop goes round or a generator or async function is suspended, and a Proxy or getter on another receiver that changes the first one, are seen by the next predicted read.</description>
+    <file name="flow.ts">
+interface Cart { items: any; total: any; count: any; }
+function loop(c: Cart, n: number) {
+  let s = '';
+  for (let i = 0; i &lt; n; i++) {
+    s += c.total + '/' + c.count + ';';
+    c.count = c.count + 1;
+    if (i === 1) Object.defineProperty(c, 'total', {get() { return 'G' + i; }});
+  }
+  return s;
+}
+function* steps(c: Cart) {
+  const a = c.total + c.count;
+  yield a;
+  yield c.total + ':' + c.count;
+}
+async function later(c: Cart, wait: Promise&lt;void&gt;) {
+  const a = c.total + c.count;
+  await wait;
+  return a + '|' + c.total + ':' + c.count;
+}
+interface Pt { x: any; y: any; }
+function pair(a: Pt, b: Pt) {
+  const s = a.x + a.y;
+  const t = b.x;
+  return [s, t, a.x, a.y, b.y];
+}
+export async function main() {
+  const out: any[] = [];
+  out.push(loop({items: [], total: 1, count: 0}, 4));
+  const c = {items: [], total: 1, count: 2};
+  const g = steps(c);
+  out.push(g.next().value);
+  delete (c as any).count;
+  Object.defineProperty(c, 'total', {get() { return 'T'; }});
+  out.push(g.next().value);
+  const d = {items: [], total: 5, count: 6};
+  let release: any;
+  const wait = new Promise&lt;void&gt;((r) =&gt; { release = r; });
+  const pending = later(d, wait);
+  d.total = 50;
+  Object.defineProperty(d, 'count', {get() { return 'C'; }});
+  release();
+  out.push(await pending);
+  const a: any = {x: 1, y: 2};
+  const b: any = {get x() { delete a.x; Object.defineProperty(a, 'y', {get() { return 'Y'; }}); a.z = 9; return 10; }, y: 3};
+  out.push(pair(a, b));
+  const a2: any = {x: 1, y: 2};
+  const b2: any = new Proxy({x: 4, y: 5}, {get(t: any, k: any) { if (k === 'x') a2.x = 'changed'; return t[k]; }});
+  out.push(pair(a2, b2));
+  out.push(pair({x: 1, y: 2}, {x: 3, y: 4}));
+  return JSON.stringify(out);
+}
+</file>
+    <command args="run --raw flow.ts"><stdout>["1/0;1/1;G1/2;G1/3;",3,"T:undefined","11|50:C",[3,10,null,"Y",3],[3,4,"changed",2,5],[3,3,1,2,4]]</stdout></command>
+    <command args="run --raw --target wasm flow.ts"><stdout>["1/0;1/1;G1/2;G1/3;",3,"T:undefined","11|50:C",[3,10,null,"Y",3],[3,4,"changed",2,5],[3,3,1,2,4]]</stdout></command>
+  </case>
+  <case id="predicted-slot-other-receiver-getter">
+    <description>A getter or Proxy trap on a second receiver that installs a getter on the first, deletes and re-adds one of its fields or changes its prototype is seen by the first receiver's later predicted reads.</description>
+    <file name="crossing.ts">
+interface Pt { x: number; y: number; z: number; }
+export function pair(a: Pt, b: Pt): number {
+  const s = a.x * 1000 + a.y * 100;
+  const t = b.x * 10;
+  return s + t + a.x + a.y + a.z;
+}
+export function main() {
+  const out: number[] = [];
+  out.push(pair({x: 1, y: 2, z: 0}, {x: 3, y: 4, z: 0}));
+  const a1: Pt = {x: 1, y: 2, z: 0};
+  out.push(pair(a1, {get x() { Object.defineProperty(a1, 'x', {get() { return 7; }}); a1.y = 9; return 3; }, y: 4, z: 0} as any));
+  const a2: Pt = {x: 1, y: 2, z: 0};
+  out.push(pair(a2, {get x() { delete (a2 as any).z; (a2 as any).z = 40; (a2 as any).w = 1; a2.y = 8; return 3; }, y: 4, z: 0} as any));
+  const a3: Pt = {x: 1, y: 2, z: 0};
+  out.push(pair(a3, new Proxy({x: 3, y: 4, z: 0}, {get(t: any, k: any) { a3.x = 60; a3.z = 5; return t[k]; }})));
+  const a4: any = {x: 1, y: 2, z: 0};
+  out.push(pair(a4, {get x() { Object.setPrototypeOf(a4, {get w() { return 0; }}); a4.y = 20; return 3; }, y: 4, z: 0} as any));
+  return out.join(',');
+}
+</file>
+    <command args="run --raw crossing.ts"><stdout>1233,1246,1279,1297,1251</stdout></command>
+    <command args="run --raw --target wasm crossing.ts"><stdout>1233,1246,1279,1297,1251</stdout></command>
+  </case>
+  <case id="predicted-slot-scalar-contract">
+    <description>A scalar-annotated field read by its predicted slot still unboxes, and a value of another type still stops the program without a catchable exception.</description>
+    <file name="bill.ts">
+interface Bill { amount: number; fee: number; }
+export function total(b: Bill) { return b.amount + b.fee + b.amount; }
+export function main() {
+  console.log(total({amount: 1, fee: 2}));
+  try { return total({amount: 'bad', fee: 2} as any); }
+  catch (error) { console.log('caught'); return 0; }
+}
+</file>
+    <command args="run bill.ts"><exit>failure</exit><contains>4</contains><contains absent="true">caught</contains></command>
+    <command args="run --target wasm bill.ts"><exit>failure</exit><contains>4</contains><contains absent="true">caught</contains></command>
+  </case>
+  <case id="predicted-slot-literal-never-traps">
+    <description>A layout predicted from a literal, without annotations, holds any value in its slots: reads of fields written with other types never stop the program.</description>
+    <file name="literal.ts">
+export function main() {
+  const order = {total: 1, note: 'x', count: 2};
+  (order as any).total = 'str';
+  (order as any).count = undefined;
+  return order.total + order.note + order.count + order.total;
+}
+</file>
+    <command args="run --raw literal.ts"><stdout>strxundefinedstr</stdout></command>
+    <command args="run --raw --target wasm literal.ts"><stdout>strxundefinedstr</stdout></command>
+  </case>
+  <case id="predicted-slot-join-after-barrier">
+    <description>Predicted reads after an if whose then arm calls a function that deletes and re-adds a field or defines a getter, and whose else arm only assigns a local, see the change.</description>
+    <file name="join.ts">
+interface O { a: any; b: any; c: any; }
+let hook = (o: O) =&gt; {};
+export function branch(o: O, c: boolean) {
+  let n = 0;
+  const x0 = o.a, x1 = o.b;
+  if (c) { hook(o); } else { n = n + 1; }
+  const p = o.a, q = o.b, r = o.c;
+  return [x0, x1, p, q, r, n];
+}
+export function main() {
+  const out: any[] = [];
+  out.push(branch({a: 1, b: 2, c: 3}, false));
+  hook = (o) =&gt; { delete (o as any).a; (o as any).a = 'moved'; };
+  out.push(branch({a: 1, b: 2, c: 3}, true));
+  hook = (o) =&gt; { Object.defineProperty(o, 'b', {get() { return 'getter'; }}); };
+  out.push(branch({a: 1, b: 2, c: 3}, true));
+  return JSON.stringify(out);
+}
+</file>
+    <command args="run --raw join.ts"><stdout>[[1,2,1,2,3,1],[1,2,"moved",2,3,0],[1,2,1,"getter",3,0]]</stdout></command>
+    <command args="run --raw --target wasm join.ts"><stdout>[[1,2,1,2,3,1],[1,2,"moved",2,3,0],[1,2,1,"getter",3,0]]</stdout></command>
+  </case>
+  <case id="predicted-slot-rebound-receiver">
+    <description>A receiver's variable assigned another object in an if's then arm or else arm (the other arm pure), a labeled block left by break, a loop or a switch case is read by the new object's own layout after the join.</description>
+    <file name="rebind.ts">
+interface O { a: any; b: any; c: any; }
+export function arm(o: O, other: O, c: boolean) {
+  const x0 = o.a, x1 = o.b;
+  if (c) o = other;
+  const p = o.a, q = o.b;
+  return [x0, x1, p, q];
+}
+export function otherArm(o: O, other: O, c: boolean) {
+  let n = 0;
+  const x0 = o.a, x1 = o.b;
+  if (c) { n = n + 1; } else { o = other; }
+  const p = o.a, q = o.b;
+  return [x0, x1, p, q, n];
+}
+export function labeled(o: O, other: O, c: boolean) {
+  let n = 0;
+  const x0 = o.a, x1 = o.b;
+  out: { if (c) { o = other; break out; } n = n + 1; }
+  const p = o.a, q = o.b;
+  return [x0, x1, p, q, n];
+}
+export function looped(o: O, other: O, c: boolean) {
+  const x0 = o.a, x1 = o.b;
+  do { if (c) o = other; } while (false);
+  const p = o.a, q = o.b;
+  return [x0, x1, p, q];
+}
+export function cased(o: O, other: O, k: number) {
+  const x0 = o.a, x1 = o.b;
+  switch (k) { case 1: o = other; break; default: break; }
+  const p = o.a, q = o.b;
+  return [x0, x1, p, q];
+}
+export function main() {
+  const other: any = {b: 'B', c: 'C', a: 'A'};
+  const out: any[] = [];
+  out.push(arm({a: 1, b: 2, c: 3}, other, true), arm({a: 1, b: 2, c: 3}, other, false));
+  out.push(otherArm({a: 1, b: 2, c: 3}, other, false), otherArm({a: 1, b: 2, c: 3}, other, true));
+  out.push(labeled({a: 1, b: 2, c: 3}, other, true), labeled({a: 1, b: 2, c: 3}, other, false));
+  out.push(looped({a: 1, b: 2, c: 3}, other, true));
+  out.push(cased({a: 1, b: 2, c: 3}, other, 1), cased({a: 1, b: 2, c: 3}, other, 2));
+  return JSON.stringify(out);
+}
+</file>
+    <command args="run --raw rebind.ts"><stdout>[[1,2,"A","B"],[1,2,1,2],[1,2,"A","B",0],[1,2,1,2,1],[1,2,"A","B",0],[1,2,1,2,1],[1,2,"A","B"],[1,2,"A","B"],[1,2,1,2]]</stdout></command>
+    <command args="run --raw --target wasm rebind.ts"><stdout>[[1,2,"A","B"],[1,2,1,2],[1,2,"A","B",0],[1,2,1,2,1],[1,2,"A","B",0],[1,2,1,2,1],[1,2,"A","B"],[1,2,"A","B"],[1,2,1,2]]</stdout></command>
+  </case>
+  <case id="predicted-slot-join-delete-readd">
+    <description>QA's reproducer: a call in the then arm deletes a field and adds it back after another, the else arm only assigns a local, and the read after the join sees the field where it now is.</description>
+    <file name="guard-join.ts">
+type Pair = {a:number,b:number};
+function change(p:any){delete p.b;p.extra=11;p.b=7;}
+export function read(p:Pair, flag:boolean):number {
+  let x=p.a;
+  if(flag) change(p); else x=4;
+  return x*10+p.b;
+}
+export function replace(p:Pair, q:Pair, flag:boolean):number {
+  let x=p.a;
+  if(flag) p=q; else x=4;
+  return x*10+p.b;
+}
+export function main(){return read({a:2,b:3},true)*100+replace({a:2,b:3},{b:9,a:8},true)}
+</file>
+    <command args="run --raw guard-join.ts"><stdout>2729</stdout></command>
+    <command args="run --raw --target wasm guard-join.ts"><stdout>2729</stdout></command>
+  </case>
+</cases>

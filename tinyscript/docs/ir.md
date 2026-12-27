@@ -81,6 +81,14 @@ adapter for that count. The linker builds only adapters named by surviving
 call fixups. Each adapter passes ordinary native callees the narrow frame
 and widens it for the general dispatcher, including special RegExp hooks.
 Other counts use the full frame directly.
+A call of a stable captured callee by its name (see
+[compiler.md](compiler.md#stable-captured-callees)) has the same operands, but its
+target names the closure its binding holds instead of the dispatch. Bytecode
+selection makes the same `TA_BC_DISPATCH_CALL`. WebAssembly selection adds that
+closure's table slot after the arguments and calls the closure adapter for the
+supplied count. The adapter pads the frame and calls the slot's generic entry
+through the function table, so the runtime does not look up the callee's slot.
+The linker builds only the adapters named by surviving call fixups.
 Spread calls with a runtime count use an explicit frame-form call instead.
 The distinct named-initializer form carries a hidden naming key after the
 receiver and callee: the key occupies a runtime lane but the supplied argument
@@ -157,6 +165,17 @@ scratch and reclaims it when each analysis finishes:
   immutable handle lookup moves, never a mutable cell read or write, an
   allocation or a TDZ check. Reassigned handle locals or callee parameters
   prevent the move, and forwarding a cell to a nested closure counts as a use.
+- **Capture values:** runs before capture sinking. When every use of an
+  entry lookup's handle is a `cell_read` outside any loop, the lookup is
+  removed and each read becomes `closure_value(callee, index)`: one
+  operation that finds the cell and reads it where the code read it, and
+  throws the same `ReferenceError` for an uninitialized binding. A
+  closure's cells never change once it is made, so the cell found at each
+  read is the one the entry would have found. A handle used any other way
+  (written through, captured again by a nested closure), or read in a
+  loop, keeps its lookup. The pass reserves the index constants it adds
+  (`ta_ir_reserve`) before it changes anything, so a workspace too short
+  for them leaves the tree as it was and capture sinking still runs.
 - **Constant propagation:** tracks known local constants so reads can use
   those constants directly. Types and shape predictions supplied by lowering
   also enable local rewrite rules; this is not a general interprocedural

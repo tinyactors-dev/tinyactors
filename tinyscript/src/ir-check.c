@@ -22,7 +22,8 @@ static uint8_t ta_ir_expected(const ta_ir *ir, ta_ir_edge edge)
     switch (rule->expects) {
         case TA_IR_EXPECT_ANY: {
             if (node->kind != TA_IR_CALL_DEFINITION || ir->program == NULL) return TA_IR_EXPECT_ANY;
-            if (node->index == TA_CALL_DISPATCH && node->bits != TA_IR_CALL_FRAME) return TA_DYNAMIC;
+            if ((node->index == TA_CALL_DISPATCH || ta_call_closure(node->index)) && node->bits != TA_IR_CALL_FRAME)
+                return TA_DYNAMIC;
             if (node->index == TA_CALL_DISPATCH || node->index == UINT32_MAX)
                 return edge.ordinal < ir->program->arity + 2u ? TA_DYNAMIC :
                     edge.ordinal == ir->program->arity + 2u ? TA_BOOLEAN : 0;
@@ -206,6 +207,9 @@ static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
         } else if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_ARGUMENTS) {
             if (ordinal < 2 || ordinal > ir->program->arity + 2u ||
                 !ta_ir_same_representation(node->type, TA_DYNAMIC)) return false;
+        } else if (ta_call_closure(node->index)) { /* A known-count dispatch's operands (TA_CALL_CLOSURE). */
+            if (node->index - TA_CALL_CLOSURE >= ir->program->closure_count || ordinal < 2 || ordinal > ir->program->arity + 2u ||
+                ordinal - 2u >= TA_CLOSURE_ADAPTERS || !ta_ir_same_representation(node->type, TA_DYNAMIC)) return false;
         } else if (node->index == TA_CALL_DISPATCH || node->index == UINT32_MAX) {
             if (ordinal != ir->program->arity + 3u || !ta_ir_same_representation(node->type, TA_DYNAMIC)) return false;
         } else {
@@ -252,7 +256,8 @@ static bool ta_ir_check(const ta_ir *ir, uint32_t root, ta_ir_preparation *facts
                 found.code_needs |= TA_CODE_NEEDS_DISPATCH;
             if (node->kind == TA_IR_CALL_DEFINITION) {
                 if (node->index == UINT32_MAX) found.code_needs |= TA_CODE_NEEDS_CONSTRUCT;
-                else if (node->index >= TA_CALL_DISPATCH) found.code_needs |= TA_CODE_NEEDS_DISPATCH;
+                /* A closure's call is a dispatch call in register bytecode (TA_CALL_CLOSURE). */
+                else if (node->index >= TA_CALL_DISPATCH || ta_call_closure(node->index)) found.code_needs |= TA_CODE_NEEDS_DISPATCH;
                 if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_NAMED_INITIALIZER)
                     ++found.named_initializers;
             }

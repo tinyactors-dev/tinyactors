@@ -212,7 +212,6 @@ struct ta_tinyscript_program {
      * which ta_find_export probes. */
     const uint32_t *export_index;
     uint32_t export_mask;
-    int32_t length_offset; /* Offset of literal "length" in module->data, or -1 when absent. */
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
     const ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
@@ -742,6 +741,7 @@ typedef struct {
     bool builtins_patched : 1; /* A global or built-in namespace record was written. */
     bool has_proxies : 1; /* At least one Proxy has been constructed in this session. */
     bool has_prototype_proxies : 1; /* A Proxy has been some object's prototype. */
+    bool has_prototype_accessors : 1; /* A guest accessor may be on a chain past its receiver. */
     bool has_shared : 1; /* The session has held a shared memory block (d-shared-memory). */
     bool has_read_only_index : 1; /* At least one numeric index (or boxed string) became read-only. */
 } ta_session_kept;
@@ -1181,6 +1181,79 @@ bool ta_loose_equal(ta_tinyscript_executor *state);
 bool ta_value_relational(ta_tinyscript_executor *state);
 bool ta_value_bits(ta_tinyscript_executor *state, ta_operands operands, uint8_t opcode);
 bool ta_value_arithmetic(ta_tinyscript_executor *state);
+/* value_arithmetic's operation (opcode, as the intrinsic takes it) of two numbers: false for an
+ * opcode it does not name. */
+bool ta_number_arithmetic(ta_operands operands, int32_t opcode, ta_binary64 *result);
+
+/* A new object's payload of bytes, aligned as align, and its handle, taken from the heap's gap as
+ * ta_store_object takes them; NULL to leave it to the intrinsic: while data is imported, or when the
+ * gap or the handles have run out. The caller fills the payload and the handle's object. */
+typedef struct { size_t bytes, align; uint32_t id; } ta_inline_object;
+
+static inline void *ta_inline_object_at(ta_hot_state *hot, ta_inline_object *made)
+{
+    if (__builtin_expect(hot->importing_data || hot->managed.capacity - hot->managed.used < made->bytes + sizeof(ta_object) + 16u ||
+                         (hot->free_head == 0 && hot->object_count >= TA_IMAGE_BASE - 1u), 0)) return NULL;
+    size_t addr = (size_t)(uintptr_t)(hot->managed.data + hot->managed.used);
+    size_t pad = (made->align - (addr & (made->align - 1u))) & (made->align - 1u);
+    void *payload = hot->managed.data + hot->managed.used + pad;
+    hot->managed.used += pad + made->bytes;
+    uint32_t id = hot->free_head;
+    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+    made->id = id;
+    return payload;
+}
+
+/* array_new's empty array, made in line (ta_inline_object_at): its handle, or 0 for the intrinsic. */
+static inline uint32_t ta_inline_array_new(ta_tinyscript_executor *invocation)
+{
+    ta_inline_object made = {sizeof(ta_array), _Alignof(ta_array), 0};
+    ta_array *array = ta_inline_object_at(&invocation->hot, &made);
+    if (array == NULL) return 0;
+    *array = (ta_array){0};
+    if (__builtin_expect(invocation->session.guest_realm != 0, 0)) ta_realm_array_prototype(invocation, array);
+    invocation->hot.objects[-(ptrdiff_t)made.id] = (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array};
+    return made.id;
+}
+
+/* object_literal's empty record with the realm's Object.prototype, made in line: its handle, or 0. */
+static inline uint32_t ta_inline_object_literal(ta_tinyscript_executor *invocation)
+{
+    ta_hot_state *hot = &invocation->hot;
+    ta_inline_object made = {sizeof(ta_record), _Alignof(ta_record), 0};
+    ta_record *record = hot->root != NULL ? ta_inline_object_at(hot, &made) : NULL;
+    if (record == NULL) return 0;
+    record->prototype = ta_record_ref(hot->root);
+    record->indices = TA_INDICES_NONE;
+    record->nonextensible = record->has_own_accessors = record->builtin_namespace = record->is_prototype = false;
+    record->field_count = 0;
+    record->identity = made.id;
+    hot->objects[-(ptrdiff_t)made.id] = (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = record};
+    return made.id;
+}
+
+/* array_append's value at the end of a dense array of the session (its handle) that nothing can
+ * intercept: no accessor of its own or on a chain that may hold one, no read-only index anywhere, a
+ * writable length on an extensible array, the register loop's ARRAY_APPEND. grow: whether a full
+ * array may move to a larger block. False leaves the append to the intrinsic. */
+typedef struct { double handle; uint64_t value; bool grow; } ta_inline_append;
+
+static inline bool ta_inline_array_append(ta_tinyscript_executor *invocation, const ta_inline_append *append)
+{
+    if (!(append->handle >= 1.0 && append->handle <= (double)invocation->hot.object_count)) return false;
+    const ta_object *obj = invocation->hot.objects - (uint32_t)append->handle;
+    if (obj->kind != TA_OBJECT_ARRAY) return false;
+    ta_array *array = obj->value.array;
+    if (array->sparse || array->length != array->count || array->nonextensible || array->length_read_only ||
+        array->has_own_accessors || invocation->hot.has_read_only_index || invocation->hot.has_prototype_accessors) return false;
+    if (array->length < array->capacity) {
+        array->values[array->length] = append->value;
+        array->count = ++array->length;
+        return true;
+    }
+    return append->grow && ta_bc_array_push_grow(invocation, array, append->value);
+}
 bool ta_value_add(ta_tinyscript_executor *state);
 bool ta_value_negate(ta_tinyscript_executor *state);
 bool ta_value_update(ta_tinyscript_executor *state);

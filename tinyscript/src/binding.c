@@ -2293,7 +2293,44 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
         if (fn->home && program->arity < 4) program->arity = 4;
         if (fn->source.parameter_count > program->arity) program->arity = fn->source.parameter_count;
     }
+    for (uint32_t source = 0; source < compilation->source_count && !program->linked && !program->builtins; ++source) {
+        const ta_source_facts *facts = program->sources[source];
+        if (facts != NULL && facts->tree_facts != NULL) ta_stable_closures(program, facts);
+    }
     return true;
+}
+
+/* The first binding of the resolved source to start after offset (the table is in document
+ * order), or TA_RESOLVE_NONE. */
+static uint32_t ta_binding_after(const ta_resolved_source *resolved, uint32_t offset)
+{
+    uint32_t low = 0, high = resolved->binding_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (resolved->bindings[middle].start <= offset) low = middle + 1;
+        else high = middle;
+    }
+    return low < resolved->binding_count ? low : TA_RESOLVE_NONE;
+}
+
+void ta_stable_closures(const ta_program *program, const ta_source_facts *facts)
+{
+    ta_resolved_source *resolved = &facts->tree_facts->resolved;
+    for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) resolved->bindings[binding].closure = 0;
+    for (uint32_t i = facts->closure_first; i < facts->closure_last && i < program->closure_count; ++i) {
+        const ta_lexical *fn = program->closures[i];
+        if (fn->site == 0) continue;
+        /* A declaration's name is the first binding after its start. */
+        uint32_t binding = ta_binding_after(resolved, fn->site - 1);
+        uint32_t function = binding == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : ta_resolve_stable_callee(resolved, binding);
+        if (function == TA_RESOLVE_NONE || resolved->functions[function].start != fn->site - 1) continue;
+        /* Two closures of one declaration (two owners) would be two entries: none is the binding's. */
+        bool plain = fn->declaration && !fn->source.generator && !fn->source.async &&
+            fn->source.callable_kind == TA_JS_CONSTRUCTOR && fn->source.text_start == fn->site - 1;
+        resolved->bindings[binding].closure = resolved->bindings[binding].closure == 0 && plain ? i + 1 : UINT32_MAX;
+    }
+    for (uint32_t binding = 0; binding < resolved->binding_count; ++binding)
+        if (resolved->bindings[binding].closure == UINT32_MAX) resolved->bindings[binding].closure = 0;
 }
 
 uint32_t ta_closure_made_at(const ta_program *program, const ta_closure_site *site)

@@ -1029,13 +1029,37 @@ static bool ta_test_flow_types(ta_test_pair *pair)
     return passed;
 }
 
-/* Capture handles may move, but never the mutable binding reads or a lookup into a loop. */
+/* Counts the nodes under root that call `intrinsic` (or, for UINT32_MAX, that read local 5). */
+static uint32_t ta_test_capture_count(const ta_ir *ir, uint32_t root, uint32_t intrinsic)
+{
+    uint32_t count = 0;
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (intrinsic == UINT32_MAX ? entry->kind == TA_IR_LOCAL_GET && entry->index == 5 :
+            entry->kind == TA_IR_CALL_INTRINSIC && entry->index == intrinsic) ++count;
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    return count;
+}
+
+/* Capture handles may move, but never the mutable binding reads or a lookup into a loop. A capture
+ * that is only read, outside loops, is read with closure_value instead (fusion, before sinking):
+ * each scenario runs once with reads and once with cell writes through the handle, which fusion
+ * must leave to sinking. Neither pass keeps arena memory. Fusion gives a capture's first read the
+ * removed lookup's index constant and reserves a new one for every other read before changing
+ * anything: in a full node array, a single read fuses without growing it (NODES_REUSED); two reads
+ * with no room to grow it decline with the tree untouched, and sinking still applies (NODES_FULL);
+ * with room, the array grows and both reads fuse (NODES_GROW). */
 static bool ta_test_capture_loads(ta_test_pair *pair)
 {
     enum { UNUSED, BRANCH, LOOP, BOTH_ARMS, REASSIGNED, CALLEE_WRITTEN, CONDITIONAL, MULTIPLE,
-        SHORT_SCRATCH, BOUNDED_SCRATCH, SCENARIOS };
+        SHORT_SCRATCH, BOUNDED_SCRATCH, NODES_FULL, NODES_GROW, NODES_REUSED, SCENARIOS };
     bool passed = true;
-    for (uint32_t scenario = 0; scenario < SCENARIOS; ++scenario) {
+    for (uint32_t run = 0; run < 2 * SCENARIOS; ++run) {
+        uint32_t scenario = run / 2;
+        bool written = (run & 1u) != 0;
         ta_test_begin(pair);
         ta_ir *ir = &pair->ir;
         pair->function = (ta_function){.parameter_count = 5, .local_count = 1,
@@ -1067,57 +1091,92 @@ static bool ta_test_capture_loads(ta_test_pair *pair)
                 .variable = scenario == REASSIGNED ? TA_BOOLEAN : TA_DYNAMIC,
                 .value = ta_test_local(ir, scenario == REASSIGNED ? 1u : 3u,
                     scenario == REASSIGNED ? TA_BOOLEAN : TA_DYNAMIC)}));
-        uint32_t handle = ta_test_local(ir, 5, TA_BOOLEAN);
-        uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
-            .intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC, .arguments = {&handle, 1}});
-        uint32_t observe = ta_ir_drop(ir, (ta_ir_drop_fields){.value = read});
-        uint32_t cycle = 0;
-        if (scenario == LOOP) {
-            cycle = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
-            ta_ir_attach(ir, cycle, observe);
-            ta_ir_attach(ir, cycle, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = cycle,
-                .condition = ta_test_local(ir, 1, TA_BOOLEAN)}));
-            ta_ir_attach(ir, arm, cycle);
-        } else if (scenario != UNUSED) ta_ir_attach(ir, arm, observe);
-        else ta_ir_attach(ir, arm, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0,
+        /* One use of the handle: drop(cell_read(handle)), or the statement cell_write(handle, value). */
+        uint32_t uses = 0;
+        uint32_t observe = 0, read = 0;
+        for (uint32_t use = 0; use < 3; ++use) {
+            bool wanted = use == 0 ? scenario != UNUSED : use == 1 ? scenario == MULTIPLE || scenario == NODES_FULL || scenario == NODES_GROW : scenario == BOTH_ARMS;
+            if (!wanted) continue;
+            uint32_t operands[] = {ta_test_local(ir, 5, TA_BOOLEAN), written ? ta_test_local(ir, 3, TA_DYNAMIC) : 0};
+            uint32_t call = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                .intrinsic = written ? TA_INTRINSIC_CELL_WRITE : TA_INTRINSIC_CELL_READ,
+                .type = written ? TA_VOID : TA_DYNAMIC, .arguments = {operands, written ? 2u : 1u}});
+            uint32_t statement = written ? call : ta_ir_drop(ir, (ta_ir_drop_fields){.value = call});
+            ++uses;
+            if (use == 0) {
+                read = call;
+                observe = statement;
+            } else if (use == 1) ta_ir_attach(ir, arm, statement);
+            else ta_ir_attach(ir, root, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_test_local(ir, 0, TA_BOOLEAN),
+                .consequent = arm, .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&statement, 1}})}));
+            if (use == 0) {
+                if (scenario == LOOP) {
+                    uint32_t cycle = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+                    ta_ir_attach(ir, cycle, observe);
+                    ta_ir_attach(ir, cycle, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = cycle,
+                        .condition = ta_test_local(ir, 1, TA_BOOLEAN)}));
+                    ta_ir_attach(ir, arm, cycle);
+                } else ta_ir_attach(ir, arm, observe);
+            }
+        }
+        if (scenario == UNUSED) ta_ir_attach(ir, arm, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = 0,
             .variable = TA_BOOLEAN, .value = ta_test_local(ir, 1, TA_BOOLEAN)}));
-        if (scenario == MULTIPLE) {
-            uint32_t other = ta_test_local(ir, 5, TA_BOOLEAN);
-            uint32_t value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
-                .intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC, .arguments = {&other, 1}});
-            ta_ir_attach(ir, arm, ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
-        }
-        uint32_t alternative = 0;
-        if (scenario == BOTH_ARMS) {
-            uint32_t other = ta_test_local(ir, 5, TA_BOOLEAN);
-            uint32_t value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
-                .intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC, .arguments = {&other, 1}});
-            uint32_t drop = ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
-            alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&drop, 1}});
-        }
-        ta_ir_attach(ir, root, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
-            .condition = ta_test_local(ir, 0, TA_BOOLEAN), .consequent = arm, .alternative = alternative}));
+        if (scenario != BOTH_ARMS)
+            ta_ir_attach(ir, root, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+                .condition = ta_test_local(ir, 0, TA_BOOLEAN), .consequent = arm}));
+        uint32_t cycle = scenario == LOOP ? ir->nodes[observe].parent : 0;
+        /* Fill the node array, so that one more node needs a larger one. */
+        if (scenario == NODES_FULL || scenario == NODES_GROW || scenario == NODES_REUSED)
+            while (ir->count < ir->capacity && !ir->failed) ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN});
+        uint32_t node_capacity = ir->capacity;
         size_t capacity = ir->arena->capacity, used = ir->arena->used;
         if (scenario == SHORT_SCRATCH) ir->arena->capacity = used;
-        if (scenario == BOUNDED_SCRATCH) {
+        if (scenario == BOUNDED_SCRATCH || scenario == NODES_FULL || scenario == NODES_REUSED) {
             uint32_t locals = pair->function.parameter_count + pair->function.local_count;
             ir->arena->capacity = used + (size_t)locals * (sizeof(uint8_t) + 3 * sizeof(uint32_t)) + 4 * _Alignof(uint64_t);
         }
-        bool checked = ta_ir_verify(ir, root) && ta_ir_optimize(ir, &root) && ta_ir_verify(ir, root);
-        checked = checked && ir->arena->used == used;
-        ir->arena->capacity = capacity;
+        size_t limited = ir->arena->capacity;
+        bool checked = !ir->failed && ta_ir_verify(ir, root) && ta_ir_optimize(ir, &root) && ta_ir_verify(ir, root);
+        checked = checked && !ir->failed && ir->arena->used == used;
+        /* A decline for want of room, and fusion that adds no node, take nothing from the top either. */
+        if (scenario == SHORT_SCRATCH || scenario == NODES_FULL || scenario == NODES_REUSED)
+            checked = checked && ir->arena->capacity == limited && ir->capacity == node_capacity;
+        if (scenario == NODES_GROW && !written) checked = checked && ir->capacity > node_capacity;
+        ir->arena->capacity = scenario == NODES_GROW ? ir->arena->capacity : capacity;
+        bool fused = !written && (scenario == BRANCH || scenario == BOTH_ARMS || scenario == MULTIPLE ||
+            scenario == BOUNDED_SCRATCH || scenario == NODES_GROW || scenario == NODES_REUSED);
         if (scenario == UNUSED) checked = checked && ir->nodes[capture].parent == 0;
-        else if (scenario == BRANCH || scenario == LOOP || scenario == CONDITIONAL || scenario == MULTIPLE || scenario == BOUNDED_SCRATCH)
-            checked = checked && ir->nodes[store].parent == arm && ir->nodes[arm].first == store;
-        else {
-            checked = checked && ir->nodes[capture].parent != 0;
-            for (uint32_t at = capture; at != root && at != 0; at = ir->nodes[at].parent)
-                checked = checked && ir->nodes[at].kind != TA_IR_THEN && ir->nodes[at].kind != TA_IR_ELSE &&
-                    ir->nodes[at].kind != TA_IR_LOOP;
+        else if (fused) {
+            /* The entry's lookup is gone, and each read is closure_value(callee, 0) where it was. */
+            uint32_t callee = ir->nodes[read].first, index = callee ? ir->nodes[callee].next : 0;
+            checked = checked && ir->nodes[capture].parent == 0 &&
+                ta_test_capture_count(ir, root, TA_INTRINSIC_CLOSURE_CELL) == 0 &&
+                ta_test_capture_count(ir, root, UINT32_MAX) == 0 &&
+                ta_test_capture_count(ir, root, TA_INTRINSIC_CELL_READ) == 0 &&
+                ta_test_capture_count(ir, root, TA_INTRINSIC_CLOSURE_VALUE) == uses &&
+                ir->nodes[read].kind == TA_IR_CALL_INTRINSIC && ir->nodes[read].index == TA_INTRINSIC_CLOSURE_VALUE &&
+                callee != 0 && ir->nodes[callee].kind == TA_IR_LOCAL_GET && ir->nodes[callee].index == 4 &&
+                index != 0 && ir->nodes[index].kind == TA_IR_I32_CONST && ir->nodes[index].bits == 0 &&
+                ir->nodes[index].next == 0;
+        } else {
+            /* Fusion declined: the reads or writes still go through the handle. */
+            checked = checked && ta_test_capture_count(ir, root, TA_INTRINSIC_CLOSURE_VALUE) == 0 &&
+                ta_test_capture_count(ir, root, UINT32_MAX) == uses &&
+                ir->nodes[read].index == (written ? TA_INTRINSIC_CELL_WRITE : TA_INTRINSIC_CELL_READ);
+            if (scenario == BRANCH || scenario == LOOP || scenario == CONDITIONAL || scenario == MULTIPLE ||
+                scenario == BOUNDED_SCRATCH || scenario == NODES_FULL || scenario == NODES_GROW || scenario == NODES_REUSED)
+                checked = checked && ir->nodes[store].parent == arm && ir->nodes[arm].first == store;
+            else {
+                checked = checked && ir->nodes[capture].parent != 0;
+                for (uint32_t at = capture; at != root && at != 0; at = ir->nodes[at].parent)
+                    checked = checked && ir->nodes[at].kind != TA_IR_THEN && ir->nodes[at].kind != TA_IR_ELSE &&
+                        ir->nodes[at].kind != TA_IR_LOOP;
+            }
         }
         if (scenario != UNUSED)
-            checked = checked && ir->nodes[read].parent == observe && ir->nodes[observe].parent == (cycle ? cycle : arm);
-        if (!checked) fprintf(stderr, "ir-test: capture load scenario %u failed\n", scenario);
+            checked = checked && (written || ir->nodes[read].parent == observe) &&
+                ir->nodes[observe].parent == (cycle ? cycle : arm);
+        if (!checked) fprintf(stderr, "ir-test: capture load scenario %u (%s) failed\n", scenario, written ? "writes" : "reads");
         passed &= checked;
         ta_ir_end(ir);
     }

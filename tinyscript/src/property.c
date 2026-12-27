@@ -1,6 +1,7 @@
 /* Property access: keys from values, the prototype chain, accessors, the field caches and
  * primitive prototypes. */
 #include "runtime.h"
+#include "field-cache.h"
 static unsigned ta_iterator_alias(uint8_t kind, const ta_key *key);
 
 /* Index lanes already use Number keys. A string aliases that lane exactly
@@ -16,6 +17,9 @@ bool ta_compute_property_key(ta_tinyscript_executor *state, ta_binary64 value, t
         kind = ta_tag_kind(value.bits);
     }
     if (kind == TA_NUMBER) { *key = ta_index_key(value.number); return true; }
+    /* A built-in name, as a read or a write by "length" carries it (ta_tree_member_name). */
+    int32_t fixed = (int32_t)(uint32_t)value.bits;
+    if (kind == TA_STRING && fixed >= TA_FIELD_LENGTH && fixed < TA_ERROR_NAME_REFERENCE) { *key = ta_fixed_key(fixed); return true; }
     if (kind == TA_SYMBOL) {
         *key = (ta_key){.type = TA_SYMBOL, .value = ta_unpack_scalar(value)};
         return ta_make_key(state, key) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -411,6 +415,10 @@ bool ta_read_field_miss(ta_tinyscript_executor *state, ta_field_read *read, cons
     if (!ta_property_key(state, ta_pack_value(TA_STRING, read->name), &key)) return false;
     /* A typed array answers a numeric name ("1", "-0") itself, and its elements change without a named write. */
     if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&key)) return ta_typed_get(state, (ta_typed_element){record, &key}, &read->value);
+    /* What the record's own keys are known as once it lacks the name, as the register loop's inherited
+     * reads key them: its layout, or 0 for a record of a few fields or a table; UINT32_MAX when its
+     * chain's answer is not kept. */
+    uint32_t layout = 0;
     if (record->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = record->compact.shape;
         uint32_t slot = ta_shape_find(shape, &key);
@@ -424,17 +432,42 @@ bool ta_read_field_miss(ta_tinyscript_executor *state, ta_field_read *read, cons
             read->value = ta_field_value(record, slot);
             return true;
         }
+        layout = shape->identity;
+    } else if (record->field_count < TA_RECORD_TABLE) {
+        /* ta_read_field compared references: the same name spelled by another string is found here. */
+        for (uint32_t i = 0; i < record->field_count && layout == 0; ++i)
+            if (ta_same_property(&ta_record_pairs(record)[i].key, &key)) layout = UINT32_MAX;
+    } else if (ta_map_get(record->table, &key, &read->value)) layout = UINT32_MAX;
+    uint32_t parent = (uint32_t)record->prototype.bits;
+    if (record->indices != TA_INDICES_NONE || key.type != TA_STRING || ta_tag_kind(record->prototype.bits) != TA_RECORD || parent == 0)
+        layout = UINT32_MAX;
+    ta_inherited_read query = {.layout = layout, .prototype = parent, .name = read->name};
+    ta_inherited_read *inherited = layout == UINT32_MAX ? NULL : ta_inherited_set(state, &query);
+    const ta_inherited_read *hit = inherited ? ta_inherited_find(&state->hot, inherited, &query) : NULL;
+    if (hit) {
+        /* Answered for the layout and the prototype: no entry per instance. */
+        read->value = hit->value;
+        return true;
     }
     read->value = ta_tag_prefix(TA_VOID);
-    ta_record_lookup(state, (ta_record_key){record, &key}, &read->value);
+    bool found = ta_record_lookup(state, (ta_record_key){record, &key}, &read->value);
     if (__builtin_expect(read->value == ta_proxy_on_chain(), 0)) return true; /* Never cached: the general path reads it. */
+    /* A data value the chain holds, past no getter, every record of the layout and the prototype reads
+     * alike while no prototype is written (field_epoch). */
+    if (inherited && (found || !state->hot.has_proxies) && ta_tag_kind(read->value) != 0 && ta_tag_kind(read->value) != TA_ACCESSOR &&
+        !ta_raw_getter(read->value) && !ta_live_name(key.tail)) {
+        query.value = read->value;
+        query.epoch = ta_inherited_epoch(&state->hot, &query);
+        inherited[1] = inherited[0];
+        inherited[0] = query;
+        return true;
+    }
     if (!ta_read_getter(state, ta_record_ref(record), &read->value)) return false;
     if (__builtin_expect(read->value == ta_proxy_on_chain(), 0)) return true; /* The flags getter's call: the general path plans it. */
     /* Named writes invalidate this cache regardless of which ancestor owns
      * the property. Typed Array writes can change indices and length without
      * a named write; always read those two forms from their backing store. */
-    if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length")) &&
-        !ta_equals_ascii(key.tail, ta_text("lastIndex"))) {
+    if (key.type == TA_STRING && !ta_live_name(key.tail)) {
         ta_note_cached_record(&state->hot, read->object);
         state->hot.fields[ta_field_cache_index(read->object, read->name)] = *read;
     }
@@ -1068,7 +1101,10 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         bool iterator_tag = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE) &&
             ((pair.key.type == TA_SYMBOL && pair.key.value == (double)TA_WELL_KNOWN_TOSTRINGTAG) ||
              (pair.key.type == TA_STRING && pair.key.value == (double)TA_FIELD_CONSTRUCTOR));
-        if (state->hot.has_guest_accessors || ta_has_native_setters(state) || iterator_tag || ta_error_stack_key(state, &pair.key)) {
+        /* A guest setter is the receiver's own, or on its chain only with has_prototype_accessors. */
+        bool own_accessors = record ? record->has_own_accessors : array ? array->has_own_accessors : ta_has_guest_accessors(state);
+        if (ta_has_prototype_accessors(state) || own_accessors || ta_has_native_setters(state) || iterator_tag ||
+            ta_error_stack_key(state, &pair.key)) {
             uint64_t raw;
             if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) {
                 if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
@@ -1184,7 +1220,7 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
      * the record lacks whose chain an earlier add found plain is added at once: only a prototype's
      * write (or a collection) changes the chain, and both move field_epoch. */
     bool readonly = ta_readonly_possible(state, &pair.key);
-    bool setter = state->hot.has_guest_accessors || ta_has_native_setters(state);
+    bool setter = ta_has_prototype_accessors(state) || record->has_own_accessors || ta_has_native_setters(state);
     const ta_record_shape *next = NULL;
     if (readonly || setter) {
         uint64_t raw;

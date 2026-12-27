@@ -82,6 +82,21 @@ static bool ta_elements_chain_of(ta_tinyscript_executor *state, ta_binary64 pare
     return true;
 }
 
+/* Whether receiver is an array whose element writes past its end meet no accessor and no Proxy: no
+ * accessor of its own and a chain that holds neither (ta_elements_plain), walked and remembered as
+ * plain_chain when the cache does not answer. False with an error pending only when the walk failed. */
+bool ta_array_chain_plain(ta_tinyscript_executor *state, ta_binary64 receiver, bool *plain)
+{
+    *plain = ta_elements_plain(state, receiver);
+    if (*plain || ta_tag_kind(receiver.bits) != TA_ARRAY) return true;
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
+    if (!array || array->has_own_accessors) return true;
+    ta_elements_chain chain;
+    if (!ta_elements_chain_of(state, ta_parent_ref(state, receiver), &chain)) return false;
+    *plain = !chain.accessor && !chain.proxy;
+    return true;
+}
+
 /* A method's mode and the record or array it runs on. */
 typedef struct { unsigned mode; ta_binary64 receiver; } ta_elements_on;
 

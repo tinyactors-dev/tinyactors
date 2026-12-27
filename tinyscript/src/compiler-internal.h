@@ -197,6 +197,23 @@ static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT3
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, or a dispatch. */
 enum { TA_CALL_DISPATCH = 0x40000000 };
+/* A stable captured callee's call by its name (ta_stable_closures): TA_CALL_CLOSURE plus the index
+ * of the closure its binding holds (its one-based id minus one), with a known-count dispatch's
+ * operands (the receiver, undefined; the closure; the arguments). Its target is the closure's own
+ * table slot, so no slot is looked up: WebAssembly passes the slot to a closure adapter of the
+ * call's count (TA_CALL_ADAPTER plus the count, ta_build_closure_adapters), which pads the lanes
+ * and calls the slot's generic entry through the table; register bytecode makes the dispatch
+ * call, whose call site cache already reaches the entry without the dispatch driver. */
+enum { TA_CALL_CLOSURE = 0x20000000, TA_CALL_ADAPTER = 0x30000000, TA_CLOSURE_ADAPTERS = TA_SOURCE_PARAMETERS + 1 };
+/* Whether a call's target is a closure's (TA_CALL_CLOSURE), and an adapter's (TA_CALL_ADAPTER). */
+static inline bool ta_call_closure(uint32_t target)
+{
+    return target >= TA_CALL_CLOSURE && target < TA_CALL_ADAPTER;
+}
+static inline bool ta_call_adapter(uint32_t target)
+{
+    return target >= TA_CALL_ADAPTER && target < TA_CALL_DISPATCH;
+}
 /* Symbolic requirements of surviving machine calls, independent of either target's fixups. */
 enum { TA_CODE_NEEDS_DISPATCH = 1, TA_CODE_NEEDS_CONSTRUCT = 2 };
 /* A JSON call's operator carries its route above the intrinsic: the guest body directly, or the
@@ -305,6 +322,7 @@ typedef struct {
     uint32_t arity;
     uint32_t dispatch, construct, definition_driver, own_value_driver, iterable_driver;
     uint32_t compact_dispatch[TA_COMPACT_ARITIES];
+    uint32_t closure_adapters[TA_CLOSURE_ADAPTERS]; /* One-based function index by count; 0 for none. */
     uint16_t coercions[TA_ALL_INTRINSICS];
     ta_arena *scratch;
     /* The interned UTF-16 records: an open-addressed table of a power-of-two capacity, taken from the
@@ -576,6 +594,15 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program);
 typedef struct { uint32_t source, offset, owner; } ta_closure_site;
 /* The one-based closure made there: 0 for none. */
 uint32_t ta_closure_made_at(const ta_program *program, const ta_closure_site *site);
+/* Marks each stable captured callee (ta_resolve_stable_callee) of the source that is neither a
+ * generator nor async with the one closure the program makes for its declaration
+ * (ta_resolved_binding.closure; 0 for every other binding, and for a declaration with two
+ * closures). Every invocation of the function around it makes one instance of that closure,
+ * which its binding holds from then on: a call of the binding can enter the closure's generic
+ * entry directly, with the value the binding holds as its callee (TA_CALL_CLOSURE). Called by
+ * ta_inventory_closures for the program's code (not code compiled at run time, not the
+ * built-ins'), once closures have their final owners. */
+void ta_stable_closures(const ta_program *program, const ta_source_facts *facts);
 /* A class's plan: its fields (with their initializer closures) and its constructor's closure, the
  * explicit one's or a default one's. */
 typedef struct ta_class_plan {
@@ -644,6 +671,8 @@ bool ta_analyze_functions(const struct ta_tree_unit *unit, ta_program *program);
  * (lower-tree.h), else by the token compiler. */
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program);
 bool ta_build_compact_dispatch(ta_program *program);
+/* WebAssembly's closure adapters, one for each count a TA_CALL_ADAPTER call site names. */
+bool ta_build_closure_adapters(ta_program *program);
 /* lower-tree.h: compiles the function from its tree when it covers it (also declared there). */
 bool ta_tree_function(const struct ta_tree_unit *unit, ta_place *place, ta_body *body);
 

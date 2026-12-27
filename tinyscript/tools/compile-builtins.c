@@ -240,7 +240,7 @@ static int emit_module(const ta_tinyscript_program *module)
         "    .functions = ta_bb_functions, .function_count = %u, .slot_functions = ta_bb_functions,\n"
         "    .data = {ta_bb_data, %zu}, .tags = ta_bb_tags, .tag_count = %u, .exception_tag = %u,\n"
         "    .import_count = %u, .callable_version = %u,\n"
-        "    .length_offset = -1, .dispatch = %u, .definition_driver = %u, .own_value_driver = %u, .iterable_driver = %u,\n"
+        "    .dispatch = %u, .definition_driver = %u, .own_value_driver = %u, .iterable_driver = %u,\n"
         "    .plain_native_dispatch = %s, .explicit_abi = %s, .scalar_abi = %s,\n"
         "    .unbuilt_families = %u, .families_known = %s,\n",
         module->table_count, module->type_count, module->function_count, module->data.length, module->tag_count,

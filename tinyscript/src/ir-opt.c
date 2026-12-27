@@ -1225,6 +1225,140 @@ static bool ta_ir_sink_captures(ta_ir *ir, uint32_t root)
     return changed;
 }
 
+/* A capture whose every use reads its cell's value (cell_read of the local, nothing else: no
+ * write, no closure capturing the cell, no other reader of the handle) needs no handle: each read
+ * becomes closure_value(callee, index), the value cell_read(closure_cell(callee, index)) gives at
+ * that point, uninitialized binding included. A closure's cells never change once it is made, so
+ * looking the cell up again at each read finds the cell the entry's lookup found; the cell's value
+ * is still read where the code reads it. A read inside a loop keeps the entry's lookup: one per
+ * iteration would cost more than the handle saves. */
+static bool ta_ir_fuse_captures(ta_ir *ir, uint32_t root)
+{
+    if (ir->program == NULL || ir->function == NULL || ir->arena == NULL || ir->nodes[root].kind != TA_IR_SEQUENCE) return false;
+    uint32_t callee = ir->program->arity + 1;
+    if (callee >= ir->function->parameter_count || callee >= TA_MAX_LOCALS) return false;
+    uint32_t local_count = callee + 1;
+    bool captures = false;
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+            if (entry->index >= TA_MAX_LOCALS) return false;
+            if (local_count <= entry->index) local_count = entry->index + 1;
+            if (entry->index == callee && entry->kind != TA_IR_LOCAL_GET) return false;
+        }
+        if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_CLOSURE_CELL) captures = true;
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    if (!captures) return false;
+    ta_arena scratch = *ir->arena;
+    scratch.spill = NULL;
+    uint8_t *writes = ta_ir_flow_array(&scratch, local_count, sizeof *writes);
+    uint32_t *stores = ta_ir_flow_array(&scratch, local_count, sizeof *stores);
+    uint32_t *indices = ta_ir_flow_array(&scratch, local_count, sizeof *indices);
+    if (writes == NULL || stores == NULL || indices == NULL) return false;
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+            if (writes[entry->index] < 2) ++writes[entry->index];
+            stores[entry->index] = at;
+        }
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    /* The entry's lookups: one store each, of closure_cell(callee, constant), in the root's list;
+     * indices[slot] is the constant. */
+    captures = false;
+    for (uint32_t slot = 0; slot < local_count; ++slot) {
+        uint32_t store = stores[slot];
+        stores[slot] = 0;
+        if (writes[slot] != 1 || ir->nodes[store].kind != TA_IR_LOCAL_SET) continue;
+        uint32_t value = ir->nodes[store].first;
+        if (value == 0 || ir->nodes[value].kind != TA_IR_CALL_INTRINSIC || ir->nodes[value].index != TA_INTRINSIC_CLOSURE_CELL) continue;
+        uint32_t function = ir->nodes[value].first;
+        uint32_t index = function ? ir->nodes[function].next : 0;
+        if (function == 0 || ir->nodes[function].kind != TA_IR_LOCAL_GET || ir->nodes[function].index != callee ||
+            index == 0 || ir->nodes[index].kind != TA_IR_I32_CONST || ir->nodes[index].next != 0) continue;
+        uint32_t entry = ir->nodes[store].parent;
+        while (entry != root && ir->nodes[entry].kind == TA_IR_SEQUENCE) entry = ir->nodes[entry].parent;
+        if (entry != root) continue;
+        stores[slot] = store;
+        indices[slot] = (uint32_t)ir->nodes[index].bits;
+        captures = true;
+    }
+    if (!captures) return false;
+    /* Any other use of the handle, or a read in a loop, keeps the lookup (writes[slot] = 0). */
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (entry->kind == TA_IR_LOCAL_GET && stores[entry->index] != 0) {
+            uint32_t read = entry->parent;
+            bool plain = read != 0 && ir->nodes[read].kind == TA_IR_CALL_INTRINSIC &&
+                ir->nodes[read].index == TA_INTRINSIC_CELL_READ && ir->nodes[read].first == at && entry->next == 0;
+            for (uint32_t up = read; plain && up != root; up = ir->nodes[up].parent)
+                if (ir->nodes[up].kind == TA_IR_LOOP) plain = false;
+            if (!plain) writes[entry->index] = 0;
+        }
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    /* Each read needs an index constant: the first read of a capture takes the one its removed
+     * lookup held, every other read a new one. Reserve the new ones before changing anything, so
+     * a short workspace declines here with the tree untouched instead of failing the compilation
+     * halfway through. The array grows from the arena's top, so keep the scratch below it. */
+    uint32_t added = 0;
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        uint32_t slot = entry->index;
+        if (entry->kind == TA_IR_LOCAL_GET && stores[slot] != 0 && writes[slot] != 0) {
+            if (writes[slot] == 2) ++added;
+            writes[slot] = 2;
+        }
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    size_t bottom = ir->arena->used;
+    ir->arena->used = scratch.used;
+    bool room = ta_ir_reserve(ir, added);
+    ir->arena->used = bottom;
+    if (!room) return false;
+    /* Each read in place: closure_value(callee, index), the cell_read and its get reused. */
+    for (uint32_t at = root; at != 0;) {
+        ta_ir_node *entry = &ir->nodes[at];
+        uint32_t slot = entry->index;
+        if (entry->kind == TA_IR_LOCAL_GET && stores[slot] != 0 && writes[slot] != 0) {
+            uint32_t value = ir->nodes[stores[slot]].first, function = ir->nodes[value].first;
+            uint32_t index = ir->nodes[value].last;
+            if (index != function) { /* The lookup's own constant, detached from it. */
+                ir->nodes[function].next = 0;
+                ir->nodes[value].last = function;
+                ir->nodes[index].parent = 0;
+            } else index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)indices[slot], .type = TA_BOOLEAN});
+            entry->index = callee;
+            entry->type = TA_DYNAMIC;
+            ir->nodes[entry->parent].index = TA_INTRINSIC_CLOSURE_VALUE;
+            ta_ir_attach(ir, entry->parent, index);
+        }
+        if (ir->nodes[at].first != 0) { at = ir->nodes[at].first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    bool changed = false;
+    for (uint32_t slot = 0; slot < local_count; ++slot) {
+        uint32_t store = stores[slot];
+        if (store == 0 || writes[slot] == 0) continue;
+        ta_ir_clear_dead(ir, ir->nodes[store].first, 0);
+        ir->nodes[store].first = ir->nodes[store].last = 0;
+        ir->nodes[store].kind = TA_IR_SEQUENCE;
+        ir->nodes[store].type = TA_VOID;
+        changed = true;
+    }
+    return changed;
+}
+
 static bool ta_ir_is_const_kind(uint8_t kind)
 {
     return kind == TA_IR_I32_CONST || kind == TA_IR_I64_CONST || kind == TA_IR_F64_CONST;
@@ -1463,12 +1597,13 @@ static uint32_t ta_ir_scalar_field(const ta_ir_scalar *scalar, uint32_t read, bo
     } else if (hint != 0) return UINT32_MAX;
     uint32_t name = (uint32_t)ir->nodes[key].bits;
     ta_bytes data = {ir->program->data.data, ir->program->data.length};
+    /* A read names "length" by the built-in key (ta_tree_member_name); a literal's field, by its text. */
     for (uint32_t field = 0; field < scalar->layout->count; ++field) {
         uint32_t reference = scalar->layout->names[field];
-        ta_bytes left, right;
+        ta_bytes left = {ta_length_units, sizeof ta_length_units}, right;
         if (name == reference) return field;
-        if (!ta_literal_utf16_at(data, name, &left) || !ta_literal_utf16_at(data, reference, &right) ||
-            left.length != right.length) continue;
+        if ((name != (uint32_t)TA_FIELD_LENGTH && !ta_literal_utf16_at(data, name, &left)) ||
+            !ta_literal_utf16_at(data, reference, &right) || left.length != right.length) continue;
         /* The commit repeats this comparison once. Prepay both byte walks now so no budget
          * check can interrupt a candidate after mutation has begun. */
         if (checking) {
@@ -2470,6 +2605,7 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
     if (!ta_ir_rewrite(ir, root)) return false;
     ta_ir_refine(ir, *root);
+    if (ta_ir_fuse_captures(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     if (ta_ir_sink_captures(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     if (ta_ir_const_prop(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     /* An inlined body's fresh locals have default stores before their real definitions. Remove

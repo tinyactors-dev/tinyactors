@@ -1,0 +1,153 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Capture values">
+  <case id="closure-value-branches">
+    <description>A capture that is only read is read with one closure_value at each use, so reads in exclusive branches load nothing on the paths not taken. Two instances alive at once each read their own state, and a write by a sibling closure between two reads is seen by the second read, on both targets.</description>
+    <file name="branches.ts"><![CDATA[
+function order(id: string, express: boolean) {
+  let status = 'new';
+  const fee = express ? 9 : 2;
+  function label(kind: number) {
+    if (kind === 0) return id + ':' + status;
+    else if (kind === 1) return id + '+' + fee;
+    return 'none';
+  }
+  function advance(next: string) { status = next; }
+  function twice() { const a = status; advance('paid'); const b = status; return a + '>' + b; }
+  return { label, advance, twice };
+}
+export function main() {
+  const a = order('A', true), b = order('B', false);
+  const out = [a.label(0), b.label(1), a.label(2), a.twice(), b.label(0)];
+  b.advance('shipped');
+  out.push(b.label(0), a.label(0), b.twice());
+  return out.join(' ');
+}
+]]></file>
+    <command args="run branches.ts"><stdout>"A:new B+2 none new>paid B:new B:shipped A:paid shipped>paid"</stdout></command>
+    <command args="inspect branches.ts"><matches pattern=" closure_value d="/></command>
+    <command args="build --target wasm --no-link -o branches.wasm branches.ts"/>
+    <command args="branches.wasm"><stdout>"A:new B+2 none new>paid B:new B:shipped A:paid shipped>paid"</stdout></command>
+  </case>
+  <case id="closure-value-uninitialized">
+    <description>A closure called before the let or const binding it captures is initialized throws ReferenceError, as reading the cell did, and reads the value once the binding is initialized, on both targets.</description>
+    <file name="tdz.ts"><![CDATA[
+function checkout() {
+  function early() { return total + 1; }
+  function earlyConst() { return currency; }
+  const out: string[] = [];
+  try { out.push(String(early())); } catch (e: any) { out.push(e.name + ':' + (e instanceof ReferenceError)); }
+  try { out.push(earlyConst()); } catch (e: any) { out.push(e.name); }
+  let total = 4;
+  const currency = 'EUR';
+  out.push(String(early()), earlyConst());
+  return out.join(' ');
+}
+export function main() { return checkout(); }
+]]></file>
+    <command args="run tdz.ts"><stdout>"ReferenceError:true ReferenceError 5 EUR"</stdout></command>
+    <command args="build --target wasm --no-link -o tdz.wasm tdz.ts"/>
+    <command args="tdz.wasm"><stdout>"ReferenceError:true ReferenceError 5 EUR"</stdout></command>
+  </case>
+  <case id="closure-value-parameters">
+    <description>Captured parameters (one with a default) and per-iteration for-let cells read by value: each closure made in the loop reads its own iteration's cell, and a parameter written by a sibling is seen by every reader, on both targets.</description>
+    <file name="params.ts"><![CDATA[
+function cart(owner: string, discount = 0) {
+  const lines: (() => string)[] = [];
+  for (let i = 0; i < 3; i++) {
+    let qty = i + 1;
+    lines.push(() => owner + '#' + i + 'x' + qty + '-' + discount);
+  }
+  function rename(next: string) { owner = next; }
+  return { lines, rename };
+}
+export function main() {
+  const a = cart('ann', 5), b = cart('bob');
+  const before = a.lines.map((f) => f()).join(',');
+  a.rename('amy');
+  return [before, a.lines.map((f) => f()).join(','), b.lines[2]()].join(' ');
+}
+]]></file>
+    <command args="run params.ts"><stdout>"ann#0x1-5,ann#1x2-5,ann#2x3-5 amy#0x1-5,amy#1x2-5,amy#2x3-5 bob#2x3-0"</stdout></command>
+    <command args="build --target wasm --no-link -o params.wasm params.ts"/>
+    <command args="params.wasm"><stdout>"ann#0x1-5,ann#1x2-5,ann#2x3-5 amy#0x1-5,amy#1x2-5,amy#2x3-5 bob#2x3-0"</stdout></command>
+  </case>
+  <case id="closure-value-recaptured">
+    <description>A capture both read and captured again by an inner arrow, and one written through the closure, keep their cell (closure_cell); a sibling that only reads the same bindings reads values, and all see the same state, on both targets.</description>
+    <file name="recapture.ts"><![CDATA[
+function session(user: string) {
+  let visits = 0;
+  function seen() {
+    const now = visits;
+    const later = () => visits + ':' + user;
+    visits++;
+    return now + '/' + later();
+  }
+  function peek() { return user + '=' + visits; }
+  return { seen, peek };
+}
+export function main() {
+  const s = session('kim'), t = session('lee');
+  return [s.seen(), s.seen(), t.peek(), s.peek(), t.seen()].join(' ');
+}
+]]></file>
+    <command args="run recapture.ts"><stdout>"0/1:kim 1/2:kim lee=0 kim=2 0/1:lee"</stdout></command>
+    <command args="inspect recapture.ts"><matches pattern=" closure_cell d="/><matches pattern=" closure_value d="/></command>
+    <command args="build --target wasm --no-link -o recapture.wasm recapture.ts"/>
+    <command args="recapture.wasm"><stdout>"0/1:kim 1/2:kim lee=0 kim=2 0/1:lee"</stdout></command>
+  </case>
+  <case id="closure-value-suspended">
+    <description>A generator and an async function read captures across yield and await: each read after resuming sees a write made while suspended, on both targets.</description>
+    <file name="suspend.ts"><![CDATA[
+function payments(start: number) {
+  let balance = start;
+  const memo = 'acct';
+  function* statement() {
+    yield memo + ':' + balance;
+    yield memo + ':' + balance;
+  }
+  async function settle(amount: number) {
+    const before = balance;
+    await null;
+    return memo + ' ' + before + '->' + balance + '/' + amount;
+  }
+  function charge(amount: number) { balance -= amount; }
+  return { statement, settle, charge };
+}
+export async function main() {
+  const p = payments(10);
+  const it = p.statement();
+  const first = it.next().value;
+  p.charge(3);
+  const second = it.next().value;
+  const pending = p.settle(2);
+  p.charge(2);
+  return [first, second, await pending].join(' ');
+}
+]]></file>
+    <command args="run suspend.ts"><stdout>"acct:10 acct:7 acct 7->5/2"</stdout></command>
+    <command args="build --target wasm --no-link -o suspend.wasm suspend.ts"/>
+    <command args="suspend.wasm"><stdout>"acct:10 acct:7 acct 7->5/2"</stdout></command>
+  </case>
+  <case id="closure-value-direct-eval">
+    <description>A function with a direct eval reads and writes its enclosing bindings through the eval; its siblings, which only read them, see what the eval wrote, on both targets.</description>
+    <file name="evaled.js"><![CDATA[
+function ticket(id) {
+  var state = 'open';
+  function read(code) { return eval(code); }
+  function show() { return id + ':' + state; }
+  function close() { state = 'closed'; }
+  return { read: read, show: show, close: close };
+}
+function main() {
+  var t = ticket('T1');
+  var out = [t.show(), t.read('state + "/" + id')];
+  t.close();
+  out.push(t.show(), t.read('id = "T2"; state'), t.show());
+  return out.join(' ');
+}
+export { main };
+]]></file>
+    <command args="run evaled.js"><stdout>"T1:open open/T1 T1:closed closed T2:closed"</stdout></command>
+    <command args="build --target wasm --no-link -o evaled.wasm evaled.js"/>
+    <command args="evaled.wasm"><stdout>"T1:open open/T1 T1:closed closed T2:closed"</stdout></command>
+  </case>
+</cases>

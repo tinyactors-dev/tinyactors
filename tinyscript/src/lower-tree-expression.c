@@ -1929,6 +1929,17 @@ static bool ta_tree_super_logical(ta_tree_lowering *lowering, const ta_tree_logi
     return ta_tree_push(lowering, result);
 }
 
+/* A read or a write by the name "length" names it by the built-in key (TA_FIELD_LENGTH), not by the program's
+ * literal: the runtime answers an array's, a string's and a typed array's own length by that one
+ * reference. Any other name stays the program's. */
+static uint32_t ta_tree_member_name(ta_ir *ir, uint32_t key)
+{
+    ta_bytes units;
+    if (!ta_literal_utf16_at((ta_bytes){ir->program->data.data, ir->program->data.length}, (uint32_t)ir->nodes[key].bits, &units) ||
+        !ta_equal(units, (ta_bytes){ta_length_units, sizeof ta_length_units})) return key;
+    return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_FIELD_LENGTH, .type = TA_STRING});
+}
+
 /* o.p = v and o.p op= v (13.15.2): the object and the key are evaluated before the value, and
  * PROPERTY_WRITE gives the value written. A compound one keeps both in temporaries for its read.
  * A property the receiver's shape lists is read with shape_read and written with shape_write at its
@@ -1996,7 +2007,9 @@ static bool ta_tree_member_assignment(ta_tree_lowering *lowering, const ta_tree_
         if (ta_tree_discarded(lowering)) written = ta_ir_drop(ir, (ta_ir_drop_fields){.value = written});
         return ta_tree_push(lowering, written);
     }
-    uint32_t object = ta_ir_box(ir, member.object, site), key = opcode == 0 ? ta_ir_box(ir, member.key, site) : 0;
+    bool named = ir->nodes[member.key].type == TA_STRING && ir->nodes[member.key].kind == TA_IR_I32_CONST;
+    uint32_t object = ta_ir_box(ir, member.object, site),
+             key = opcode == 0 ? ta_ir_box(ir, named ? ta_tree_member_name(ir, member.key) : member.key, site) : 0;
     if (opcode != 0) {
         uint32_t kept_object = ta_tree_temporary(lowering, TA_DYNAMIC), kept_key = ta_tree_temporary(lowering, TA_DYNAMIC);
         if (kept_object == UINT32_MAX || kept_key == UINT32_MAX) return false;
@@ -2376,6 +2389,9 @@ static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 typedef struct {
     uint32_t receiver, callee;
     uint32_t site; /* Where a callee that is not callable is reported (ta_tree_callee_site); 0: the tail's start. */
+    /* A stable captured callee's one-based closure (ta_tree_stable_call), the callee the closure
+     * its binding holds: the call enters that closure's entry (TA_CALL_CLOSURE). 0: the dispatch. */
+    uint32_t closure;
 } ta_tree_dispatch_target;
 
 /* The arguments node of a call tail or a new expression, false for none. */
@@ -2511,7 +2527,10 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
         if (!ta_tree_operand(type)) return 0;
         arguments[2 + index] = type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site);
     }
-    return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+    bool closure = target.closure != 0 && values.count < TA_CLOSURE_ADAPTERS &&
+        ta_address_definition(lowering->program, lowering->program->definitions + target.closure - 1);
+    return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = closure ? TA_CALL_CLOSURE + target.closure - 1 : TA_CALL_DISPATCH, .type = TA_DYNAMIC,
         .site = site, .arguments = {arguments, values.count + 2}});
 }
 
@@ -2744,7 +2763,7 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
         if (self) lowering->widening->self_called = true;
         if (!ta_address_definition(program, definition)) return false;
         uint32_t function = ta_ir_box(ir, ta_tree_definition_function(lowering, definition, site), site);
-        uint32_t dispatched = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function, 0});
+        uint32_t dispatched = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function, 0, 0});
         /* Selection uses a boxed ABI, but this stable plain call still returns its declared scalar.
          * Spread/list calls, rebound names and async/generator callees keep the dispatch result as is. */
         uint8_t contract = ta_tree_call_contract(callee);
@@ -2833,7 +2852,7 @@ static uint32_t ta_tree_member_read(ta_tree_lowering *lowering, const ta_tree_fr
     uint32_t read;
     if (ir->nodes[key].type == TA_STRING && ir->nodes[key].kind == TA_IR_I32_CONST)
         read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_READ_FIELD, .type = TA_DYNAMIC,
-            .site = site, .arguments = {(uint32_t[]){receiver, key}, 2}});
+            .site = site, .arguments = {(uint32_t[]){receiver, ta_tree_member_name(ir, key)}, 2}});
     else read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
             .site = site, .arguments = {(uint32_t[]){receiver, key}, 2}});
     return read;
@@ -3165,7 +3184,7 @@ static bool ta_tree_static_leave(ta_tree_lowering *lowering, const ta_tree_frame
         if (owner == 0) return false;
         uint32_t method = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | ta_static_functions[index].id,
             .type = TA_DYNAMIC});
-        uint32_t called = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){owner, method, site});
+        uint32_t called = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){owner, method, site, 0});
         return called != 0 && ta_tree_push(lowering, called);
     }
     uint32_t receiver_local = ta_tree_temporary(lowering, TA_DYNAMIC);
@@ -3196,7 +3215,7 @@ static bool ta_tree_static_leave(ta_tree_lowering *lowering, const ta_tree_frame
     uint32_t receiver = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){resolved,
         ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = receiver_local, .type = TA_DYNAMIC})}, 2}});
     uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee_local, .type = TA_DYNAMIC});
-    uint32_t dispatched = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){receiver, callee, site});
+    uint32_t dispatched = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){receiver, callee, site, 0});
     return dispatched != 0 && ta_tree_push(lowering, dispatched);
 }
 
@@ -4379,6 +4398,180 @@ static uint32_t ta_tree_array_visit(ta_tree_lowering *lowering, ta_tree_frame *c
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {steps, count}});
 }
 
+/* The closure a call names when it is a stable captured callee's (ta_stable_closures): the chain's
+ * head an identifier, the frame its first tail, a plain call with an argument list (not optional,
+ * not tagged), and no spread. Its one-based id, or 0. */
+static uint32_t ta_tree_stable_call(ta_tree_lowering *lowering, const ta_tree_frame *chain, const ta_tree_frame *frame)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    tinyparse_tree_cursor_storage head = chain->node, opening = frame->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        !ta_tree_first_call(lowering, chain, frame) || !ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&opening) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&opening) != TA_GRAMMAR_arguments ||
+        ta_tree_by_list(lowering, &frame->node)) return 0;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head);
+    uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count, sizeof *resolved->calls}, start);
+    if (call == TA_RESOLVE_NONE) return 0;
+    const ta_resolved_call *entry = &resolved->calls[call];
+    if (entry->construct || entry->optional || entry->tagged || entry->direct_eval || entry->reference >= resolved->reference_count)
+        return 0;
+    uint32_t binding = resolved->references[entry->reference].binding;
+    return binding < resolved->binding_count ? resolved->bindings[binding].closure : 0;
+}
+
+/* Built-ins called through a value the call reads (ta_tree_native_guard): the method's or the
+ * function's name at the call, the arguments it takes, the native the value must be, and how the
+ * native's work is written in line. The name only picks the sites worth a guard; the guard decides. */
+enum { TA_TREE_NATIVE_HAS_OWN, TA_TREE_NATIVE_CLZ32 };
+static const struct {
+    const char *name;
+    uint8_t arguments, form;
+    bool member;
+    uint16_t native;
+} ta_tree_native_calls[] = {
+    {"call", 2, TA_TREE_NATIVE_HAS_OWN, true, TA_NATIVE_PROTO_FUNCTION_CALL},
+    {"clz32", 1, TA_TREE_NATIVE_CLZ32, false, TA_NATIVE_STATIC_MATH_CLZ32},
+};
+
+/* The row of ta_tree_native_calls a call of a member (the chain keeps a receiver) or of a name makes, + 1, or 0: its
+ * callee named as the row names it, with the row's count of arguments, none spread. */
+static uint32_t ta_tree_native_row(ta_tree_lowering *lowering, const ta_tree_frame *chain, const ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage callee = frame->node;
+    bool member = chain->state[0] != 0;
+    if (ta_tree_by_list(lowering, &frame->node) || !ta_tree_callee_node(lowering, chain, &callee)) return 0;
+    if (member) {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&callee) != TA_GRAMMAR_call_tail ||
+            !ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &callee) ||
+            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&callee) != TA_GRAMMAR_identifier_name) return 0;
+    } else if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&callee) != TA_GRAMMAR_identifier ||
+               !ta_tree_first_call(lowering, chain, frame)) return 0;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    for (uint32_t index = 0; index < values.count; ++index)
+        if (!ta_tree_operand(lowering->ir.nodes[values.nodes[index]].type)) return 0;
+    if (lowering->program->arity < values.count || lowering->program->arity + 3 > TA_MAX_OPERANDS) return 0;
+    for (uint32_t row = 0; row < sizeof ta_tree_native_calls / sizeof ta_tree_native_calls[0]; ++row)
+        if (ta_tree_native_calls[row].member == member && ta_tree_native_calls[row].arguments == values.count &&
+            ta_tree_name_is(lowering, &callee, ta_text(ta_tree_native_calls[row].name))) return row + 1;
+    return 0;
+}
+
+/* A guarded built-in call: its row, the call's tail, the receiver's write into kept (UINT32_MAX
+ * with no receiver: undefined) and the callee's value, read as the call reads them. */
+typedef struct {
+    const ta_tree_frame *frame;
+    uint32_t row, kept, receiver, callee, site;
+} ta_tree_native_guard_call;
+
+static uint32_t ta_tree_get(ta_ir *ir, uint32_t local)
+{
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local, .type = TA_DYNAMIC});
+}
+
+static uint32_t ta_tree_is_native(ta_ir *ir, uint32_t local, uint32_t id)
+{
+    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = ta_tree_get(ir, local),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | id, .type = TA_DYNAMIC})});
+}
+
+/* hasOwnProperty.call's test (guard: .call's value the original call): its receiver the original
+ * hasOwnProperty, the object a record and the key a string, whose ToPropertyKey runs no code. */
+static uint32_t ta_tree_own_guard(ta_ir *ir, uint32_t guard, const uint32_t locals[3])
+{
+    uint32_t operands = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN,
+        .left = ta_tree_tag_guard(ir, ta_tree_get(ir, locals[1]), TA_RECORD), .right = ta_tree_tag_guard(ir, ta_tree_get(ir, locals[2]), TA_STRING)});
+    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = guard,
+        .right = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN,
+            .left = ta_tree_is_native(ir, locals[0], TA_NATIVE_HASOWNPROPERTY), .right = operands})});
+}
+
+/* The receiver, the callee and the arguments, evaluated in the call's order into locals; then, when
+ * the callee is the original native (and for hasOwnProperty.call its receiver the original
+ * hasOwnProperty, for both an operand of the kind the work takes), the native's work in line, else
+ * the same dispatch the call makes without the guard. The test compares values already computed:
+ * nothing is read twice and nothing runs out of order. */
+static uint32_t ta_tree_native_guard(ta_tree_lowering *lowering, const ta_tree_native_guard_call *call)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = ta_tree_values(lowering, call->frame);
+    uint32_t site = call->site ? call->site : ta_tree_site(lowering, &call->frame->node);
+    uint32_t steps[3 + 2], count = 0, locals[2], callee = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (callee == UINT32_MAX || values.count > 2) return 0;
+    if (call->kept != UINT32_MAX) steps[count++] = call->receiver;
+    steps[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = callee, .variable = TA_DYNAMIC, .value = call->callee});
+    for (uint32_t index = 0; index < values.count; ++index) {
+        uint32_t value = values.nodes[index];
+        if ((locals[index] = ta_tree_temporary(lowering, TA_DYNAMIC)) == UINT32_MAX) return 0;
+        steps[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = locals[index], .variable = TA_DYNAMIC,
+            .value = ir->nodes[value].type == TA_DYNAMIC ? value : ta_ir_box(ir, value, site)});
+    }
+    uint16_t native = ta_tree_native_calls[call->row].native;
+    uint32_t guard = ta_tree_is_native(ir, callee, native), fast = 0;
+    switch (ta_tree_native_calls[call->row].form) {
+        case TA_TREE_NATIVE_HAS_OWN: /* Of a record ToObject reads nothing: Object.hasOwn's order is hasOwnProperty's. */
+            guard = ta_tree_own_guard(ir, guard, (uint32_t[]){call->kept, locals[0], locals[1]});
+            fast = ta_ir_box(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_HAS_OWN,
+                .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_tree_get(ir, locals[0]), ta_tree_get(ir, locals[1])}, 2}}), site);
+            break;
+        default: { /* clz32 of a number: its ToUint32's leading zeros. */
+            guard = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_AND, .type = TA_BOOLEAN, .left = guard,
+                .right = ta_tree_tag_guard(ir, ta_tree_get(ir, locals[0]), TA_NUMBER)});
+            uint32_t word = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NUMBER_INT32, .type = TA_BOOLEAN,
+                .site = site, .arguments = {(uint32_t[]){ta_tree_unbox_guarded(ir, ta_tree_get(ir, locals[0]), TA_NUMBER)}, 1}});
+            /* 0 to 32 is never NaN: its bits are its boxed value, with no canonical NaN to make. */
+            fast = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I64_REINTERPRET_F64, .type = TA_DYNAMIC,
+                .operand = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_F64_CONVERT_I32_U, .type = TA_NUMBER,
+                .operand = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_CLZ, .type = TA_BOOLEAN, .operand = word})})});
+            break;
+        }
+    }
+    uint32_t operands[2 + 2];
+    operands[0] = call->kept != UINT32_MAX ? ta_tree_get(ir, call->kept) : ta_tree_undefined(ir);
+    operands[1] = ta_tree_get(ir, callee);
+    for (uint32_t index = 0; index < values.count; ++index) operands[2 + index] = ta_tree_get(ir, locals[index]);
+    uint32_t general = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+        .site = site, .arguments = {operands, values.count + 2}});
+    steps[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = site, .condition = guard,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&fast, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&general, 1}})});
+    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {steps, count}});
+    if (ir->failed) return 0;
+    if (ta_tree_native_calls[call->row].form == TA_TREE_NATIVE_HAS_OWN)
+        lowering->own_test = (ta_tree_own_test){sequence, call->kept, callee, locals[0], locals[1], site};
+    return sequence;
+}
+
+uint32_t ta_tree_own_truth(ta_tree_lowering *lowering)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t sequence = lowering->own_test.node, kept = lowering->own_test.kept, callee = lowering->own_test.callee;
+    uint32_t object = lowering->own_test.object, key = lowering->own_test.key, site = lowering->own_test.site;
+    lowering->own_test.node = 0;
+    /* The value's if comes off the sequence's end; the test's takes its place, a boolean in both arms. */
+    ta_ir_node *nodes = ir->nodes;
+    uint32_t last = nodes[sequence].last, previous = nodes[sequence].first;
+    while (previous != 0 && nodes[previous].next != last) previous = nodes[previous].next;
+    if (nodes[sequence].kind != TA_IR_SEQUENCE || nodes[sequence].type != TA_DYNAMIC || last == 0 || nodes[last].kind != TA_IR_IF ||
+        nodes[last].type != TA_DYNAMIC || previous == 0) return 0;
+    nodes[previous].next = 0;
+    nodes[sequence].last = previous;
+    nodes[last].parent = 0;
+    uint32_t guard = ta_tree_own_guard(ir, ta_tree_is_native(ir, callee, TA_NATIVE_PROTO_FUNCTION_CALL), (uint32_t[]){kept, object, key});
+    uint32_t fast = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_HAS_OWN, .type = TA_BOOLEAN,
+        .site = site, .arguments = {(uint32_t[]){ta_tree_get(ir, object), ta_tree_get(ir, key)}, 2}});
+    uint32_t general = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+        .site = site, .arguments = {(uint32_t[]){ta_tree_get(ir, kept), ta_tree_get(ir, callee), ta_tree_get(ir, object), ta_tree_get(ir, key)}, 4}});
+    uint32_t truth = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TRUTH, .type = TA_BOOLEAN,
+        .site = site, .arguments = {&general, 1}});
+    ta_ir_attach(ir, sequence, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_BOOLEAN, .site = site, .condition = guard,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&fast, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&truth, 1}})}));
+    if (ir->failed) return 0;
+    ir->nodes[sequence].type = TA_BOOLEAN;
+    return sequence;
+}
+
 static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *chain, const ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
@@ -4409,6 +4602,15 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
         if (visit != 0) return ta_tree_array_visit(lowering, chain, (ta_tree_visit_call){frame, visit - 1});
         uint32_t kept = ta_tree_temporary(lowering, TA_DYNAMIC);
         if (kept == UINT32_MAX) return 0;
+        uint32_t native = ta_tree_native_row(lowering, chain, frame);
+        if (native != 0) {
+            uint32_t receiver = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept, .variable = TA_DYNAMIC,
+                .value = lowering->values[chain->values]});
+            lowering->values[chain->values] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_DYNAMIC});
+            uint32_t callee = ta_tree_member_read(lowering, chain, site);
+            chain->state[0] = 0;
+            return ta_tree_native_guard(lowering, &(ta_tree_native_guard_call){frame, native - 1, kept, receiver, callee, target.site});
+        }
         target.receiver = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept, .variable = TA_DYNAMIC,
             .value = lowering->values[chain->values]});
         lowering->values[chain->values] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_DYNAMIC});
@@ -4436,6 +4638,10 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
             if (ta_tree_block_bindings(lowering, &frame->node) || lowering->program->eval_imports)
                 return ta_tree_direct_eval_call(lowering, frame, target.callee);
         }
+        target.closure = ta_tree_stable_call(lowering, chain, frame);
+        uint32_t native = target.closure == 0 ? ta_tree_native_row(lowering, chain, frame) : 0;
+        if (native != 0)
+            return ta_tree_native_guard(lowering, &(ta_tree_native_guard_call){frame, native - 1, UINT32_MAX, 0, target.callee, target.site});
     }
     return ta_tree_dispatch(lowering, frame, target);
 }

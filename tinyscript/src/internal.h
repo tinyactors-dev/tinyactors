@@ -788,6 +788,8 @@ static inline bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *un
     *units = (ta_bytes){header + 4, 2 * (size_t)count};
     return true;
 }
+/* "length" as a literal's UTF-16 units hold it: a read by that name gives the built-in key (TA_FIELD_LENGTH). */
+static const uint8_t ta_length_units[] = {'l', 0, 'e', 0, 'n', 0, 'g', 0, 't', 0, 'h', 0};
 bool ta_image_field_name(ta_bytes units);
 void ta_write(ta_writer *writer, ta_bytes bytes);
 /* A counting buffer: every write into it fails, as into a full buffer, and adds its length to the

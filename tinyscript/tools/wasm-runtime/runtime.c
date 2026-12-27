@@ -11,6 +11,7 @@
 #include "suspend.h"
 #include "memory.h"
 #include "collection-limit.h"
+#include "field-cache.h"
 
 /* -- Throwing (throw.s) ----------------------------------------------------------------------- */
 
@@ -504,6 +505,15 @@ static inline void ta_host_poll(ta_tinyscript_engine *state)
     if (__builtin_expect(state->hot.managed.used >= ta_host.collect_at || ta_host.stress, 0)) ta_host_poll_collect(state);
 }
 
+/* Whether the general form's poll would collect now (ta_host_poll): an intrinsic that allocates then
+ * takes the general form, which roots its operands and collects first, so a fast path allocates only
+ * where the general form would have allocated without collecting. Stress mode collects at every
+ * count-th poll: those intrinsics take the general form then, so the counts it tests stay the same. */
+static inline bool ta_host_collect_due(const ta_tinyscript_engine *state)
+{
+    return state->hot.managed.used >= ta_host.collect_at || ta_host.stress;
+}
+
 /* Collect at every count-th intrinsic call (0: only as the heap grows), to test the shadow stack. */
 __attribute__((export_name("ta_wasm_host_stress"))) void ta_wasm_host_stress(uint32_t count)
 {
@@ -689,6 +699,22 @@ static ta_binary64 ta_host_native(const ta_host_call *call)
     if (state->session.module->linked || state->session.module == &ta_builtins_module)
         return ta_host_run(call);
     state->session.collect_below = 0;
+    /* A native that answers at once (ta_native_quick, which ta_call_window asks first) answers from
+     * the operands where they are: no window on the value stack, no poll. It starts no frame and
+     * nothing collects inside it, so the operands need no roots; while a collection is due, the
+     * window's route polls first, as before. count: the arguments the call passes (the last lane). */
+    uint32_t width = call->count - 3u, count = (uint32_t)call->operands[call->count - 1].number;
+    if (ta_tag_kind(call->operands[1].bits) == TA_NATIVE && count <= width && state->session.guest_realm == 0 &&
+        state->session.frame_count == ta_host.home + 1 && !ta_host_collect_due(state)) {
+        uint32_t running = state->hot.status, values = state->hot.value_count;
+        ta_binary64 quick;
+        if (ta_native_quick(state, &(ta_native_invocation){call->operands[0], call->operands[1], {call->operands + 2, count}}, &quick)) {
+            state->hot.value_count = values;
+            return quick;
+        }
+        if (state->hot.status != running || state->hot.pending_error) return ta_host_settle(call, false);
+        state->hot.value_count = values;
+    }
     for (uint32_t index = 0; index < call->count; ++index)
         if (!ta_push_slot(state, call->operands[index])) ta_host_stopped(state);
     ta_host_poll(state);
@@ -1156,6 +1182,16 @@ __attribute__((export_name("closure_cell"))) int32_t ta_direct_closure_cell(int6
     return ta_general_closure_cell(function, index);
 }
 
+/* cell_read(closure_cell(function, index)) in one crossing; an uninitialized binding throws in the
+ * general form. */
+__attribute__((export_name("closure_value"))) int64_t ta_direct_closure_value(int64_t function, int32_t index)
+{
+    ta_binary64 value = {.bits = (uint64_t)function};
+    const ta_closure *closure = ta_tag_kind(value.bits) == TA_FUNCTION ? ta_closure_at(ta_host.executor, ta_unpack_scalar(value)) : NULL;
+    const ta_object *object = closure && index >= 0 && (uint32_t)index < closure->count ? ta_direct_cell((int32_t)closure->cells[index]) : NULL;
+    return object ? (int64_t)object->value.cell : ta_general_closure_value(function, index);
+}
+
 /* A global's own value while no program has written the global object (the general form reads a
  * patched one, or traps on an id the image cannot name). */
 __attribute__((export_name("read_intrinsic_binding"))) int64_t ta_direct_read_intrinsic_binding(int32_t id)
@@ -1172,27 +1208,6 @@ __attribute__((export_name("call_unary"))) int64_t ta_direct_call_unary(int64_t 
     return ta_general_call_unary(target, argument);
 }
 
-/* A dense, ordinary array's inherited field (lines.push, lines.map): the run loop's cache of them
- * (array_fields, valid until a prototype changes: field_epoch), read and filled as the bytecode
- * fills it, with a built-in found while no getter or Proxy can answer. */
-static __attribute__((noinline)) int64_t ta_host_array_field(int64_t receiver, int32_t name)
-{
-    ta_tinyscript_engine *state = ta_host.executor;
-    uint32_t slot = ta_array_cache_index(name);
-    ta_hot_state *hot = ta_hot(state);
-    if (hot->array_fields[slot].epoch == hot->field_epoch && hot->array_fields[slot].name == name &&
-        hot->array_fields[slot].value != UINT64_MAX)
-        return (int64_t)hot->array_fields[slot].value;
-    int64_t result = ta_general_value_read_field(receiver, name);
-    hot = ta_hot(state);
-    if (ta_tag_kind((uint64_t)result) == TA_NATIVE && !hot->has_proxies && !ta_has_guest_accessors(state)) {
-        hot->array_fields[slot].epoch = hot->field_epoch;
-        hot->array_fields[slot].name = name;
-        hot->array_fields[slot].value = (uint64_t)result;
-    }
-    return result;
-}
-
 /* A record's own or inherited data field (an accessor, or any other receiver, takes the general
  * form, which runs the getter or converts the receiver). */
 __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_field(int64_t receiver, int32_t name)
@@ -1202,23 +1217,55 @@ __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_fi
         ta_field_read read = {.name = name, .object = (uint32_t)value.bits};
         if (ta_read_field(ta_host.executor, &read) && ta_tag_kind(read.value) != TA_ACCESSOR &&
             read.value != ta_proxy_on_chain()) return (int64_t)read.value;
-    } else if (ta_tag_kind(value.bits) == TA_ARRAY) {
-        const ta_array *array = ta_array_at(ta_host.executor, ta_unpack_scalar(value));
-        /* An array's length is a data property no definition can replace. */
-        if (array && name == TA_FIELD_LENGTH) return (int64_t)ta_pack_value(TA_NUMBER, (double)array->length).bits;
-        if (array && !array->sparse && array->prototype.bits == 0 && (name >= 0 || name < TA_ERROR_NAME_REFERENCE))
-            return ta_host_array_field(receiver, name);
+        return ta_general_value_read_field(receiver, name);
     }
-    return ta_general_value_read_field(receiver, name);
+    /* An array's, a native's, a string's or a collection's, as the register loop reads and fills them. */
+    ta_named_answer read = {value, name, {0}};
+    if (ta_named_cache_read(ta_host.executor, &read) || ta_function_field_read(ta_host.executor, &read)) return (int64_t)read.result.bits;
+    read.result.bits = (uint64_t)ta_general_value_read_field(receiver, name);
+    ta_named_cache_fill(ta_host.executor, &read);
+    return (int64_t)read.result.bits;
 }
 
-/* An array's element while no getter is defined anywhere (ta_array_element reads holes through the
- * prototypes, which then hold data only). */
+/* receiver[key]: an array's own element at an index its dense storage holds, a record's field by a
+ * static name as value_read_field reads it, and the named caches; anything else takes the general
+ * form, whose answer fills them as the register loop's slow path does. */
+__attribute__((export_name("property_read"))) int64_t ta_direct_property_read(int64_t receiver, int64_t key)
+{
+    ta_tinyscript_engine *state = ta_host.executor;
+    ta_binary64 value = {.bits = (uint64_t)receiver}, name = {.bits = (uint64_t)key};
+    uint8_t kind = ta_tag_kind(value.bits), key_kind = ta_tag_kind(name.bits);
+    if (kind == TA_ARRAY && key_kind == TA_NUMBER) {
+        const ta_array *array = ta_array_at(state, ta_unpack_scalar(value));
+        uint64_t element;
+        if (array && ta_own_element(array, name.number, &element)) return (int64_t)element;
+        return ta_general_property_read(receiver, key);
+    }
+    if (key_kind != TA_STRING || !ta_static_name((int32_t)(uint32_t)name.bits)) return ta_general_property_read(receiver, key);
+    int32_t field = (int32_t)(uint32_t)name.bits;
+    if (kind == TA_RECORD) {
+        ta_field_read read = {.name = field, .object = (uint32_t)value.bits};
+        if (ta_read_field(state, &read) && ta_tag_kind(read.value) != TA_ACCESSOR && read.value != ta_proxy_on_chain())
+            return (int64_t)read.value;
+        return ta_general_property_read(receiver, key);
+    }
+    ta_named_answer read = {value, field, {0}};
+    if (ta_named_cache_read(state, &read) || ta_function_field_read(state, &read)) return (int64_t)read.result.bits;
+    read.result.bits = (uint64_t)ta_general_property_read(receiver, key);
+    ta_named_cache_fill(ta_host.executor, &read);
+    return (int64_t)read.result.bits;
+}
+
+/* An array's element: its own, or a hole's from the chain as a raw word; an accessor there (or a proxy,
+ * whose mark is one) takes the general form, which runs its getter. */
 __attribute__((export_name("array_read"))) int64_t ta_direct_array_read(int32_t reference, double index)
 {
     ta_tinyscript_engine *state = ta_host.executor;
-    const ta_array *array = state->hot.has_guest_accessors ? NULL : ta_array_at(state, reference);
-    return array ? (int64_t)ta_array_element(state, array, index) : ta_general_array_read(reference, index);
+    const ta_array *array = ta_array_at(state, reference);
+    uint64_t element;
+    if (array && ta_own_element(array, index, &element)) return (int64_t)element;
+    element = array ? ta_array_element(state, array, index) : ta_proxy_on_chain();
+    return ta_tag_kind(element) != TA_ACCESSOR ? (int64_t)element : ta_general_array_read(reference, index);
 }
 
 /* An array handle's own length, as the register code's ARRAY_LENGTH. */
@@ -1229,13 +1276,14 @@ __attribute__((export_name("array_length"))) double ta_direct_array_length(int32
 }
 
 /* An element of a dense array at an index it holds, or one past its end within its capacity, while
- * no getter, setter or read-only index is defined anywhere (the register code's ARRAY_WRITE); any
- * other write takes the general form. */
+ * the array holds no accessor, no chain past it may hold one (has_prototype_accessors) and no
+ * read-only index is defined anywhere (the register code's ARRAY_WRITE); any other write takes the
+ * general form. */
 __attribute__((export_name("array_write"))) int64_t ta_direct_array_write(int32_t reference, double index, int64_t value)
 {
     ta_tinyscript_engine *state = ta_host.executor;
-    const ta_array *existing = state->hot.has_guest_accessors || state->hot.has_read_only_index ? NULL : ta_array_at(state, reference);
-    ta_array *array = existing && !existing->sparse && index >= 0 && (double)(uint32_t)index == index ?
+    const ta_array *existing = ta_has_prototype_accessors(state) || state->hot.has_read_only_index ? NULL : ta_array_at(state, reference);
+    ta_array *array = existing && !existing->sparse && !existing->has_own_accessors && index >= 0 && (double)(uint32_t)index == index ?
         ta_writable_array(state, existing, (uint32_t)reference) : NULL;
     if (!array) return ta_general_array_write(reference, index, value);
     uint32_t position = (uint32_t)index;
@@ -1258,8 +1306,8 @@ __attribute__((export_name("shape_read"))) int64_t ta_direct_shape_read(int64_t 
 {
     ta_binary64 value = {.bits = (uint64_t)receiver};
     if (ta_tag_kind(value.bits) == TA_RECORD) {
-        const ta_record *record = ta_record_at(ta_host.executor, (uint32_t)value.bits);
-        const uint64_t *field = record ? ta_guarded_own_slot(record, (uint32_t)slot, name) : NULL;
+        const ta_object *object = ta_session_object_at(ta_host.executor, (uint32_t)value.bits, TA_OBJECT_RECORD);
+        const uint64_t *field = object ? ta_predicted_slot(object->value.ordinary.record, (uint32_t)slot, name) : NULL;
         if (field) return (int64_t)*field;
     }
     return ta_general_shape_read(receiver, name, slot);
@@ -1272,6 +1320,14 @@ __attribute__((export_name("property_write"))) int64_t ta_direct_property_write(
     ta_tinyscript_engine *state = ta_host.executor;
     state->session.collect_below = 0;
     ta_record_write write = {{.bits = (uint64_t)receiver}, {.bits = (uint64_t)name}, {.bits = (uint64_t)value}, false};
+    bool named = ta_tag_kind(write.receiver.bits) == TA_RECORD && ta_tag_kind(write.name.bits) == TA_STRING &&
+        ta_static_name((int32_t)(uint32_t)write.name.bits);
+    /* An own writable data field the layout cache knows, as the register loop writes it. */
+    const ta_object *object = named ? ta_session_object_at(state, (uint32_t)write.receiver.bits, TA_OBJECT_RECORD) : NULL;
+    if (object && ta_cached_field_write(state, &(ta_field_store){object->value.ordinary.record, (int32_t)(uint32_t)write.name.bits, write.value.bits}))
+        return value;
+    /* An array's own element or its length, as the register loop writes them. */
+    if (!named && ta_cached_element_write(state, &(ta_element_write){write.receiver, write.name, write.value})) return value;
     bool ok = ta_record_write_plain(state, &write);
     if (__builtin_expect(ok && write.done, 1)) return value;
     if (ok) return ta_general_property_write(receiver, name, value);
@@ -1426,6 +1482,106 @@ __attribute__((export_name("ordinary_instance"))) int32_t ta_direct_ordinary_ins
     uint8_t kind = ta_tag_kind((uint64_t)constructor);
     if ((kind == TA_NATIVE || kind == TA_FUNCTION) && !ta_object_type(ta_tag_kind((uint64_t)candidate))) return 0;
     return ta_general_ordinary_instance(candidate, constructor);
+}
+
+/* ToInt32 of a number, which converts nothing and cannot fail. */
+__attribute__((export_name("number_int32"))) int32_t ta_direct_number_int32(double number)
+{
+    return (int32_t)ta_number_word(number);
+}
+
+/* Unary + of a number: the number (any other value converts in the general form). */
+__attribute__((export_name("value_numeric_plus"))) double ta_direct_value_numeric_plus(int64_t value)
+{
+    ta_binary64 operand = {.bits = (uint64_t)value};
+    return ta_tag_kind(operand.bits) == TA_NUMBER ? operand.number : ta_general_value_numeric_plus(value);
+}
+
+/* -, *, /, %, ** and the bitwise operators of two numbers (any other operand converts in the general form). */
+__attribute__((export_name("value_arithmetic"))) int64_t ta_direct_value_arithmetic(int64_t left, int64_t right, int32_t opcode)
+{
+    ta_operands operands = {{.bits = (uint64_t)left}, {.bits = (uint64_t)right}};
+    ta_binary64 result;
+    if (ta_tag_kind(operands.left.bits) == TA_NUMBER && ta_tag_kind(operands.right.bits) == TA_NUMBER &&
+        ta_number_arithmetic(operands, opcode, &result)) return (int64_t)result.bits;
+    return ta_general_value_arithmetic(left, right, opcode);
+}
+
+/* A string handle's length in UTF-16 units (a handle that names none traps in the general form). */
+__attribute__((export_name("string_length"))) int32_t ta_direct_string_length(int32_t reference)
+{
+    ta_string_view view;
+    if (ta_string_view_at(ta_host.executor, reference, &view)) return (int32_t)(view.units.length / 2);
+    return ta_general_string_length(reference);
+}
+
+/* The for-in steps' queries of a plain record of the session (ta_bc_own_answer, the register loop's):
+ * its prototype, whether a string key is its own or its own enumerable, its keys. Anything else, and
+ * a listing while a collection is due, takes the general form. */
+static bool ta_direct_own(uint32_t intrinsic, ta_bc_binary_op *op)
+{
+    ta_tinyscript_engine *state = ta_host.executor;
+    bool lists = intrinsic == TA_INTRINSIC_OBJECT_KEYS || intrinsic == TA_INTRINSIC_OBJECT_NAMES;
+    if (lists && ta_host_collect_due(state)) return false;
+    state->session.collect_below = 0; /* As the general form runs it (ta_host_run). */
+    uint32_t count = state->hot.value_count, status = state->hot.status;
+    if (ta_bc_own_answer(state, intrinsic, op)) return true;
+    state->hot.value_count = count;
+    state->hot.status = status;
+    return false;
+}
+
+__attribute__((export_name("object_prototype"))) int64_t ta_direct_object_prototype(int64_t receiver)
+{
+    ta_bc_binary_op op = {.left = {.bits = (uint64_t)receiver}};
+    return ta_direct_own(TA_INTRINSIC_OBJECT_PROTOTYPE, &op) ? (int64_t)op.result.bits : ta_general_object_prototype(receiver);
+}
+
+__attribute__((export_name("object_has_own"))) int32_t ta_direct_object_has_own(int64_t receiver, int64_t name)
+{
+    ta_bc_binary_op op = {.left = {.bits = (uint64_t)receiver}, .right = {.bits = (uint64_t)name}};
+    return ta_direct_own(TA_INTRINSIC_OBJECT_HAS_OWN, &op) ? op.result.number != 0 : ta_general_object_has_own(receiver, name);
+}
+
+__attribute__((export_name("own_enumerable"))) int32_t ta_direct_own_enumerable(int64_t source, int64_t name)
+{
+    ta_bc_binary_op op = {.left = {.bits = (uint64_t)source}, .right = {.bits = (uint64_t)name}};
+    return ta_direct_own(TA_INTRINSIC_OWN_ENUMERABLE, &op) ? op.result.number != 0 : ta_general_own_enumerable(source, name);
+}
+
+__attribute__((export_name("object_keys"))) int32_t ta_direct_object_keys(int64_t receiver)
+{
+    ta_bc_binary_op op = {.left = {.bits = (uint64_t)receiver}};
+    return ta_direct_own(TA_INTRINSIC_OBJECT_KEYS, &op) ? ta_host_to_i32(op.result) : ta_general_object_keys(receiver);
+}
+
+__attribute__((export_name("object_names"))) int32_t ta_direct_object_names(int64_t receiver)
+{
+    ta_bc_binary_op op = {.left = {.bits = (uint64_t)receiver}};
+    return ta_direct_own(TA_INTRINSIC_OBJECT_NAMES, &op) ? ta_host_to_i32(op.result) : ta_general_object_names(receiver);
+}
+
+/* A new empty array, or record, made in the heap's gap as the register loop makes it, unless a
+ * collection is due or the gap or the handles have run out: then the general form. */
+__attribute__((export_name("array_new"))) int32_t ta_direct_array_new(void)
+{
+    uint32_t id = ta_host_collect_due(ta_host.executor) ? 0 : ta_inline_array_new(ta_host.executor);
+    return id ? (int32_t)id : ta_general_array_new();
+}
+
+__attribute__((export_name("object_literal"))) int32_t ta_direct_object_literal(void)
+{
+    uint32_t id = ta_host_collect_due(ta_host.executor) ? 0 : ta_inline_object_literal(ta_host.executor);
+    return id ? (int32_t)id : ta_general_object_literal();
+}
+
+/* An array literal's next element on a dense array nothing can intercept (ta_inline_array_append);
+ * a full array grows only while no collection is due. */
+__attribute__((export_name("array_append"))) int32_t ta_direct_array_append(int32_t reference, int64_t value)
+{
+    ta_tinyscript_engine *state = ta_host.executor;
+    if (ta_inline_array_append(state, &(ta_inline_append){reference, (uint64_t)value, !ta_host_collect_due(state)})) return reference;
+    return ta_general_array_append(reference, value);
 }
 
 /* -- Results -------------------------------------------------------------------------------------- */

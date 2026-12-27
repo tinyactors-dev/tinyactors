@@ -155,8 +155,8 @@ export function main(): string {
     <command args="disassemble build/constraint.wasm"><matches pattern="^func [0-9]+ shape_read$"/></command>
   </case>
   <case id="constraint-string">
-    <description>A type parameter constrained by Record&lt;string, number&gt; selects none.</description>
-    <file name="constraint.ts">function age&lt;T extends Record&lt;string, number&gt;&gt;(p: T) { return p.age; } export function main() { return age({age: 7}); }</file>
+    <description>A type parameter constrained by Record&lt;string, number&gt; selects none (exported, so no inferred relation predicts the parameter).</description>
+    <file name="constraint.ts">export function age&lt;T extends Record&lt;string, number&gt;&gt;(p: T) { return p.age; } export function main() { return age({age: 7}); }</file>
     <command args="compile --target wasm --out build/ constraint.ts"/>
     <command args="compile --out bc/ constraint.ts"/>
     <command args="run bc/constraint.tsb"><stdout>7</stdout></command>

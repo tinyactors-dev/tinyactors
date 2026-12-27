@@ -23,10 +23,14 @@ void ta_ir_end(ta_ir *ir)
     *ir = (ta_ir){.exhausted = ir->exhausted}; /* Kept for the refusal's report (ta_tree_bug_at). */
 }
 
-static bool ta_ir_grow(ta_ir *ir)
+/* Room for `room` more nodes, doubling the array as often as that takes, in one block. */
+static bool ta_ir_grow(ta_ir *ir, uint32_t room)
 {
-    uint32_t capacity = ir->capacity ? ir->capacity * 2 : TA_IR_FIRST_CAPACITY;
-    if (capacity <= ir->capacity) return false;
+    uint32_t count = ir->count ? ir->count : 1;
+    if (room > UINT32_MAX - count) return false;
+    uint32_t capacity = ir->capacity ? ir->capacity : TA_IR_FIRST_CAPACITY;
+    while (capacity < count + room && capacity <= UINT32_MAX / 2) capacity *= 2;
+    if (capacity < count + room || capacity <= ir->capacity) return false;
     ta_ir_node *nodes = ta_grow_table(ir->arena, (ta_bytes){(const uint8_t *)ir->nodes, (size_t)ir->count * sizeof *nodes},
                                       (size_t)capacity * sizeof *nodes);
     if (nodes == NULL) return false;
@@ -37,11 +41,18 @@ static bool ta_ir_grow(ta_ir *ir)
     return true;
 }
 
+bool ta_ir_reserve(ta_ir *ir, uint32_t room)
+{
+    if (ir->failed) return false;
+    uint32_t count = ir->count ? ir->count : 1; /* Index 0 is no node. */
+    return (count <= ir->capacity && room <= ir->capacity - count) || ta_ir_grow(ir, room);
+}
+
 uint32_t ta_ir_add(ta_ir *ir, ta_ir_node node)
 {
     if (ir->failed) return 0;
     if (node.kind == TA_IR_NONE || node.kind >= TA_IR_KIND_COUNT) return ir->failed = true, 0;
-    if (ir->count >= ir->capacity && !ta_ir_grow(ir)) {
+    if (ir->count >= ir->capacity && !ta_ir_grow(ir, 1)) {
         ir->failed = ir->exhausted = true;
         return 0;
     }

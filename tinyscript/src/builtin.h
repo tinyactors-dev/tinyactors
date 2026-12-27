@@ -90,6 +90,9 @@ typedef struct {
     uint32_t length;
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
     bool nonextensible, length_read_only, has_own_accessors, descriptor_log;
+    /* Some object's prototype, or may be (ta_mark_prototype): a change of its elements moves
+     * field_epoch, since an object that inherits them may have cached an answer. */
+    bool is_prototype;
 } ta_array;
 _Static_assert(sizeof(void *) != 8 || sizeof(ta_array) == 48, "a dense array's header is 48 bytes");
 
@@ -684,6 +687,12 @@ typedef struct {
     uint32_t object_count, free_head;
     bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_proxies;
     bool has_prototype_proxies; /* A Proxy or a module namespace has been some object's prototype (ta_mark_prototype). */
+    /* A guest accessor may be on some object's chain other than as its own property: one was defined
+     * on a prototype, on an object that became one, or on an object of another kind (a function, a
+     * collection's properties), or a Proxy or a namespace became a prototype. Implies
+     * has_guest_accessors. Without it, a guest accessor is an own property of a record or array
+     * whose has_own_accessors is set, and no chain past the receiver holds one. */
+    bool has_prototype_accessors;
     bool has_shared; /* The session has held a TA_OBJECT_SHARED handle: collections and close release them. */
     /* well_known and root hold a guest realm's intrinsics: set by ta_guest_realm_switch only, so false
      * in a session at rest, which parks in its program's realm. */
@@ -2960,6 +2969,18 @@ static inline void ta_note_guest_accessor(ta_tinyscript_executor *state)
     ta_hot(state)->has_guest_accessors = true;
 }
 
+/* Whether a guest accessor may be on a chain past its receiver (has_prototype_accessors). */
+static inline bool ta_has_prototype_accessors(const ta_tinyscript_executor *state)
+{
+    return ta_hot_view(state)->has_prototype_accessors;
+}
+
+static inline void ta_note_prototype_accessor(ta_tinyscript_executor *state)
+{
+    ta_hot_state *hot = ta_hot(state);
+    hot->has_guest_accessors = hot->has_prototype_accessors = true;
+}
+
 /* Whether a built-in prototype with native setters is built: URL.prototype, which exists once URL is
  * (the url family, built only for a program that names URL or URLSearchParams),
  * AbortSignal.prototype (onabort), once AbortSignal is, or Event.prototype (cancelBubble,
@@ -3143,13 +3164,36 @@ static inline bool ta_elements_plain(const ta_tinyscript_executor *state, ta_bin
         hot->plain_chain.parent == ta_array_parent(state, array);
 }
 
+/* array-guest.c: ta_elements_plain, with the chain walked and remembered when the cache does not
+ * answer; false with an error pending only when the walk failed. */
+bool ta_array_chain_plain(ta_tinyscript_executor *state, ta_binary64 receiver, bool *plain);
+/* interpreter.c: String.prototype's methods from charCodeAt to toWellFormed on a string whose
+ * arguments convert without guest code, and a collection's get, has, set, add or delete on the
+ * collection itself, answered without the native call's window; false when the general call must. */
+bool ta_bc_text_method(ta_tinyscript_executor *state, const ta_method_call *call, ta_binary64 *out);
+bool ta_bc_collection_call(ta_tinyscript_executor *state, const ta_method_call *call, ta_binary64 *out);
+/* interpreter.c: the for-in steps' intrinsics (OBJECT_PROTOTYPE, OBJECT_HAS_OWN, OWN_ENUMERABLE,
+ * OBJECT_KEYS, OBJECT_NAMES) on a plain record of the session, answered as the general intrinsic
+ * answers them; false when it must answer. */
+bool ta_bc_own_answer(ta_tinyscript_executor *invocation, uint32_t intrinsic, ta_bc_binary_op *op);
+/* interpreter.c: value appended to a dense array whose values are full, its values moved to a block
+ * twice as large; false, with the array as it was, when the heap has no room. */
+bool ta_bc_array_push_grow(ta_tinyscript_executor *invocation, ta_array *array, uint64_t value);
+/* native.c: a called native's answer that runs no guest code, given before its window
+ * (ta_call_window); false, nothing observable changed, when the window must answer. */
+bool ta_native_quick(ta_tinyscript_executor *state, const ta_native_invocation *call, ta_binary64 *out);
+
+/* Notes that parent is, or is about to be, some object's prototype. Every path that gives an object
+ * a prototype calls it: a record or an array of the session keeps the mark for as long as it lives
+ * (an image's object is marked when its copy is made), and a write to it invalidates more. */
 static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 parent)
 {
-    if (ta_tag_kind(parent.bits) != TA_RECORD) {
+    uint8_t kind = ta_tag_kind(parent.bits);
+    if (kind != TA_RECORD && kind != TA_ARRAY) {
         /* A lookup past a proxy finds an accessor (ta_proxy_on_chain): the fast paths that assume
          * none on a chain stop assuming it. */
-        if (ta_proxy_object(state, parent) || ta_tag_kind(parent.bits) == TA_NAMESPACE) {
-            ta_note_guest_accessor(state);
+        if (ta_proxy_object(state, parent) || kind == TA_NAMESPACE) {
+            ta_note_prototype_accessor(state);
             ta_hot(state)->has_prototype_proxies = true;
         }
         return;
@@ -3158,7 +3202,16 @@ static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 
     uint32_t ref = (uint32_t)parent.bits;
     if (ref - 1u < hot->object_count) {
         ta_object *slot = hot->objects - ref;
-        if (slot->kind == TA_OBJECT_RECORD) slot->value.ordinary.record->is_prototype = true;
+        bool accessors = false;
+        if (kind == TA_RECORD && slot->kind == TA_OBJECT_RECORD) {
+            slot->value.ordinary.record->is_prototype = true;
+            accessors = slot->value.ordinary.record->has_own_accessors;
+        } else if (kind == TA_ARRAY && slot->kind == TA_OBJECT_ARRAY) {
+            slot->value.array->is_prototype = true;
+            accessors = slot->value.array->has_own_accessors;
+        }
+        /* Its own accessors are on the chains of the objects it is the prototype of now. */
+        if (accessors && hot->has_guest_accessors) hot->has_prototype_accessors = true;
     }
 }
 

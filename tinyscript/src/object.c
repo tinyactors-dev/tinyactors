@@ -401,7 +401,21 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
             step = &state->hot.shape_steps[ta_layout_cache_index(shape->identity, (int32_t)pair->key.value)];
             next = ta_shape_step_to(state, shape, &pair->key);
             uint32_t i = next ? shape->count : ta_shape_find(shape, &pair->key);
-            if (i < shape->count) { *ta_field_address(record, i) = pair->value; return true; }
+            if (i < shape->count) {
+                *ta_field_address(record, i) = pair->value;
+                /* The layout holds the name at slot i: the next write or read of it by that name finds
+                 * the slot (ta_cached_field_write, ta_read_field). An add teaches nothing: the layout
+                 * it makes is taught by its first overwrite, here. */
+                if (pair->key.type == TA_STRING && !ta_typed_indices(record)) {
+                    int32_t name = (int32_t)pair->key.value;
+                    uint32_t index = ta_layout_cache_index(shape->identity, name);
+                    state->layout_fields[index].layout = shape->identity;
+                    state->layout_fields[index].name = name;
+                    state->layout_fields[index].slot = i;
+                    state->layout_fields[index].epoch = state->layout_epoch;
+                }
+                return true;
+            }
         } else if (record->field_count == 1 && ta_layout_field(&record->pair.key) && !ta_same_property(&record->pair.key, &pair->key)) {
             next = ta_remembered_pair_shape(state, &record->pair.key, &pair->key);
             if (next) { /* Both values fit the record's words (TA_SHAPE_INLINE), the inline pair's read first. */

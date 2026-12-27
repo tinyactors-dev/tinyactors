@@ -34,6 +34,16 @@ bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
         return true;
     }
     uint32_t index = (uint32_t)(int32_t)ta_pop(state);
+    if (intrinsic == TA_INTRINSIC_CLOSURE_VALUE) {
+        /* cell_read(closure_cell(function, index)): the same traps, and the same ReferenceError for
+         * an uninitialized binding. */
+        ta_binary64 function = ta_pop_slot(state);
+        const ta_closure *closure = ta_tag_kind(function.bits) == TA_FUNCTION ? ta_closure_at(state, ta_unpack_scalar(function)) : NULL;
+        const ta_object *obj = closure && index < closure->count ? ta_cell_at(state, closure->cells[index]) : NULL;
+        if (!obj) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (obj->value.cell == ta_tag_prefix(0)) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Binding is uninitialized");
+        return ta_push_slot(state, (ta_binary64){.bits = obj->value.cell});
+    }
     if (intrinsic == TA_INTRINSIC_CLOSURE_NEW) {
         double function = ta_pop(state);
         if (!ta_guest_function_reference(state, function) || index > TA_MAX_LOCALS)
@@ -766,6 +776,10 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
         ta_record *registry = ta_get_function_registry(state);
         if (!registry || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
         ta_record *r = ta_new_record_at(state, ta_pop(state));
+        /* A native's inherited fields are cached per native until field_epoch moves (ta_native_fill):
+         * an own property defined here later shadows one, so a write here moves it as a
+         * prototype's does (ta_invalidate_record_fields). */
+        r->is_prototype = true;
         /* %AsyncFunction%, %GeneratorFunction% and %AsyncGeneratorFunction% inherit from Function
          * itself and hold their prototype, fixed (27.7.2, 27.3.2, 27.4.2). */
         r->prototype = ta_source_constructor(*receiver) && ta_tag_kind(made.bits) == TA_RECORD ? ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION) : ta_function_proto_ref();

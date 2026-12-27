@@ -251,7 +251,6 @@ static void ta_literal_index_scan(const ta_tinyscript_module *module, ta_literal
 
 void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena)
 {
-    module->length_offset = -1;
     if (!module->explicit_abi || module->data.length < 4) return;
     ta_literal_index_build count_pass = {0};
     ta_literal_index_scan(module, &count_pass);
@@ -266,18 +265,6 @@ void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena)
     ta_literal_index_scan(module, &fill_pass);
     module->literal_index = index;
     module->literal_mask = capacity - 1;
-    static const uint8_t length_units[12] = {'l', 0, 'e', 0, 'n', 0, 'g', 0, 't', 0, 'h', 0};
-    uint32_t slot = ta_literal_units_hash((ta_bytes){length_units, sizeof length_units}) & module->literal_mask;
-    while (index[slot]) {
-        uint32_t at = index[slot] - 1;
-        ta_bytes existing;
-        if (ta_literal_utf16_at(module->data, at, &existing) &&
-            ta_equal(existing, (ta_bytes){length_units, sizeof length_units})) {
-            module->length_offset = (int32_t)at;
-            break;
-        }
-        slot = (slot + 1) & module->literal_mask;
-    }
 }
 
 bool ta_module_literal_find(const ta_tinyscript_executor *state, ta_bytes units, uint32_t *offset)

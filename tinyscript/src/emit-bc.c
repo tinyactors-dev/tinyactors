@@ -797,6 +797,7 @@ static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
         case TA_INTRINSIC_CELL_READ: return TA_BC_CELL_READ;
         case TA_INTRINSIC_CELL_WRITE: return TA_BC_CELL_WRITE;
         case TA_INTRINSIC_CLOSURE_CELL: return TA_BC_CLOSURE_CELL;
+        case TA_INTRINSIC_CLOSURE_VALUE: return TA_BC_CLOSURE_VALUE;
         case TA_INTRINSIC_READ_INTRINSIC_BINDING: return TA_BC_INTRINSIC_BINDING;
         case TA_INTRINSIC_STATIC_ORIGINAL: return TA_BC_STATIC_ORIGINAL;
         case TA_INTRINSIC_GLOBAL_OBJECT: return TA_BC_GLOBAL_OBJECT;
@@ -1084,7 +1085,8 @@ static uint16_t ta_bc_emit_definition_node(ta_bc_emitter *emitter, const ta_bc_f
         arg_count = arity + 3u;
     }
     emitter->temp_top = frame->saved_temp;
-    if (node->index == TA_CALL_DISPATCH && node->bits == TA_IR_CALL_ARGUMENTS) {
+    /* A closure's call (TA_CALL_CLOSURE) is the dispatch call: its call site cache reaches the entry. */
+    if ((node->index == TA_CALL_DISPATCH || ta_call_closure(node->index)) && node->bits == TA_IR_CALL_ARGUMENTS) {
         uint32_t used = arg_count;
         if (used < 2u || used - 2u > emitter->body->program->arity || used > emitter->eval_count) {
             emitter->declined = true;

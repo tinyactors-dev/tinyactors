@@ -849,9 +849,34 @@ resolved) runs 10 to 100 times faster than quickjs-wasi and faster than
 the native interpreter. The hottest intrinsics (`value_add`,
 `value_relational`, `number_remainder`, `value_number`, cells and closure
 captures, `read_intrinsic_binding`, `call_unary`, `dispatch_slot`,
-`value_read_field`, `array_read`, `array_write`, `property_write`) have direct exports
+`value_read_field`, `property_read`, `array_read`, `array_write`, `property_write`,
+`number_int32`, `value_numeric_plus` and `value_arithmetic` of numbers,
+`string_length`, for-in's `object_prototype`, `object_has_own`,
+`own_enumerable`, `object_keys` and `object_names` on a plain record,
+`array_new`, `array_append` and `object_literal`) have direct exports
 (`tools/wasm-runtime/runtime.c`): a fast path in C that needs no run
-loop, and the general form (`ta_host_run`) only when it misses. An
+loop, and the general form (`ta_host_run`) only when it misses. A fast
+path that allocates runs only while no collection is due: otherwise the
+general form roots the operands and collects first, so the heap grows
+and collects as it did through the general form. The register loop and
+these exports make an empty array or record, and append an array
+literal's element, through the same code (`src/runtime.h`). A native
+call (`call_native_frame/N`) whose native answers without guest code
+(`ta_native_quick` in `src/native.c`: push, `hasOwnProperty`, a
+collection's `get`, `has`, `set`, `add`, `delete`, the string methods,
+RegExp `exec`, ...) is answered from the operands where they are,
+before a window is built on the run loop's stack. The
+property reads and writes look up and fill the same caches as the
+register loop, through one implementation (`src/field-cache.h`): an
+array's length and inherited built-ins, a native's, a string's and a
+collection's fields, an array's own elements, and an own field written
+through the layout cache. A guest accessor stops an array read or write,
+or a record write, only where it can be met: as an own property of the
+receiver, or on a chain past it once one is defined on a prototype or on
+an object that becomes one (`has_prototype_accessors`); getters on other
+objects, such as a bundler's export getters, leave them on the fast path.
+A read by the name `length` carries the built-in key, so an array's or a
+string's length is answered by one comparison. An
 object literal (`shape_literal/N`) makes its record without the run
 loop's import lookup and dispatch (`ta_host_literal`): `requests` is
 about 5% faster for it, measured as both runtimes called alternately in

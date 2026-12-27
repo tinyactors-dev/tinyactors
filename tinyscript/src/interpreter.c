@@ -3,6 +3,7 @@
  * resumption. */
 #include "runtime.h"
 #include "execution.h"
+#include "field-cache.h"
 
 ta_frame *ta_chunk_frame(ta_tinyscript_executor *state, uint32_t index)
 {
@@ -1394,7 +1395,7 @@ static __attribute__((noinline)) bool ta_sparse_element_write(ta_tinyscript_exec
     return ta_push_slot(invocation, value);
 }
 
-static bool ta_bc_own_answer(ta_tinyscript_executor *invocation, uint32_t intrinsic, ta_bc_binary_op *op);
+bool ta_bc_own_answer(ta_tinyscript_executor *invocation, uint32_t intrinsic, ta_bc_binary_op *op);
 
 /* for-in's steps on a plain record (ta_bc_own_answer), from the value stack: its operands replaced by
  * the answer. False, with the stack as it was, when the general intrinsic must answer. A test in
@@ -1532,9 +1533,12 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
             return ta_vm_property_on(invocation, TA_INTRINSIC_PROPERTY_HAS, NULL);
         }
         return ta_array_instruction(invocation, intrinsic);
-    case TA_INTRINSIC_ARRAY_READ: case TA_INTRINSIC_ARRAY_WRITE:
-        if (__builtin_expect(invocation->hot.has_guest_accessors, 0)) {
-            bool write = intrinsic == TA_INTRINSIC_ARRAY_WRITE;
+    case TA_INTRINSIC_ARRAY_READ: case TA_INTRINSIC_ARRAY_WRITE: {
+        /* ta_array_instruction reads and writes words: an accessor of the array's own, or one a chain
+         * past it may hold (has_prototype_accessors), takes the property access, which runs it. */
+        bool write = intrinsic == TA_INTRINSIC_ARRAY_WRITE;
+        const ta_array *operand = ta_array_at(invocation, invocation->hot.values[invocation->hot.value_count - (write ? 3u : 2u)].number);
+        if (__builtin_expect(ta_has_prototype_accessors(invocation) || (operand && operand->has_own_accessors), 0)) {
             ta_binary64 value = write ? invocation->hot.values[--invocation->hot.value_count] : ta_pack_value(TA_VOID, 0);
             double index = ta_pop(invocation), array = ta_pop(invocation);
             if (!ta_push_slot(invocation, ta_pack_value(TA_ARRAY, array)) ||
@@ -1542,9 +1546,10 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
             return ta_vm_property_on(invocation, write ? TA_INTRINSIC_PROPERTY_WRITE : TA_INTRINSIC_PROPERTY_READ, NULL);
         }
         return ta_array_instruction(invocation, intrinsic);
+    }
     case TA_INTRINSIC_CELL_NEW: case TA_INTRINSIC_CELL_READ: case TA_INTRINSIC_CELL_WRITE:
     case TA_INTRINSIC_CLOSURE_NEW: case TA_INTRINSIC_CLOSURE_CAPTURE: case TA_INTRINSIC_CLOSURE_CELL:
-    case TA_INTRINSIC_CELL_INIT:
+    case TA_INTRINSIC_CELL_INIT: case TA_INTRINSIC_CLOSURE_VALUE:
         return ta_closure_operation(invocation, intrinsic);
     case TA_INTRINSIC_READ_INTRINSIC_BINDING: return ta_read_intrinsic_binding(invocation);
     case TA_INTRINSIC_CALL_UNARY: return ta_call_unary(invocation);
@@ -2127,7 +2132,7 @@ static bool ta_run_fast_bc(ta_tinyscript_executor *state, const ta_fast_bc_call 
                 uint32_t ref;
                 if (ip->opcode == TA_BC_OBJECT_READ_FIELD) ref = (uint32_t)(int32_t)receiver.number;
                 else if (ta_tag_kind(receiver.bits) == TA_RECORD) ref = (uint32_t)receiver.bits;
-                else if (ta_tag_kind(receiver.bits) == TA_ARRAY && name == state->session.module->length_offset && name >= 0) {
+                else if (ta_tag_kind(receiver.bits) == TA_ARRAY && name == TA_FIELD_LENGTH) {
                     const ta_array *array = ta_array_at(state, (double)(uint32_t)receiver.bits);
                     if (!array) goto bail;
                     locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
@@ -2168,6 +2173,16 @@ static bool ta_run_fast_bc(ta_tinyscript_executor *state, const ta_fast_bc_call 
                 uint32_t index = (uint32_t)(int32_t)locals[ip->b].number;
                 if (!closure || index >= closure->count) goto bail;
                 locals[ip->dst].number = (double)closure->cells[index];
+                break;
+            }
+            case TA_BC_CLOSURE_VALUE: {
+                if (ta_tag_kind(locals[ip->a].bits) != TA_FUNCTION) goto bail;
+                const ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(locals[ip->a]));
+                uint32_t index = (uint32_t)(int32_t)locals[ip->b].number;
+                if (!closure || index >= closure->count) goto bail;
+                const ta_object *cell = ta_session_object_at(state, closure->cells[index], TA_OBJECT_CELL);
+                if (!cell || cell->value.cell == ta_tag_prefix(0)) goto bail;
+                locals[ip->dst].bits = cell->value.cell;
                 break;
             }
             case TA_BC_INTRINSIC_BINDING: {
@@ -2414,38 +2429,6 @@ typedef struct {
     uint64_t fuel;
 } ta_bc_step;
 
-static const uint64_t TA_ARRAY_LENGTH_MARK = UINT64_MAX;
-
-static inline bool ta_bc_static_string(int32_t name)
-{
-    return name >= 0 || name < TA_ERROR_NAME_REFERENCE;
-}
-
-static bool ta_bc_chain_has_proxy(const ta_tinyscript_executor *invocation, ta_binary64 parent)
-{
-    for (unsigned depth = 0; depth < 16u; ++depth) {
-        uint8_t kind = ta_tag_kind(parent.bits);
-        if (kind == 0 || kind == TA_NULL) return false;
-        if (kind == TA_PROXY || kind == TA_NAMESPACE) return true; /* Its traps or its exports answer. */
-        if (kind == TA_RECORD) {
-            const ta_record *record = ta_record_at(invocation, (double)(uint32_t)parent.bits);
-            if (!record) return true;
-            parent = record->prototype;
-        } else if (kind == TA_ARRAY) {
-            const ta_array *array = ta_array_at(invocation, (double)(uint32_t)parent.bits);
-            if (!array) return true;
-            parent = array->prototype;
-            if (parent.bits == 0) {
-                if (!invocation->hot.root) return false;
-                parent = invocation->hot.root->prototype;
-            }
-        } else {
-            return true;
-        }
-    }
-    return true;
-}
-
 typedef struct {
     uint8_t opcode;
     ta_binary64 first;
@@ -2454,122 +2437,13 @@ typedef struct {
     const ta_bc_op *site; /* The read's instruction, for the site cache (ta_bc_record_read); NULL for none. */
 } ta_bc_cache_outcome;
 
-/* Whether a value of the kind is a Map, a Set, a WeakMap or a WeakSet, a table whose methods its
- * prototype's chain holds. */
-static inline bool ta_bc_collection_kind(uint8_t kind)
-{
-    return kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET;
-}
-
-/* A Map's, Set's, WeakMap's or WeakSet's method by name, while it has no own properties
- * (ta_bc_cache_array_or_native), or 0: a native's word is never 0. */
-static __attribute__((noinline)) uint64_t ta_bc_collection_method(const ta_tinyscript_executor *invocation, ta_binary64 receiver, int32_t name)
-{
-    uint8_t kind = ta_tag_kind(receiver.bits);
-    uint32_t slot = ta_collection_cache_index(name, kind);
-    if (!ta_cache_epoch_valid(&invocation->hot, invocation->hot.collection_fields[slot].epoch) ||
-        invocation->hot.collection_fields[slot].name != name || invocation->hot.collection_fields[slot].kind != kind) return 0;
-    const ta_object *obj = ta_object_at(invocation, ta_unpack_scalar(receiver), TA_OBJECT_TABLE);
-    return obj == NULL || obj->value.table->properties ? 0 : invocation->hot.collection_fields[slot].value;
-}
-
-static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_binary64 receiver,
-                                        const ta_bc_cache_outcome *outcome)
-{
-    int32_t name = outcome->opcode == TA_BC_VALUE_READ_FIELD
-        ? (int32_t)outcome->second.number : (int32_t)outcome->second.bits;
-    uint8_t receiver_kind = ta_tag_kind(receiver.bits);
-    /* A method, or a well-known symbol Symbol holds (Symbol.replace, read by every replace). */
-    if (receiver_kind == TA_NATIVE && !invocation->hot.builtins_patched &&
-        (ta_tag_kind(outcome->result.bits) == TA_NATIVE || ta_tag_kind(outcome->result.bits) == TA_SYMBOL) &&
-        ta_program_literal_ref((double)name)) {
-        uint32_t native_id = (uint32_t)receiver.bits;
-        uint32_t slot = ((native_id * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
-        invocation->native_fields[slot].native = native_id;
-        invocation->native_fields[slot].name = name;
-        /* An own property changes only as the realm's built-ins are patched; an inherited one, from
-         * Function.prototype or Object.prototype, also on a prototype write (field_epoch). */
-        const ta_record *own = ta_cached_function_record(invocation, receiver);
-        ta_key key;
-        uint64_t word;
-        bool owned = own != NULL && ta_property_key(invocation, ta_pack_value(TA_STRING, name), &key) &&
-            ta_record_own(own, &key, &word) && word == outcome->result.bits;
-        invocation->native_fields[slot].epoch = owned ? 0 : invocation->hot.field_epoch;
-        invocation->native_fields[slot].value = outcome->result.bits;
-    } else if (receiver_kind == TA_ARRAY && ta_bc_static_string(name)) {
-        const ta_array *array = ta_array_at(invocation, (double)(uint32_t)receiver.bits);
-        if (array == NULL) return;
-        ta_string_view view;
-        uint32_t slot = ta_array_cache_index(name);
-        if (ta_string_view_at(invocation, (double)name, &view) &&
-            ta_equals_ascii(view.units, ta_text("length"))) {
-            /* An array's own length, whatever its chain: every session's answer. */
-            invocation->hot.array_fields[slot].epoch = invocation->hot.shared_epoch;
-            invocation->hot.array_fields[slot].name = name;
-            invocation->hot.array_fields[slot].value = TA_ARRAY_LENGTH_MARK;
-        } else if (!array->sparse && array->prototype.bits == 0 &&
-                   ta_tag_kind(outcome->result.bits) == TA_NATIVE) {
-            uint32_t array_proto = ta_implicit_array_prototype(invocation);
-            if (array_proto != 0 && ta_bc_chain_has_proxy(invocation, ta_pack_value(TA_ARRAY, (double)array_proto)))
-                return;
-            if (invocation->hot.root != NULL && ta_bc_chain_has_proxy(invocation, invocation->hot.root->prototype))
-                return;
-            /* With a guest accessor anywhere, kept when the array's chain holds it as a data property:
-             * no getter ran for it. */
-            ta_key key;
-            uint64_t raw = ta_tag_prefix(TA_VOID);
-            if (ta_has_guest_accessors(invocation) && (!ta_property_key(invocation, ta_pack_value(TA_STRING, name), &key) ||
-                !ta_array_lookup(invocation, (ta_array_key){array, &key}, &raw) ||
-                raw != outcome->result.bits)) return;
-            invocation->hot.array_fields[slot].epoch = ta_answer_epoch(&invocation->hot, array_proto, outcome->result.bits);
-            invocation->hot.array_fields[slot].name = name;
-            invocation->hot.array_fields[slot].value = outcome->result.bits;
-        }
-    } else if (receiver_kind == TA_STRING && ta_bc_static_string(name) && ta_tag_kind(outcome->result.bits) == TA_NATIVE) {
-        /* A string's own properties are its indices and length, never a function: a native came from
-         * String.prototype's chain, kept when that chain holds it as a data property, past no proxy. */
-        uint32_t string_proto = invocation->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE];
-        if (string_proto == 0 || ta_bc_chain_has_proxy(invocation, ta_pack_value(TA_RECORD, (double)string_proto))) return;
-        ta_key key;
-        uint64_t raw = ta_tag_prefix(TA_VOID);
-        if (ta_has_guest_accessors(invocation) && (!ta_property_key(invocation, ta_pack_value(TA_STRING, name), &key) ||
-            !ta_chain_lookup(invocation, (ta_key_query){ta_pack_value(TA_RECORD, (double)string_proto), &key}, &raw) ||
-            raw != outcome->result.bits)) return;
-        uint32_t slot = ta_array_cache_index(name);
-        invocation->hot.string_fields[slot].epoch = ta_answer_epoch(&invocation->hot, string_proto, outcome->result.bits);
-        invocation->hot.string_fields[slot].name = name;
-        invocation->hot.string_fields[slot].value = outcome->result.bits;
-    } else if (ta_bc_collection_kind(receiver_kind) && ta_bc_static_string(name) &&
-               ta_tag_kind(outcome->result.bits) == TA_NATIVE) {
-        /* A collection without own properties reads its prototype's chain, then its kind's intrinsic
-         * method: kept when the chain holds the native as a data property, or nothing, past no proxy.
-         * Its prototype is marked one, so a write there moves field_epoch. */
-        const ta_ordered_table *table = ta_table_at(invocation, ta_unpack_scalar(receiver), receiver_kind);
-        if (table == NULL || table->properties) return;
-        ta_binary64 parent = ta_parent_ref(invocation, receiver);
-        if (ta_tag_kind(parent.bits) != TA_RECORD || ta_bc_chain_has_proxy(invocation, parent)) return;
-        ta_key key;
-        uint64_t raw = ta_tag_prefix(TA_VOID);
-        if (!ta_property_key(invocation, ta_pack_value(TA_STRING, name), &key) ||
-            (ta_chain_lookup(invocation, (ta_key_query){parent, &key}, &raw) && raw != outcome->result.bits)) return;
-        ta_mark_prototype(invocation, parent);
-        uint32_t slot = ta_collection_cache_index(name, receiver_kind);
-        /* Without own properties its prototype is its kind's intrinsic one (ta_parent_ref). */
-        invocation->hot.collection_fields[slot].epoch = ta_answer_epoch(&invocation->hot, (uint32_t)parent.bits, outcome->result.bits);
-        invocation->hot.collection_fields[slot].name = name;
-        invocation->hot.collection_fields[slot].kind = receiver_kind;
-        invocation->hot.collection_fields[slot].value = outcome->result.bits;
-    }
-}
-
 /* Remembers, by element type, that a typed array's prototype reads "length" through
  * %TypedArray%.prototype's intrinsic getter: the first own "length" on its chain is that accessor.
  * The getter's call leaves the register loop, so the read's slow path never sees its result: the
  * fast path asks here when it misses. */
 static __attribute__((noinline, cold)) void ta_bc_cache_typed_length(ta_tinyscript_executor *invocation, const ta_byte_box *box)
 {
-    ta_key length;
-    if (!ta_property_key(invocation, ta_pack_value(TA_STRING, invocation->session.module->length_offset), &length)) return;
+    ta_key length = ta_fixed_key(TA_FIELD_LENGTH);
     ta_binary64 link = box->ordinary.prototype;
     while (ta_tag_kind(link.bits) == TA_RECORD) {
         const ta_record *record = ta_record_at(invocation, (uint32_t)link.bits);
@@ -2590,27 +2464,17 @@ static __attribute__((noinline, cold)) void ta_bc_cache_typed_length(ta_tinyscri
     }
 }
 
-/* A name whose value the field cache must not hold, since it changes without a write the cache
- * sees: "length" or "lastIndex" (tail, UTF-16). Its length rules out most names before a compare. */
-static inline bool ta_bc_live_name(ta_bytes tail)
-{
-    static const char length[] = "length", last_index[] = "lastIndex";
-    if (tail.length == 2 * (sizeof length - 1)) return ta_equals_ascii(tail, (ta_bytes){(const uint8_t *)length, sizeof length - 1});
-    return tail.length == 2 * (sizeof last_index - 1) &&
-           ta_equals_ascii(tail, (ta_bytes){(const uint8_t *)last_index, sizeof last_index - 1});
-}
-
 static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_executor *invocation,
                                                               const ta_bc_cache_outcome *outcome)
 {
     if (outcome->opcode == TA_BC_VALUE_READ_FIELD) {
-        ta_bc_cache_array_or_native(invocation, outcome->first, outcome);
+        ta_named_cache_fill(invocation, &(ta_named_answer){outcome->first, (int32_t)outcome->second.number, outcome->result});
     } else if (outcome->opcode == TA_BC_PROPERTY_READ) {
         uint8_t receiver_kind = ta_tag_kind(outcome->first.bits);
         uint8_t key_kind = ta_tag_kind(outcome->second.bits);
         if (key_kind == TA_STRING && (receiver_kind == TA_ARRAY || receiver_kind == TA_NATIVE ||
-                                      ta_bc_collection_kind(receiver_kind))) {
-            ta_bc_cache_array_or_native(invocation, outcome->first, outcome);
+                                      ta_collection_kind(receiver_kind))) {
+            ta_named_cache_fill(invocation, &(ta_named_answer){outcome->first, (int32_t)outcome->second.bits, outcome->result});
             return;
         }
         if (receiver_kind != TA_RECORD) return;
@@ -2622,7 +2486,7 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
             if (symbol < 0 && symbol >= -64 && record->field_count == 0 &&
                 ta_tag_kind(record->prototype.bits) == TA_RECORD &&
                 !ta_has_guest_accessors(invocation) &&
-                !ta_bc_chain_has_proxy(invocation, record->prototype) &&
+                !ta_chain_reaches_proxy(invocation, record->prototype) &&
                 ta_tag_kind(outcome->result.bits) != TA_ACCESSOR) {
                 uint32_t proto_ref = (uint32_t)record->prototype.bits;
                 if (proto_ref != 0) {
@@ -2637,7 +2501,7 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
         }
         if (key_kind != TA_STRING) return;
         int32_t name = (int32_t)outcome->second.bits;
-        if (!ta_bc_static_string(name)) return;
+        if (!ta_static_name(name)) return;
         ta_key key;
         if (!ta_property_key(invocation, outcome->second, &key)) return;
         if (record->field_count == TA_RECORD_SHAPED) {
@@ -2656,9 +2520,9 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
             }
         }
         if (ref != 0 && !ta_has_guest_accessors(invocation) &&
-            !ta_bc_chain_has_proxy(invocation, record->prototype) &&
+            !ta_chain_reaches_proxy(invocation, record->prototype) &&
             ta_tag_kind(outcome->result.bits) != TA_ACCESSOR &&
-            key.type == TA_STRING && !ta_bc_live_name(key.tail)) {
+            key.type == TA_STRING && !ta_live_name(key.tail)) {
             uint32_t cache_ref = (record->field_count == 0 && ta_tag_kind(record->prototype.bits) == TA_RECORD &&
                                   (uint32_t)record->prototype.bits != 0)
                 ? (uint32_t)record->prototype.bits : ref;
@@ -2670,32 +2534,16 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
         }
     } else if (outcome->opcode == TA_BC_PROPERTY_WRITE) {
         if (ta_tag_kind(outcome->first.bits) != TA_RECORD || ta_tag_kind(outcome->second.bits) != TA_STRING) return;
-        int32_t name = (int32_t)outcome->second.bits;
-        if (!ta_bc_static_string(name)) return;
         const ta_object *obj = ta_session_object_at(invocation, (uint32_t)outcome->first.bits, TA_OBJECT_RECORD);
-        if (obj == NULL) return;
-        const ta_record *record = obj->value.ordinary.record;
-        if (record->field_count != TA_RECORD_SHAPED || ta_typed_indices(record)) return;
-        ta_key key;
-        if (!ta_property_key(invocation, outcome->second, &key)) return;
-        const ta_record_shape *shape = record->compact.shape;
-        uint32_t found_slot = ta_shape_find(shape, &key);
-        if (found_slot < shape->count && ta_tag_kind(ta_field_value(record, found_slot)) != TA_ACCESSOR) {
-            uint32_t identity = shape->identity;
-            uint32_t slot_index = ta_layout_cache_index(identity, name);
-            invocation->layout_fields[slot_index].layout = identity;
-            invocation->layout_fields[slot_index].name = name;
-            invocation->layout_fields[slot_index].slot = found_slot;
-            invocation->layout_fields[slot_index].epoch = invocation->layout_epoch;
-        }
+        if (obj != NULL) ta_note_layout_slot(invocation, obj->value.ordinary.record, (int32_t)outcome->second.bits);
     } else if (outcome->opcode == TA_BC_PROPERTY_HAS) {
         if (ta_tag_kind(outcome->second.bits) != TA_RECORD || ta_tag_kind(outcome->first.bits) != TA_STRING) return;
         int32_t name = (int32_t)outcome->first.bits;
-        if (!ta_bc_static_string(name)) return;
+        if (!ta_static_name(name)) return;
         uint32_t ref = (uint32_t)outcome->second.bits;
         const ta_record *record = ta_record_at(invocation, (double)ref);
         if (record == NULL || ta_typed_indices(record) ||
-            ta_bc_chain_has_proxy(invocation, record->prototype)) return;
+            ta_chain_reaches_proxy(invocation, record->prototype)) return;
         uint32_t slot = ta_has_cache_index(ref, name);
         ta_note_cached_record(&invocation->hot, ref);
         invocation->hot.has_fields[slot].object = ref;
@@ -2731,31 +2579,6 @@ static __attribute__((noinline)) bool ta_bc_symbol_read(ta_tinyscript_executor *
  * same layout and prototype reads alike while no prototype is written. A live name (length,
  * lastIndex), an accessor or a Proxy's chain is not noted. */
 typedef struct { const ta_record *record; const ta_key *key; uint32_t slot; /* UINT32_MAX: not searched yet. */ } ta_bc_site_found;
-
-/* The epoch of an inherited answer for records of layout (0: a record found to lack the name) whose
- * prototype is parent: the program's when the layout and the chain are every session's. */
-static inline uint32_t ta_bc_inherited_epoch(const ta_hot_state *hot, const ta_inherited_read *answer)
-{
-    return answer->layout == 0 || ta_literal_layout(answer->layout) ? ta_answer_epoch(hot, answer->prototype, answer->value)
-                                                                    : hot->field_epoch;
-}
-
-/* The inherited cache's set of two ways for a layout, a prototype and a name. */
-static inline ta_inherited_read *ta_bc_inherited_set(ta_tinyscript_executor *invocation, const ta_inherited_read *query)
-{
-    uint32_t index = ta_layout_cache_index(query->layout ^ query->prototype * UINT32_C(0x9E3779B1), query->name);
-    return &invocation->hot.inherited[index & (TA_INHERITED_CACHE_SIZE - 2u)];
-}
-
-/* The answer a set holds for the query's layout, prototype and name, or NULL. */
-static inline const ta_inherited_read *ta_bc_inherited_find(const ta_hot_state *hot, const ta_inherited_read *set,
-                                                             const ta_inherited_read *query)
-{
-    for (unsigned way = 0; way < 2; ++way)
-        if (set[way].layout == query->layout && set[way].prototype == query->prototype && set[way].name == query->name &&
-            ta_cache_epoch_valid(hot, set[way].epoch)) return &set[way];
-    return NULL;
-}
 
 /* A shaped record's read at a site, as the site's ways answer it (site_reads), inline in the run
  * loop. False when no way holds its layout: the caller asks the other caches. */
@@ -2796,7 +2619,7 @@ static void ta_bc_site_note(ta_tinyscript_executor *invocation, const ta_bc_cach
         if (found.key->type == TA_NUMBER ||
             ta_tag_kind(record->prototype.bits) != TA_RECORD || (uint32_t)record->prototype.bits == 0 ||
             ta_tag_kind(value) == 0 || ta_tag_kind(value) == TA_ACCESSOR ||
-            (found.key->type == TA_STRING && ta_bc_live_name(found.key->tail))) return;
+            (found.key->type == TA_STRING && ta_live_name(found.key->tail))) return;
         parent = (uint32_t)record->prototype.bits;
     }
     /* A literal layout's slot is every session's; an inherited value is too when its chain is the
@@ -2833,7 +2656,7 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
         ta_inherited_read query = {.layout = record->compact.shape->identity, .prototype = (uint32_t)record->prototype.bits,
                                    .name = (int32_t)read->second.bits};
         const ta_inherited_read *inherited =
-            ta_bc_inherited_find(&invocation->hot, ta_bc_inherited_set(invocation, &query), &query);
+            ta_inherited_find(&invocation->hot, ta_inherited_set(invocation, &query), &query);
         if (inherited) {
             /* Answered for the layout: no entry per instance, which would push other reads out. */
             read->result.bits = inherited->value;
@@ -2875,8 +2698,8 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
     if (record->indices != TA_INDICES_NONE || !cacheable || ta_tag_kind(record->prototype.bits) != TA_RECORD || parent == 0)
         layout = UINT32_MAX;
     ta_inherited_read query = {.layout = layout, .prototype = parent, .name = name};
-    ta_inherited_read *inherited = layout == UINT32_MAX ? NULL : ta_bc_inherited_set(invocation, &query);
-    const ta_inherited_read *hit = inherited ? ta_bc_inherited_find(&invocation->hot, inherited, &query) : NULL;
+    ta_inherited_read *inherited = layout == UINT32_MAX ? NULL : ta_inherited_set(invocation, &query);
+    const ta_inherited_read *hit = inherited ? ta_inherited_find(&invocation->hot, inherited, &query) : NULL;
     uint64_t value = ta_tag_prefix(TA_VOID);
     bool live = false;
     if (hit) {
@@ -2887,12 +2710,12 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
         else found = ta_record_lookup(invocation, (ta_record_key){record, &key}, &value);
         if ((!found && __builtin_expect(invocation->hot.has_proxies, 0)) || ta_tag_kind(value) == TA_ACCESSOR ||
             value - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return false;
-        live = key.type != TA_STRING || ta_bc_live_name(key.tail);
+        live = key.type != TA_STRING || ta_live_name(key.tail);
         if (inherited && ta_tag_kind(value) != 0 && (key.type == TA_SYMBOL || !live)) {
             /* The newer answer in the first way, the older in the second: two layouts or prototypes
              * that meet in one set both stay. */
             query.value = value;
-            query.epoch = ta_bc_inherited_epoch(&invocation->hot, &query);
+            query.epoch = ta_inherited_epoch(&invocation->hot, &query);
             inherited[1] = inherited[0];
             inherited[0] = query;
         }
@@ -2966,7 +2789,7 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
 {
     int32_t name = (int32_t)read->second.bits;
     const ta_object *object = ta_object_at(invocation, ta_unpack_scalar(read->first), TA_OBJECT_NAMESPACE);
-    if (!object || !ta_bc_static_string(name)) return false;
+    if (!object || !ta_static_name(name)) return false;
 #ifdef TA_DEBUG_CACHE_ORACLE
     ta_key key;
     if (!ta_property_key(invocation, read->second, &key)) return false;
@@ -2990,7 +2813,7 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
 /* String.prototype's methods from charCodeAt to toWellFormed on a string receiver whose arguments are
  * strings, numbers or undefined: converting them runs no guest code and their results are no longer
  * than the receiver, so with that much room on the heap they answer without the dispatch. */
-static __attribute__((noinline)) bool ta_bc_text_method(ta_tinyscript_executor *invocation, const ta_method_call *call, ta_binary64 *out)
+__attribute__((noinline)) bool ta_bc_text_method(ta_tinyscript_executor *invocation, const ta_method_call *call, ta_binary64 *out)
 {
     ta_binary64 arguments[2] = {call->argument, call->second};
     for (uint32_t i = 0; i < 2; ++i) {
@@ -3324,7 +3147,7 @@ static __attribute__((noinline)) bool ta_bc_string_to_uint(const ta_tinyscript_e
     return true;
 }
 
-static __attribute__((noinline)) bool ta_bc_array_push_grow(ta_tinyscript_executor *invocation, ta_array *array, uint64_t value)
+__attribute__((noinline)) bool ta_bc_array_push_grow(ta_tinyscript_executor *invocation, ta_array *array, uint64_t value)
 {
     ta_arena *arena = &invocation->hot.managed;
     if (array->capacity > UINT32_MAX / 2) return false;
@@ -3341,13 +3164,6 @@ static __attribute__((noinline)) bool ta_bc_array_push_grow(ta_tinyscript_execut
     return true;
 }
 
-static __attribute__((noinline)) bool ta_bc_string_length(const ta_tinyscript_executor *invocation, ta_binary64 receiver, double *out)
-{
-    ta_string_view view;
-    if (!ta_string_view_at(invocation, ta_unpack_scalar(receiver), &view)) return false;
-    *out = (double)(view.units.length / 2u);
-    return true;
-}
 
 typedef struct { ta_binary64 target, key, value, result; } ta_bc_ternary_op;
 
@@ -3458,7 +3274,7 @@ static __attribute__((noinline)) bool ta_bc_reflect_has(ta_tinyscript_executor *
  * prototype (OBJECT_PROTOTYPE), whether it has a string key as its own (OBJECT_HAS_OWN) or as its own
  * enumerable one (OWN_ENUMERABLE), and its keys (OBJECT_KEYS, OBJECT_NAMES). False when the general
  * intrinsic must answer: another receiver, a key that is not a string, an unmade prototype. */
-static __attribute__((noinline)) bool ta_bc_own_answer(ta_tinyscript_executor *invocation, uint32_t intrinsic, ta_bc_binary_op *op)
+__attribute__((noinline)) bool ta_bc_own_answer(ta_tinyscript_executor *invocation, uint32_t intrinsic, ta_bc_binary_op *op)
 {
     if (ta_tag_kind(op->left.bits) != TA_RECORD) return false;
     const ta_object *obj = ta_session_object_at(invocation, (uint32_t)op->left.bits, TA_OBJECT_RECORD);
@@ -3636,8 +3452,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
  * run at once as ta_call_window would run it (ta_invoke_collection_method), the result in *out. False,
  * with nothing changed, when the general call must make it: another receiver, a weak key the
  * collection cannot hold (a TypeError), or a heap that may collect while it adds. */
-static __attribute__((noinline)) bool ta_bc_collection_call(ta_tinyscript_executor *invocation, const ta_method_call *call,
-                                                            ta_binary64 *out)
+__attribute__((noinline)) bool ta_bc_collection_call(ta_tinyscript_executor *invocation, const ta_method_call *call, ta_binary64 *out)
 {
     uint32_t id = call->id;
     if (id < TA_NATIVE_SET_ADD || id > TA_NATIVE_WEAK_SET_DELETE || id == TA_NATIVE_SET_CLEAR || id == TA_NATIVE_MAP_CLEAR)
@@ -4652,7 +4467,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
             }
             TA_BC_CASE(TA_BC_OBJECT_DEFINE): {
                 ta_binary64 key = locals[ip->b];
-                if (ta_tag_kind(key.bits) == TA_STRING && ta_bc_static_string((int32_t)key.bits)) {
+                if (ta_tag_kind(key.bits) == TA_STRING && ta_static_name((int32_t)key.bits)) {
                     ta_bc_ternary_op op = {.target = locals[ip->a], .key = key, .value = locals[ip->c]};
                     if (ta_bc_object_define(invocation, &op)) {
                         locals[ip->dst] = op.result;
@@ -4752,7 +4567,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 if (slot < shape->count && shape->keys[slot].type == TA_STRING && shape->keys[slot].value == name) {
                                     uint64_t value = ta_field_value(record, slot);
                                     if (ta_tag_kind(value) != 0 && ta_tag_kind(value) != TA_ACCESSOR) {
-                                        if (ta_bc_static_string(name) && !ta_typed_indices(record)) {
+                                        if (ta_static_name(name) && !ta_typed_indices(record)) {
                                             invocation->layout_fields[slot_index].layout = identity;
                                             invocation->layout_fields[slot_index].name = name;
                                             invocation->layout_fields[slot_index].slot = slot;
@@ -4794,7 +4609,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 }
                             }
                             /* A typed array's length, while its chain reads it through the intrinsic getter. */
-                            if (record->field_count == 0 && ta_typed_indices(record) && name == invocation->session.module->length_offset) {
+                            if (record->field_count == 0 && ta_typed_indices(record) && name == TA_FIELD_LENGTH) {
                                 const ta_byte_box *box = (const ta_byte_box *)record;
                                 if (invocation->hot.typed_lengths[box->type].epoch != invocation->hot.field_epoch ||
                                     invocation->hot.typed_lengths[box->type].prototype != (uint32_t)record->prototype.bits)
@@ -4820,7 +4635,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     }
                     /* A key another site named (its own literal, or a linked image's), a table of fields or an
                      * inherited one: the record lookup, without the operand stack. */
-                    if (ta_bc_static_string(name) &&
+                    if (ta_static_name(name) &&
                         invocation->hot.managed.capacity - invocation->hot.managed.used >= invocation->session.collect_below) {
                         ta_bc_cache_outcome read = {.opcode = TA_BC_VALUE_READ_FIELD, .first = receiver,
                                                     .second = ta_pack_value(TA_STRING, name), .site = ip};
@@ -4831,61 +4646,6 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             TA_BC_NEXT;
                         }
                     }
-                } else if (rkind == TA_ARRAY) {
-                    const ta_array *array = ta_array_at(invocation, (double)(uint32_t)receiver.bits);
-                    if (array != NULL) {
-                        if (name == invocation->session.module->length_offset && name >= 0) {
-                            locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
-                            remaining -= cost;
-                            ++ip;
-                            TA_BC_NEXT;
-                        }
-                        uint32_t slot = ta_array_cache_index(name);
-                        if (ta_cache_epoch_valid(&invocation->hot, invocation->hot.array_fields[slot].epoch) &&
-                            invocation->hot.array_fields[slot].name == name) {
-                            uint64_t cached_value = invocation->hot.array_fields[slot].value;
-                            if (cached_value == TA_ARRAY_LENGTH_MARK) {
-                                locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
-                                remaining -= cost;
-                                ++ip;
-                                TA_BC_NEXT;
-                            }
-                            if (!array->sparse && array->prototype.bits == 0) {
-                                locals[ip->dst].bits = cached_value;
-                                remaining -= cost;
-                                ++ip;
-                                TA_BC_NEXT;
-                            }
-                        }
-                    }
-                } else if (rkind == TA_NATIVE && !invocation->hot.builtins_patched) {
-                    uint32_t nid = (uint32_t)receiver.bits;
-                    uint32_t slot = ((nid * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
-                    if (invocation->native_fields[slot].native == nid && invocation->native_fields[slot].name == name &&
-                        ta_native_field_valid(invocation, invocation->native_fields[slot].epoch) &&
-                        invocation->native_fields[slot].value != 0) {
-                        locals[ip->dst].bits = invocation->native_fields[slot].value;
-                        remaining -= cost;
-                        ++ip;
-                        TA_BC_NEXT;
-                    }
-                } else if (rkind == TA_STRING && name == invocation->session.module->length_offset && name >= 0) {
-                    double string_length;
-                    if (ta_bc_string_length(invocation, receiver, &string_length)) {
-                        locals[ip->dst] = ta_pack_value(TA_NUMBER, string_length);
-                        remaining -= cost;
-                        ++ip;
-                        TA_BC_NEXT;
-                    }
-                } else if (rkind == TA_STRING) {
-                    uint32_t slot = ta_array_cache_index(name);
-                    if (ta_cache_epoch_valid(&invocation->hot, invocation->hot.string_fields[slot].epoch) &&
-                        invocation->hot.string_fields[slot].name == name) {
-                        locals[ip->dst].bits = invocation->hot.string_fields[slot].value;
-                        remaining -= cost;
-                        ++ip;
-                        TA_BC_NEXT;
-                    }
                 } else if (rkind == TA_NAMESPACE) {
                     ta_bc_cache_outcome read = {.first = receiver, .second = ta_pack_value(TA_STRING, name)};
                     if (ta_bc_namespace_read(invocation, &read)) {
@@ -4894,10 +4654,11 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         ++ip;
                         TA_BC_NEXT;
                     }
-                } else if (ta_bc_collection_kind(rkind)) {
-                    uint64_t method = ta_bc_collection_method(invocation, receiver, name);
-                    if (method != 0) {
-                        locals[ip->dst].bits = method;
+                } else {
+                    /* An array's, a native's, a string's, a collection's or a function's (field-cache.h). */
+                    ta_named_answer read = {receiver, name, {0}};
+                    if (ta_named_cache_read(invocation, &read) || ta_function_field_read(invocation, &read)) {
+                        locals[ip->dst] = read.result;
                         remaining -= cost;
                         ++ip;
                         TA_BC_NEXT;
@@ -4990,6 +4751,23 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     uint32_t index = (uint32_t)(int32_t)locals[ip->b].number;
                     if (__builtin_expect(closure != NULL && index < closure->count, 1)) {
                         locals[ip->dst].number = (double)closure->cells[index];
+                        remaining -= cost;
+                        ++ip;
+                        TA_BC_NEXT;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            TA_BC_CASE(TA_BC_CLOSURE_VALUE): {
+                /* cell_read(closure_cell(callee, index)); an uninitialized binding takes the slow form. */
+                ta_binary64 fn_val = locals[ip->a];
+                if (ta_tag_kind(fn_val.bits) == TA_FUNCTION) {
+                    const ta_closure *closure = ta_closure_at(invocation, ta_unpack_scalar(fn_val));
+                    uint32_t index = (uint32_t)(int32_t)locals[ip->b].number;
+                    const ta_object *cell = __builtin_expect(closure != NULL && index < closure->count, 1) ?
+                        ta_session_object_at(invocation, closure->cells[index], TA_OBJECT_CELL) : NULL;
+                    if (__builtin_expect(cell != NULL && cell->value.cell != ta_tag_prefix(0), 1)) {
+                        locals[ip->dst].bits = cell->value.cell;
                         remaining -= cost;
                         ++ip;
                         TA_BC_NEXT;
@@ -5115,32 +4893,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     } else if (kkind == TA_STRING) {
-                        int32_t name = (int32_t)key.bits;
-                        const ta_array *array = ta_array_at(invocation, (double)(uint32_t)receiver.bits);
-                        if (array != NULL) {
-                            if (name == invocation->session.module->length_offset && name >= 0) {
-                                locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
-                                remaining -= cost;
-                                ++ip;
-                                TA_BC_NEXT;
-                            }
-                            uint32_t slot = ta_array_cache_index(name);
-                            if (ta_cache_epoch_valid(&invocation->hot, invocation->hot.array_fields[slot].epoch) &&
-                                invocation->hot.array_fields[slot].name == name) {
-                                uint64_t cached_value = invocation->hot.array_fields[slot].value;
-                                if (cached_value == TA_ARRAY_LENGTH_MARK) {
-                                    locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
-                                    remaining -= cost;
-                                    ++ip;
-                                    TA_BC_NEXT;
-                                }
-                                if (!array->sparse && array->prototype.bits == 0) {
-                                    locals[ip->dst].bits = cached_value;
-                                    remaining -= cost;
-                                    ++ip;
-                                    TA_BC_NEXT;
-                                }
-                            }
+                        ta_named_answer read = {receiver, (int32_t)key.bits, {0}};
+                        if (ta_named_cache_read(invocation, &read)) {
+                            locals[ip->dst] = read.result;
+                            remaining -= cost;
+                            ++ip;
+                            TA_BC_NEXT;
                         }
                     }
                 } else if (rkind == TA_STRING && kkind == TA_NUMBER) {
@@ -5155,21 +4913,17 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         ++ip;
                         TA_BC_NEXT;
                     }
-                } else if (rkind == TA_NATIVE && kkind == TA_STRING && !invocation->hot.builtins_patched) {
-                    int32_t name = (int32_t)key.bits;
-                    uint32_t nid = (uint32_t)receiver.bits;
-                    uint32_t slot = ((nid * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
-                    if (invocation->native_fields[slot].native == nid && invocation->native_fields[slot].name == name &&
-                        ta_native_field_valid(invocation, invocation->native_fields[slot].epoch) &&
-                        invocation->native_fields[slot].value != 0) {
-                        locals[ip->dst].bits = invocation->native_fields[slot].value;
+                } else if ((rkind == TA_NATIVE || ta_collection_kind(rkind)) && kkind == TA_STRING) {
+                    ta_named_answer read = {receiver, (int32_t)key.bits, {0}};
+                    if (ta_named_cache_read(invocation, &read)) {
+                        locals[ip->dst] = read.result;
                         remaining -= cost;
                         ++ip;
                         TA_BC_NEXT;
                     }
                 } else if (rkind == TA_RECORD && kkind == TA_STRING) {
                     int32_t name = (int32_t)key.bits;
-                    if (ta_bc_static_string(name)) {
+                    if (ta_static_name(name)) {
                         uint32_t ref = (uint32_t)receiver.bits;
                         uint32_t cache_ref = ref;
                         const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
@@ -5254,16 +5008,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             TA_BC_NEXT;
                         }
                     }
-                } else if ((rkind == TA_MAP || rkind == TA_SET) && kkind == TA_STRING) {
-                    uint64_t method = ta_bc_collection_method(invocation, receiver, (int32_t)key.bits);
-                    if (method != 0) {
-                        locals[ip->dst].bits = method;
-                        remaining -= cost;
-                        ++ip;
-                        TA_BC_NEXT;
-                    }
                 }
-                if (rkind == TA_RECORD && (kkind == TA_STRING ? ta_bc_static_string((int32_t)key.bits)
+                if (rkind == TA_RECORD && (kkind == TA_STRING ? ta_static_name((int32_t)key.bits)
                                                               : kkind == TA_SYMBOL && (int32_t)key.bits >= -64)) {
                     ta_bc_cache_outcome read = {.opcode = TA_BC_PROPERTY_READ, .first = receiver, .second = key, .site = ip};
                     if (ta_bc_record_read(invocation, &read)) {
@@ -5281,55 +5027,19 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 ta_binary64 receiver = locals[ip->a], key = locals[ip->b], value = locals[ip->c];
                 if (ta_tag_kind(receiver.bits) == TA_RECORD && ta_tag_kind(key.bits) == TA_STRING) {
                     int32_t name = (int32_t)key.bits;
-                    if (ta_bc_static_string(name)) {
+                    if (ta_static_name(name)) {
                         const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
-                        if (obj != NULL) {
-                            ta_record *record = obj->value.ordinary.record;
-                            if (!ta_typed_indices(record) && !record->builtin_namespace) {
-                                if (record->field_count == TA_RECORD_SHAPED) {
-                                    uint32_t identity = record->compact.shape->identity;
-                                    uint32_t slot_index = ta_layout_cache_index(identity, name);
-                                    if (invocation->layout_fields[slot_index].layout == identity &&
-                                        invocation->layout_fields[slot_index].name == name &&
-                                        ta_layout_entry_valid(invocation, identity, invocation->layout_fields[slot_index].epoch)) {
-                                        uint32_t found_slot = invocation->layout_fields[slot_index].slot;
-                                        const ta_key *slot_key = &record->compact.shape->keys[found_slot];
-                                        uint64_t *slot_value = found_slot < TA_SHAPE_INLINE
-                                            ? &record->compact.values[found_slot]
-                                            : &record->compact.overflow[found_slot - TA_SHAPE_INLINE];
-                                        if (__builtin_expect(!slot_key->read_only && !slot_key->host_owned &&
-                                                             ta_tag_kind(*slot_value) != TA_ACCESSOR, 1)) {
-                                            *slot_value = value.bits;
-                                            ta_invalidate_record_fields(invocation, record);
-                                            locals[ip->dst] = value;
-                                            remaining -= cost;
-                                            ++ip;
-                                            TA_BC_NEXT;
-                                        }
-                                    }
-                                } else if (record->field_count < TA_RECORD_TABLE) {
-                                    for (uint32_t k = 0; k < record->field_count; ++k) {
-                                        ta_map_pair *field = &ta_record_pairs(record)[k];
-                                        if (field->key.type == TA_STRING && (int32_t)field->key.value == name) {
-                                            if (__builtin_expect(!field->key.read_only && !field->key.host_owned &&
-                                                                 ta_tag_kind(field->value) != TA_ACCESSOR, 1)) {
-                                                field->value = value.bits;
-                                                ta_invalidate_record_fields(invocation, record);
-                                                locals[ip->dst] = value;
-                                                remaining -= cost;
-                                                ++ip;
-                                                goto next_prop_write;
-                                            }
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
+                        if (obj != NULL &&
+                            ta_cached_field_write(invocation, &(ta_field_store){obj->value.ordinary.record, name, value.bits})) {
+                            locals[ip->dst] = value;
+                            remaining -= cost;
+                            ++ip;
+                            TA_BC_NEXT;
                         }
                     }
                     /* A key another site named, a new key or a table of fields: the plain record write, when
                      * nothing on the chain can intercept it (ta_record_write_plain), without the operand stack. */
-                    if (ta_bc_static_string(name) && !invocation->hot.importing_data &&
+                    if (ta_static_name(name) && !invocation->hot.importing_data &&
                         invocation->hot.managed.capacity - invocation->hot.managed.used >= invocation->session.collect_below &&
                         invocation->hot.managed.capacity - invocation->hot.managed.used >= 2048u) {
                         const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
@@ -5344,6 +5054,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
+                } else if (ta_cached_element_write(invocation, &(ta_element_write){receiver, key, value})) {
+                    /* An array's own element or its length (field-cache.h). */
+                    locals[ip->dst] = value;
+                    remaining -= cost;
+                    ++ip;
+                    TA_BC_NEXT;
                 } else if (ta_tag_kind(receiver.bits) == TA_RECORD && ta_tag_kind(key.bits) == TA_NUMBER && ta_tag_kind(value.bits) == TA_NUMBER) {
                     /* A Number stored in a Number typed array's element at an integer index below its length. */
                     const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
@@ -5364,14 +5080,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     }
                 }
                 goto slow_intrinsic;
-            next_prop_write:
-                TA_BC_NEXT;
             }
             TA_BC_CASE(TA_BC_PROPERTY_HAS): {
                 ta_binary64 key = locals[ip->a], receiver = locals[ip->b];
                 if (ta_tag_kind(receiver.bits) == TA_RECORD && ta_tag_kind(key.bits) == TA_STRING) {
                     int32_t name = (int32_t)key.bits;
-                    if (ta_bc_static_string(name)) {
+                    if (ta_static_name(name)) {
                         uint32_t ref = (uint32_t)receiver.bits;
                         uint32_t slot = ta_has_cache_index(ref, name);
                         if (invocation->hot.has_fields[slot].epoch == invocation->hot.field_epoch &&
@@ -5508,20 +5222,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 goto slow_intrinsic;
             }
             TA_BC_CASE(TA_BC_ARRAY_NEW): {
-                ta_hot_state *hot = &invocation->hot;
-                if (__builtin_expect(!hot->importing_data &&
-                    hot->managed.capacity - hot->managed.used >= sizeof(ta_array) + sizeof(ta_object) + 16u &&
-                    (hot->free_head != 0 || hot->object_count < TA_IMAGE_BASE - 1u), 1)) {
-                    size_t addr = (size_t)(uintptr_t)(hot->managed.data + hot->managed.used);
-                    size_t pad = (_Alignof(ta_array) - (addr & (_Alignof(ta_array) - 1u))) & (_Alignof(ta_array) - 1u);
-                    ta_array *array = (ta_array *)(void *)(hot->managed.data + hot->managed.used + pad);
-                    hot->managed.used += pad + sizeof(ta_array);
-                    *array = (ta_array){0};
-                    if (__builtin_expect(invocation->session.guest_realm != 0, 0)) ta_realm_array_prototype(invocation, array);
-                    uint32_t id = hot->free_head;
-                    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
-                    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
-                    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array};
+                uint32_t id = ta_inline_array_new(invocation);
+                if (__builtin_expect(id != 0, 1)) {
                     locals[ip->dst].number = (double)id;
                     remaining -= cost;
                     ++ip;
@@ -5530,31 +5232,11 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 goto slow_intrinsic;
             }
             TA_BC_CASE(TA_BC_ARRAY_APPEND): {
-                double handle = locals[ip->a].number;
-                if (handle >= 1.0 && handle <= (double)invocation->hot.object_count) {
-                    uint32_t ref = (uint32_t)handle;
-                    const ta_object *obj = invocation->hot.objects - ref;
-                    if (obj->kind == TA_OBJECT_ARRAY) {
-                        ta_array *array = obj->value.array;
-                        if (!array->sparse && array->length == array->count &&
-                            !array->nonextensible && !array->length_read_only && !array->has_own_accessors &&
-                            !invocation->hot.has_read_only_index && !invocation->hot.has_guest_accessors) {
-                            if (array->length < array->capacity) {
-                                array->values[array->length] = locals[ip->b].bits;
-                                array->count = ++array->length;
-                                locals[ip->dst] = locals[ip->a];
-                                remaining -= cost;
-                                ++ip;
-                                TA_BC_NEXT;
-                            }
-                            if (ta_bc_array_push_grow(invocation, array, locals[ip->b].bits)) {
-                                locals[ip->dst] = locals[ip->a];
-                                remaining -= cost;
-                                ++ip;
-                                TA_BC_NEXT;
-                            }
-                        }
-                    }
+                if (ta_inline_array_append(invocation, &(ta_inline_append){locals[ip->a].number, locals[ip->b].bits, true})) {
+                    locals[ip->dst] = locals[ip->a];
+                    remaining -= cost;
+                    ++ip;
+                    TA_BC_NEXT;
                 }
                 goto slow_intrinsic;
             }
@@ -5562,6 +5244,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 const ta_array *array = ta_array_at(invocation, locals[ip->a].number);
                 if (array != NULL) {
                     double index = locals[ip->b].number;
+                    /* An own element its dense storage holds, or a hole's answer from the chain; either may be
+                     * an accessor, which the general read runs. */
                     uint64_t val = (!array->sparse && index >= 0 && index < (double)array->count && (uint32_t)index == index)
                         ? array->values[(uint32_t)index]
                         : ta_array_element(invocation, array, index);
@@ -5600,7 +5284,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     }
                     if (pos == array->count && array->length == array->count &&
                         !array->nonextensible && !array->length_read_only && !array->has_own_accessors &&
-                        !invocation->hot.has_read_only_index && !invocation->hot.has_guest_accessors) {
+                        !invocation->hot.has_read_only_index && !invocation->hot.has_prototype_accessors) {
                         ta_binary64 val = locals[ip->c];
                         if (pos < array->capacity) {
                             array->values[pos] = val.bits;
@@ -5621,23 +5305,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 goto slow_intrinsic;
             }
             TA_BC_CASE(TA_BC_OBJECT_LITERAL): {
-                ta_hot_state *hot = &invocation->hot;
-                if (__builtin_expect(hot->root != NULL && !hot->importing_data &&
-                    hot->managed.capacity - hot->managed.used >= sizeof(ta_record) + sizeof(ta_object) + 16u &&
-                    (hot->free_head != 0 || hot->object_count < TA_IMAGE_BASE - 1u), 1)) {
-                    size_t addr = (size_t)(uintptr_t)(hot->managed.data + hot->managed.used);
-                    size_t pad = (_Alignof(ta_record) - (addr & (_Alignof(ta_record) - 1u))) & (_Alignof(ta_record) - 1u);
-                    ta_record *record = (ta_record *)(void *)(hot->managed.data + hot->managed.used + pad);
-                    hot->managed.used += pad + sizeof(ta_record);
-                    record->prototype = ta_record_ref(hot->root);
-                    record->indices = TA_INDICES_NONE;
-                    record->nonextensible = record->has_own_accessors = record->builtin_namespace = record->is_prototype = false;
-                    record->field_count = 0;
-                    uint32_t id = hot->free_head;
-                    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
-                    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
-                    record->identity = id;
-                    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = record};
+                uint32_t id = ta_inline_object_literal(invocation);
+                if (__builtin_expect(id != 0, 1)) {
                     locals[ip->dst].number = (double)id;
                     remaining -= cost;
                     ++ip;
@@ -5943,8 +5612,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                         if (nid == TA_NATIVE_ARRAY_APPEND && supplied == 1u &&
-                            ta_tag_kind(locals[regs[0]].bits) == TA_ARRAY &&
-                            !invocation->hot.has_guest_accessors && !invocation->hot.has_read_only_index) {
+                            ta_tag_kind(locals[regs[0]].bits) == TA_ARRAY && !invocation->hot.has_read_only_index &&
+                            (!invocation->hot.has_guest_accessors || ta_elements_plain(invocation, locals[regs[0]]))) {
                             uint32_t ref = (uint32_t)locals[regs[0]].bits;
                             if (ref - 1u < invocation->hot.object_count) {
                                 const ta_object *obj = invocation->hot.objects - ref;

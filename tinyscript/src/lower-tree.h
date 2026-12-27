@@ -25,6 +25,9 @@
 #include "resolve.h"
 
 typedef struct ta_tree_lowering ta_tree_lowering;
+/* A guarded hasOwnProperty.call's value (ta_tree_native_guard): its sequence, the locals of its
+ * receiver, callee, object and key, and its site. */
+typedef struct { uint32_t node, kept, callee, object, key, site; } ta_tree_own_test;
 typedef struct ta_tree_frame ta_tree_frame;
 
 /* Frame slots, or other words of a lowering, kept in a table that doubles at the arena's top as it
@@ -247,6 +250,9 @@ struct ta_tree_lowering {
     uint32_t enum_skip_head, enum_skip_link;
     /* A chain on super goes on after its first tails (ta_tree_super_chain): where they end; 0 otherwise. */
     uint32_t super_skip_end;
+    /* The last guarded hasOwnProperty.call (ta_tree_native_guard), whose truth tests the own key's
+     * answer itself (ta_tree_own_truth): its sequence, and the locals and site its test is made of. */
+    ta_tree_own_test own_test;
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
      * their operations and once reading them as properties, the first taken when every method it
      * calls is still the original. generic is the second body's widening (NULL: no kernel here). */
@@ -304,6 +310,9 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
 bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *slot);
 /* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, chosen by the value's type; 0 when the type has no truth here. */
 uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
+/* The truth of the guarded hasOwnProperty.call lowering->own_test names, in place of its value: the
+ * own key's answer, or the dispatch's truth (lower-tree-expression.c). */
+uint32_t ta_tree_own_truth(ta_tree_lowering *lowering);
 /* Evaluates value once, accepts exactly want (NUMBER, BOOLEAN or STRING), and returns it
  * unboxed. A mismatch traps through IR unreachable, never coerces or raises a guest exception.
  * A statically wrong value still runs for its effects. Every nonzero node has type want,

@@ -108,6 +108,13 @@ static void ta_wasm_undefined(ta_body *body)
     }
 }
 
+static uint32_t ta_ir_child_count(const ta_ir *ir, const ta_ir_node *node)
+{
+    uint32_t count = 0;
+    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) ++count;
+    return count;
+}
+
 static uint32_t ta_ir_compact_count(const ta_ir *ir, const ta_ir_node *node)
 {
     if (node->kind != TA_IR_CALL_DEFINITION || node->index != TA_CALL_DISPATCH ||
@@ -155,7 +162,7 @@ static bool ta_ir_tail_call(const ta_ir *ir, const ta_body *body, uint32_t at)
     }
     if (returned) return true;
     /* An implicit result is safe only for a whole source body or the final
-     * dispatcher/compact adapter tree, never an arbitrary emitted module piece. */
+     * dispatcher, compact or closure adapter tree, never an arbitrary emitted module piece. */
     if (ir->function == body->function) return true;
     const ta_program *program = body->program;
     if (program->dispatch != 0 && program->dispatch < program->function_count &&
@@ -164,6 +171,9 @@ static bool ta_ir_tail_call(const ta_ir *ir, const ta_body *body, uint32_t at)
     for (uint32_t count = 0; count < TA_COMPACT_ARITIES; ++count)
         if (program->compact_dispatch[count] != 0 && program->compact_dispatch[count] < program->function_count &&
             body->function == &program->functions[program->compact_dispatch[count]]) return true;
+    for (uint32_t count = 0; count < TA_CLOSURE_ADAPTERS; ++count)
+        if (program->closure_adapters[count] != 0 && program->closure_adapters[count] <= program->function_count &&
+            body->function == &program->functions[program->closure_adapters[count] - 1u]) return true;
     return false;
 }
 
@@ -208,6 +218,7 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
         case TA_IR_STEP_CALL_DEFINITION: {
             uint32_t count = ta_ir_compact_count(ir, node), target = node->index;
             if (count != UINT32_MAX) target = TA_CALL_DISPATCH + 1u + count;
+            if (ta_call_closure(target)) target = TA_CALL_ADAPTER + ta_ir_child_count(ir, node) - 2u;
             if (!ta_definition_call(body, target, site.tail)) return ir->exhausted = true, false;
             return true;
         }
@@ -233,6 +244,15 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
                     ++body->wasm_ordinal;
                 }
                 ta_integer(writer, supplied);
+                ++body->wasm_ordinal;
+            }
+            /* A stable captured callee's call: its closure's table slot, the closure adapter's last
+             * operand (TA_CALL_CLOSURE), an instruction of the call leaf as the dispatch's count is. */
+            if (node->kind == TA_IR_CALL_DEFINITION && ta_call_closure(node->index)) {
+                uint32_t count = ta_ir_child_count(ir, node);
+                if (count < 2 || count - 2 >= TA_CLOSURE_ADAPTERS || count - 2 > body->program->arity ||
+                    node->index - TA_CALL_CLOSURE >= body->program->closure_count) return false;
+                ta_integer(writer, TA_FIRST_GUEST_SLOT + body->program->definitions + (node->index - TA_CALL_CLOSURE));
                 ++body->wasm_ordinal;
             }
             if (node->site != 0 && !ta_mark_token(body, node->site - 1u)) return ir->exhausted = true, false;
@@ -541,11 +561,15 @@ bool ta_wasm_body_finish(ta_body *body)
 /* Imports precede definitions in WebAssembly; only this target patches call byte operands. */
 ta_wasm_link_outcome ta_wasm_link(ta_program *program)
 {
-    if (!ta_build_compact_dispatch(program)) return TA_WASM_LINK_FULL;
+    if (!ta_build_compact_dispatch(program) || !ta_build_closure_adapters(program)) return TA_WASM_LINK_FULL;
     if ((uint64_t)program->function_count + program->intrinsic_count >= (1u << 14)) return TA_WASM_LINK_TARGET_LIMIT;
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         uint32_t target = call->function;
-        if (target > TA_CALL_DISPATCH && target <= TA_CALL_DISPATCH + TA_COMPACT_ARITIES) {
+        if (ta_call_adapter(target)) {
+            uint32_t adapter = target - TA_CALL_ADAPTER < TA_CLOSURE_ADAPTERS ? program->closure_adapters[target - TA_CALL_ADAPTER] : 0;
+            if (adapter == 0) return TA_WASM_LINK_INVALID;
+            target = adapter - 1u + program->intrinsic_count;
+        } else if (target > TA_CALL_DISPATCH && target <= TA_CALL_DISPATCH + TA_COMPACT_ARITIES) {
             target = program->compact_dispatch[target - TA_CALL_DISPATCH - 1u] + program->intrinsic_count;
         } else if (target == TA_CALL_DISPATCH && !program->table_count && !program->regex_objects) {
             target = program->intrinsic_slots[TA_INTRINSIC_CALL_NATIVE_FRAME] - 1u;

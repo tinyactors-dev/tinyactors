@@ -1,0 +1,266 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Inferred relations across calls">
+  <case id="relation-factory-result">
+    <description>A factory's returned literal predicts the slots of its result's fields in the caller and in a function its result is passed to, with no annotation; a write of an existing field stays a predicted slot write.</description>
+    <file name="order.js"><![CDATA[
+function makeOrder(id, total, notes) {
+  const order = {id: id, total: total, status: 'open', notes: notes};
+  return order;
+}
+function describe(order) {
+  let text = '';
+  for (let i = 0; i < 2; ++i) text += order.id + ':' + order.total + ':' + order.status + ';';
+  return text;
+}
+export function main() {
+  const order = makeOrder('A1', 42, []);
+  order.status = 'paid';
+  const other = makeOrder('B2', 7, []);
+  return describe(order) + describe(other) + order.total;
+}
+]]></file>
+    <command args="run order.js"><stdout>"A1:42:paid;A1:42:paid;B2:7:open;B2:7:open;42"</stdout></command>
+    <command args="inspect order.js">
+      <contains count="4">shape_read d=</contains>
+      <contains count="1">shape_write d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o order.wasm order.js"/>
+    <command args="order.wasm"><stdout>"A1:42:paid;A1:42:paid;B2:7:open;B2:7:open;42"</stdout></command>
+    <command args="disassemble order.wasm">
+      <calls to="shape_read" slots="0,1,2,1"/>
+      <calls to="shape_write" slots="2"/>
+    </command>
+  </case>
+  <case id="relation-argument-identity">
+    <description>A closure's returned literal holds its third argument, itself a literal its caller built: el.props.x in a closure whose only callers are calls reads both steps by predicted slot.</description>
+    <file name="element.js"><![CDATA[
+export function main() {
+  function element(type, key, props) { return {type: type, key: key, props: props}; }
+  function create(type, key, x) { const props = {x: x, children: null}; return element(type, key, props); }
+  function render(el) { return el.type + ':' + el.key + ':' + el.props.x; }
+  let out = '';
+  for (let i = 0; i < 3; ++i) out += render(create('div', i, i * 2)) + ';';
+  return out;
+}
+]]></file>
+    <command args="run element.js"><stdout>"div:0:0;div:1:2;div:2:4;"</stdout></command>
+    <command args="inspect element.js"><contains>shape_read d=</contains></command>
+    <command args="build -g --target wasm --no-link -o element.wasm element.js"/>
+    <command args="element.wasm"><stdout>"div:0:0;div:1:2;div:2:4;"</stdout></command>
+    <command args="disassemble element.wasm">
+      <calls to="shape_read" min="4"/>
+    </command>
+  </case>
+  <case id="relation-alternatives">
+    <description>A factory returns one of two literals by a flag: a field both list at one slot is predicted, a field only one lists is predicted for reads, and a write of that field is an ordinary write, never a slot write into a field the other literal lacks.</description>
+    <file name="payment.js"><![CDATA[
+function make(card, amount) {
+  if (card) return {kind: 'card', amount: amount, last4: '4242'};
+  return {kind: 'cash', amount: amount};
+}
+function label(p) { return p.kind + ':' + p.amount + ':' + p.last4; }
+function mark(p) { p.last4 = 'seen'; return p.last4; }
+export function main() {
+  const card = make(true, 10), cash = make(false, 20);
+  const before = label(card) + ' ' + label(cash);
+  return before + ' ' + mark(card) + mark(cash) + ' ' + label(cash);
+}
+]]></file>
+    <command args="run payment.js"><stdout>"card:10:4242 cash:20:undefined seenseen cash:20:seen"</stdout></command>
+    <command args="inspect payment.js">
+      <contains count="4">shape_read d=</contains>
+      <contains count="0">shape_write d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o payment.wasm payment.js"/>
+    <command args="payment.wasm"><stdout>"card:10:4242 cash:20:undefined seenseen cash:20:seen"</stdout></command>
+    <command args="disassemble payment.wasm">
+      <calls to="shape_read" slots="0,1,2,2"/>
+      <calls to="shape_write" count="0"/>
+    </command>
+  </case>
+  <case id="relation-unknown-callers">
+    <description>A function also reachable from an unknown place gets no parameter facts: one stored in a property, one exported, one passed as a callback, one called through call; their receivers read by name.</description>
+    <file name="callers.js"><![CDATA[
+function stored(o) { return o.a + o.b; }
+const api = {stored: stored};
+export function exported(o) { return o.a + o.b; }
+function callback(o) { return o.a + o.b; }
+function viaCall(o) { return o.a + o.b; }
+function each(list, f) { let sum = 0; for (const item of list) sum += f(item); return sum; }
+export function main() {
+  return [stored({a: 1, b: 2}), api.stored({b: 30, a: 40}), exported({a: 5, b: 6}),
+    callback({a: 7, b: 8}), each([{b: 1, a: 2}], callback), viaCall({a: 1, b: 1}), viaCall.call(null, {b: 2, a: 3})];
+}
+]]></file>
+    <command args="run callers.js"><stdout>[3,70,11,15,3,2,5]</stdout></command>
+    <command args="inspect callers.js">
+      <contains count="0">shape_read d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o callers.wasm callers.js"/>
+    <command args="callers.wasm"><stdout>[3,70,11,15,3,2,5]</stdout></command>
+    <command args="disassemble callers.wasm">
+      <calls to="shape_read" count="0"/>
+    </command>
+  </case>
+  <case id="relation-stable-callee-as-value">
+    <description>A function declaration nested in a function body, never written, names its function for good, but a reference that passes it as a callback makes its callers unknown: its parameter gets no facts though every other reference is a plain call.</description>
+    <file name="callback.js"><![CDATA[
+export function main() {
+  function total(order) { return order.amount + order.fee; }
+  function each(list, f) { let sum = 0; for (const item of list) sum += f(item); return sum; }
+  const direct = total({amount: 10, fee: 1}) + total({amount: 20, fee: 2});
+  const mapped = each([{fee: 3, amount: 30}, {note: 'x', amount: 40, fee: 4}], total);
+  return direct + ':' + mapped;
+}
+]]></file>
+    <command args="run callback.js"><stdout>"33:77"</stdout></command>
+    <command args="build -g --target wasm --no-link -o callback.wasm callback.js"/>
+    <command args="callback.wasm"><stdout>"33:77"</stdout></command>
+    <command args="disassemble callback.wasm">
+      <calls to="shape_read" count="0"/>
+    </command>
+  </case>
+  <case id="relation-stable-callee-reassigned">
+    <description>A nested function declaration that nested code assigns later is not named for good: its parameter gets no facts from the plain calls, and the call after the assignment reaches the new function.</description>
+    <file name="reassigned.js"><![CDATA[
+export function main() {
+  function price(order) { return order.amount + order.fee; }
+  function swap() { price = function (order) { return order.amount * 2; }; }
+  const before = price({amount: 10, fee: 1});
+  swap();
+  const after = price({amount: 7, fee: 5});
+  return before + ':' + after;
+}
+]]></file>
+    <command args="run reassigned.js"><stdout>"11:14"</stdout></command>
+    <command args="build -g --target wasm --no-link -o reassigned.wasm reassigned.js"/>
+    <command args="reassigned.wasm"><stdout>"11:14"</stdout></command>
+    <command args="disassemble reassigned.wasm">
+      <calls to="shape_read" count="0"/>
+    </command>
+  </case>
+  <case id="relation-getter-defined-later">
+    <description>A getter defined with Object.defineProperty on a returned object after construction runs where the field is read through a predicted slot.</description>
+    <file name="getter.js"><![CDATA[
+function make(total) { return {total: total, tax: 1}; }
+function sum(o) { return o.total + o.tax; }
+export function main() {
+  const o = make(5);
+  Object.defineProperty(o, 'total', {get() { console.log('getter'); return 100; }});
+  return sum(o) + sum(make(1));
+}
+]]></file>
+    <command args="run getter.js"><stdout>getter
+103</stdout></command>
+    <command args="build -g --target wasm --no-link -o getter.wasm getter.js"/>
+    <command args="getter.wasm"><stdout>getter
+103</stdout></command>
+    <command args="disassemble getter.wasm"><calls to="shape_read" min="2"/></command>
+  </case>
+  <case id="relation-fields-deleted-added">
+    <description>A field deleted and a field added after construction, and a field written with a value of another type, read correctly through predicted slots.</description>
+    <file name="fields.js"><![CDATA[
+function make(n) { return {a: n, b: n + 1, c: n + 2}; }
+function read(o) { return [o.a, o.b, o.c, o.d]; }
+export function main() {
+  const o = make(1);
+  delete o.a;
+  o.d = 9;
+  const p = make(10);
+  p.b = 'B';
+  return JSON.stringify([read(o), read(p), Object.keys(o)]);
+}
+]]></file>
+    <command args="run fields.js"><stdout>"[[null,2,3,9],[10,\"B\",12,null],[\"b\",\"c\",\"d\"]]"</stdout></command>
+    <command args="build -g --target wasm --no-link -o fields.wasm fields.js"/>
+    <command args="fields.wasm"><stdout>"[[null,2,3,9],[10,\"B\",12,null],[\"b\",\"c\",\"d\"]]"</stdout></command>
+    <command args="disassemble fields.wasm"><calls to="shape_read" slots="0,1,2"/><calls to="shape_write" slots="1"/></command>
+  </case>
+  <case id="relation-proxy-argument">
+    <description>A Proxy reaches a receiver whose facts predict a literal (written through a computed key the relations do not follow): its get trap runs for each predicted read.</description>
+    <file name="proxy.js"><![CDATA[
+function make(n) { return {total: n, tax: 2}; }
+function read(o) { return o.total + o.tax; }
+export function main() {
+  const box = {item: make(1)};
+  box['item'] = new Proxy(make(5), {get(target, key) { console.log('trap ' + String(key)); return target[key] * 10; }});
+  return [read(make(3)), read(box.item)];
+}
+]]></file>
+    <command args="run proxy.js"><stdout>trap total
+trap tax
+[5,70]</stdout></command>
+    <command args="build -g --target wasm --no-link -o proxy.wasm proxy.js"/>
+    <command args="proxy.wasm"><stdout>trap total
+trap tax
+[5,70]</stdout></command>
+    <command args="disassemble proxy.wasm"><calls to="shape_read" min="3"/></command>
+  </case>
+  <case id="relation-recursive-records">
+    <description>A recursive builder nests its own literals; the walk over the nested records reads every level by predicted slot, through a binding reassigned from a field.</description>
+    <file name="tree.js"><![CDATA[
+function build(depth, label) {
+  if (depth === 0) return {label: label, child: null, size: 1};
+  const child = build(depth - 1, label + '.');
+  return {label: label, child: child, size: child.size + 1};
+}
+function walk(node) {
+  let text = '';
+  while (node !== null) { text += node.label + node.size; node = node.child; }
+  return text;
+}
+export function main() { return walk(build(3, 'n')); }
+]]></file>
+    <command args="run tree.js"><stdout>"n4n.3n..2n...1"</stdout></command>
+    <command args="build -g --target wasm --no-link -o tree.wasm tree.js"/>
+    <command args="tree.wasm"><stdout>"n4n.3n..2n...1"</stdout></command>
+    <command args="disassemble tree.wasm">
+      <calls to="shape_read" min="4"/>
+    </command>
+  </case>
+  <case id="relation-contracts-stay-explicit">
+    <description>An inferred field never traps whatever it holds, while a field with an explicit scalar annotation still traps on a value of the wrong type.</description>
+    <file name="contract.ts"><![CDATA[
+function make(total: any) { return {total: total, label: 'x'}; }
+function loose(o) { return o.total; }
+function priced(o: {total: number}): number { return o.total; }
+export function main() {
+  console.log(loose(make('seven')));
+  console.log(loose(make(7)) + 1);
+  console.log('before');
+  try { return priced(make('bad')); } catch (error) { console.log('CAUGHT'); }
+}
+]]></file>
+    <command args="run contract.ts">
+      <exit>failure</exit><stdout>seven
+8
+before</stdout><contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o contract.wasm contract.ts"/>
+    <command args="contract.wasm">
+      <exit>failure</exit><stdout>seven
+8
+before</stdout><matches stream="stderr" pattern="trap|unreachable"/>
+    </command>
+  </case>
+  <case id="relation-closure-environments">
+    <description>Two closures made from one function expression, each capturing its own state, are fields of two literals of one site passed through the same calls, interleaved: each call reaches its own environment.</description>
+    <file name="destinations.js"><![CDATA[
+export function main() {
+  function makeDestination() {
+    let text = '';
+    return {push: function (chunk) { text += chunk; return true; }, read: function () { return text; }};
+  }
+  function flush(destination, chunk) { return destination.push(chunk); }
+  function relay(destination, chunk) { return flush(destination, chunk); }
+  const first = makeDestination(), second = makeDestination();
+  for (let i = 0; i < 3; ++i) { relay(first, 'a' + i); relay(second, 'b' + i); }
+  return first.read() + '|' + second.read();
+}
+]]></file>
+    <command args="run destinations.js"><stdout>"a0a1a2|b0b1b2"</stdout></command>
+    <command args="build -g -o destinations.tsb destinations.js"/>
+    <command args="destinations.tsb"><stdout>"a0a1a2|b0b1b2"</stdout></command>
+    <command args="build -g --target wasm --no-link -o destinations.wasm destinations.js"/>
+    <command args="destinations.wasm"><stdout>"a0a1a2|b0b1b2"</stdout></command>
+  </case>
+</cases>
