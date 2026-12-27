@@ -1422,63 +1422,68 @@ static void dump_span(const dump_line_index *index,
            start_byte, end_byte, sl, sc, el, ec);
 }
 
-/* ** Recursively dump the subtree under the cursor in pre-order, source order,
-** one node per line, indented by depth. A node prints its kind name; a node that
-** also carries a field name prints "field: kind", so both the field role and the
-** kind are visible (the field name alone hid named kinds reached through a field,
-** e.g. an extension's overridden Item or a gated Number). Each line ends with the
-** node's span -- byte range and 0-based [line,column] range. Trivia nodes
-** (comments) appear in place. */
+/* ** Dump the subtree under the cursor in pre-order, source order, one node per
+** line, indented by depth. The walk is iterative (cursor-driven, no C recursion)
+** so a pathologically deep tree cannot overflow the C stack. A node prints its
+** kind name; a node that also carries a field name prints "field: kind", so both
+** the field role and the kind are visible (the field name alone hid named kinds
+** reached through a field, e.g. an extension's overridden Item or a gated
+** Number). Each line ends with the node's span -- byte range and 0-based
+** [line,column] range. Trivia nodes (comments) appear in place. */
 static void dump_subtree(const tinyparse_tree *tree,
                          tinyparse_tree_cursor *cursor,
                          const dump_line_index *index)
 {
-    uint32_t depth = tinyparse_tree_cursor_depth(cursor);
-    uint32_t i;
-    tinyparse_symbol kind  = tinyparse_tree_cursor_kind(cursor);
-    tinyparse_symbol field = tinyparse_tree_cursor_field(cursor);
-    uint32_t flags = tinyparse_tree_cursor_flags(cursor);
-    tinyparse_string kind_name = tinyparse_tree_symbol_name(tree, kind);
+    for (;;) {
+        uint32_t depth = tinyparse_tree_cursor_depth(cursor);
+        uint32_t i;
+        tinyparse_symbol kind  = tinyparse_tree_cursor_kind(cursor);
+        tinyparse_symbol field = tinyparse_tree_cursor_field(cursor);
+        uint32_t flags = tinyparse_tree_cursor_flags(cursor);
+        tinyparse_string kind_name = tinyparse_tree_symbol_name(tree, kind);
 
-    for (i = 0; i < depth; i++)
-        fputs("  ", stdout);
-    /* A recovery-inserted node is zero-width and absent from the source; mark it
-    ** "MISSING <name>" so the dump shows the parser supplied it. */
-    if (flags & TINYPARSE_NODE_MISSING)
-        fputs("MISSING ", stdout);
-    if (field.id != TINYPARSE_NO_FIELD) {
-        tinyparse_string field_name =
-            tinyparse_tree_symbol_name(tree, field);
-        printf("%.*s: ", (int)field_name.length,
-               (const char *)field_name.pointer);
-    }
-    printf("%.*s", (int)kind_name.length, (const char *)kind_name.pointer);
-    /* W62: a node parsed by an embedded language carries a language tag; print it
-    ** as a trailing `[lang]' so the composite tree shows which grammar parsed each
-    ** subtree (a JS subtree under a js fence, JSON under a json fence). Host-grammar
-    ** nodes are untagged and print nothing extra. */
-    {
-        uint32_t lang_id = tp_tree_cursor_language_tag(cursor);
-        if (lang_id != CLI_NO_LANGUAGE_TAG) {
-            tinyparse_symbol lang_symbol;
-            tinyparse_string lang_name;
-            lang_symbol.id = lang_id;
-            lang_name = tinyparse_tree_symbol_name(tree, lang_symbol);
-            if (lang_name.length > 0)
-                printf(" [%.*s]", (int)lang_name.length,
-                       (const char *)lang_name.pointer);
+        for (i = 0; i < depth; i++)
+            fputs("  ", stdout);
+        /* A recovery-inserted node is zero-width and absent from the source; mark
+        ** it "MISSING <name>" so the dump shows the parser supplied it. */
+        if (flags & TINYPARSE_NODE_MISSING)
+            fputs("MISSING ", stdout);
+        if (field.id != TINYPARSE_NO_FIELD) {
+            tinyparse_string field_name =
+                tinyparse_tree_symbol_name(tree, field);
+            printf("%.*s: ", (int)field_name.length,
+                   (const char *)field_name.pointer);
         }
-    }
-    dump_span(index,
-              tinyparse_tree_cursor_start_byte(cursor),
-              tinyparse_tree_cursor_end_byte(cursor));
-    printf("\n");
+        printf("%.*s", (int)kind_name.length, (const char *)kind_name.pointer);
+        /* W62: a node parsed by an embedded language carries a language tag; print
+        ** it as a trailing `[lang]' so the composite tree shows which grammar parsed
+        ** each subtree (a JS subtree under a js fence, JSON under a json fence).
+        ** Host-grammar nodes are untagged and print nothing extra. */
+        {
+            uint32_t lang_id = tp_tree_cursor_language_tag(cursor);
+            if (lang_id != CLI_NO_LANGUAGE_TAG) {
+                tinyparse_symbol lang_symbol;
+                tinyparse_string lang_name;
+                lang_symbol.id = lang_id;
+                lang_name = tinyparse_tree_symbol_name(tree, lang_symbol);
+                if (lang_name.length > 0)
+                    printf(" [%.*s]", (int)lang_name.length,
+                           (const char *)lang_name.pointer);
+            }
+        }
+        dump_span(index,
+                  tinyparse_tree_cursor_start_byte(cursor),
+                  tinyparse_tree_cursor_end_byte(cursor));
+        printf("\n");
 
-    if (tinyparse_tree_cursor_goto_first_child(cursor)) {
-        do {
-            dump_subtree(tree, cursor, index);
-        } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
-        tinyparse_tree_cursor_goto_parent(cursor);
+        if (tinyparse_tree_cursor_goto_first_child(cursor))
+            continue;
+        for (;;) {
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor))
+                break;
+            if (!tinyparse_tree_cursor_goto_parent(cursor))
+                return;
+        }
     }
 }
 
@@ -1881,6 +1886,7 @@ static int command_linearize(int argc, char **argv)
     char  *input_bytes = NULL;
     size_t input_length = 0;
     int    i;
+    tinyparse_result result;
 
     if (argc < 1) {
         fprintf(stderr, "tinyparse: error: linearize needs a grammar path\n");
@@ -1908,7 +1914,14 @@ static int command_linearize(int argc, char **argv)
         tinyparse_string input;
         input.pointer = (const uint8_t *)input_bytes;
         input.length  = (uint32_t)input_length;
-        tinyparse_linearize(engine, tree, input, cli_linearize_emit, NULL);
+        result = tinyparse_linearize(engine, tree, input, cli_linearize_emit, NULL);
+    }
+    if (result != TINYPARSE_OK) {
+        if (result == TINYPARSE_OUT_OF_MEMORY)
+            fprintf(stderr, "tinyparse: error: out of memory linearizing tree\n");
+        else
+            fprintf(stderr, "tinyparse: error: tree is nested too deeply to linearize\n");
+        return 1;
     }
     return 0;
 }

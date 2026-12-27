@@ -879,5 +879,6 @@ it as `error: MESSAGE` and exits with status 1). A fault carries no position
 | `deferred-slot needs a slot name`, `defer needs a slot name and a pattern`, `parse-deferred needs a slot name and a rule name` | Malformed deferred-slot forms. |
 | `too many distinct deferred-slot declarations in one rule` | One rule body declares more than 64 slot names. |
 | The faults under [Deferred slots](#deferred-slots), [import](#import), [extends and override](#extends-and-override), and [Composition](#composition) | As described there. |
+| `input nesting is too deep`, `grammar nesting is too deep`, `inject nesting is too deep` | The source, an import/extends chain, or nested `inject` grammars exceed the compiler's depth guard. |
 | `unterminated list`, `unterminated string`, `unexpected ')'`, `unterminated character class in regex` | The file or a regex is malformed. |
 | `out of memory` and messages starting `out of memory` | The engine's memory grant is exhausted; see [Sizing a grant](c-api.md#sizing-a-grant). |

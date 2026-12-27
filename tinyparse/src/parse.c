@@ -109,6 +109,7 @@ tinyparse_result tinyparse_parser_new(
     parser->diagnostics.capacity = 0;
     parser->tree = 0;
     parser->push_failed  = TINYPARSE_OK;
+    parser->limit_exceeded = 0;
     parser->context      = 0;
     parser->slot_save_stack    = 0;
     parser->slot_save_count    = 0;

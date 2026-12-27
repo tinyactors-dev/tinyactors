@@ -26,45 +26,58 @@ static int tp_node_is_leaf(const tp_node *node)
     return node->child_count == 0;
 }
 
-/* ** Recursively append a node and its subtree to the linearized stream in
-** pre-order. Returns 1 on success, 0 if the array could not grow. The token
-** array is grown geometrically from the arena (no realloc: arenas only
-** append, so a grow copies). */
-static int tp_lin_walk(tp_arena *arena, const tinyparse_tree *tree,
-                       uint32_t index, tp_lin_token **tokens, uint32_t *count,
-                       uint32_t *capacity)
+/* ** The growing linearization stream and its tree, threaded through the walk. */
+typedef struct tp_lin_state {
+    tp_arena             *arena;
+    const tinyparse_tree *tree;
+    tp_lin_token        **tokens;
+    uint32_t             *count;
+    uint32_t             *capacity;
+} tp_lin_state;
+
+/* ** Append a node and its subtree to the linearized stream in pre-order.
+** Returns OK on success, OUT_OF_MEMORY if the array could not grow, or INVALID
+** when the tree is nested past TP_NESTING_LIMIT. The token array is grown
+** geometrically from the arena (no realloc: arenas only append, so a grow
+** copies). */
+static tinyparse_result tp_lin_walk(tp_lin_state *state, uint32_t index,
+                                    uint32_t depth)
 {
-    const tp_node *node = tp_segment_node(tree->segments, index);
+    const tp_node *node;
     tp_lin_token  *slot;
     uint32_t       child;
 
+    if (depth >= TP_NESTING_LIMIT)
+        return TINYPARSE_INVALID;
+    node = tp_segment_node(state->tree->segments, index);
+
     /* Grow the token array if the next push (ENTER+EXIT, or one LEAF) would not
     ** fit. Reserving two keeps the leaf and internal cases from re-checking. */
-    if (*count + 2 > *capacity) {
-        uint32_t new_capacity = *capacity == 0 ? 32 : *capacity * 2;
+    if (*state->count + 2 > *state->capacity) {
+        uint32_t new_capacity = *state->capacity == 0 ? 32 : *state->capacity * 2;
         tp_lin_token *grown = (tp_lin_token *)tp_alloc(
-            arena, new_capacity * sizeof *grown);
+            state->arena, new_capacity * sizeof *grown);
         uint32_t i;
         if (grown == 0)
-            return 0;
-        for (i = 0; i < *count; i++)
-            grown[i] = (*tokens)[i];
-        *tokens   = grown;
-        *capacity = new_capacity;
+            return TINYPARSE_OUT_OF_MEMORY;
+        for (i = 0; i < *state->count; i++)
+            grown[i] = (*state->tokens)[i];
+        *state->tokens   = grown;
+        *state->capacity = new_capacity;
     }
 
     if (tp_node_is_leaf(node)) {
-        slot = &(*tokens)[(*count)++];
+        slot = &(*state->tokens)[(*state->count)++];
         slot->kind       = TP_LIN_LEAF;
         slot->node_kind  = node->kind;
         slot->field      = node->field;
         slot->node_index = index;
         slot->start_byte = node->start_byte;
         slot->end_byte   = node->end_byte;
-        return 1;
+        return TINYPARSE_OK;
     }
 
-    slot = &(*tokens)[(*count)++];
+    slot = &(*state->tokens)[(*state->count)++];
     slot->kind       = TP_LIN_ENTER;
     slot->node_kind  = node->kind;
     slot->field      = node->field;
@@ -73,53 +86,61 @@ static int tp_lin_walk(tp_arena *arena, const tinyparse_tree *tree,
     slot->end_byte   = node->end_byte;
 
     for (child = node->first_child; child != TP_NO_INDEX;
-         child = tp_segment_node(tree->segments, child)->next_sibling) {
-        if (!tp_lin_walk(arena, tree, child, tokens, count, capacity))
-            return 0;
+         child = tp_segment_node(state->tree->segments, child)->next_sibling) {
+        tinyparse_result result = tp_lin_walk(state, child, depth + 1);
+        if (result != TINYPARSE_OK)
+            return result;
     }
 
     /* The EXIT may not fit the reservation made for this node's own ENTER (the
     ** children consumed it); ensure room before writing it. */
-    if (*count + 1 > *capacity) {
-        uint32_t new_capacity = *capacity * 2;
+    if (*state->count + 1 > *state->capacity) {
+        uint32_t new_capacity = *state->capacity * 2;
         tp_lin_token *grown = (tp_lin_token *)tp_alloc(
-            arena, new_capacity * sizeof *grown);
+            state->arena, new_capacity * sizeof *grown);
         uint32_t i;
         if (grown == 0)
-            return 0;
-        for (i = 0; i < *count; i++)
-            grown[i] = (*tokens)[i];
-        *tokens   = grown;
-        *capacity = new_capacity;
+            return TINYPARSE_OUT_OF_MEMORY;
+        for (i = 0; i < *state->count; i++)
+            grown[i] = (*state->tokens)[i];
+        *state->tokens   = grown;
+        *state->capacity = new_capacity;
     }
-    slot = &(*tokens)[(*count)++];
+    slot = &(*state->tokens)[(*state->count)++];
     slot->kind       = TP_LIN_EXIT;
     slot->node_kind  = node->kind;
     slot->field      = TP_NO_SYMBOL;
     slot->node_index = index;
     slot->start_byte = node->start_byte;
     slot->end_byte   = node->end_byte;
-    return 1;
+    return TINYPARSE_OK;
 }
 
 /* ** Flatten a tree to its ENTER/LEAF/EXIT stream. */
-int tp_linearize(tinyparse_engine *engine, const tinyparse_tree *tree,
-                 tp_linearization *out)
+tinyparse_result tp_linearize(tinyparse_engine *engine, const tinyparse_tree *tree,
+                              tp_linearization *out)
 {
-    tp_arena     *arena = engine->arena;
+    tp_lin_state  state;
     tp_lin_token *tokens = 0;
     uint32_t      count = 0, capacity = 0;
+    tinyparse_result result;
 
     out->tokens    = 0;
     out->count     = 0;
     out->interner  = tree ? tree->interner : 0;
     if (tree == 0 || tree->node_count == 0)
-        return 1;
-    if (!tp_lin_walk(arena, tree, tree->root, &tokens, &count, &capacity))
-        return 0;
+        return TINYPARSE_OK;
+    state.arena    = engine->arena;
+    state.tree     = tree;
+    state.tokens   = &tokens;
+    state.count    = &count;
+    state.capacity = &capacity;
+    result = tp_lin_walk(&state, tree->root, 0);
+    if (result != TINYPARSE_OK)
+        return result;
     out->tokens = tokens;
     out->count  = count;
-    return 1;
+    return TINYPARSE_OK;
 }
 
 /* ** One compiled predicate: an #eq? or #match? test against a named capture.
@@ -712,9 +733,14 @@ tinyparse_result tp_query_run(tinyparse_engine *engine,
         *error = "query: no tree to query";
         return TINYPARSE_INVALID;
     }
-    if (!tp_linearize(engine, tree, &lin)) {
-        *error = "query: out of memory linearizing tree";
-        return TINYPARSE_OUT_OF_MEMORY;
+    {
+        tinyparse_result linearized = tp_linearize(engine, tree, &lin);
+        if (linearized != TINYPARSE_OK) {
+            *error = linearized == TINYPARSE_OUT_OF_MEMORY
+                         ? "query: out of memory linearizing tree"
+                         : "query: tree is nested too deeply to linearize";
+            return linearized;
+        }
     }
 
     read = tp_read(arena, query_source);
@@ -746,11 +772,13 @@ tinyparse_result tinyparse_linearize(
 {
     tp_linearization lin;
     uint32_t         i;
+    tinyparse_result result;
 
     if (engine == 0 || tree == 0 || emit == 0)
         return TINYPARSE_INVALID;
-    if (!tp_linearize(engine, tree, &lin))
-        return TINYPARSE_OUT_OF_MEMORY;
+    result = tp_linearize(engine, tree, &lin);
+    if (result != TINYPARSE_OK)
+        return result;
 
     for (i = 0; i < lin.count; i++) {
         const tp_lin_token *t = &lin.tokens[i];

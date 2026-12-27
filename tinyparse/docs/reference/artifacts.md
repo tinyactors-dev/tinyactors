@@ -128,6 +128,7 @@ A load fails with `TINYPARSE_INVALID` and one of these faults:
 | First four bytes are not `TPG1` | `not a packed grammar (bad magic)` |
 | Another format version | `packed grammar version mismatch` |
 | Another ABI tag | `packed grammar ABI mismatch` |
+| An IR chain or embedded grammar nested past the loader's depth guard | `packed grammar is nested too deeply` |
 
 A `.tpg` loads only into a library with the same format version and ABI tag
 as the library that wrote it. The ABI tag changes when the internal

@@ -1090,6 +1090,11 @@ static int tp_first_set_ref(tp_first_ctx *ctx, uint32_t symbol, uint8_t out[32])
                 ctx->hit_cycle = 1;
                 return 1; /* left recursion: cannot bound, stay open */
             }
+        if (ctx->visiting_count >= TP_NESTING_LIMIT) {
+            ctx->hit_cycle = 1;
+            tp_first_bytes_all(out);
+            return 1; /* chain deeper than the guard: stay open */
+        }
         {
             uint32_t *stack = (uint32_t *)tp_alloc_raw(
                 grammar->arena, (ctx->visiting_count + 1u) * sizeof *stack);

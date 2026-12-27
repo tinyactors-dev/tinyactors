@@ -29,6 +29,7 @@ a diagnostic as `MESSAGE [CODE]` and a help line; it prints no labels
 | [`parse.syntax`](#parsesyntax) | `TINYPARSE_SYNTAX_ERROR` | The start rule did not match. |
 | [`parse.trailing`](#parsetrailing) | `TINYPARSE_SYNTAX_ERROR` | The start rule matched but left input over. |
 | [`parse.no-start`](#parseno-start) | `TINYPARSE_SYNTAX_ERROR` | The start rule passed to `tinyparse_parser_new` is not a rule. |
+| [`parse.depth`](#parsedepth) | `TINYPARSE_SYNTAX_ERROR` | An injected tree is nested too deeply to splice. |
 | [`parse.recover`](#parserecover) | `TINYPARSE_OK` | A `recover` form inserted a missing node at the end of the input. |
 | [`extra.error`](#extraerror) | `TINYPARSE_OK` | An `(error TOKEN)` extra consumed bytes. |
 
@@ -56,6 +57,29 @@ a diagnostic as `MESSAGE [CODE]` and a help line; it prints no labels
 
   ```text
   error: unexpected input [parse.syntax]
+  ```
+
+### parse.depth
+
+- **Message:** `error: tree is nested too deeply`
+- **Label:** `tree is nested too deeply`, over the injected region.
+- **Help:** empty.
+- **Result:** `TINYPARSE_SYNTAX_ERROR`.
+- **Trigger:** an `inject` region's embedded tree is nested past the
+  1000-level depth guard when it is copied into the host tree. The parse stops
+  instead of overflowing the C stack.
+- **Example:**
+
+  ```sh
+  { printf '```json\n'; for i in $(seq 1000); do printf '['; done; printf '1'
+    for i in $(seq 1000); do printf ']'; done; printf '\n```\n'; } > deep.md
+  tinyparse run std.fence --input deep.md
+  ```
+
+  The command prints the diagnostic, prints no tree and exits with status 1:
+
+  ```text
+  error: tree is nested too deeply [parse.depth]
   ```
 
 ### parse.trailing

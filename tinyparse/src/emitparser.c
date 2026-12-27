@@ -4206,7 +4206,7 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
     tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
     tp_parser_text(c,
         "(state, &children, 0u, 0);\n"
-        "    if (sig == TP_VM_OOM) return TINYPARSE_OUT_OF_MEMORY;\n");
+        "    if (sig == TP_VM_OOM) return tp_parser_oom_result(parser);\n");
     if (ctx->space_fast_class_id != TP_NO_INDEX) {
         tp_parser_text(c,
             "    if (sig != TP_VM_MATCH_OK && state->fast_peek != 0) {\n"
@@ -4216,7 +4216,7 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
         tp_parser_text(c,
             "(state, &children, 0u, 0);\n"
-            "        if (sig == TP_VM_OOM) return TINYPARSE_OUT_OF_MEMORY;\n"
+            "        if (sig == TP_VM_OOM) return tp_parser_oom_result(parser);\n"
             "    }\n");
     }
     tp_parser_text(c,

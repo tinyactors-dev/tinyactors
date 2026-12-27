@@ -327,7 +327,7 @@ tinyparse_result tinyparse_load_binary_grammar(
 |------|------|-------|
 | `TINYPARSE_OK` | The image loaded. | cleared |
 | `TINYPARSE_INVALID` | `engine` is `NULL`. | unchanged |
-| `TINYPARSE_INVALID` | The image is short, has a bad magic number, a different format version or ABI tag, is corrupt, or the grant is spent. | for example `binary grammar too short`, `not a packed grammar (bad magic)`, `packed grammar version mismatch`, `out of memory loading grammar` |
+| `TINYPARSE_INVALID` | The image is short, has a bad magic number, a different format version or ABI tag, is corrupt, nests past the loader's depth guard, or the grant is spent. | for example `binary grammar too short`, `not a packed grammar (bad magic)`, `packed grammar version mismatch`, `packed grammar is nested too deeply`, `out of memory loading grammar` |
 
 **Notes:**
 
@@ -1220,7 +1220,8 @@ tinyparse_result tinyparse_linearize(
 empty string to leave `text` empty; `emit`; `user`, passed to `emit`.
 
 **Returns:** `TINYPARSE_OK`; `TINYPARSE_INVALID` when `engine`, `tree` or
-`emit` is `NULL`; `TINYPARSE_OUT_OF_MEMORY`. Sets no fault.
+`emit` is `NULL`, or when the tree is nested too deeply to linearize;
+`TINYPARSE_OUT_OF_MEMORY`. Sets no fault.
 
 **Notes:** calls `emit` once per token in pre-order: `TINYPARSE_LIN_ENTER` and
 later `TINYPARSE_LIN_EXIT` for a node with children, `TINYPARSE_LIN_LEAF` for a
@@ -1250,7 +1251,7 @@ tinyparse_result tinyparse_query(
 | Code | When |
 |------|------|
 | `TINYPARSE_OK` | The query ran, with zero or more matches. |
-| `TINYPARSE_INVALID` | `engine`, `tree` or `emit` is `NULL`; the query does not read or compile, or names a node kind or field the tree's grammar does not have. |
+| `TINYPARSE_INVALID` | `engine`, `tree` or `emit` is `NULL`; the query does not read or compile, or names a node kind or field the tree's grammar does not have; or the tree is nested too deeply to linearize. |
 | `TINYPARSE_OUT_OF_MEMORY` | The grant is spent. |
 
 **Notes:** calls `emit` once per capture of every match. `name` is the capture

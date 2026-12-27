@@ -3750,7 +3750,7 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
     sig = tp_vm_run(&state, program->start_program, &children,
                     TP_NO_SYMBOL, TP_NO_SYMBOL);
     if (sig == TP_VM_OOM)
-        return TINYPARSE_OUT_OF_MEMORY;
+        return tp_parser_oom_result(parser);
 
     if (sig != TP_VM_MATCH_OK && state.fast_peek != 0) {
         tp_vm_state_reset_retry(&state, root);
@@ -3758,7 +3758,7 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
         sig = tp_vm_run(&state, program->start_program, &children,
                         TP_NO_SYMBOL, TP_NO_SYMBOL);
         if (sig == TP_VM_OOM)
-            return TINYPARSE_OUT_OF_MEMORY;
+            return tp_parser_oom_result(parser);
     }
 
     if (sig != TP_VM_MATCH_OK) {
@@ -3929,7 +3929,7 @@ tinyparse_result tp_parser_chunk_loop(
 
         sig = item_fn(state, children, TP_NO_SYMBOL, TP_NO_SYMBOL);
         if (sig == TP_VM_OOM)
-            return TINYPARSE_OUT_OF_MEMORY;
+            return tp_parser_oom_result(parser);
 
         if (sig != TP_VM_MATCH_OK || state->position == mark_pos) {
             /* The item did not match (or made no progress): the repeat ends here.
@@ -3990,7 +3990,7 @@ tinyparse_result tp_parser_chunk_loop(
     if (has_eof) {
         int sig = tp_vm_do_eof(state, children);
         if (sig == TP_VM_OOM)
-            return TINYPARSE_OUT_OF_MEMORY;
+            return tp_parser_oom_result(parser);
         if (sig != TP_VM_MATCH_OK) {
             tp_diag_error(&parser->diagnostics, "parse.syntax",
                           "error: unexpected input", tp_vm_error_position(state),

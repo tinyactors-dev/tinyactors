@@ -51,6 +51,7 @@ tinyparse_engine *tinyparse_open(tinyparse_configuration configuration)
     engine->language_count      = 0;
     engine->language_capacity   = 0;
     engine->vm_rule_memo_force  = 0;
+    engine->compile_nesting     = 0;
     engine->emit_parser_prefix  = 0;
     return engine;
 }

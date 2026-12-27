@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Gate: the VM survives a 200,000-deep input and a 400 KB token under a 512 KiB C stack"
+#MISE description="Gate: the VM, tree walks and grammar loader survive deep input and a 400 KB token under a 512 KiB C stack"
 #MISE depends=["build"]
 # vim:ft=ruby
 
@@ -14,6 +14,12 @@
 # arena bound, so it does not sweep depths (see the profiling skill). The
 # recursive interpreter it replaced died with SIGSEGV on this input under
 # this bound (docs/decisions.md, W14-6).
+#
+# The recursive walks around the VM -- tree linearization, injection copy,
+# the .scm reader, grammar compilation, and the packed-grammar loader -- carry
+# depth guards for the same 512 KiB bound. Each of the hostile inputs below
+# crashed the CLI with SIGSEGV under this stack before the guards; each must
+# now exit with a clean error (nonzero, no signal).
 
 require_relative '../../lib/gate'
 
@@ -28,6 +34,48 @@ Tinyparse::Gate.run('vm-nocrash', 'bytecode-VM crash bound') do |gate|
     run = gate.vm_tree('std.json', input, stack: STACK)
     if run.signaled?
       gate.fail("#{label}: the VM died by signal #{run.status.termsig} under a 512 KiB stack")
+    else
+      gate.ok("#{label}: exit #{run.code} under a 512 KiB stack, no crash signal")
+    end
+  end
+
+  cases = {}
+  deep_json = gate.write('deep/nested_100k.json', '[' * 100_000 + ']' * 100_000)
+  cases['linearize 100000-deep JSON'] = ['linearize', 'std.json', '--input', deep_json]
+  fence = gate.write('deep/nested_50k.fence',
+                     "```json\n#{'[' * 50_000}#{']' * 50_000}\n```\n")
+  cases['run std.fence with a 50000-deep injected JSON block'] =
+    ['run', 'std.fence', '--input', fence, '--dump-tree']
+  parens = gate.write('deep/nested_parens.scm', '(' * 200_000 + ')' * 200_000)
+  cases['check 200000 nested parens'] = ['check', parens]
+  seq = gate.write('deep/nested_seq.scm',
+                   "(tinyparse version: \"0.1\")\n(module test.deep)\n" \
+                   "(grammar deep start: Source (rule Source " +
+                   ('(seq ' * 50_000) + '"a"' + (')' * 50_000) + "))\n")
+  cases['check 50000-deep seq grammar'] = ['check', seq]
+  base = gate.scratch.join('deep/base.tpg')
+  gate.cli!('pack', 'examples/sexpr/sexpr.scm', '--out', base)
+  packed = base.binread
+  magic = packed[0, 4]
+  version, abi = packed[4, 8].unpack('VV')
+  seq_hdr = [4, 0].pack('VV') + ("\0" * 32) + [0, 0, 0, 0, 1].pack('VVVVV')
+  leaf = [3, 0].pack('VV') + ("\0" * 32) + [0, 0, 0, 0, 0].pack('VVVVV')
+  image = magic + [version, abi, 0, 1, 0].pack('V*') +
+          (seq_hdr * 20_000) + leaf + ([0] * 5).pack('V*')
+  tpg = gate.write('deep/deep_chain.tpg', image)
+  cases['run 20000-deep packed IR'] = ['run', tpg, '--input', '/dev/null']
+  selfinject = gate.write('deep/selfinject.scm',
+                          "(tinyparse version: \"0.1\")\n(module selfinject)\n" \
+                          "(grammar selfinject start: Source\n" \
+                          "  (rule Source (seq (inject grammar: selfinject content: Body) EOF))\n" \
+                          "  (rule Body (repeat any)))\n")
+  cases['check self-injecting grammar'] = ['check', selfinject]
+  cases.each do |label, args|
+    run = gate.cli(*args, stack: STACK)
+    if run.signaled?
+      gate.fail("#{label}: died by signal #{run.status.termsig} under a 512 KiB stack")
+    elsif run.code == 0
+      gate.fail("#{label}: exited 0 under a 512 KiB stack; expected a clean error")
     else
       gate.ok("#{label}: exit #{run.code} under a 512 KiB stack, no crash signal")
     end

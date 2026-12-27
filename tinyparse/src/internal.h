@@ -12,6 +12,22 @@
 
 #include "tinyparse.h"
 
+/* ** Recursion guards. Hostile input can nest deeper than the C stack holds;
+** every recursive walk stops at its guard and reports a clean error. The
+** limits were measured to fit a 512 KiB C stack together:
+**   - TP_FORM_NESTING_LIMIT bounds .scm form nesting in the reader, which also
+**     bounds the pattern compiler and IR passes that walk those forms;
+**   - TP_NESTING_LIMIT bounds parse trees (linearization, injection copy) and
+**     packed-grammar IR chains, whose frames are at most ~120 bytes per level;
+**   - TP_COMPILE_NESTING_LIMIT bounds nested grammar compiles (import, extends,
+**     inject, packed embedded images), since each level holds a whole compiler
+**     and a nested compile can begin at the deepest point of the outer one. */
+enum {
+    TP_FORM_NESTING_LIMIT = 256,
+    TP_NESTING_LIMIT = 1000,
+    TP_COMPILE_NESTING_LIMIT = 6
+};
+
 /* ** The region allocator (arena.c). The host's grant is owned by one pool; an
 ** arena bump-allocates over a chain of chunks drawn from that pool and is reset
 ** as a whole, never freed object by object. Every hand-out is 16-byte aligned,
@@ -122,6 +138,11 @@ struct tinyparse_engine {
     ** maps TINYPARSE_RULEMEMO=always/off to this so the differential can exercise
     ** the replay path; ordinary consumers leave it adaptive. */
     int                         vm_rule_memo_force;
+    /* Current nested grammar compiles on this engine: a source being compiled
+    ** plus the sources its imports, extends and embedded inject grammars are
+    ** compiling. Bounded by TP_COMPILE_NESTING_LIMIT so a self- or mutually
+    ** injecting grammar fails cleanly instead of recursing forever. */
+    uint32_t                    compile_nesting;
     /* W17-3 language registry for native nesting. An (inject grammar: NAME ...)
     ** form resolves NAME here at parse time to the parser that re-parses the
     ** embedded region. Each slot maps an interned name id to a language entry whose
@@ -1501,6 +1522,11 @@ struct tinyparse_parser {
     ** generated parser's run) returns this code instead of parsing. */
     tinyparse_result         push_failed;
 
+    /* Set when a recursive walk hit its depth guard while the parse ran. The
+    ** OOM signal that carries the failure out of the executors then becomes
+    ** TINYPARSE_SYNTAX_ERROR with the parse.depth diagnostic, not OUT_OF_MEMORY. */
+    uint8_t                  limit_exceeded;
+
     /* The context word a parse starts with: the flags tinyparse_parser_set_flag
     ** set. Every engine copies it into its state at the start of a parse. */
     uint32_t                   context;
@@ -1518,6 +1544,15 @@ struct tinyparse_parser {
     uint32_t   slot_scope_count;
     uint32_t   slot_scope_capacity;
 };
+
+/* ** The result an executor reports after its OOM signal: a parse that hit a
+** depth guard returns TINYPARSE_SYNTAX_ERROR (its parse.depth diagnostic is
+** already recorded), any other OOM is TINYPARSE_OUT_OF_MEMORY. */
+static inline tinyparse_result tp_parser_oom_result(tinyparse_parser *parser)
+{
+    return parser->limit_exceeded ? TINYPARSE_SYNTAX_ERROR
+                                  : TINYPARSE_OUT_OF_MEMORY;
+}
 
 /* ** Compile a pattern form (a literal, a (regex ...), or a combinator like
 ** seq/choice/repeat/optional/field/alias/not/any) into IR, resolving named
@@ -1719,10 +1754,11 @@ static inline int tp_choice_first_admits_fast(
 ** host grammar's interner, and language-tagged. The injection node is pushed to
 ** the caller's child sink through `append', supplied by the caller over its own
 ** sink type (so inject.c needs no knowledge of the VM's sink). Returns 1 on
-** success (injection node emitted), 0 on allocation failure. Lives in inject.c;
-** called from the TP_VM_INJECT case of the bytecode VM. A malformed embedded
-** region is contained under the injection node (its own ERROR subtree), never a
-** host-parse failure. */
+** success (injection node emitted), 0 on allocation failure or when the embedded
+** tree is nested past TP_NESTING_LIMIT (the parser's limit_exceeded flag is set
+** and a parse.depth diagnostic recorded). Lives in inject.c; called from the
+** TP_VM_INJECT case of the bytecode VM. A malformed embedded region is contained
+** under the injection node (its own ERROR subtree), never a host-parse failure. */
 int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
                   uint32_t span_start, uint32_t span_end,
                   int (*append)(void *sink_user, uint32_t node_index),
@@ -1768,11 +1804,13 @@ typedef struct tp_linearization {
 } tp_linearization;
 
 /* ** Flatten a tree to its ENTER/LEAF/EXIT stream by a pre-order walk, allocating
-** the token array from the engine's arena. Returns 1 on success, 0 on allocation
-** failure (the output is left empty). The walk visits every node, in source
-** order. The engine is the source of arena memory; it is not otherwise read. */
-int tp_linearize(tinyparse_engine *engine, const tinyparse_tree *tree,
-                 tp_linearization *out);
+** the token array from the engine's arena. Returns OK on success, OUT_OF_MEMORY
+** on allocation failure, or INVALID when the tree is nested past
+** TP_NESTING_LIMIT (the output is left empty). The walk visits every node, in
+** source order. The engine is the source of arena memory; it is not otherwise
+** read. */
+tinyparse_result tp_linearize(tinyparse_engine *engine, const tinyparse_tree *tree,
+                              tp_linearization *out);
 
 /* ** A query-capture report: a binding produced by a successful match. name is
 ** the @capture name (without the @), span is the matched node's byte range, and

@@ -37,21 +37,34 @@
 */
 #include "internal.h"
 
-/* ** Copy the embedded subtree rooted at child_index (in `child') into the host
-** builder as a descendant of host_parent, shifting byte spans by span_start,
-** re-interning kind/field names into host_interner, and stamping language_tag on
-** every node. Returns the new host node index, or TP_NO_INDEX on allocation
-** failure. Recursive over the child tree; the child tree is bounded by the span,
-** so the recursion depth is bounded by that subtree's depth. */
-static uint32_t tp_inject_copy_node(tp_tree_builder *builder,
-                                    tp_interner *host_interner,
-                                    const tinyparse_tree *child,
-                                    uint32_t child_index,
-                                    uint32_t span_start,
-                                    uint32_t language_tag,
-                                    uint32_t host_parent)
+/* ** The fixed inputs of one injection splice, threaded through the copy. */
+typedef struct tp_inject_copy {
+    tp_tree_builder      *builder;
+    tp_interner          *host_interner;
+    const tinyparse_tree *child;
+    uint32_t              span_start;
+    uint32_t              language_tag;
+    int                   too_deep;
+} tp_inject_copy;
+
+/* ** One node to copy: its source index, the host parent it belongs under, and
+** its depth from the splice root. */
+typedef struct tp_inject_copy_call {
+    uint32_t child_index;
+    uint32_t host_parent;
+    uint32_t depth;
+} tp_inject_copy_call;
+
+/* ** Copy the embedded subtree rooted at call->child_index (in copy->child) into
+** the host builder as a descendant of call->host_parent, shifting byte spans by
+** span_start, re-interning kind/field names into host_interner, and stamping
+** language_tag on every node. Returns the new host node index, or TP_NO_INDEX
+** on allocation failure or when the subtree is nested past TP_NESTING_LIMIT
+** (copy->too_deep is set). */
+static uint32_t tp_inject_copy_node(tp_inject_copy *copy,
+                                    const tp_inject_copy_call *call)
 {
-    const tp_node *src = tp_segment_node(child->segments, child_index);
+    const tp_node *src;
     uint32_t       kind  = TP_NO_SYMBOL;
     uint32_t       field = TP_NO_SYMBOL;
     uint32_t       node;
@@ -60,42 +73,51 @@ static uint32_t tp_inject_copy_node(tp_tree_builder *builder,
     uint32_t       child_count = 0;
     uint32_t       first = TP_NO_INDEX;
 
+    if (call->depth >= TP_NESTING_LIMIT) {
+        copy->too_deep = 1;
+        return TP_NO_INDEX;
+    }
+    src = tp_segment_node(copy->child->segments, call->child_index);
+
     /* Re-intern the child's names into the host interner. The child interner names
     ** them; the host tree reads only its own interner, so each name is interned
     ** afresh and the new id used. This runs once per spliced node -- off the
     ** per-token hot path -- so interning here is sound. */
     if (src->kind != TP_NO_SYMBOL)
-        kind = tp_intern(host_interner, tp_intern_name(child->interner, src->kind));
+        kind = tp_intern(copy->host_interner,
+                         tp_intern_name(copy->child->interner, src->kind));
     if (src->field != TP_NO_SYMBOL)
-        field = tp_intern(host_interner, tp_intern_name(child->interner, src->field));
+        field = tp_intern(copy->host_interner,
+                          tp_intern_name(copy->child->interner, src->field));
 
-    node = tp_tree_builder_push(builder, kind, field,
-                                src->start_byte + span_start,
-                                src->end_byte + span_start, host_parent);
+    node = tp_tree_builder_push(copy->builder, kind, field,
+                                src->start_byte + copy->span_start,
+                                src->end_byte + copy->span_start,
+                                call->host_parent);
     if (node == TP_NO_INDEX)
         return TP_NO_INDEX;
-    tp_tree_builder_node(builder, node)->flags        = src->flags;
-    tp_tree_builder_node(builder, node)->language_tag = language_tag;
+    tp_tree_builder_node(copy->builder, node)->flags        = src->flags;
+    tp_tree_builder_node(copy->builder, node)->language_tag = copy->language_tag;
 
     /* Copy the children in source order, threading sibling links. The builder may
     ** grow (and move) during a child copy, so re-fetch the parent's record by
     ** index every time rather than holding a pointer across the recursion. */
     walk = src->first_child;
     while (walk != TP_NO_INDEX) {
-        uint32_t copied = tp_inject_copy_node(builder, host_interner, child, walk,
-                                              span_start, language_tag, node);
+        tp_inject_copy_call child = { walk, node, call->depth + 1 };
+        uint32_t copied = tp_inject_copy_node(copy, &child);
         if (copied == TP_NO_INDEX)
             return TP_NO_INDEX;
         if (first == TP_NO_INDEX)
             first = copied;
         if (previous != TP_NO_INDEX)
-            tp_tree_builder_node(builder, previous)->next_sibling = copied;
+            tp_tree_builder_node(copy->builder, previous)->next_sibling = copied;
         previous = copied;
         child_count++;
-        walk = tp_segment_node(child->segments, walk)->next_sibling;
+        walk = tp_segment_node(copy->child->segments, walk)->next_sibling;
     }
-    tp_tree_builder_node(builder, node)->first_child = first;
-    tp_tree_builder_node(builder, node)->child_count = child_count;
+    tp_tree_builder_node(copy->builder, node)->first_child = first;
+    tp_tree_builder_node(copy->builder, node)->child_count = child_count;
     return node;
 }
 
@@ -103,7 +125,9 @@ static uint32_t tp_inject_copy_node(tp_tree_builder *builder,
 ** grammar, then splice the embedded tree (offset-mapped, re-interned, language-
 ** tagged) as the children of an injection node, which is itself appended to the
 ** caller's sink-of-indices. Returns 1 on success (the injection node was emitted),
-** 0 on allocation failure. A failed embedded parse is NOT a host-parse failure:
+** 0 on allocation failure or when the embedded tree is nested past
+** TP_NESTING_LIMIT (the parser's limit_exceeded flag is set and a parse.depth
+** diagnostic recorded). A failed embedded parse is NOT a host-parse failure:
 ** the embedded tree (with its own ERROR/diagnostics) is spliced regardless, so a
 ** malformed embedded region is contained under the injection node rather than
 ** derailing the host parse.
@@ -199,6 +223,7 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
     sub.diagnostics.capacity = 0;
     sub.tree         = 0;
     sub.push_failed  = TINYPARSE_OK;
+    sub.limit_exceeded = 0;
     sub.context      = 0;
     sub.slot_save_stack    = 0;
     sub.slot_save_count    = 0;
@@ -236,6 +261,13 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
     else
         sub_result = tp_parser_run(&sub, tp_execute_vm);
     (void)sub_result;
+    if (sub.limit_exceeded) {
+        host->limit_exceeded = 1;
+        tp_diag_error(&host->diagnostics, "parse.depth",
+                      "error: tree is nested too deeply",
+                      span_start, span_end, "tree is nested too deeply");
+        return 0;
+    }
 
     /* Splice the embedded tree's root subtree under the injection node, mapping
     ** the child's relative offsets back to absolute host positions and re-interning
@@ -243,13 +275,27 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
     ** start rule's node; we splice the root itself so the embedded document's own
     ** top node (e.g. JSON `Document') appears under the injection node. */
     if (sub.tree != 0 && sub.tree->node_count > 0) {
-        uint32_t copied = tp_inject_copy_node(&host->builder,
-                                              &host->grammar->interner,
-                                              sub.tree, sub.tree->root,
-                                              span_start, interned_lang,
-                                              injection_node);
-        if (copied == TP_NO_INDEX)
+        tp_inject_copy copy;
+        uint32_t       copied;
+        copy.builder        = &host->builder;
+        copy.host_interner  = &host->grammar->interner;
+        copy.child          = sub.tree;
+        copy.span_start     = span_start;
+        copy.language_tag   = interned_lang;
+        copy.too_deep       = 0;
+        {
+            tp_inject_copy_call root_call = { sub.tree->root, injection_node, 0 };
+            copied = tp_inject_copy_node(&copy, &root_call);
+        }
+        if (copied == TP_NO_INDEX) {
+            if (copy.too_deep) {
+                host->limit_exceeded = 1;
+                tp_diag_error(&host->diagnostics, "parse.depth",
+                              "error: tree is nested too deeply",
+                              span_start, span_end, "tree is nested too deeply");
+            }
             return 0;
+        }
         tp_tree_builder_node(&host->builder, injection_node)->first_child = copied;
         tp_tree_builder_node(&host->builder, injection_node)->child_count = 1;
         tp_tree_builder_node(&host->builder, copied)->next_sibling = TP_NO_INDEX;

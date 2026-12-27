@@ -1274,10 +1274,10 @@ static int tp_compile_extends_form(tp_grammar_builder *builder,
 ** tinyparse forms are ignored). Top-level (import NAME) forms are resolved
 ** before the (grammar ...) body is walked, so a module's definitions are present
 ** by the time the body references them. */
-static int tp_compile_source(tp_grammar_builder *builder,
-                             tinyparse_engine *engine,
-                             tinyparse_source source, int is_root,
-                             const char **error)
+static int tp_compile_source_body(tp_grammar_builder *builder,
+                                  tinyparse_engine *engine,
+                                  tinyparse_source source, int is_root,
+                                  const char **error)
 {
     tp_read_result       read;
     tinyparse_grammar *grammar = builder->grammar;
@@ -1382,6 +1382,26 @@ static int tp_compile_source(tp_grammar_builder *builder,
     }
 
     return 1;
+}
+
+/* ** Compile one source, counting it against the engine's compile nesting guard.
+** Imports, extends and embedded inject grammars recurse through this wrapper,
+** so a self-injecting grammar or a deep chain stops at TP_COMPILE_NESTING_LIMIT
+** instead of overflowing the C stack. */
+static int tp_compile_source(tp_grammar_builder *builder,
+                             tinyparse_engine *engine,
+                             tinyparse_source source, int is_root,
+                             const char **error)
+{
+    int ok;
+    if (engine->compile_nesting >= TP_COMPILE_NESTING_LIMIT) {
+        *error = "grammar nesting is too deep";
+        return 0;
+    }
+    engine->compile_nesting++;
+    ok = tp_compile_source_body(builder, engine, source, is_root, error);
+    engine->compile_nesting--;
+    return ok;
 }
 
 /* ** Maximum distinct deferred-slot declarations counted per rule body. A rule
@@ -1737,6 +1757,10 @@ int tp_resolve_embedded_grammar(tinyparse_engine *engine,
     tinyparse_result  compiled;
 
     *out_grammar = 0;
+    if (engine->compile_nesting >= TP_COMPILE_NESTING_LIMIT) {
+        *error = "inject nesting is too deep";
+        return 0;
+    }
     if (engine->module_resolve == 0) {
         *error = "inject requires a module resolver to find the embedded grammar";
         return 0;
@@ -1755,7 +1779,13 @@ int tp_resolve_embedded_grammar(tinyparse_engine *engine,
     ** resolver, so an embedded grammar may itself (import ...) or (inject ...). */
     compiled = tinyparse_compile_scheme(engine, embedded_source, out_grammar);
     if (compiled != TINYPARSE_OK || *out_grammar == 0) {
-        *error = "inject could not compile the embedded grammar";
+        tinyparse_string fault = engine->fault;
+        if (tp_string_equal_c(fault, "grammar nesting is too deep"))
+            *error = "grammar nesting is too deep";
+        else if (tp_string_equal_c(fault, "inject nesting is too deep"))
+            *error = "inject nesting is too deep";
+        else
+            *error = "inject could not compile the embedded grammar";
         return 0;
     }
     return 1;

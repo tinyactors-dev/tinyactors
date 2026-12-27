@@ -90,9 +90,11 @@
 ** read would run past the end, so callers can test it once at the end. */
 typedef struct tp_pack_cursor {
     uint8_t *bytes;
-    uint32_t length;   /* bytes written/read so far */
-    uint32_t limit;    /* total readable bytes (read side) */
-    int      error;    /* set on overrun (read side) */
+    uint32_t length;      /* bytes written/read so far */
+    uint32_t limit;       /* total readable bytes (read side) */
+    uint32_t image_depth; /* nesting of embedded grammar images on load */
+    int      error;       /* set on overrun (read side) */
+    int      too_deep;    /* set when an IR chain exceeds TP_NESTING_LIMIT */
 } tp_pack_cursor;
 
 /* ** Write one byte, or just count it during the measuring pass. */
@@ -328,7 +330,9 @@ static void tp_write_grammar(tp_pack_cursor *cursor,
             measure.bytes = 0;
             measure.length = 0;
             measure.limit = 0;
+            measure.image_depth = 0;
             measure.error = 0;
+            measure.too_deep = 0;
             tp_write_grammar(&measure, set.grammars[e]);
             tp_put_u32(cursor, measure.length);
             tp_write_grammar(cursor, set.grammars[e]);
@@ -356,7 +360,9 @@ tinyparse_result tinyparse_grammar_serialize(
     measure.bytes = 0;
     measure.length = 0;
     measure.limit = 0;
+    measure.image_depth = 0;
     measure.error = 0;
+    measure.too_deep = 0;
     tp_write_grammar(&measure, grammar);
 
     buffer = (uint8_t *)tp_alloc(grammar->arena, measure.length);
@@ -367,7 +373,9 @@ tinyparse_result tinyparse_grammar_serialize(
     emit.bytes = buffer;
     emit.length = 0;
     emit.limit = measure.length;
+    emit.image_depth = 0;
     emit.error = 0;
+    emit.too_deep = 0;
     tp_write_grammar(&emit, grammar);
 
     out_bytes->pointer = buffer;
@@ -386,9 +394,10 @@ static tinyparse_result tp_pack_fail(tinyparse_engine *engine,
 }
 
 /* ** Rebuild one IR node depth-first from the cursor, allocating from the arena.
-** Returns NULL on allocation failure or a malformed image (cursor->error set,
-** or a child count so large the read overruns -- caught on the next read). */
-static tp_ir *tp_read_ir(tp_arena *arena, tp_pack_cursor *cursor)
+** Returns NULL on allocation failure, a malformed image (cursor->error set, or a
+** child count so large the read overruns -- caught on the next read), or a node
+** nested past TP_NESTING_LIMIT (cursor->too_deep set). */
+static tp_ir *tp_read_ir(tp_arena *arena, tp_pack_cursor *cursor, uint32_t depth)
 {
     tp_ir   *ir;
     uint32_t i;
@@ -396,6 +405,10 @@ static tp_ir *tp_read_ir(tp_arena *arena, tp_pack_cursor *cursor)
 
     if (cursor->error)
         return 0;
+    if (depth >= TP_NESTING_LIMIT) {
+        cursor->too_deep = 1;
+        return 0;
+    }
 
     ir = (tp_ir *)tp_alloc(arena, sizeof *ir);
     if (ir == 0)
@@ -453,7 +466,7 @@ static tp_ir *tp_read_ir(tp_arena *arena, tp_pack_cursor *cursor)
         if (ir->children == 0)
             return 0;
         for (i = 0; i < ir->child_count; i++) {
-            ir->children[i] = tp_read_ir(arena, cursor);
+            ir->children[i] = tp_read_ir(arena, cursor, depth + 1);
             if (ir->children[i] == 0)
                 return 0;
         }
@@ -543,6 +556,8 @@ static tinyparse_result tp_load_image(
 
     if (out_grammar != 0)
         *out_grammar = 0;
+    if (cursor.image_depth >= TP_COMPILE_NESTING_LIMIT)
+        return tp_pack_fail(engine, "packed grammar is nested too deeply");
 
     /* Magic + version + ABI tag. */
     if (cursor.limit - cursor.length < 16)
@@ -617,10 +632,12 @@ static tinyparse_result tp_load_image(
         return tp_pack_fail(engine, "out of memory loading grammar");
     for (i = 0; i < count; i++) {
         grammar->tokens[i].symbol = tp_get_u32(&cursor);
-        grammar->tokens[i].pattern = tp_read_ir(engine->arena, &cursor);
-        if (grammar->tokens[i].pattern == 0 || cursor.error)
-            return tp_pack_fail(engine, cursor.error ? "corrupt packed grammar (token IR)"
-                                                     : "out of memory loading grammar");
+        grammar->tokens[i].pattern = tp_read_ir(engine->arena, &cursor, 0);
+        if (grammar->tokens[i].pattern == 0 || cursor.error || cursor.too_deep)
+            return tp_pack_fail(engine, cursor.too_deep
+                                        ? "packed grammar is nested too deeply"
+                                        : cursor.error ? "corrupt packed grammar (token IR)"
+                                                       : "out of memory loading grammar");
     }
 
     /* Rule table. */
@@ -638,10 +655,12 @@ static tinyparse_result tp_load_image(
         /* Per-rule deferred-slot count (lex-goal-implementation), mirrors the
         ** write order: read between flags and body. */
         grammar->rules[i].slot_count = tp_get_u32(&cursor);
-        grammar->rules[i].body = tp_read_ir(engine->arena, &cursor);
-        if (grammar->rules[i].body == 0 || cursor.error)
-            return tp_pack_fail(engine, cursor.error ? "corrupt packed grammar (rule IR)"
-                                                     : "out of memory loading grammar");
+        grammar->rules[i].body = tp_read_ir(engine->arena, &cursor, 0);
+        if (grammar->rules[i].body == 0 || cursor.error || cursor.too_deep)
+            return tp_pack_fail(engine, cursor.too_deep
+                                        ? "packed grammar is nested too deeply"
+                                        : cursor.error ? "corrupt packed grammar (rule IR)"
+                                                       : "out of memory loading grammar");
     }
 
     /* Extras table. */
@@ -720,7 +739,9 @@ static tinyparse_result tp_load_image(
             sub.bytes  = cursor.bytes;
             sub.length = cursor.length;
             sub.limit  = cursor.length + image_length;
+            sub.image_depth = cursor.image_depth + 1;
             sub.error  = 0;
+            sub.too_deep = 0;
             loaded = tp_load_image(engine, &sub, &embedded);
             if (loaded != TINYPARSE_OK)
                 return loaded; /* engine->fault already set by the nested load */
@@ -762,6 +783,8 @@ tinyparse_result tinyparse_load_binary_grammar(
     cursor.bytes  = (uint8_t *)source.bytes.pointer;
     cursor.length = 0;
     cursor.limit  = source.bytes.length;
+    cursor.image_depth = 0;
     cursor.error  = 0;
+    cursor.too_deep = 0;
     return tp_load_image(engine, &cursor, out_grammar);
 }

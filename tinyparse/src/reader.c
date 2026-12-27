@@ -15,6 +15,7 @@ typedef struct tp_reader {
     const uint8_t     *bytes;
     uint32_t           length;
     uint32_t           position;
+    uint32_t           depth;
     int                ok;
     const char        *error;
     uint32_t           error_byte;
@@ -74,14 +75,22 @@ static tp_form *tp_read_form(tp_reader *reader);
 ** collected into a geometrically grown vector. A missing `)' is an error. */
 static tp_form *tp_read_list(tp_reader *reader)
 {
-    tp_form  *list = tp_form_new(reader, TP_FORM_LIST);
+    tp_form  *list;
     tp_form **items = 0;
     uint32_t  count = 0;
     uint32_t  capacity = 0;
 
+    if (reader->depth >= TP_FORM_NESTING_LIMIT) {
+        reader->ok = 0;
+        reader->error = "input nesting is too deep";
+        reader->error_byte = reader->position - 1; /* the '(' */
+        return 0;
+    }
+    list = tp_form_new(reader, TP_FORM_LIST);
     if (list == 0)
         return 0;
     list->start_byte = reader->position - 1; /* the '(' */
+    reader->depth++;
 
     for (;;) {
         tp_skip_trivia(reader);
@@ -89,6 +98,7 @@ static tp_form *tp_read_list(tp_reader *reader)
             reader->ok = 0;
             reader->error = "unterminated list";
             reader->error_byte = list->start_byte;
+            reader->depth--;
             return 0;
         }
         if (reader->bytes[reader->position] == ')') {
@@ -97,8 +107,10 @@ static tp_form *tp_read_list(tp_reader *reader)
         }
         {
             tp_form *child = tp_read_form(reader);
-            if (child == 0)
+            if (child == 0) {
+                reader->depth--;
                 return 0;
+            }
             if (count == capacity) {
                 uint32_t new_capacity = capacity == 0 ? 4 : capacity * 2;
                 tp_form **grown = (tp_form **)tp_alloc(
@@ -108,6 +120,7 @@ static tp_form *tp_read_list(tp_reader *reader)
                     reader->ok = 0;
                     reader->error = "out of memory reading list";
                     reader->error_byte = reader->position;
+                    reader->depth--;
                     return 0;
                 }
                 for (i = 0; i < count; i++)
@@ -121,6 +134,7 @@ static tp_form *tp_read_list(tp_reader *reader)
 
     list->items = items;
     list->count = count;
+    reader->depth--;
     return list;
 }
 
@@ -375,6 +389,7 @@ tp_read_result tp_read(tp_arena *arena, tinyparse_string source)
     reader.bytes      = source.pointer;
     reader.length     = source.length;
     reader.position   = 0;
+    reader.depth      = 0;
     reader.ok         = 1;
     reader.error      = "";
     reader.error_byte = 0;
