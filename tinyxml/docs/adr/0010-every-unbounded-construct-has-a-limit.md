@@ -18,7 +18,7 @@ Every document-controlled cost has a field in `txml_limits`, which the embedder 
 - `max_name_length` bounds the bytes of one qualified name.
 - `max_names` bounds distinct expanded names per document, so name-table flooding hits a wall (ADR 0006).
 - `max_document_bytes` bounds the total document arena, which also fixes the page directories of ADR 0004.
-- `entity_expansion_budget` bounds the bytes produced by entity expansion across the whole document. This is the billion-laughs defense, expressed as a byte budget rather than a depth or ratio heuristic: whatever the shape of the expansion, the total output is capped.
+- `entity_expansion_budget` bounds entity expansion across the whole document: each reference expanded is charged for the work it takes (its text and the frames checked, at least one unit) and each byte produced costs one. This is the billion-laughs defense, expressed as a work budget rather than a depth or ratio heuristic: whatever the shape of the expansion, the total output and the work to produce it are capped.
 
 `TXML_LIMITS_DEFAULT` gives sensible values for a server-sized host and is a macro rather than an extern constant, so a caller — and a header-only compile test — can use it without linking anything.
 

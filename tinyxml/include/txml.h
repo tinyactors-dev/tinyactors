@@ -270,7 +270,7 @@ typedef struct {
     uint32_t max_name_length;         /* bytes in one qualified name */
     uint32_t max_names;               /* distinct expanded names per document */
     uint64_t max_document_bytes;      /* values + tree arena bytes; at most UINT32_MAX */
-    uint64_t entity_expansion_budget; /* bytes produced by entity expansion */
+    uint64_t entity_expansion_budget; /* bytes produced + work of each entity reference */
 } txml_limits;
 
 #define TXML_LIMITS_DEFAULT                          \

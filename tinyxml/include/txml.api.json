@@ -1144,7 +1144,7 @@
           "type": {
             "builtin": "uint64_t"
           },
-          "doc": "bytes produced by entity expansion"
+          "doc": "bytes produced + work of each entity reference"
         }
       ],
       "layout": {

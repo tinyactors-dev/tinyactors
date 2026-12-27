@@ -284,8 +284,10 @@ Any other name resolves against the internal-subset table, which every
 document has because the subset is always read; a name that is not in it is
 `TXML_DOC_UNDECLARED_ENTITY`. A general entity's replacement text is scanned
 like any other input, and nested references expand through the same path on
-the frame stack; every byte an expansion produces is charged against
-`entity_expansion_budget`, so the billion-laughs family terminates as
+the frame stack; each reference expanded is charged for its text and the
+frames checked for recursion (at least one unit) and every byte an expansion
+produces is charged against `entity_expansion_budget`, so both the
+billion-laughs family and a chain of empty entities terminate as
 `TXML_DOC_LIMIT` with `TXML_LIMIT_ENTITY_EXPANSION`. That budget is the only
 thing standing between a document and an expansion bomb, and it applies to
 every parse. An entity that is already on the frame stack is

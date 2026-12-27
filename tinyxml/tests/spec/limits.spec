@@ -133,3 +133,38 @@ LIMIT 5:4 offset=102 limit=ENTITY_EXPANSION
 @names
 0 {}a
 @end
+
+# An empty entity still costs the budget for each reference: its text, the
+# frames checked for recursion, and the step itself. e2 expands e1 twice, and
+# each e1 expands e0 twice, for seven references costing 5 + 2*6 + 4*7 = 45.
+@case empty entity references within the budget are fine
+@limits entity_expansion_budget=45
+@xml
+<!DOCTYPE a [
+<!ENTITY e0 "">
+<!ENTITY e1 "&e0;&e0;">
+<!ENTITY e2 "&e1;&e1;">
+]>
+<a>&e2;</a>
+@nodes
+0 document - end=5 parent=- depth=0
+1 doctype " a [\n<!ENTITY e0 \"\">\n<!ENTITY e1 \"&e0;&e0;\">\n<!ENTITY e2 \"&e1;&e1;\">\n]" end=2 parent=0 depth=1
+2 text "\n" end=3 parent=0 depth=1
+3 element {}a end=5 parent=0 depth=1 attributes=0
+4 text "" end=5 parent=3 depth=2
+@names
+0 {}a
+@end
+
+@case an empty entity chain stops at the budget
+@limits entity_expansion_budget=44
+@xml
+<!DOCTYPE a [
+<!ENTITY e0 "">
+<!ENTITY e1 "&e0;&e0;">
+<!ENTITY e2 "&e1;&e1;">
+]>
+<a>&e2;</a>
+@error
+LIMIT 6:4 offset=84 limit=ENTITY_EXPANSION
+@end

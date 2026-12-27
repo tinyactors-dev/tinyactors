@@ -226,7 +226,20 @@ static scan fail_reference(txml_parser *p, ref_kind kind) {
  * Entity expansion.
  */
 
-static scan push_frame(txml_parser *p, const entity *e) {
+/* Every byte an entity produces and the work of each reference expanded is
+ * charged, so an empty entity cannot expand exponentially for free. */
+static scan charge_expansion(txml_parser *p, uint64_t units) {
+    const uint64_t budget = p->limits.entity_expansion_budget;
+
+    if (p->expansion_used > budget || units > budget - p->expansion_used) {
+        return txp_fail(p, PROBLEM_LIMIT(TXML_LIMIT_ENTITY_EXPANSION, "entity expansion exceeds its budget"),
+                        p->dec.ref_position);
+    }
+    p->expansion_used += units;
+    return SCAN_OK;
+}
+
+static scan push_frame(txml_parser *p, const entity *e, uint64_t reference_length) {
     decoder *d = &p->dec;
 
     if (d->level >= p->limits.max_depth) {
@@ -236,6 +249,11 @@ static scan push_frame(txml_parser *p, const entity *e) {
         if (p->frames[k].entity == e) {
             return txp_fail(p, PROBLEM(TXML_DOC_SYNTAX, "recursive entity reference"), d->ref_position);
         }
+    }
+    /* The reference text, the frames checked for recursion, and the step. */
+    const scan outcome = charge_expansion(p, reference_length + (uint64_t)d->level + 1u);
+    if (outcome != SCAN_OK) {
+        return outcome;
     }
     d->level += 1u;
     p->frames[d->level] = (frame){ (const uint8_t *)e->value.ptr, e->value.length, 0u, e };
@@ -249,12 +267,7 @@ static scan emit_expansion(txml_parser *p, const uint8_t *bytes, uint32_t length
     if (outcome != SCAN_OK) {
         return outcome;
     }
-    p->expansion_used += length;
-    if (p->expansion_used > p->limits.entity_expansion_budget) {
-        return txp_fail(p, PROBLEM_LIMIT(TXML_LIMIT_ENTITY_EXPANSION, "entity expansion exceeds its budget"),
-                        p->dec.ref_position);
-    }
-    return SCAN_OK;
+    return charge_expansion(p, length);
 }
 
 static bool frame_special(decode_mode mode, uint8_t b) {
@@ -344,8 +357,9 @@ scan txp_dec_resume(txml_parser *p) {
                 }
                 f->position = semicolon + 1u;
             } else if (ref.kind == REF_ENTITY) {
+                const uint64_t reference_length = (uint64_t)(semicolon - f->position) + 1u;
                 f->position = semicolon + 1u;
-                const scan outcome = push_frame(p, ref.entity);
+                const scan outcome = push_frame(p, ref.entity, reference_length);
                 if (outcome != SCAN_OK) {
                     return outcome;
                 }
@@ -412,7 +426,7 @@ static scan finish_reference(txml_parser *p) {
         return outcome;
     }
     if (ref.kind == REF_ENTITY) {
-        const scan outcome = push_frame(p, ref.entity);
+        const scan outcome = push_frame(p, ref.entity, (uint64_t)d->ref_length + 2u);
         if (outcome != SCAN_OK) {
             return outcome;
         }
