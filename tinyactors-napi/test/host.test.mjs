@@ -322,6 +322,17 @@ test('addImage of a chart whose datamodel the host lacks: the host\'s sentence n
   host.close();
 });
 
+test('addImage of a chart whose long name overflows the refusal room: the full sentence', () => {
+  const host = new Host([], { system: 't' }); // ecmascript alone
+  const name = 'a'.repeat(1020);
+  throws(() => host.addImage(image({ order: scxml(name, '<state id="s"/>', { datamodel: 'node' }) })), (error) => {
+    status('TA_ERROR_UNSUPPORTED')(error);
+    equal(error.message, `chart \`${name}\` declares datamodel \`node\`, which this host does not register (it registers \`ecmascript\`)`);
+    return true;
+  });
+  host.close();
+});
+
 test('chart gives a frozen reference; an unknown name is refused', () => {
   const host = hostWith({ waiter: WAITER, ender: ENDER });
   const ref = host.chart('ender');

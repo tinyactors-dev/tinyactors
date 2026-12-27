@@ -1819,16 +1819,28 @@ export class Host {
       const module = state.module;
       const [at, length] = module.copyIn(state.scratch, bytes);
       const ROOM = 1024; // the host's sentence for a chart it refuses
-      const room = module.room(state.scratch, ROOM);
+      let room = module.room(state.scratch, ROOM);
+      let capacity = ROOM;
       module.setWord(0, at);
       module.setWord(1, length);
       module.setWord(2, room);
-      module.setWord(3, ROOM);
-      const status = state.fn.ta_web_host_add_image(state.pointer);
-      const said = module.word(2);
+      module.setWord(3, capacity);
+      let status = state.fn.ta_web_host_add_image(state.pointer);
+      let said = module.word(2);
+      if (status === TA_ERROR_UNSUPPORTED && said > capacity) {
+        // core reports the length it needs when the room is too small
+        capacity = said;
+        room = module.room(state.scratch, capacity);
+        module.setWord(0, at);
+        module.setWord(1, length);
+        module.setWord(2, room);
+        module.setWord(3, capacity);
+        status = state.fn.ta_web_host_add_image(state.pointer);
+        said = module.word(2);
+      }
       const why = state.native?.attachError;
       if (state.native !== null) state.native.attachError = null;
-      if (status === TA_ERROR_UNSUPPORTED && said > 0) throw refusal('TA_ERROR_UNSUPPORTED', module.string(room, Math.min(said, ROOM)));
+      if (status === TA_ERROR_UNSUPPORTED && said > 0 && said <= capacity) throw refusal('TA_ERROR_UNSUPPORTED', module.string(room, said));
       if (status !== TA_OK) throw refusal(module.statusName(status), why == null ? 'the image was refused' : `the image was refused: ${why}`);
       return module.word(1);
     });

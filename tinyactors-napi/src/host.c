@@ -1295,15 +1295,31 @@ static napi_value ta_napi_host_add_image(napi_env env, napi_callback_info info) 
         /* the host's sentence for a chart it refuses, as a C string in the call's arena */
         enum { TA_NAPI_REFUSAL_ROOM = 1024 };
         char *room = ta_growable_arena_alloc(&call.host->arena, TA_NAPI_REFUSAL_ROOM + 1, 1);
-        ta_buffer refusal = {room, room != NULL ? TA_NAPI_REFUSAL_ROOM : 0, 0};
-        ta_status status = ta_host_add_image(call.host->host, &(ta_host_image_input){image.view, &refusal}, &segment);
-        const char *message = "the image was refused";
-        if (status == TA_ERROR_UNSUPPORTED && room != NULL && refusal.length > 0) {
-            room[refusal.length < refusal.capacity ? refusal.length : refusal.capacity] = 0;
-            message = room;
+        if (room == NULL) {
+            ta_napi_throw(env, &(ta_napi_refusal){TA_ERROR_NO_MEMORY, "no memory for the refusal's room"});
+        } else {
+            ta_buffer refusal = {room, TA_NAPI_REFUSAL_ROOM, 0};
+            ta_status status = ta_host_add_image(call.host->host, &(ta_host_image_input){image.view, &refusal}, &segment);
+            if (status == TA_ERROR_UNSUPPORTED && refusal.length > refusal.capacity) {
+                /* core reports the length it needs when the room is too small */
+                size_t needed = refusal.length;
+                room = ta_growable_arena_alloc(&call.host->arena, needed + 1, 1);
+                if (room == NULL) {
+                    ta_napi_throw(env, &(ta_napi_refusal){TA_ERROR_NO_MEMORY, "no memory for the refusal's room"});
+                    ta_napi_leave(&call);
+                    return NULL;
+                }
+                refusal = (ta_buffer){room, needed, 0};
+                status = ta_host_add_image(call.host->host, &(ta_host_image_input){image.view, &refusal}, &segment);
+            }
+            const char *message = "the image was refused";
+            if (status == TA_ERROR_UNSUPPORTED && refusal.length > 0 && refusal.length <= refusal.capacity) {
+                room[refusal.length] = 0;
+                message = room;
+            }
+            if (status != TA_OK) ta_napi_throw(env, &(ta_napi_refusal){status, message});
+            else napi_create_uint32(env, segment, &result);
         }
-        if (status != TA_OK) ta_napi_throw(env, &(ta_napi_refusal){status, message});
-        else napi_create_uint32(env, segment, &result);
     }
     ta_napi_leave(&call);
     return result;
