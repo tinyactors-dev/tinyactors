@@ -188,7 +188,7 @@ struct ta_otlp {
     uint32_t scratch_bytes, open_count, skip_count, chunk_free, chunk_high, chunks_used;
     uint32_t spans_used, entry_count, scope_count, scope_bytes_used, logs_used, log_count;
     uint32_t resource_used, span_count, mark_head, mark_count;
-    uint32_t metrics_used, metric_count, duration_count, pad2;
+    uint32_t metrics_used, metric_count, duration_count, cannot_fit, pad2;
     uint64_t mark_fuel[OTLP_MARKS], mark_wall[OTLP_MARKS];
     uint64_t records, dropped, skipped, truncated;
 };

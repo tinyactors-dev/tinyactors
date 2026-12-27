@@ -515,7 +515,8 @@ TA_API ta_bytes ta_host_snapshot_region(ta_bytes pack, uint32_t segment);
  * encoder and a table of the resident actors' names are allocated through
  * `allocator` for the call. TA_ERROR_NO_MEMORY with out->length the bytes
  * the request needs (a probe with capacity 0 sizes it); TA_ERROR_STATE
- * when the system does not trace. */
+ * when the system does not trace; TA_ERROR_LIMIT for a span larger than the
+ * staging. */
 typedef struct ta_host_trace_history_input {
     uint32_t size;
     uint32_t source; /* the system's index (a host's segment), which names its scopes */

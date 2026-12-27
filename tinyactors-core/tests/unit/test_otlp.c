@@ -9,6 +9,7 @@
 #include <tinyactors/datamodel_ecmascript.h>
 #include <tinyactors/otlp.h>
 #include <tinyactors/system.h>
+#include "otlp/otlp_internal.h"
 #include "trace/record.h"
 
 #include <stdlib.h>
@@ -682,6 +683,118 @@ static void synthetic_close(synthetic *t, world *w) {
         free(w->logs[i]);
     free(t->memory);
     free(t->image_bytes);
+}
+
+/* The history encoder's allocator: it gives out at most `capacity` bytes at
+ * once and counts a refused block. */
+typedef struct history_memory {
+    ta_allocator api;
+    size_t capacity, used, peak;
+    uint32_t refusals;
+} history_memory;
+
+static void *history_allocate(void *context, size_t size, size_t align) {
+    history_memory *memory = context;
+    if (size > memory->capacity - memory->used) {
+        memory->refusals++;
+        return NULL;
+    }
+    if (align < sizeof(void *)) align = sizeof(void *);
+    void *block = aligned_alloc(align, (size + align - 1u) / align * align);
+    if (!block) return NULL;
+    memset(block, 0, size);
+    memory->used += size;
+    if (memory->used > memory->peak) memory->peak = memory->used;
+    return block;
+}
+
+static void history_release(void *context, void *pointer, size_t size) {
+    history_memory *memory = context;
+    memory->used -= size;
+    free(pointer);
+}
+
+/* A dynamic string "ping" for the kept view's records: a reference count, a
+ * length and the bytes (tinyactors/trace.h). */
+typedef struct history_string {
+    uint32_t references, length;
+    char text[8];
+} history_string;
+static const history_string history_name = {1u, 4u, "ping"};
+
+/* A macrostep whose span is past the history encoder's 64 KiB staging:
+ * `events` span events on its macro span, and its end record when `end`. */
+static void history_records(synthetic *t, void *storage, uint32_t bytes, uint32_t events,
+                            int end) {
+    memset(storage, 0, bytes);
+    synthetic_open(t, 4);
+    ta_journal_init(&t->journal, storage, bytes);
+    synthetic_begin(t, 1, 1, 10);
+    for (uint32_t i = 0; i < events; i++) {
+        ta_trace_record *raised = synthetic_record(t, TA_TRACE_RAISED, 0, 1, 1, 0, 11 + i);
+        ((ta_trace_raised *)ta_trace_record_body(raised))->name = TA_TRACE_STRING_DYNAMIC;
+        ta_trace_record_commit(&t->journal, raised);
+    }
+    if (end) synthetic_end(t, 1, 1, 11 + events);
+}
+
+/* The kept records of `t` through ta_otlp_history, as ta_host_trace_history
+ * passes them. */
+static ta_status history_encode(synthetic *t, history_memory *memory, ta_buffer *out) {
+    const unsigned char *bytes;
+    uint32_t length = ta_journal_peek(&t->journal, &bytes);
+    ta_trace_kept kept;
+    memset(&kept, 0, sizeof kept);
+    kept.size = sizeof kept;
+    kept.first = (ta_trace_view){bytes, length, 0, (const unsigned char *)&history_name};
+    kept.ticks_per_second = 1000;
+    kept.now = 7;
+    ta_otlp_history_input input = {sizeof input, 0, &kept, &t->image, &memory->api, NULL, 0, 0};
+    return ta_otlp_history(&input, out);
+}
+
+/* A span larger than the staging is TA_ERROR_LIMIT, in bounded memory: the
+ * encoder does not grow and no allocation is refused. */
+static void test_history_span_too_large(void) {
+    static const uint32_t bytes = 512u * 1024u;
+    void *storage = aligned_alloc(8, bytes);
+    CHECK(storage != NULL);
+    synthetic t;
+    history_records(&t, storage, bytes, 1400, 1);
+    history_memory memory;
+    memset(&memory, 0, sizeof memory);
+    memory.capacity = 4u << 20;
+    memory.api = (ta_allocator){&memory, history_allocate, history_release};
+    ta_buffer out = {NULL, 0, 0};
+    CHECK_EQUAL(history_encode(&t, &memory, &out), TA_ERROR_LIMIT);
+    CHECK_EQUAL(memory.refusals, 0u);
+    CHECK_EQUAL(memory.used, 0u);
+    free(storage);
+    world w;
+    memset(&w, 0, sizeof w);
+    synthetic_close(&t, &w);
+}
+
+/* An open span larger than the staging is TA_ERROR_LIMIT too, not dropped
+ * silently as a TA_OK with no spans. */
+static void test_history_open_span_too_large(void) {
+    static const uint32_t bytes = 512u * 1024u;
+    void *storage = aligned_alloc(8, bytes);
+    CHECK(storage != NULL);
+    synthetic t;
+    history_records(&t, storage, bytes, 1400, 0);
+    history_memory memory;
+    memset(&memory, 0, sizeof memory);
+    memory.capacity = 4u << 20;
+    memory.api = (ta_allocator){&memory, history_allocate, history_release};
+    ta_buffer out = {NULL, 0, 0};
+    CHECK_EQUAL(history_encode(&t, &memory, &out), TA_ERROR_LIMIT);
+    CHECK_EQUAL(memory.refusals, 0u);
+    CHECK_EQUAL(memory.used, 0u);
+    free(storage);
+    world w;
+    memset(&w, 0, sizeof w);
+    synthetic_close(&t, &w);
 }
 
 /* A drop ends the open spans as errors marked with the count; the rest of
@@ -1504,6 +1617,8 @@ int main(void) {
     RUN(test_granary_vocabulary);
     RUN(test_open_across_runs);
     RUN(test_flush_and_grow);
+    RUN(test_history_span_too_large);
+    RUN(test_history_open_span_too_large);
     RUN(test_drop_ends_spans);
     RUN(test_grow);
     RUN(test_fixed_bytes);

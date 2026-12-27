@@ -697,16 +697,24 @@ typedef struct otlp_needs {
 } otlp_needs;
 
 /* TA_OTLP_READ when the needs fit, else what the host must do: flush, when
- * the staging has something to flush; grow otherwise. */
-static uint32_t otlp_needs_check(const ta_otlp *otlp, const otlp_needs *needs) {
+ * the staging has something to flush; grow otherwise. cannot_fit says that
+ * growing cannot help: a record's spans or logs exceed the whole staging
+ * (or its entry table) rather than the room left in it. */
+static uint32_t otlp_needs_check(ta_otlp *otlp, const otlp_needs *needs) {
+    otlp->cannot_fit = 0;
     if (otlp->open_count + needs->open > otlp->config.open_spans) return TA_OTLP_GROW;
     if (needs->chunks > otlp_chunks_free(otlp)) return TA_OTLP_GROW;
     if (needs->skips > otlp->config.open_spans - otlp->skip_count) return TA_OTLP_GROW;
     if (needs->staging > otlp->config.staging_bytes - otlp->spans_used ||
         needs->entries > otlp->entry_capacity - otlp->entry_count ||
         needs->scopes > otlp->config.scopes - otlp->scope_count ||
-        needs->logs > otlp->config.log_bytes - otlp->logs_used)
-        return otlp->spans_used || otlp->logs_used ? TA_OTLP_FLUSH : TA_OTLP_GROW;
+        needs->logs > otlp->config.log_bytes - otlp->logs_used) {
+        if (otlp->spans_used || otlp->logs_used) return TA_OTLP_FLUSH;
+        otlp->cannot_fit = needs->staging > otlp->config.staging_bytes ||
+                           needs->entries > otlp->entry_capacity ||
+                           needs->logs > otlp->config.log_bytes;
+        return TA_OTLP_GROW;
+    }
     return TA_OTLP_READ;
 }
 
@@ -2641,16 +2649,20 @@ typedef struct otlp_history_encoder {
 
 /* The encoder in a block twice as roomy for open spans, chunks and scopes. */
 static ta_status otlp_history_grow(otlp_history_encoder *encoder) {
-    ta_otlp_config config = encoder->config;
+    ta_otlp_config config = encoder->config, next;
     config.open_spans *= 2u;
     config.chunks *= 2u;
     config.scopes *= 2u;
+    ta_otlp_config_normalize(&config, &next);
+    if (next.open_spans == encoder->config.open_spans && next.chunks == encoder->config.chunks &&
+        next.scopes == encoder->config.scopes)
+        return TA_ERROR_LIMIT;
     size_t bytes;
-    if (ta_otlp_layout(&config, &bytes) != TA_OK) return TA_ERROR_LIMIT;
+    if (ta_otlp_layout(&next, &bytes) != TA_OK) return TA_ERROR_LIMIT;
     void *block = encoder->allocator->alloc(encoder->allocator->context, bytes, 8);
     if (!block) return TA_ERROR_NO_MEMORY;
     ta_otlp *otlp = encoder->otlp;
-    if (ta_otlp_relocate(&otlp, (ta_memory){block, bytes}, &config) != TA_OK) {
+    if (ta_otlp_relocate(&otlp, (ta_memory){block, bytes}, &next) != TA_OK) {
         encoder->allocator->free(encoder->allocator->context, block, bytes);
         return TA_ERROR_LIMIT;
     }
@@ -2658,7 +2670,7 @@ static ta_status otlp_history_grow(otlp_history_encoder *encoder) {
     encoder->otlp = otlp;
     encoder->block = block;
     encoder->block_bytes = bytes;
-    ta_otlp_config_normalize(&config, &encoder->config);
+    encoder->config = next;
     return TA_OK;
 }
 
@@ -2674,9 +2686,9 @@ static ta_status otlp_history_view(otlp_history_encoder *encoder, const otlp_rea
         if (status == TA_OTLP_READ) return TA_OK;
         if (status == TA_OTLP_FLUSH) {
             otlp_history_put(encoder->otlp, out, length);
-            if (encoder->otlp->spans_used) return TA_ERROR_LIMIT; /* a span past the staging */
             continue;
         }
+        if (encoder->otlp->cannot_fit) return TA_ERROR_LIMIT; /* a span larger than the staging */
         ta_status grown = otlp_history_grow(encoder);
         if (grown != TA_OK) return grown;
     }
@@ -2717,11 +2729,20 @@ ta_status ta_otlp_history(const ta_otlp_history_input *input, ta_buffer *out) {
     }
     if (status == TA_OK) {
         /* what is still open ends at the last record, marked incomplete */
-        for (uint32_t round = 0; round < 64 && encoder.otlp->open_count; round++) {
+        while (encoder.otlp->open_count) {
+            uint32_t before = encoder.otlp->open_count;
             ta_otlp_end_all(encoder.otlp, reading_kept.time);
+            int staged = encoder.otlp->spans_used != 0;
             otlp_history_put(encoder.otlp, out, &length);
+            if (encoder.otlp->open_count != before || staged) continue;
+            if (encoder.otlp->cannot_fit) {
+                status = TA_ERROR_LIMIT;
+                break;
+            }
+            status = otlp_history_grow(&encoder);
+            if (status != TA_OK) break;
         }
-        otlp_history_put(encoder.otlp, out, &length);
+        if (status == TA_OK) otlp_history_put(encoder.otlp, out, &length);
     }
     input->allocator->free(input->allocator->context, encoder.block, encoder.block_bytes);
     if (status != TA_OK) return status;
