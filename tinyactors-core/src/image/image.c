@@ -304,6 +304,11 @@ static ta_status verify_chart(const ta_image_view *view, const ta_chart_record *
               NIL_OR_LT(data->expression, chart->expression_count));
         CHECK(data->state < chart->state_count);
     }
+    uint64_t stack_words = ta_chart_stack_words(chart, state, transition_record);
+    CHECK(stack_words <= TA_CHART_MAX_STACK_WORDS);
+    CHECK(chart->stack_words == 0
+              ? stack_words <= 4 * (uint64_t)chart->state_count + 16
+              : chart->stack_words == stack_words);
     return TA_OK;
 }
 

@@ -781,6 +781,7 @@ static void select_transitions(kernel_context *kernel, uint32_t name_id, int eve
 #define ENTRY_DESCENDANTS  0u
 #define ENTRY_ANCESTORS    1u
 #define ENTRY_PARALLEL     2u
+#define ENTRY_HISTORY_ANC  3u
 #define ENTRY_STATE(x)     ((x) & 0x3FFFFFFFu)
 #define ENTRY_OPERATION(x) ((x) >> 30)
 
@@ -788,6 +789,16 @@ static int push(kernel_context *kernel, uint32_t x) {
     if (kernel->workspace->stack_top >= kernel->workspace_layout.stack_capacity) return 0;
     workspace_at(kernel, kernel->workspace_layout.stack)[kernel->workspace->stack_top++] = x;
     return 1;
+}
+/* Queue a state's DESCENDANTS task once per compute_entry: the expanded
+ * bitset makes every expansion (targets, history records, initial targets,
+ * parallel regions) linear in the chart's state count, and sizes the stack
+ * ta_chart_stack_words computes. */
+static int queue_descendants(kernel_context *kernel, uint32_t s) {
+    uint32_t *expanded = workspace_at(kernel, kernel->workspace_layout.expanded);
+    if (ta_bitset_test(expanded, s)) return 1;
+    ta_bitset_set(expanded, s);
+    return push(kernel, (ENTRY_DESCENDANTS << 30) | s);
 }
 static int push_anc(kernel_context *kernel, uint32_t s, uint32_t anc) {
     return push(kernel, anc) && push(kernel, (ENTRY_ANCESTORS << 30) | s);
@@ -810,7 +821,7 @@ static int push_transition_targets(kernel_context *kernel, uint32_t ti, uint32_t
         if (!push_anc(kernel, tg[i], anc)) return 0;
     uint32_t from = kernel->workspace->stack_top;
     for (uint32_t i = 0; i < transition->target_count; i++)
-        if (!push(kernel, (ENTRY_DESCENDANTS << 30) | tg[i])) return 0;
+        if (!queue_descendants(kernel, tg[i])) return 0;
     reverse_from(kernel, from);
     return 1;
 }
@@ -838,13 +849,11 @@ static int drain_entry(kernel_context *kernel) {
             if (kernel->states[s].kind >= TA_STATE_HISTORY_SHALLOW) {
                 uint32_t p = kernel->states[s].parent;
                 if (history_recorded(kernel, s)) {
-                    for (uint32_t h = history_next(kernel, s, 0); h != TA_NIL;
-                         h = history_next(kernel, s, h + 1))
-                        if (!push_anc(kernel, h, p)) return 0;
+                    if (!push(kernel, (ENTRY_HISTORY_ANC << 30) | s)) return 0;
                     uint32_t from = kernel->workspace->stack_top;
                     for (uint32_t h = history_next(kernel, s, 0); h != TA_NIL;
                          h = history_next(kernel, s, h + 1))
-                        if (!push(kernel, (ENTRY_DESCENDANTS << 30) | h)) return 0;
+                        if (!queue_descendants(kernel, h)) return 0;
                     reverse_from(kernel, from);
                 } else {
                     ta_bitset_set(history_default_entry, s);
@@ -853,28 +862,50 @@ static int drain_entry(kernel_context *kernel) {
                         return 0;
                 }
             } else {
+                int was = ta_bitset_test(entry, s);
                 ta_bitset_set(entry, s);
                 if (kernel->states[s].kind == TA_STATE_COMPOUND) {
                     ta_bitset_set(default_entry, s);
                     if (!push_transition_targets(kernel, kernel->states[s].initial, s)) return 0;
-                } else if (kernel->states[s].kind == TA_STATE_PARALLEL) {
+                } else if (kernel->states[s].kind == TA_STATE_PARALLEL && !was) {
                     if (!push_children_par(kernel, s)) return 0;
                 }
             }
             break;
         case ENTRY_PARALLEL:
             if (!ta_bitset_any_in_range(entry, s + 1, kernel->states[s].end) &&
-                !push(kernel, (ENTRY_DESCENDANTS << 30) | s))
+                !queue_descendants(kernel, s))
                 return 0;
             break;
         case ENTRY_ANCESTORS: {
             uint32_t anc = stk[--kernel->workspace->stack_top];
             uint32_t a = kernel->states[s].parent;
-            if (a == anc || a == TA_NIL || a == 0) break;
-            ta_bitset_set(entry, a);
-            if (!push_anc(kernel, a, anc)) return 0;
-            if (kernel->states[a].kind == TA_STATE_PARALLEL && !push_children_par(kernel, a))
-                return 0;
+            while (a != anc && a != TA_NIL && a != 0) {
+                if (!ta_bitset_test(entry, a)) {
+                    ta_bitset_set(entry, a);
+                    if (kernel->states[a].kind == TA_STATE_PARALLEL &&
+                        !push_children_par(kernel, a))
+                        return 0;
+                }
+                a = kernel->states[a].parent;
+            }
+            break;
+        }
+        case ENTRY_HISTORY_ANC: {
+            uint32_t p = kernel->states[s].parent;
+            for (uint32_t h = history_next(kernel, s, 0); h != TA_NIL;
+                 h = history_next(kernel, s, h + 1)) {
+                uint32_t a = kernel->states[h].parent;
+                while (a != p && a != TA_NIL && a != 0) {
+                    if (!ta_bitset_test(entry, a)) {
+                        ta_bitset_set(entry, a);
+                        if (kernel->states[a].kind == TA_STATE_PARALLEL &&
+                            !push_children_par(kernel, a))
+                            return 0;
+                    }
+                    a = kernel->states[a].parent;
+                }
+            }
             break;
         }
         }
@@ -889,37 +920,23 @@ static int compute_entry(kernel_context *kernel) {
                    kernel->workspace_layout.state_words);
     ta_bitset_zero(workspace_at(kernel, kernel->workspace_layout.history_default_entry),
                    kernel->workspace_layout.state_words);
+    ta_bitset_zero(workspace_at(kernel, kernel->workspace_layout.expanded),
+                   kernel->workspace_layout.state_words);
     const uint32_t *sel = workspace_at(kernel, kernel->workspace_layout.selected),
                    *dom = workspace_at(kernel, kernel->workspace_layout.domains);
     for (uint32_t i = 0; i < kernel->workspace->selected_count; i++) {
         const ta_transition_record *transition = &kernel->transitions[sel[i]];
         if (!transition->target_count) continue;
         kernel->workspace->stack_top = 0;
-        /* spec: addDescendant(target) for targets; addAncestor(eff, domain) for
-         * effective targets. Effective targets of a history target are its
-         * stored value or its default targets. */
+        /* spec: addAncestor(target, domain) and addDescendant(target) for
+         * each target; a history target expands its recorded or default
+         * targets in drain_entry. */
         const uint32_t *tg = kernel->core->image_view.u32 + transition->targets_offset;
-        for (uint32_t j = 0; j < transition->target_count; j++) {
-            uint32_t s = tg[j];
-            if (kernel->states[s].kind >= TA_STATE_HISTORY_SHALLOW) {
-                if (history_recorded(kernel, s)) {
-                    for (uint32_t h = history_next(kernel, s, 0); h != TA_NIL;
-                         h = history_next(kernel, s, h + 1))
-                        if (!push_anc(kernel, h, dom[i])) return 0;
-                } else if (kernel->states[s].initial != TA_NIL) {
-                    const ta_transition_record *d = &kernel->transitions[kernel->states[s].initial];
-                    for (uint32_t m = 0; m < d->target_count; m++)
-                        if (!push_anc(kernel, kernel->core->image_view.u32[d->targets_offset + m],
-                                      dom[i]))
-                            return 0;
-                }
-            } else if (!push_anc(kernel, s, dom[i])) {
-                return 0;
-            }
-        }
+        for (uint32_t j = 0; j < transition->target_count; j++)
+            if (!push_anc(kernel, tg[j], dom[i])) return 0;
         uint32_t from = kernel->workspace->stack_top;
         for (uint32_t j = 0; j < transition->target_count; j++)
-            if (!push(kernel, (ENTRY_DESCENDANTS << 30) | tg[j])) return 0;
+            if (!queue_descendants(kernel, tg[j])) return 0;
         reverse_from(kernel, from);
         if (!drain_entry(kernel)) return 0;
     }

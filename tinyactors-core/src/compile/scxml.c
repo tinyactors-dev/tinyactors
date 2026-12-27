@@ -28,6 +28,8 @@ typedef struct chart_builder {
     ta_string_map invoke_ids;     /* static invoke id -> slot */
     ta_string_map data_ids;       /* <data id>s seen: an id is declared once */
     ta_string_map expression_map; /* kind+source -> local expr */
+    uint32_t *target_marks;       /* per state: last add_targets generation that took it */
+    uint32_t target_generation;
     uint32_t foreach_depth, max_foreach, max_depth;
     uint32_t nesting; /* <if>/<foreach> nesting of the executable content being emitted */
     uint32_t invoke_id_count;
@@ -1020,19 +1022,23 @@ static uint32_t add_targets(chart_builder *builder, const ta_xml_node *at, const
                             uint16_t *out_count, uint16_t *flags) {
     uint32_t offset = builder->compiler->u32.length;
     const char *p = targets, *tok;
-    uint32_t length;
+    uint32_t length, tokens = 0;
     uint16_t n = 0;
+    uint32_t generation = ++builder->target_generation;
     while (next_token(&p, &tok, &length)) {
-        if (n == UINT16_MAX) {
+        if (tokens == UINT16_MAX) {
             compile_error(builder, at, (compile_message){"more than 65535 targets%s", NULL});
             break;
         }
+        tokens++;
         uint32_t s = resolve_id(builder, at, tok, length);
         if (s == TA_NIL) continue;
         if (s == 0) {
             compile_error(builder, at, (compile_message){"the <scxml> element is not a valid target%s", NULL});
             continue;
         }
+        if (builder->target_marks[s] == generation) continue; /* targets are a set */
+        builder->target_marks[s] = generation;
         if (state_at(builder, s)->kind >= TA_STATE_HISTORY_SHALLOW)
             *flags |= TA_TRANSITION_FLAG_HISTORY_TARGET;
         ta_vector_push_u32(&builder->compiler->u32, s);
@@ -1318,6 +1324,10 @@ void ta_compiler_compile_chart(ta_compiler *compiler, uint32_t index) {
     collect(c, root);
     uint32_t ns = state_count(c);
     if (compiler->diagnostics.errors || ta_compiler_stop(compiler)) goto done;
+    c->target_marks =
+        (uint32_t *)ta_compile_alloc(&compiler->arena, (size_t)ns * sizeof(uint32_t),
+                                     &compiler->out_of_memory);
+    if (!c->target_marks) goto done;
 
     /* ids */
     state_at(c, 0)->id = str(c, "");
@@ -1498,6 +1508,7 @@ done:
     chart.first_code = c->first_code;
     chart.code_count = compiler->code.length - c->first_code;
     if (!chart.state_count) chart.script = TA_NIL;
+    chart.stack_words = 0;
     uint64_t instance_words = ta_chart_instance_layout_of(&chart).words;
     if (!compiler->diagnostics.errors && !ta_compiler_stop(compiler) &&
         instance_words > TA_CHART_MAX_INSTANCE_WORDS) {
@@ -1510,6 +1521,26 @@ done:
                                                   "bytes, more than the %u-byte slab page limit"},
                            (int)name.length, name.pointer ? name.pointer : "",
                            (unsigned long long)instance_words * 4, TA_SLAB_PAGE);
+    }
+    if (!compiler->diagnostics.errors && !ta_compiler_stop(compiler)) {
+        const ta_state_record *chart_states =
+            &TA_VECTOR_AT(&compiler->states, ta_state_record, chart.first_state);
+        const ta_transition_record *chart_transitions =
+            &TA_VECTOR_AT(&compiler->transitions, ta_transition_record, chart.first_transition);
+        uint64_t stack_words = ta_chart_stack_words(&chart, chart_states, chart_transitions);
+        if (stack_words > TA_CHART_MAX_STACK_WORDS) {
+            ta_string_view name = ta_image_view_string(
+                &(ta_image_view){.strings = compiler->strings.data}, chart.name);
+            ta_diagnostics_add(&compiler->diagnostics,
+                               &(ta_diagnostic_input){
+                                   TA_DIAGNOSTIC_ERROR, c->file, root->line, root->column,
+                                   "chart '%.*s': its entry stack needs %llu words, more than the "
+                                   "%u-word limit"},
+                               (int)name.length, name.pointer ? name.pointer : "",
+                               (unsigned long long)stack_words, TA_CHART_MAX_STACK_WORDS);
+        } else {
+            chart.stack_words = (uint32_t)stack_words;
+        }
     }
     ta_chart_record *dst = (ta_chart_record *)ta_vector_push(&compiler->charts);
     if (dst) *dst = chart;

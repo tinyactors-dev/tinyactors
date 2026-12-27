@@ -576,7 +576,7 @@ static const layout_member chart_record_members[] = {
     MEMBER(ta_chart_record, name, "u32", "string"),
     MEMBER(ta_chart_record, datamodel, "u32", "string"),
     MEMBER(ta_chart_record, binding, "u32", 0),
-    MEMBER(ta_chart_record, flags, "u32", 0),
+    MEMBER(ta_chart_record, stack_words, "u32", 0),
     MEMBER(ta_chart_record, first_state, "u32", "global:states"),
     MEMBER(ta_chart_record, state_count, "u32", 0),
     MEMBER(ta_chart_record, first_transition, "u32", "global:transitions"),

@@ -254,7 +254,8 @@ typedef struct ta_workspace {
 
 typedef struct ta_workspace_layout {
     uint32_t state_words, transition_words, selected, domains, transitions_seen, exit, entry,
-        default_entry, history_default_entry, stack, stack_capacity, foreach_frames, size;
+        default_entry, history_default_entry, expanded, stack, stack_capacity, foreach_frames,
+        size;
 } ta_workspace_layout;
 
 TA_INLINE ta_workspace_layout ta_workspace_layout_of(const ta_chart_record *chart) {
@@ -276,8 +277,10 @@ TA_INLINE ta_workspace_layout ta_workspace_layout_of(const ta_chart_record *char
     offset += l.state_words;
     l.history_default_entry = offset;
     offset += l.state_words;
+    l.expanded = offset; /* states whose DESCENDANTS task was queued */
+    offset += l.state_words;
     l.stack = offset;
-    l.stack_capacity = 4 * chart->state_count + 16;
+    l.stack_capacity = chart->stack_words ? chart->stack_words : 4 * chart->state_count + 16;
     offset += l.stack_capacity;
     offset = (offset + 1) & ~1u; /* 8-align frames */
     l.foreach_frames = offset;

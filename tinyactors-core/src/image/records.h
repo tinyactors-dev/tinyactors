@@ -21,8 +21,11 @@
 
 #define TA_IMAGE_MAGIC   0x31494154u /* "TAI1" */
 /* 2: the module table (TA_SECTION_MODULES). A version-1 image has none,
- * and is read as a version-2 image with an empty table. */
-#define TA_IMAGE_VERSION 2u
+ * and is read as a version-2 image with an empty table.
+ * 3: the chart record's stack_words (formerly unused flags). A version-2
+ * image has 0 there and keeps the legacy 4*state_count+16 entry stack,
+ * which the verifier checks is enough. */
+#define TA_IMAGE_VERSION 3u
 
 enum {
     TA_SECTION_STRINGS = 1,
@@ -57,7 +60,8 @@ typedef struct ta_section_record {
  * 4-aligned, inside the STRINGS section. */
 
 typedef struct ta_chart_record {
-    uint32_t name, datamodel, binding, flags;
+    uint32_t name, datamodel, binding;
+    uint32_t stack_words; /* compute_entry's stack capacity in u32 words; 0: legacy image */
     uint32_t first_state, state_count;
     uint32_t first_transition, transition_count;
     uint32_t first_expression, expression_count;
@@ -114,6 +118,39 @@ typedef struct ta_transition_record {
     uint16_t pad;
     uint32_t action; /* code instruction or TA_NIL */
 } ta_transition_record;
+
+/* The most words compute_entry's stack can hold for a chart (core.c): every
+ * push the chart can make in one selected transition, summed (the stack is
+ * reset per transition):
+ *   - 2 words per target of the selected transition (push_anc),
+ *   - 2 words per target of each state's initial/history-default transition,
+ *     expanded at most once per compute_entry,
+ *   - 1 word per state whose DESCENDANTS task is queued (at most once),
+ *   - 1 word per non-history child of a parallel state (pushed at most once),
+ *   - 1 word per recorded history state's ancestor walk task,
+ *   - 16 words of margin.
+ * The compiler stores it in the chart record; the verifier recomputes it so
+ * a corrupt image cannot ask for a stack it cannot use. */
+TA_INLINE uint64_t ta_chart_stack_words(const ta_chart_record *chart,
+                                        const ta_state_record *states,
+                                        const ta_transition_record *transitions) {
+    uint64_t max_targets = 0, initial_targets = 0, history_states = 0, parallel_children = 0;
+    for (uint32_t i = 0; i < chart->state_count; i++) {
+        const ta_state_record *s = &states[i];
+        if (s->kind >= TA_STATE_HISTORY_SHALLOW) history_states++;
+        if (s->kind == TA_STATE_PARALLEL) {
+            for (uint32_t c = i + 1; c < s->end; c = states[c].end)
+                if (states[c].kind < TA_STATE_HISTORY_SHALLOW) parallel_children++;
+        }
+        if ((s->kind == TA_STATE_COMPOUND || s->kind >= TA_STATE_HISTORY_SHALLOW) &&
+            s->initial != TA_NIL)
+            initial_targets += transitions[s->initial].target_count;
+    }
+    for (uint32_t i = 0; i < chart->transition_count; i++)
+        if (transitions[i].target_count > max_targets) max_targets = transitions[i].target_count;
+    return 2 * max_targets + 2 * initial_targets + chart->state_count + parallel_children +
+           history_states + 16;
+}
 
 typedef struct ta_expression_record {
     uint32_t kind;   /* TA_EXPRESSION_* */
@@ -221,7 +258,13 @@ static const uint8_t ta_opcode_length[TA_OPCODE_MAX_] = {1, 2, 2, 2, 2, 2, 3, 2,
  * refuses a larger object), so a chart whose instance layout asks for more
  * than TA_CHART_MAX_INSTANCE_WORDS words can never spawn; the compiler and
  * the verifier refuse it. */
-enum { TA_INSTANCE_HEADER_WORDS = 16, TA_CHART_MAX_INSTANCE_WORDS = TA_SLAB_PAGE / 4 };
+enum {
+    TA_INSTANCE_HEADER_WORDS = 16,
+    TA_CHART_MAX_INSTANCE_WORDS = TA_SLAB_PAGE / 4,
+    /* The largest entry stack a chart may ask for; it keeps the workspace
+     * layout's 32-bit offsets from wrapping. */
+    TA_CHART_MAX_STACK_WORDS = 1 << 24
+};
 
 /* The instance layout of a chart (core's ta_instance_layout_of): the header,
  * the state bitsets (config, to_invoke, and for late binding data_init and

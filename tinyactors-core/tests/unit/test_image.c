@@ -179,6 +179,35 @@ static void test_history_words_bounded(void) {
     free(b);
 }
 
+/* The chart record carries the entry stack its structure needs; the verifier
+ * recomputes it, accepts a legacy image (stack_words 0) only when the old
+ * 4*state_count+16 stack was enough, and refuses a smaller one. */
+static void test_stack_words_verified(void) {
+    size_t length;
+    unsigned char *b = (unsigned char *)compile_chart("t.scxml", CHART, NULL, &length, 0);
+    CHECK(b != NULL);
+    unsigned char *w = (unsigned char *)aligned_alloc(8, length);
+    ta_image image;
+    const ta_section_record *charts = section(b, TA_SECTION_CHARTS);
+    const ta_section_record *states = section(b, TA_SECTION_STATES);
+    const ta_section_record *transitions = section(b, TA_SECTION_TRANSITIONS);
+    ta_chart_record *chart = (ta_chart_record *)(void *)(b + charts->offset);
+    uint64_t required = ta_chart_stack_words(
+        chart, (const ta_state_record *)(const void *)(b + states->offset),
+        (const ta_transition_record *)(const void *)(b + transitions->offset));
+    CHECK_EQUAL(chart->stack_words, required);
+    memcpy(w, b, length);
+    ((ta_chart_record *)(void *)(w + charts->offset))->stack_words = (uint32_t)required - 1;
+    rehash(w, length);
+    CHECK_EQUAL(ta_image_open((ta_bytes){w, length}, &image), TA_ERROR_INVALID);
+    memcpy(w, b, length); /* a legacy image (stack_words 0): old stack was enough here */
+    ((ta_chart_record *)(void *)(w + charts->offset))->stack_words = 0;
+    rehash(w, length);
+    CHECK_EQUAL(ta_image_open((ta_bytes){w, length}, &image), TA_OK);
+    free(w);
+    free(b);
+}
+
 static ta_status open_copy(const unsigned char *w, size_t length) {
     unsigned char *c = (unsigned char *)aligned_alloc(8, length);
     memcpy(c, w, length);
@@ -381,6 +410,7 @@ int main(void) {
     RUN(test_state_info);
     RUN(test_rejects);
     RUN(test_history_words_bounded);
+    RUN(test_stack_words_verified);
     RUN(test_jump_targets);
     RUN(test_deep_code);
     RUN(test_script_bad_opcode);

@@ -399,6 +399,68 @@ static void test_foreach_yield_and_errors(void) {
     drv_free(&d);
 }
 
+/* A parallel state with k atomic regions and a deep history child, plus a
+ * state outside it: leaving records all k leaves, and a transition back to
+ * the history re-enters them. */
+static char *parallel_history_chart(int k) {
+    size_t capacity = 1024 + (size_t)k * 64;
+    char *text = (char *)malloc(capacity);
+    if (!text) return NULL;
+    size_t length = 0;
+    length += (size_t)snprintf(
+        text + length, capacity - length,
+        "<scxml xmlns='http://www.w3.org/2005/07/scxml' datamodel='ecmascript' initial='p'>"
+        "<state id='p' initial='par'><parallel id='par'>");
+    for (int i = 0; i < k; i++)
+        length += (size_t)snprintf(text + length, capacity - length, "<state id='c%d'/>", i);
+    snprintf(text + length, capacity - length,
+             "<history id='h' type='deep'><transition target='c0'/></history></parallel>"
+             "<transition event='leave' target='out'/></state>"
+             "<state id='out'><transition event='back' target='h'/></state></scxml>");
+    return text;
+}
+
+/* A parallel state with 40 regions and a deep history overflows the old
+ * 4*state_count+16 entry stack; duplicate transition targets do too in a
+ * 3-state chart. Both are valid charts and must reach their target. */
+static void test_entry_stack_history_and_duplicate_targets(void) {
+    char *chart = parallel_history_chart(40);
+    CHECK(chart != NULL);
+    if (chart) {
+        driver d;
+        CHECK(drv_init(&d, chart, 1, 32));
+        drv_spawn(&d, 0);
+        CHECK_EQUAL(drv_run(&d, 0, 1000, 100), TA_STEP_STABLE);
+        char want[4096];
+        size_t length = (size_t)snprintf(want, sizeof want, "p,par");
+        for (int i = 0; i < 40; i++)
+            length += (size_t)snprintf(want + length, sizeof want - length, ",c%d", i);
+        CHECK(strcmp(drv_config(&d, 0), want) == 0);
+        drv_send(&d, 0, "leave", NULL);
+        CHECK_EQUAL(drv_run(&d, 0, 1000, 100), TA_STEP_STABLE);
+        CHECK(strcmp(drv_config(&d, 0), "out") == 0);
+        drv_send(&d, 0, "back", NULL);
+        CHECK_EQUAL(drv_run(&d, 0, 1000, 100), TA_STEP_STABLE);
+        CHECK(strcmp(drv_config(&d, 0), want) == 0);
+        if (strcmp(drv_config(&d, 0), want))
+            fprintf(stderr, "  history config: %s, want %s\n", drv_config(&d, 0), want);
+        drv_free(&d);
+        free(chart);
+    }
+
+    driver d;
+    CHECK(drv_init(&d,
+                   SC("initial='a'><state id='a'><transition event='go' target='t t t t t t t t "
+                      "t t'/></state><state id='t'/>"),
+                   1, 32));
+    drv_spawn(&d, 0);
+    CHECK_EQUAL(drv_run(&d, 0, 1000, 100), TA_STEP_STABLE);
+    drv_send(&d, 0, "go", NULL);
+    CHECK_EQUAL(drv_run(&d, 0, 1000, 100), TA_STEP_STABLE);
+    CHECK(strcmp(drv_config(&d, 0), "t") == 0);
+    drv_free(&d);
+}
+
 static void test_history(void) {
     driver d;
     CHECK(drv_init(&d,
@@ -914,6 +976,7 @@ int main(void) {
     RUN(test_infinite_loop_yields);
     RUN(test_event_survives_yield);
     RUN(test_foreach_yield_and_errors);
+    RUN(test_entry_stack_history_and_duplicate_targets);
     RUN(test_history);
     RUN(test_parallel_done_and_final);
     RUN(test_conflicts_and_preemption);
