@@ -2181,6 +2181,7 @@ typedef struct {
     ta_syntax_node declaration;
     ta_syntax_node properties[TA_HINT_MAX_DEPTH];
     uint32_t count;
+    bool defaulted;
 } ta_hint_binding_path;
 
 static bool ta_hint_binding_path_read(const ta_syntax_node *identifier, ta_hint_binding_path *path)
@@ -2194,13 +2195,13 @@ static bool ta_hint_binding_path_read(const ta_syntax_node *identifier, ta_hint_
             if (path->count == TA_HINT_MAX_DEPTH) return false;
             ta_syntax_node shorthand = parent, value = parent;
             if (ta_hint_cursor_field(&shorthand, TA_GRAMMAR_FIELD_shorthand) &&
-                ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return false;
+                ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) path->defaulted = true;
             path->properties[path->count++] = parent;
             continue;
         }
         if (symbol == TA_GRAMMAR_pattern_element) {
             ta_syntax_node value = parent;
-            if (ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return false;
+            if (ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) path->defaulted = true;
             value = parent;
             if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&value.storage) &&
                 ta_node_symbol(&value) == TA_GRAMMAR_array_pattern) {
@@ -2260,6 +2261,7 @@ static ta_hint_shape ta_hint_binding_shape(ta_hint_context *context, uint32_t bi
     ta_syntax_node parent = path.declaration, type = parent;
     if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
         return ta_hint_project_binding(context, (ta_hint_shape){.node = type, .kind = TA_HINT_NODE}, &path);
+    if (path.defaulted) return (ta_hint_shape){0};
     if (path.count == 0 && entry->shape != 0) {
         ta_hint_shape resolved = ta_hint_resolved_shape(context, entry->shape);
         if (resolved.kind != TA_HINT_NONE) {
@@ -2964,8 +2966,9 @@ ta_hint_field ta_hint_pattern_field(const ta_hint_node_query *query)
         } else if (symbol == TA_GRAMMAR_pattern_element) {
             ta_syntax_node value = node;
             /* The selected element is checked after its default. An enclosing default may
-             * replace the receiver, so it still ends the binding-path prediction. */
-            if (path.count != 0 && ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return none;
+             * replace the receiver, so it still ends the binding-path prediction unless an
+             * annotation states the receiver's shape. */
+            if (path.count != 0 && ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) path.defaulted = true;
             value = node;
             if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&value.storage) &&
                 ta_node_symbol(&value) == TA_GRAMMAR_array_pattern) {
@@ -2981,6 +2984,7 @@ ta_hint_field ta_hint_pattern_field(const ta_hint_node_query *query)
     if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
         receiver = (ta_hint_shape){.node = type, .kind = TA_HINT_NODE};
     else {
+        if (path.defaulted) return none;
         ta_syntax_node source = path.declaration;
         if (ta_node_symbol(&source) != TA_GRAMMAR_variable_declarator ||
             !ta_hint_cursor_field(&source, TA_GRAMMAR_FIELD_value)) return none;

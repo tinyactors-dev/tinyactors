@@ -1,4 +1,20 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="typed-field-contracts">
+  <case id="field-contract-nested-default">
+    <description>A nested pattern checks the numeric field of the object supplied by a default, even when its layout differs from the annotation.</description>
+    <file name="order.ts">interface Envelope { order?: { amount: number } } function total({ order: { amount } = { id: 7, amount: `oops` } as any }: Envelope) { return amount + 1; } export function main() { try { return total({}); } catch (error) { console.log(`CAUGHT`); } }</file>
+    <command args="compile --target bytecode --out build/ order.ts"/>
+    <command args="run --target bytecode order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="compile --target wasm --out build/ order.ts"/>
+    <command args="run --target wasm --runtime full order.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
   <case id="field-contract-initialize-number">
     <description>An explicit number field contract rejects a mismatched initialize without coercion or a catchable guest exception, even when the value is unused.</description>
     <file name="order.ts">type Value = number; class Order { value: Value = '42' as any; } export function main() { try { new Order(); } catch (error) { console.log('CAUGHT'); } }</file>
