@@ -8,6 +8,14 @@ hosts and inspection). See `docs/compiler.md` and `docs/ir.md`. The
 repository root's `AGENTS.md` applies too; this file adds the project's
 rules and how its plan is executed.
 
+## Changing the compiler
+
+- Resolve bindings once per source unit. For ESM, link module facts through imports and exports, preserving live bindings and cycles.
+- Give each fact one producer. Carry value origins and call edges through the pipeline so scalar and shape analyses agree on who calls whom.
+- Keep contracts, proofs and predictions distinct. A broken source annotation traps; a failed prediction takes the ordinary JavaScript path. Invalidate proofs when their assumptions change.
+- Specialize built-ins by proven or guarded identity. An alias can name the same function; an unrelated method can have the same spelling.
+- Lower source semantics once. Optimize shared IR by its operations and uses, then let each backend select legal instructions. Never depend on the last sequence a particular lowering happened to emit.
+
 ## Where the work is
 
 - **Branch.** Tinyscript develops on `main`, as every project of this
@@ -56,29 +64,9 @@ these are the rules an agent follows (d-private-workspaces).
   file, leaving conflicts marked and listed; `mise run workspace` shows
   its base and its specification updates. The shared checkout is moved
   only by `mise run land`: never edit, build or commit in it.
-- **Land with `mise run land -m <subject> [-m <body>] [path...]`**
-  (`-F <file>` for the message, `--patch <file>` for a patch against the
-  base, `--san` to add the sanitizers, `--no-push` to stop after the
-  checks). It takes the workspace's change, the paths named or all of
-  it, against its base; refuses editor and merge leftovers and build
-  outputs, and files outside `tinyscript/` that are not named; applies
-  the workspace's specification updates to origin's specification and
-  regenerates `PLAN.md`'s Plan table; runs the build's `test-gates` (the
-  lint, the specification, the grammars' totality, the test programs),
-  `spec.valid`, the counted suites (the CLI cases, the embedding tests, the
-  W3C suite, the transcripts, ...) and, with `--san`, the test programs and
-  every CLI case under ASan and UBSan on a clean export of the resulting tree,
-  printing one line per check; commits it on top of origin with the
-  session's attribution lines appended, and pushes. When origin has
-  moved, it applies the change again with three-way merges and checks
-  again; a conflict stops it, for a `--refresh`. A push refused as not a
-  fast-forward lands again; a network error is retried with backoff; it
-  never forces. Then it moves the shared checkout and the workspace's
-  base to the pushed commit. Land every working increment at once
-  (d-push-often): a container can be reclaimed at any time, and work only
-  in a workspace is lost with it. The coordinator's heavier checks (the
-  full test262 run, Callgrind) run after the push; what they find is fixed
-  forward.
+- **Iterate with `mise run check --build build/<name>`** in the same private workspace. Run focused checks on the change you intend to push. For Tinyscript the full pass runs after pushing, rather than before each commit.
+- **Land with `mise run land -m <subject> [-m <body>] [path...]`**. Land merges onto current origin/main, refuses junk and conflicts, validates specification updates, regenerates the plan table and pushes without forcing or rebuilding. `--no-push` previews the merge. A successful push does not mean the full suite passed.
+- **Verify a batch with `mise run verify <commit>`** in a separate process on its pushed tip. The coordinator owns this run, reports failures and fixes them forward while workers continue. Add `--san` for ASan and UBSan. Use `land --full` when updating the count floor or when verification must block a particular push.
 - **The specification changes only through `mise run spec:update
   <file.xq>`**, an XQuery Update applied with sxml to the workspace's
   `spec/tinyscript.xml`, validated against the schema and by
@@ -109,8 +97,7 @@ these are the rules an agent follows (d-private-workspaces).
 - **CPU:** at most three building agents at once on a four-CPU machine,
   each with at most two jobs; readers run beside them; the memory gate
   runs alone.
-- **Verification**, cheapest first: what `mise run land` runs, on every
-  landing; the packet's own checks, rerun by the coordinator; the
+- **Verification**, cheapest first: the packet's own checks, rerun by the coordinator; the
   feature's slice of test262 with `mise run t262 <path...>`, which prints
   the new failures and the listed tests that pass against
   `test262/expected-failures.txt` (the list only shrinks: `--update`
@@ -174,7 +161,7 @@ these are the rules an agent follows (d-private-workspaces).
 - Helpers more than one group calls live in `support.c` and `support.h`;
   the rest stay static in their group.
 - `./build/DIR/embedding-test heap compiler` runs only those groups; with
-  no names it runs every group, as land does.
+  no names it runs every group, as verify does.
 
 ## C rules
 

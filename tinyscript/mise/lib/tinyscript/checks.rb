@@ -8,7 +8,7 @@ require_relative 'test262'
 require_relative '../../../../mise/lib/acronym_case'
 
 module Tinyscript
-# The checks a commit passes before it lands, on a clean export of its
+# The checks for one commit or candidate, on a clean export of its
 # tree. Gates must pass: the acronym rule, the build's test-gates (the lint,
 # the build, the specification, the grammars' totality, the IR, regexp, ESTree
 # and operator tests) and spec.valid. Counted suites
@@ -19,8 +19,7 @@ module Tinyscript
 # tests/counts.txt on origin, and writes the file into the commit when a
 # count changes. With sanitizers, the embedding and regexp tests, the
 # datamodel test, the fixtures, the W3C suite and every command-line case under ASan and UBSan: the
-# build must pass and nothing may make a sanitizer report. Quick (a retry after origin moved without
-# touching the change's files): the transcripts, test262 and the real-code programs are not counted again.
+# build must pass and nothing may make a sanitizer report.
 class Checks
   # The counts origin holds; a name ending in .failures may not rise, any
   # other may not fall.
@@ -54,14 +53,12 @@ class Checks
     PROJECTS = %w[tinyscript tinyparse tinyactors-core tinyxml].freeze
     SANITIZERS = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer'
 
-    def initialize(workspace, tree, sanitizers: false, quick: false, fast: false, out: $stdout)
+    def initialize(workspace, tree, sanitizers: false, out: $stdout)
       @workspace = workspace
-      @quick = quick
-      @fast = fast
       @tree = tree
       @sanitizers = sanitizers
       @out = out
-      @directory = workspace.scratch.join("clean-#{tree[0, 12]}")
+      @directory = workspace.scratch.join("clean-#{tree[0, 12]}-#{Process.pid}")
       @counts = {}
     end
 
@@ -74,22 +71,8 @@ class Checks
       FileUtils.mkdir_p(@directory)
       Workspace.export(@workspace.git, @tree, @directory, PROJECTS)
       return false unless core_libraries && w3c_fixtures
-      passed = if @fast
-                 # --fast: the C build and the suites that take seconds (the command-line cases,
-                 # the embedding and datamodel tests), counted; no gates, no sanitizers. A compile
-                 # alone let a broken embedding test reach main (4248095a, 2026-12-05), and a
-                 # broken protocol vector (5a8385305; the protocol test takes 10 s) and a lint failure
-                 # (9782fe5fb).
-                 check('compile', 'all', 'embedding-test', 'scxml-test', 'datamodel-test') &&
-                   check('protocol', 'protocol-test') && check('lint', 'lint') &&
-                   fast_counted
-               else
-                 acronyms &&
-                   check('gates', 'test-gates') &&
-                   check('spec.valid', 'spec.valid') &&
-                   counted &&
-                   (@quick || !@sanitizers || sanitizer_checks)
-               end
+      passed = acronyms && check('gates', 'test-gates') && check('spec.valid', 'spec.valid') &&
+               counted && (!@sanitizers || sanitizer_checks)
       FileUtils.rm_rf(@directory) if passed
       passed
     end
@@ -124,18 +107,11 @@ end
 
 # The counted suites: each runs to its end and is counted, never refused here.
 def counted
-  fast_counted
   tinyscript = @directory.join('tinyscript')
   count('fixtures.passed') do |log|
     File.write(log, '')
     Build::FIXTURES.count { |fixture| run_logged(log, 'timeout', '600', './build/v/scxml-test', fixture, chdir: tinyscript, append: true) }
   end
-  slow_counted
-end
-
-# The suites that take seconds, counted in --fast too.
-def fast_counted
-  tinyscript = @directory.join('tinyscript')
   # The command-line cases of tests/cases/ (d-cli-cases): each failing case
   # counts, known or not. A run that does not report (a timeout, an invalid
   # file) counts as UNFINISHED, worse than any count, so the ratchet refuses it.
@@ -153,34 +129,27 @@ def fast_counted
     run_logged(log, 'timeout', '1800', './build/v/datamodel-test', chdir: tinyscript)
     log.read[/datamodel-test: (\d+) checks passed/, 1].to_i
   end
-end
-
-# The suites that take minutes, counted only without --fast.
-def slow_counted
-  tinyscript = @directory.join('tinyscript')
   count('w3c.passed') do |log|
     build(log, 'count-w3c')
     log.read.scan(%r{^(\d+)/\d+ fixtures passed}).last&.first.to_i
   end
-  unless @quick
-    count('t262.passed') do |log|
-      checkout = Test262.checkout(@workspace.repository, root: tinyscript, sxml: Tinyscript.sxml(@workspace))
-      tests = Test262.tests(checkout, every: Test262::SAMPLE)
-      rows = Test262.run(tests, root: tinyscript, checkout: checkout, tinyscript: tinyscript.join('build/v/tinyscript'),
-                                results: log, jobs: Tinyscript.jobs)
-      rows.count { |row| row[1] == 'pass' }
-    end
-    count('transcripts.passed') do |log|
-      build(log, 'count-transcripts')
-      log.read.scan(/^ok   /).size
-    end
-    # g-real-code's programs (zod, xstate, @xstate/store, Pi): the published
-    # entries and selected tests that run on Tinyscript, without the per-file pass.
-    count('real.passed') do |log|
-      run_logged(log, { 'SXML' => Tinyscript.sxml(@workspace) }, 'timeout', '1800', 'ruby', 'mise/tasks/real-code',
-                 '--programs', '--build', 'build/v', chdir: tinyscript)
-      log.read[/^real-code: (\d+) programs run on Tinyscript$/, 1].to_i
-    end
+  count('t262.passed') do |log|
+    checkout = Test262.checkout(@workspace.repository, root: tinyscript, sxml: Tinyscript.sxml(@workspace))
+    tests = Test262.tests(checkout, every: Test262::SAMPLE)
+    rows = Test262.run(tests, root: tinyscript, checkout: checkout, tinyscript: tinyscript.join('build/v/tinyscript'),
+                              results: log, jobs: Tinyscript.jobs)
+    rows.count { |row| row[1] == 'pass' }
+  end
+  count('transcripts.passed') do |log|
+    build(log, 'count-transcripts')
+    log.read.scan(/^ok   /).size
+  end
+  # g-real-code's programs (zod, xstate, @xstate/store, Pi): the published
+  # entries and selected tests that run on Tinyscript, without the per-file pass.
+  count('real.passed') do |log|
+    run_logged(log, { 'SXML' => Tinyscript.sxml(@workspace) }, 'timeout', '1800', 'ruby', 'mise/tasks/real-code',
+               '--programs', '--build', 'build/v', chdir: tinyscript)
+    log.read[/^real-code: (\d+) programs run on Tinyscript$/, 1].to_i
   end
   true
 end

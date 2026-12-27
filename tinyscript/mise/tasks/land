@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Land the workspace's change on origin/main: merge on the current origin, check a clean export, commit, push"
+#MISE description="Merge the workspace's change onto origin/main and push; run check before and verify after"
 #USAGE long_about """
 #USAGE Lands the change of a private workspace (mise run workspace) on origin/main.
 #USAGE
@@ -11,14 +11,10 @@
 #USAGE table is generated from the result. Merge leftovers, editor backups and build outputs
 #USAGE are refused.
 #USAGE
-#USAGE The change and the updates are applied to the current origin/main (a three-way
-#USAGE merge where origin moved since the base); on a clean export the tree passes the gates
-#USAGE (acronyms, make test-gates, spec.valid; --san: the sanitizers too), and the counted
-#USAGE suites (CLI, embedding, datamodel, SCXML fixtures, W3C, transcripts, every 50th test262
-#USAGE test, the real-code programs) may not count worse than tests/counts.txt on origin, which land rewrites when a
-#USAGE count changes; the commit
-#USAGE is pushed, never forced. When origin moves meanwhile, it is all done again on the new
-#USAGE origin. Then the shared checkout and the workspace move to the pushed commit.
+#USAGE Run mise run check in your warm workspace first. Land validates the merge and
+#USAGE specification, then pushes without building. Run mise run verify COMMIT separately
+#USAGE on the pushed commit. --full runs those checks before pushing and updates counts.
+#USAGE When origin moves, land reapplies the change and retries without forcing.
 #USAGE
 #USAGE The message is -m SUBJECT [-m PARAGRAPH]... or -F FILE; the attribution lines are
 #USAGE appended unless present. Examples:
@@ -31,9 +27,9 @@
 #USAGE flag "-m --message <text>" var=#true help="the subject, then paragraphs of the body"
 #USAGE flag "-F --file <file>" help="the message from a file"
 #USAGE flag "--patch <file>" help="land this patch instead of the workspace's files"
-#USAGE flag "--fast" help="compile, then count only the suites that take seconds (cases, embedding, datamodel): no gates, slow counts or sanitizers (the maintainer, 2026-12-05: long verification later)"
-#USAGE flag "--san" help="run the sanitizer checks too"
-#USAGE flag "--no-push" help="merge and check only"
+#USAGE flag "--full" help="verify a clean export before pushing and update tests/counts.txt"
+#USAGE flag "--san" help="implies --full and adds sanitizer checks"
+#USAGE flag "--no-push" help="prepare the tree without committing or pushing"
 #USAGE flag "--reset-counts" help="accept counts worse than origin's as the new floor (the message says why)"
 #USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
@@ -53,7 +49,7 @@ begin
     parser.on('-F', '--file FILE') { |file| messages << File.read(File.expand_path(file, ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd))) }
     parser.on('--patch FILE') { |file| options[:patch] = file }
     parser.on('--san') { options[:sanitizers] = true }
-    parser.on('--fast') { options[:fast] = true }
+    parser.on('--full') { options[:full] = true }
     parser.on('--no-push') { options[:push] = false }
     parser.on('--reset-counts') { options[:reset_counts] = true }
   end.parse(ARGV)

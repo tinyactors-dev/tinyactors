@@ -1228,6 +1228,12 @@ work.
   compiles in the build directory (`TINYSCRIPT_WASMTIME_CACHE`), so only
   the first WebAssembly run after the runtime changes pays for compiling
   it. The full pass (`mise run test`) still runs every case.
+- `mise run land -m '...'` merges and pushes without rebuilding. It prints
+  `mise run verify <commit>` for the coordinator to run independently on
+  the pushed tip of each batch. Verify exports that commit, runs the clean
+  build gates and counted suites, and fails on a regression against the
+  commit's `tests/counts.txt`. It never changes the workspace or pushes.
+  `land --full` checks before pushing and records improved counts.
 - `mise run callgrind:compare` counts the instructions each benchmark
   runs, on two builds side by side. With `--only requests,recent` it
   counts only those workloads on the workspace, against the base's kept

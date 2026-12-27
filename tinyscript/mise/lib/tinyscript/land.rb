@@ -11,10 +11,9 @@ module Tinyscript
   # paths, every file under tinyscript/, or a patch) and the workspace's
   # specification updates are applied to the current origin/main in a
   # private index, PLAN.md's Plan table is generated from the result, the
-  # tree passes the checks on a clean export (Checks), and the commit is
-  # made on origin/main and pushed. When origin moves meanwhile, the
-  # change is applied again on the new commit and checked again (only the
-  # quick checks when origin's new commits touch none of its files). Then the
+  # commit is made on origin/main and pushed. Full verification runs
+  # separately unless explicitly requested. If origin moves, the change
+  # is applied again on the new commit. Then the
   # shared checkout and the workspace move to the pushed commit.
   class Land
     # Appended to every message that lacks them.
@@ -26,7 +25,7 @@ module Tinyscript
 
     class Failed < StandardError; end
 
-    def initialize(workspace, message:, paths: nil, patch: nil, sanitizers: false, push: true, reset_counts: false, fast: false, out: $stdout)
+    def initialize(workspace, message:, paths: nil, patch: nil, sanitizers: false, push: true, reset_counts: false, full: false, out: $stdout)
       @workspace = workspace
       @git = workspace.git
       @message = Land.message(message)
@@ -35,7 +34,7 @@ module Tinyscript
       @sanitizers = sanitizers
       @push = push
       @reset_counts = reset_counts
-      @fast = fast
+      @full = full || sanitizers || reset_counts
       @out = out
     end
 
@@ -59,10 +58,6 @@ module Tinyscript
       @out.puts "land: #{change.size} file(s)#{plan ? ' and PLAN.md' : ''}, #{updates.size} specification update(s), on #{base[0, 12]}"
       raise Failed, 'nothing to land: the workspace does not differ from its base' if change.empty? && plan.nil? && updates.empty?
 
-      verified = {}
-      measured = {}
-      checked = nil
-      touched = change.keys + (plan ? [Spec::PLAN] : []) + (updates.empty? ? [] : [Spec::DOCUMENT, Spec::PLAN])
       commit = nil
       ATTEMPTS.times do
         target = Workspace.fetch(@git)
@@ -75,32 +70,26 @@ module Tinyscript
         tree = merge(change, plan, updates, base, target)
         raise Failed, "nothing to land: origin/main #{target[0, 12]} already holds this change" if tree == @git.tree(target)
 
-        unless verified[tree]
-          # A retry whose new origin commits touch none of the change's files
-          # reruns only the quick checks: the full set passed on the change.
-          quick = checked && (@git.changed_paths(checked, target) & touched).empty?
-          @out.puts "land: origin moved without touching the change's files; quick checks only" if quick
-          checks = Checks.new(@workspace, tree, sanitizers: @sanitizers, quick: quick, fast: @fast, out: @out)
+        if @full
+          checks = Checks.new(@workspace, tree, sanitizers: @sanitizers, out: @out)
           raise Failed, "not landed: a check failed on #{checks.directory}" unless checks.run
 
-          measured.merge!(checks.counts)
-
-          verified[tree] = true
-          checked = target
+          tree = ratchet(tree, target, checks.counts)
         end
         unless @push
-          @out.puts "land: checks passed on tree #{tree[0, 12]}; not pushed (--no-push)"
+          @out.puts "land: tree #{tree[0, 12]} merged; #{@full ? 'full checks passed' : 'verification deferred'}; not pushed (--no-push)"
           return nil
         end
-        commit = @git.run('commit-tree', ratchet(tree, target, measured), '-p', target, '-F', '-', input: @message).strip
+        commit = @git.run('commit-tree', tree, '-p', target, '-F', '-', input: @message).strip
         break if push(commit)
 
-        @out.puts 'land: origin/main moved during the checks; again'
+        @out.puts 'land: origin/main moved; applying the change again'
         commit = nil
       end
       raise Failed, "not landed: origin moved under #{ATTEMPTS} attempts" unless commit
 
       @out.puts "land: pushed #{commit} #{@message.lines.first.strip}"
+      @out.puts "land: verification deferred; run mise run verify #{commit}" unless @full
       sync_checkout(commit)
       conflicts = @workspace.rebase!(commit, landed: updates)
       @out.puts "land: the workspace is now based on #{commit[0, 12]}#{conflicts.empty? ? '' : "; conflicts left in #{conflicts.join(', ')}"}"

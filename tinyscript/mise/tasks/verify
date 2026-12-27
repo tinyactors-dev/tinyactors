@@ -1,0 +1,28 @@
+#!/usr/bin/env ruby
+#MISE description="Run the full clean Tinyscript gates and count comparisons on one commit without pushing"
+#USAGE arg "<commit>" help="commit printed by mise run land"
+#USAGE flag "--san" help="also run ASan and UBSan"
+
+require 'optparse'
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/checks'
+
+begin
+  workspace = Tinyscript::Workspace.current or abort 'verify: run in a private workspace'
+  sanitizers = false
+  args = OptionParser.new { |parser| parser.on('--san') { sanitizers = true } }.parse(ARGV)
+  abort 'verify: expected one commit' unless args.one?
+  git = workspace.git
+  commit = git.commit(args.first)
+  puts "verify: #{commit}"
+  floor = git.entry(commit, Tinyscript::Checks::COUNTS) or abort 'verify: missing counts file'
+  baseline = Tinyscript::Checks.parse_counts(floor.content)
+  checks = Tinyscript::Checks.new(workspace, git.tree(commit), sanitizers: sanitizers)
+  abort "verify: #{commit} failed: #{checks.directory}" unless checks.run
+  worse = Tinyscript::Checks.worse(baseline, checks.counts)
+  worse.each { |name| warn "#{name}: #{baseline[name]} expected, #{checks.counts.fetch(name)} measured" }
+  abort "verify: #{commit} regressed" unless worse.empty?
+  puts "verify: #{commit} passed"
+rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed, OptionParser::ParseError => e
+  abort "verify: #{e.message}"
+end
