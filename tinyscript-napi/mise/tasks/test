@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test @tinyactors/tinyscript: lint, build, Node.js and Bun parity tests across ., ./node, ./wasm, Chromium browser test, and packed tarball smoke tests"
-#MISE sources=["src/**/*", "lib/**/*", "wasm/src/**/*", "wasm/lib/**/*", "wasm/index.mjs", "index.node.mjs", "node.mjs", "index.d.ts", "test/**/*", "package.json", "sgconfig.yml", "tools/**/*", "mise/**/*", "mise.toml", "docs/**/*", "../tinyscript/include/**/*", "../tinyscript/src/**/*", "../tinyscript/api/api.mjs", "../tinyscript/tools/wasm-runtime/**/*", "../tinyparse/include/**/*", "../tinyparse/src/**/*", "../mise/lib/**/*", "../mise.toml"]
+#MISE sources=["src/**/*", "lib/**/*", "wasm/src/**/*", "wasm/lib/**/*", "wasm/index.mjs", "index.node.mjs", "node.mjs", "index.d.ts", "test/**/*", "package.json", "sgconfig.yml", "tools/**/*", "mise/**/*", "mise.toml", "docs/**/*", "../tinyscript/include/**/*", "../tinyscript/src/**/*", "../tinyscript/builtins/**/*", "../tinyscript/grammar/**/*", "../tinyscript/spec/tinyscript.xml", "../tinyscript/api/api.mjs", "../tinyscript/tools/wasm-runtime/**/*", "../tinyparse/include/**/*", "../tinyparse/src/**/*", "../tinyparse/grammars/std/javascript/**/*", "../tinyparse/grammars/std/typescript/**/*", "../mise/lib/**/*", "../mise.toml"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 
