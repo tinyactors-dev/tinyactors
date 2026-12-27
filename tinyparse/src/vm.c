@@ -3650,7 +3650,7 @@ void tp_vm_state_reset_retry(tp_vm_state *state, uint32_t root)
         state->memo_active = 0;
 
     if (state->extras_memo.marks != 0) {
-        for (i = 0; i <= state->extras_memo.length; i++)
+        for (i = 0; i < state->extras_memo.length; i++)
             state->extras_memo.marks[i] = 0;
     }
     if (state->rule_memo.live != 0) {

@@ -1,0 +1,18 @@
+# tp_vm_state_reset_retry clears the extras memo's marks array, which has
+# input_length + 1 entries. It used to loop `i <= length`, writing one byte past
+# the array when length is a multiple of 16 (a 31-byte input here): the write
+# zeroed the next arena allocation and the retry crashed with SIGSEGV when the
+# rule memo was forced on. The malformed input must report the syntax error
+# with exit 1 instead.
+<<<cmd
+w="$(mktemp -d)"
+trap 'rm -rf "$w"' EXIT
+printf '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10,' > "$w/in"
+echo "bytes=$(wc -c < "$w/in" | tr -d ' ')"
+TINYPARSE_RULEMEMO=always "$TP" run std.json --input "$w/in" 2>&1
+echo "exit=$?."
+<<<assert
+exit 0
+out-contains bytes=31
+out-contains error: unexpected input [parse.syntax]
+out-contains exit=1.
