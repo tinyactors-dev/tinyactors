@@ -2832,15 +2832,17 @@ static bool ta_test_root_fresh_writes(ta_test_pair *pair)
         ta_image image = {.root_bodies = program->root_bodies, .functions = functions, .count = 2};
         ta_shadow_module module = {.image = &image, .globals_global = 1, .may_collect = collects};
         ta_shadow_output output = {.output = &pair->hand.body.writer, .arena = &pair->hand.arena};
-        bool rewritten = true; /* A collecting call still owns a GC frame, even with no live roots. */
+        bool zero_roots = scenario == FRESH || scenario == NONCOLLECTING;
+        bool rewritten = !zero_roots; /* Zero-root scenarios have no frame; live-root scenarios keep one. */
         bool checked = ta_shadow_roots(&module, &pair->hand.arena) && ta_shadow_rewrite(&module, 0, &output) &&
             output.rewritten == rewritten;
+        if (zero_roots)
+            checked &= pair->hand.code.length == 0;
         if (rewritten && checked) {
             /* Live-root scenarios have exactly one slot, including PENDING's operand-only frame.
              * STALE writes both local values; LANDING also republishes the frame end. */
             uint8_t prefix[] = {TA_OP_GLOBAL_GET, 1, TA_OP_I32_LOAD, 2, 0, TA_OP_LOCAL_SET, 1,
                 TA_OP_GLOBAL_GET, 1, TA_OP_LOCAL_GET, 1, TA_OP_I32_CONST, 8, TA_OP_I32_ADD, TA_OP_I32_STORE, 2, 0};
-            if (scenario == FRESH || scenario == NONCOLLECTING) prefix[12] = 0;
             static const uint8_t local_store[] = {TA_OP_LOCAL_GET, 1, TA_OP_LOCAL_GET, 0, TA_OP_I64_STORE, 3, 0};
             checked &= pair->hand.code.length >= sizeof prefix && memcmp(pair->hand.code.data, prefix, 7) == 0 &&
                 ta_test_occurrences((ta_bytes){pair->hand.code.data, pair->hand.code.length},
@@ -2848,7 +2850,7 @@ static bool ta_test_root_fresh_writes(ta_test_pair *pair)
             uint32_t stores = 0;
             for (size_t at = 0; at + sizeof local_store <= pair->hand.code.length; ++at)
                 if (memcmp(pair->hand.code.data + at, local_store, sizeof local_store) == 0) ++stores;
-            checked &= stores == (scenario == PENDING || scenario == FRESH || scenario == NONCOLLECTING ? 0u :
+            checked &= stores == (scenario == PENDING ? 0u :
                 scenario == STALE || scenario == ARMS || scenario == LANDING ? 2u : 1u);
         }
         if (!checked) fprintf(stderr, "ir-test: fresh root write scenario %u failed\n", scenario);

@@ -2,14 +2,16 @@
  *
  * The runtime may collect inside a call from the module (at an intrinsic's entry, once its
  * operands are on the run loop's stack), while the module's frames below hold references in
- * WebAssembly locals and on the operand stack, which the collector cannot see. So each function
- * with a call that may collect gets a frame of eight-byte slots in the runtime's memory, at the
- * module's shadow pointer (a slot of the realm's globals, below, which the runtime reads):
+ * WebAssembly locals and on the operand stack, which the collector cannot see. A function with
+ * live references at a call that may collect gets a frame of eight-byte slots in the runtime's
+ * memory, at the module's shadow pointer (a slot of the realm's globals, below, which the runtime
+ * reads):
  *
  *   - its i64 and i32 locals that a collection can find live (read after such a call, or in a loop
  *     with one: a dynamic value; an object, string, cell or other reference's handle; a boolean,
  *     harmless as a root) have a slot each, written as the local is: the parameters on entry, the
- *     others after each local.set and local.tee;
+ *     others after each local.set and local.tee unless a later write in the same straight-line
+ *     region, before any collecting call, makes that write dead;
  *   - a value an operand stack holds below such a call's operands (an i64 or i32 lane) is written
  *     to the slot of its depth right after the instruction that pushed it;
  *   - the frame starts at the pointer the function finds on entry, and the pointer moves to the
@@ -17,7 +19,11 @@
  *     A throw out of the function skips that: the function that catches it sets the pointer to its
  *     own frame's end again after the catch's landing (the runtime calls the module's functions
  *     through tinyscript.call, which catches every throw), and each call of an export starts the
- *     pointer at the region's base.
+ *     pointer at the region's base;
+ *   - a function with no live root slots at any collecting call still saves its entry pointer
+ *     when it has a catch landing, and restores that pointer at the landing; it neither checks
+ *     nor advances the pointer and has no leave on a normal return. With no roots and no landing
+ *     it has no frame at all.
  *
  * A call may collect when it calls the runtime (an import, or a table slot) or a module function
  * that may. The roots are conservative (the collector ignores what names no live handle), so a slot
@@ -58,7 +64,7 @@ typedef struct {
     uint32_t *local_slots; /* Each local's slot, UINT32_MAX for one that holds no reference. */
     uint32_t insertion_count, insertion_capacity;
     uint32_t reference_locals, spilled_depth;
-    bool collects, lands, globals, failed;
+    bool lands, globals, failed;
 } ta_shadow_state;
 
 /* Any i64 or i32 local: an i32 typed TA_BOOLEAN holds a cell's handle too. */
@@ -175,7 +181,7 @@ static void ta_write_insertion(ta_writer *writer, const ta_shadow_state *state, 
     /* The pointer is an i32 in its slot's low four bytes. */
     ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, locals.frame);
-    if (insertion->kind == TA_SHADOW_LAND) {
+    if (insertion->kind == TA_SHADOW_LAND && (state->reference_locals != 0 || state->spilled_depth != 0)) {
         ta_integer(writer, 8 * (state->reference_locals + state->spilled_depth));
         ta_write_byte(writer, TA_OP_I32_ADD);
     }
@@ -241,8 +247,8 @@ bool ta_shadow_call_collects(const ta_shadow_module *module, const ta_root_call 
 /* Resolve only retained root candidates. Prefix counts answer whether a read's outermost loop
  * contains a collecting call; shared operand tails are visited once, not once per callee.
  * A same-region write after the last collecting call kills the incoming local's liveness.
- * This never skips individual updates of a selected slot: an older reference must not stand
- * in for the local's new value when some other read still needs that slot. */
+ * A write followed in the same straight-line region, before any collecting call, by another
+ * write to the same local is dead for the collector and is not stored. */
 static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *selection, ta_arena *arena)
 {
     uint32_t locals = state->function->parameter_count + state->function->local_count;
@@ -250,9 +256,14 @@ static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *se
     uint8_t *seen = ta_allocate(arena, (size_t)selection->value_count + 1, 1);
     const ta_root_site **sites = ta_allocate(arena, ((size_t)selection->site_count + 1) * sizeof *sites,
         _Alignof(const ta_root_site *));
-    if (prefix == NULL || seen == NULL || sites == NULL) return false;
+    uint32_t *next_write = ta_allocate(arena, ((size_t)selection->site_count + 1) * sizeof *next_write,
+        _Alignof(uint32_t));
+    uint32_t *latest_write = ta_allocate(arena, ((size_t)locals + 1) * sizeof *latest_write, _Alignof(uint32_t));
+    if (prefix == NULL || seen == NULL || sites == NULL || next_write == NULL || latest_write == NULL) return false;
     ta_zero(seen, (size_t)selection->value_count + 1);
     ta_zero(prefix, ((size_t)selection->call_count + 1) * sizeof *prefix);
+    for (uint32_t index = 0; index < selection->site_count; ++index) next_write[index] = UINT32_MAX;
+    for (uint32_t local = 0; local < locals; ++local) latest_write[local] = UINT32_MAX;
     ta_bytes code = state->function->code;
     const uint8_t *first = code.data + code.length;
     for (const ta_root_call *call = selection->calls; call != NULL; call = call->previous) {
@@ -260,7 +271,6 @@ static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *se
         prefix[call->ordinal + 1] = 1;
         if (call->at < first) first = call->at;
         if (!call->reachable) continue;
-        state->collects = true;
         for (const ta_root_value *value = call->pending; value != NULL && !seen[value->ordinal]; value = value->previous) {
             seen[value->ordinal] = 1;
             if (value->lane != TA_I64 && value->lane != TA_BOOLEAN) continue;
@@ -272,6 +282,15 @@ static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *se
     for (uint32_t index = 0; index < selection->call_count; ++index) prefix[index + 1] += prefix[index];
     uint32_t count = selection->site_count;
     for (const ta_root_site *site = selection->sites; site != NULL; site = site->previous) sites[--count] = site;
+    /* The next write to a local in the same straight-line region, before any collecting call, makes
+     * the current write dead for the collector: no collection can observe the older value. */
+    for (uint32_t index = selection->site_count; index != 0;) {
+        --index;
+        const ta_root_site *site = sites[index];
+        if (site->kind != TA_ROOT_WRITE_LOCAL || site->index >= locals) continue;
+        next_write[index] = latest_write[site->index];
+        latest_write[site->index] = index;
+    }
     /* Until compaction, local_slots holds a last-write site index, UINT32_MAX for none, or
      * site_count (not an index) for a local already selected. Reuse it instead of another map. */
     uint32_t selected = selection->site_count;
@@ -295,9 +314,14 @@ static bool ta_shadow_select(ta_shadow_state *state, const ta_root_selection *se
     for (uint32_t index = 0; index < selection->site_count; ++index) {
         const ta_root_site *site = sites[index];
         size_t at = (size_t)(site->at - code.data);
-        if (site->kind == TA_ROOT_WRITE_LOCAL && site->index < locals && state->local_slots[site->index] != UINT32_MAX)
-            ta_insert(state, (ta_shadow_insertion){at, site->index, TA_SHADOW_LOCAL, site->lane, 0});
-        else if (site->kind == TA_ROOT_LEAVE || site->kind == TA_ROOT_LAND) {
+        if (site->kind == TA_ROOT_WRITE_LOCAL && site->index < locals && state->local_slots[site->index] != UINT32_MAX) {
+            uint32_t next = next_write[index];
+            bool overwritten = next != UINT32_MAX &&
+                sites[next]->access.local.region == site->access.local.region &&
+                prefix[sites[next]->access.local.calls] == prefix[site->access.local.calls];
+            if (!overwritten)
+                ta_insert(state, (ta_shadow_insertion){at, site->index, TA_SHADOW_LOCAL, site->lane, 0});
+        } else if (site->kind == TA_ROOT_LEAVE || site->kind == TA_ROOT_LAND) {
             ta_insert(state, (ta_shadow_insertion){at, 0, site->kind == TA_ROOT_LEAVE ? TA_SHADOW_LEAVE : TA_SHADOW_LAND, 0, 0});
             state->lands |= site->kind == TA_ROOT_LAND;
         } else if ((site->kind == TA_ROOT_READ_GLOBAL || site->kind == TA_ROOT_WRITE_GLOBAL) &&
@@ -336,34 +360,44 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, uint32_t owner, ta_shadow
         arena->used = mark;
         return false;
     }
-    bool framed = state.collects || (module->may_collect && module->may_collect[owner]);
+    uint32_t width = state.reference_locals + state.spilled_depth;
+    bool roots = width != 0;
+    bool restore = state.lands;
+    bool framed = roots || restore;
     if (state.failed || (!framed && !state.globals)) {
         arena->used = mark;
         return !state.failed;
     }
-    if (!framed) { /* Only the globals' reads and writes. */
-        uint32_t kept = 0;
-        for (uint32_t i = 0; i < state.insertion_count; ++i)
-            if (state.insertions[i].kind == TA_SHADOW_READ || state.insertions[i].kind == TA_SHADOW_WRITE)
-                state.insertions[kept++] = state.insertions[i];
-        state.insertion_count = kept;
+    /* Keep only the insertions this function needs: roots and their leaves, landing restores,
+     * and mutable-global rewrites. A zero-root function with no landing has no frame. */
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < state.insertion_count; ++i) {
+        uint8_t kind = state.insertions[i].kind;
+        bool keep = kind == TA_SHADOW_READ || kind == TA_SHADOW_WRITE ||
+            (kind == TA_SHADOW_LAND && restore) ||
+            (roots && (kind == TA_SHADOW_VALUE || kind == TA_SHADOW_LOCAL || kind == TA_SHADOW_LEAVE));
+        if (keep) state.insertions[kept++] = state.insertions[i];
     }
+    state.insertion_count = kept;
     ta_sort_insertions(state.insertions, scratch, state.insertion_count);
     state.locals = (ta_shadow_locals){locals, locals + 1, locals + 2, locals + 3};
     ta_writer *writer = output->output;
     if (framed) {
-        /* The frame starts at the pointer on entry, which moves to its end until the function returns. */
+        /* The frame starts at the pointer on entry. Roots advance it to the frame's end; a
+         * landing-only frame leaves it in place and restores the entry pointer after a throw. */
         ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
         ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset);
         ta_index_instruction(writer, TA_OP_LOCAL_SET, state.locals.frame);
-        ta_shadow_check(writer, module, (ta_shadow_frame){.local = state.locals.frame,
-            .bytes = 8u * ((uint64_t)state.reference_locals + state.spilled_depth)});
-        ta_shadow_insertion land = {0, 0, TA_SHADOW_LAND, 0, 0};
-        ta_write_insertion(writer, &state, &land);
-        for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter) {
-            if (state.local_slots[parameter] == UINT32_MAX) continue;
-            ta_shadow_insertion written = {0, parameter, TA_SHADOW_LOCAL, ta_local_lane(function, parameter), 0};
-            ta_write_insertion(writer, &state, &written);
+        if (roots) {
+            ta_shadow_check(writer, module, (ta_shadow_frame){.local = state.locals.frame,
+                .bytes = 8u * (uint64_t)width});
+            ta_shadow_insertion land = {0, 0, TA_SHADOW_LAND, 0, 0};
+            ta_write_insertion(writer, &state, &land);
+            for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter) {
+                if (state.local_slots[parameter] == UINT32_MAX) continue;
+                ta_shadow_insertion written = {0, parameter, TA_SHADOW_LOCAL, ta_local_lane(function, parameter), 0};
+                ta_write_insertion(writer, &state, &written);
+            }
         }
     }
     size_t copied = 0;

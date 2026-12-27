@@ -837,8 +837,8 @@ static void ta_host_resume_body(ta_writer *writer, const ta_image *image, ta_bod
     ta_write(writer, (ta_bytes){scratch->data, scratch->length});
 }
 
-/* A function's body with its shadow frame (shadow.c), when a call of it may collect: its locals and
- * the frame's, then the code rewritten in scratch. False when it has none. */
+/* A function's body with the shadow frame, landing restore or mutable-global rewrites shadow.c
+ * selected: its locals and the frame's, then the code rewritten in scratch. False when it has none. */
 static bool ta_shadow_body(ta_writer *writer, uint32_t owner, ta_body_parts parts)
 {
     const ta_function *function = &parts.shadow->module.image->functions[owner];
