@@ -1,6 +1,12 @@
+// SOURCE_GAP_MARKER is outside every function, so no function's text keeps it.
 function named /* header */ (n) {
     // Preserve this comment, including the snowman ☃.
     return n + 1;
+}
+function outer(order) {
+    // NESTED_GAP: inside outer, outside inner; outer's text keeps it.
+    function inner(item) { return item.total; }
+    return inner;
 }
 const arrow = (n /* input */) => n + 1;
 export function main() {
@@ -20,5 +26,7 @@ export function main() {
     if (arrow.toString() !== "(n /* input */) => n + 1" || obj.thing.toString() !== '["thing"] /* method */ (arg) { return arg; }') return 7;
     if (Panel.toString() !== "class Panel { constructor() {} static /* storage */ field () { return 7; } }" || Panel.field.toString() !== "field () { return 7; }") return 8;
     if (Empty.toString()!=="class { m() { return arrow; } }" || Empty.prototype.m.toString()!=="m() { return arrow; }") return 9;
+    if (outer.toString() !== "function outer(order) {\n    // NESTED_GAP: inside outer, outside inner; outer's text keeps it.\n    function inner(item) { return item.total; }\n    return inner;\n}") return 12;
+    if (outer(0).toString() !== "function inner(item) { return item.total; }") return 13;
     return 0;
 }

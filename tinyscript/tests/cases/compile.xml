@@ -219,9 +219,16 @@ export function main() { const p = JSON.parse, s = JSON["stringify"];
     <command args="disassemble build/block-shadowing.wasm"><contains absent="true">cell_new</contains></command>
   </case>
   <case id="function-source-image">
-    <description>Source text in every image (d-tostring-sources), from an image compiled with -g.</description>
-    <command args="compile -g --out build/ tests/function-source.js"/>
+    <description>Function.prototype.toString keeps exact function text from an image compiled with -g, and bytes outside function ranges are not retained.</description>
+    <command args="compile -g --out build/ tests/function-source.js"><contains file="build/function-source.tsb" absent="true">SOURCE_GAP_MARKER</contains></command>
     <command args="run build/function-source.tsb"><stdout>0</stdout></command>
+  </case>
+  <case id="function-source-image-wasm">
+    <description>Function.prototype.toString keeps exact function text from a WebAssembly image, and bytes outside function ranges are not retained.</description>
+    <command args="compile --target wasm -g --out build/ tests/function-source.js">
+      <contains file="build/function-source.wasm" absent="true">SOURCE_GAP_MARKER</contains>
+    </command>
+    <command args="run build/function-source.wasm"><stdout>0</stdout></command>
   </case>
   <case id="array-mutator-dispatch-image">
     <description>tests/array-mutator-dispatch.js compiled to an image runs.</description>

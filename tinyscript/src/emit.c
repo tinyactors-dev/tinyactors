@@ -3,6 +3,21 @@
 #include "shadow.h"
 #include "suspend.h"
 
+typedef struct {
+    uint32_t source, slot, start, end;
+} ta_debug_span;
+
+typedef struct {
+    ta_debug_span *items;
+    uint32_t count;
+} ta_debug_span_array;
+
+typedef struct {
+    ta_writer *module, *body;
+    ta_arena *arena;
+    ta_debug_span_array spans;
+} ta_emission;
+
 static void ta_name(ta_writer *writer, ta_bytes name)
 {
     ta_write_unsigned(writer, (uint32_t)name.length);
@@ -986,34 +1001,85 @@ static bool ta_kept_source(const ta_image *image, uint32_t source)
     return !(name.length >= prefix.length && ta_equal((ta_bytes){name.data, prefix.length}, prefix));
 }
 
-/* Group ranges by source. An arrow nested inside a class method reuses the
- * same source bytes as the method and class. */
-static void ta_debug_sources(ta_writer *module, ta_writer *body, const ta_image *image)
+static bool ta_debug_span_before(const ta_debug_span *left, const ta_debug_span *right)
 {
+    if (left->source != right->source) return left->source < right->source;
+    if (left->start != right->start) return left->start < right->start;
+    if (left->end != right->end) return left->end < right->end;
+    return left->slot < right->slot;
+}
+
+/* Heapsort, iterative and in place: no recursion, and the work is bounded by count * log(count). */
+static void ta_debug_sift(ta_debug_span_array spans, uint32_t root)
+{
+    while (root < spans.count / 2u) {
+        uint32_t child = root * 2u + 1u;
+        if (child + 1u < spans.count && ta_debug_span_before(&spans.items[child], &spans.items[child + 1u])) ++child;
+        if (!ta_debug_span_before(&spans.items[root], &spans.items[child])) return;
+        ta_debug_span swap = spans.items[root];
+        spans.items[root] = spans.items[child];
+        spans.items[child] = swap;
+        root = child;
+    }
+}
+
+static void ta_debug_sort(ta_debug_span_array spans)
+{
+    for (uint32_t start = spans.count / 2u; start > 0; --start) ta_debug_sift(spans, start - 1u);
+    for (uint32_t end = spans.count; end > 1; --end) {
+        ta_debug_span swap = spans.items[0];
+        spans.items[0] = spans.items[end - 1u];
+        spans.items[end - 1u] = swap;
+        ta_debug_sift((ta_debug_span_array){spans.items, end - 1u}, 0);
+    }
+}
+
+/* Count before splitting the remaining workspace between section writers. */
+static uint32_t ta_debug_spans(const ta_image *image, ta_debug_span *items)
+{
+    uint32_t count = 0;
+    for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
+        uint32_t ref = image->table_functions[slot];
+        if (!ref) continue;
+        const ta_function *fn = &image->functions[ref - 1];
+        if (!fn->text_end || fn->source >= image->source_count || !ta_kept_source(image, fn->source)) continue;
+        if (items) items[count] = (ta_debug_span){fn->source, slot, fn->text_start, fn->text_end};
+        ++count;
+    }
+    return count;
+}
+
+/* Each run of overlapping spans shares one text record. A nested arrow reuses its
+ * enclosing method's bytes. Offsets within the record start at the first span. */
+static void ta_debug_sources(ta_emission *emission, const ta_image *image)
+{
+    ta_writer *body = emission->body;
     if (image->table_count <= TA_FIRST_GUEST_SLOT) return;
     ta_name(body, ta_text("tinyscript.sources"));
     ta_write_byte(body, 1);
-    for (uint32_t source = 0; source < image->source_count; ++source) {
-        if (!ta_kept_source(image, source)) continue;
-        uint32_t count = 0;
-        for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
-            uint32_t ref = image->table_functions[slot];
-            if (ref && image->functions[ref - 1].source == source && image->functions[ref - 1].text_end) ++count;
+    ta_debug_span_array spans = emission->spans;
+    ta_debug_sort(spans);
+    for (uint32_t start = 0; start < spans.count;) {
+        uint32_t source = spans.items[start].source;
+        uint32_t run_start = spans.items[start].start;
+        uint32_t run_end = spans.items[start].end;
+        uint32_t end = start + 1u;
+        while (end < spans.count && spans.items[end].source == source && spans.items[end].start <= run_end) {
+            if (spans.items[end].end > run_end) run_end = spans.items[end].end;
+            ++end;
         }
-        if (!count) continue;
-        ta_name(body, image->sources[source].text);
-        ta_write_unsigned(body, count);
-        for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {
-            uint32_t ref = image->table_functions[slot];
-            if (!ref) continue;
-            const ta_function *fn = &image->functions[ref - 1];
-            if (fn->source != source || !fn->text_end) continue;
-            ta_write_unsigned(body, slot);
-            ta_write_unsigned(body, fn->text_start);
-            ta_write_unsigned(body, fn->text_end);
+        ta_bytes text = image->sources[source].text;
+        ta_name(body, (ta_bytes){text.data + run_start, run_end - run_start});
+        ta_write_unsigned(body, end - start);
+        for (uint32_t index = start; index < end; ++index) {
+            const ta_debug_span *span = &spans.items[index];
+            ta_write_unsigned(body, span->slot);
+            ta_write_unsigned(body, span->start - run_start);
+            ta_write_unsigned(body, span->end - run_start);
         }
+        start = end;
     }
-    ta_metadata(module, body, image);
+    ta_metadata(emission->module, body, image);
 }
 
 /* tinyscript.modules: the name and the text of each source the program did not read, which a
@@ -1176,11 +1242,6 @@ static void ta_image_metadata(ta_writer *module, ta_writer *body, const ta_image
         ta_metadata(module, body, image);
     }
 }
-
-typedef struct {
-    ta_writer *module, *body;
-    ta_arena *arena;
-} ta_emission;
 
 /* Only the external WebAssembly target reaches this routine and its engine helpers. */
 static ta_emit_outcome ta_wasm_engine(ta_emission *emission, const ta_image *image)
@@ -1346,8 +1407,9 @@ static void ta_native_engine(ta_writer *module, ta_writer *body, const ta_image 
 }
 
 /* Records following either engine's code, before the optional WebAssembly name section. */
-static void ta_image_trailer(ta_writer *module, ta_writer *body, const ta_image *image)
+static void ta_image_trailer(ta_emission *emission, const ta_image *image)
 {
+    ta_writer *module = emission->module, *body = emission->body;
     if (image->layouts) {
         ta_name(body, ta_text("tinyscript.layouts"));
         ta_write_byte(body, 1);
@@ -1360,7 +1422,7 @@ static void ta_image_trailer(ta_writer *module, ta_writer *body, const ta_image 
         }
         ta_metadata(module, body, image);
     }
-    ta_debug_sources(module, body, image);
+    ta_debug_sources(emission, image);
     ta_module_texts(module, body, image);
 }
 
@@ -1372,7 +1434,7 @@ static void ta_emit_native(ta_emission *emission, const ta_image *image)
     ta_metadata(module, body, image);
     ta_image_metadata(module, body, image);
     ta_native_engine(module, body, image);
-    ta_image_trailer(module, body, image);
+    ta_image_trailer(emission, image);
 }
 
 static ta_emit_outcome ta_emit_wasm(ta_emission *emission, const ta_image *image)
@@ -1389,7 +1451,7 @@ static ta_emit_outcome ta_emit_wasm(ta_emission *emission, const ta_image *image
     ta_image_metadata(module, body, image);
     ta_emit_outcome outcome = ta_wasm_engine(emission, image);
     if (outcome != TA_EMITTED) return outcome;
-    ta_image_trailer(module, body, image);
+    ta_image_trailer(emission, image);
     if (image->debug) {
         size_t capacity = body->output->capacity;
         uint8_t *names = ta_allocate(emission->arena, capacity, 1);
@@ -1404,6 +1466,12 @@ static ta_emit_outcome ta_emit_wasm(ta_emission *emission, const ta_image *image
 ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
 {
     bool wasm = image->target == TA_TINYSCRIPT_TARGET_WASM;
+    ta_debug_span_array spans = {.count = ta_debug_spans(image, NULL)};
+    if (spans.count) {
+        spans.items = ta_allocate(arena, (size_t)spans.count * sizeof *spans.items, _Alignof(ta_debug_span));
+        if (!spans.items) return TA_EMIT_WORKSPACE_EXHAUSTED;
+        ta_debug_spans(image, spans.items);
+    }
     /* Preserve the workspace shares, including the native target's unused debug share. */
     size_t available = (arena->capacity - arena->used) / (1u + (image->debug ? 1u : 0u) + (wasm ? 2u : 0u));
     size_t capacity = available < output->capacity ? available : output->capacity;
@@ -1411,7 +1479,7 @@ ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *aren
     if (storage == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
     ta_buffer section = {storage, capacity, 0};
     ta_writer body_writer = {&section, false}, module_writer = {output, false};
-    ta_emission emission = {&module_writer, &body_writer, arena};
+    ta_emission emission = {&module_writer, &body_writer, arena, spans};
     if (wasm) {
         ta_emit_outcome outcome = ta_emit_wasm(&emission, image);
         if (outcome != TA_EMITTED) return outcome;
