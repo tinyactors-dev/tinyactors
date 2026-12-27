@@ -2048,6 +2048,7 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
 {
     *handled = false;
     bool type_only = false, star = false, namespace_export = false, from = false, has_clause = false, has_attributes = false;
+    bool value_entry = false;
     ta_bytes namespace_name = {0};
     ta_syntax_node child = *statement, clause = *statement, specifier = *statement, attributes = *statement;
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
@@ -2088,6 +2089,7 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
             ta_syntax_node first = item, name = item, alias = item;
             bool type = ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_type;
             ta_export_entry entry = {.target = UINT32_MAX, .offset = ta_node_start(&item), .type = type || type_only};
+            if (!entry.type) value_entry = true;
             if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "unexpected token in supported syntax");
             if (!ta_export_name(reader, &name, &entry.local)) return false;
             entry.name = entry.local;
@@ -2096,6 +2098,9 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
             entries[count++] = entry;
         }
     }
+    /* A named clause of only type specifiers is erased with its module, as `export type` is; its
+     * names stay as types for importers, without reading the module it names. */
+    bool erased = type_only || (has_clause && count != 0 && !value_entry);
     uint32_t source = UINT32_MAX;
     ta_place place = ta_reader_place(reader, ta_node_start(statement));
     /* export * as N of a name an earlier export of the module has: an early error (16.2.1.1), found
@@ -2109,14 +2114,14 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
     }
     if (from) {
         if (!ta_node_field(&specifier, TA_GRAMMAR_FIELD_source)) return ta_error(&place, "expected a module specifier");
-        if (!type_only) {
+        if (!erased) {
             source = ta_import_source(reader, &specifier, false);
             place.offset = ta_node_start(&specifier);
             if (source == UINT32_MAX) return ta_error(&place, "export must name a supplied relative JS or TS file");
         }
         ta_module_request request = {.offset = ta_node_start(&specifier)};
         if (has_attributes && !ta_attributes(reader, &attributes, &request)) return false;
-        if (!type_only) {
+        if (!erased) {
             source = ta_requested_module(reader, source, &request);
             if (source == UINT32_MAX || !ta_add_dependency(reader, source)) return false;
         }

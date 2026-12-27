@@ -934,4 +934,25 @@ console.log(cb());
     <command args="run --target bytecode contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">execution trapped</contains></command>
     <command args="run --target wasm contract.ts"><exit>failure</exit><stdout>contract</stdout><contains stream="stderr">wasm trap</contains></command>
   </case>
+  <case id="type-only-reexports-erased">
+    <description>A clause of only type specifiers skips module evaluation. Mixed and empty value clauses still run the module.</description>
+    <file name="types.ts">console.log("types"); export interface Order { total: number }</file>
+    <file name="mixed.ts">console.log("mixed"); export type ID = number; export const id = 7;</file>
+    <file name="effect.ts">console.log("effect");</file>
+    <file name="checkout.ts">
+export { type Order as Purchase } from "./types.ts";
+export { type ID, id } from "./mixed.ts";
+export {} from "./effect.ts";
+    </file>
+    <file name="main.ts">
+import * as checkout from "./checkout.ts";
+export function main() { return [Object.keys(checkout), checkout.id]; }
+    </file>
+    <command args="run main.ts"><stdout>mixed
+effect
+[["id"],7]</stdout></command>
+    <command args="run --target wasm main.ts"><stdout>mixed
+effect
+[["id"],7]</stdout></command>
+  </case>
 </cases>
