@@ -24,6 +24,17 @@ typedef struct {
     uint8_t variable;
 } ta_ir_node;
 
+/* A synchronous for-of whose array specialization waits for the final facts. Lowering leaves the
+ * compact built-in iterator path and generic protocol in the tree and records where its start,
+ * step, fallback and close live; after optimization has converged, the array decision is made
+ * from the source's resolved type and the selected target, and the loop is expanded once before
+ * representation and emission. */
+typedef struct ta_ir_deferred {
+    struct ta_ir_deferred *next;
+    uint32_t entry, start, step, fallback, close_quiet, close_loud;
+    uint32_t source, cursor, iterator, method, value, index, builtin, exit;
+} ta_ir_deferred;
+
 typedef struct {
     ta_arena *arena;
     ta_ir_node *nodes;
@@ -42,6 +53,7 @@ typedef struct {
      * the module's start before its flag is set, so a read after its check, or of one with no
      * check, always gives the same value. */
     uint32_t fixed[TA_IR_FIXED_GLOBALS], fixed_count;
+    ta_ir_deferred *deferred; /* Synchronous for-of loops waiting for facts and the target. */
     bool failed;
     bool exhausted; /* Failed for the arena: the compilation's workspace ran out (LIMIT, not a refusal). */
 } ta_ir;

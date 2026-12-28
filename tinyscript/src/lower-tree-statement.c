@@ -1595,13 +1595,9 @@ static bool ta_tree_finally(ta_tree_lowering *lowering, ta_tree_frame *frame)
  * to the left side, or a branch out of the loop at the end). A for-of that may follow the iteration
  * protocol is a cleanup around its body: break, return and throw out of it close the iterator
  * (IteratorClose, ECMA-262 7.4.11), continue does not. Its locals follow the cleanup's kind and
- * thrown value: */
-enum { TA_TREE_OF_SOURCE = 2, TA_TREE_OF_CURSOR, TA_TREE_OF_ITERATOR, TA_TREE_OF_METHOD, TA_TREE_OF_VALUE, TA_TREE_OF_INDEX, TA_TREE_OF_LOCALS };
-
-/* The cursor's values besides a built-in iterator's handle (at least 1): 0 before GetIterator,
- * -1 while the protocol's next, done or value runs (an error there leaves the iterator open), -2
- * while the body runs (leaving it closes the iterator). */
-enum { TA_TREE_OF_STEPPING = -1, TA_TREE_OF_INSIDE = -2 };
+ * thrown value; builtin holds the handle of the compact built-in iterator when there is one and
+ * cursor holds the protocol or generator state. */
+enum { TA_TREE_OF_SOURCE = 2, TA_TREE_OF_CURSOR, TA_TREE_OF_ITERATOR, TA_TREE_OF_METHOD, TA_TREE_OF_VALUE, TA_TREE_OF_INDEX, TA_TREE_OF_BUILTIN, TA_TREE_OF_LOCALS };
 
 /* The promise driver's operation an async-from-sync step is (promise.c, TA_PROMISE_FROM_SYNC). */
 static const double TA_TREE_PROMISE_FROM_SYNC = 11;
@@ -1664,11 +1660,10 @@ static uint32_t ta_tree_set(ta_ir *ir, uint32_t slot, uint32_t value)
     return ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = ir->nodes[value].type, .value = value});
 }
 
-/* What IteratorClose closes: the for-of's locals and whether it is a for await or a proven-array
- * loop whose fast path has no iterator object yet. */
+/* What IteratorClose closes: the for-of's locals and whether it is a for await. */
 typedef struct {
     uint32_t base;
-    bool awaits, array;
+    bool awaits;
 } ta_tree_close_request;
 
 /* IteratorClose for a completion that is not a throw: the iterator's return method, when it has
@@ -1676,27 +1671,13 @@ typedef struct {
  * (AsyncIteratorClose, 7.4.13) awaits the result first. A for await over a sync iterator closes
  * its async-from-sync iterator (27.1.6.2.2): the sync return's result, an object, has its done and
  * value read and the value awaited (AsyncFromSyncIteratorContinuation, which does not close), and
- * the promise of that awaited; with no sync return, a promise of a done result is awaited. A
- * proven-array loop's fast path makes the array iterator at the next index when it closes, so a
- * return method sees the iterator positioned where the loop stopped. */
+ * the promise of that awaited; with no sync return, a promise of a done result is awaited. */
 static uint32_t ta_tree_close(ta_tree_lowering *lowering, ta_tree_close_request request)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t base = request.base;
     bool awaits = request.awaits;
     uint32_t iterator = base + TA_TREE_OF_ITERATOR, method = base + TA_TREE_OF_METHOD, offset;
-    uint32_t prepare = 0;
-    if (request.array && !awaits) {
-        uint32_t source = base + TA_TREE_OF_SOURCE, index = base + TA_TREE_OF_INDEX;
-        uint32_t made = ta_tree_call(ir, TA_INTRINSIC_ARRAY_ITERATOR_AT, (ta_ir_children){(uint32_t[]){
-            ta_tree_get(ir, source, TA_DYNAMIC), ta_tree_get(ir, index, TA_NUMBER)}, 2});
-        uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = iterator, .variable = TA_DYNAMIC,
-            .value = ta_ir_box(ir, made, 0)});
-        uint32_t fast = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_GE, .type = TA_BOOLEAN,
-            .left = ta_tree_get(ir, index, TA_NUMBER), .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})});
-        prepare = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = fast,
-            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&set, 1}})});
-    }
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("return")}}, &offset)) return 0;
     uint32_t key = ta_ir_box(ir, ta_tree_constant(ir, (int32_t)offset, TA_STRING), 0);
     uint32_t read = ta_tree_call(ir, TA_INTRINSIC_PROPERTY_READ, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, iterator, TA_DYNAMIC), key}, 2});
@@ -1731,11 +1712,8 @@ static uint32_t ta_tree_close(ta_tree_lowering *lowering, ta_tree_close_request 
             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&sync_closing, 1}}),
             .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&closing, 1}})});
     }
-    uint32_t steps[3], count = 0;
-    if (prepare != 0) steps[count++] = prepare;
-    steps[count++] = ta_tree_set(ir, method, read);
-    steps[count++] = closing;
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, count}});
+    uint32_t steps[] = {ta_tree_set(ir, method, read), closing};
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}});
 }
 
 /* An i32 local compared with a constant. */
@@ -1755,35 +1733,31 @@ typedef struct {
     uint32_t base, exit, right;
 } ta_tree_loop_head;
 
-/* A for-of's first value and its step: the protocol's IteratorStep and IteratorValue, or the step
- * of the built-in iterator of a string, an array, a collection or an iterator (TA_ITER_PROTOCOL);
- * with neither, GetIterator (ECMA-262 7.4.3) at the first step. exit is the loop's break block.
- * A checked array (array) selects the native array step before the protocol is opened: the guard
- * checks that the actual array's iterator is the native one and traps when the annotation is
- * violated; a valid array with a replaced iterator takes the ordinary step instead. The fast step
- * reads the length each turn and the element through array_read, so mutation, holes and accessors
- * keep their semantics; the loop body is shared. */
-static bool ta_tree_of_parts(ta_tree_lowering *lowering, const ta_tree_loop_head *head, bool array)
+/* A for-of's first value and its step: the compact built-in iterator of a string, an array, a
+ * collection or a generator (TA_ITER_FOR_OF), the protocol's IteratorStep and IteratorValue, or
+ * GetIterator (ECMA-262 7.4.3) at the first step. exit is the loop's break block. The step keeps
+ * both the compact built-in path and the generic protocol in shared IR: after facts converge, the
+ * optimizer may replace the generic fallback with the array fast step when the source is proven
+ * an array and the selected target benefits from it. The start keeps the ordinary setup until
+ * then. */
+static bool ta_tree_of_parts(ta_tree_lowering *lowering, const ta_tree_loop_head *head)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t base = head->base, source = base + TA_TREE_OF_SOURCE, cursor = base + TA_TREE_OF_CURSOR;
     uint32_t iterator = base + TA_TREE_OF_ITERATOR, method = base + TA_TREE_OF_METHOD, value = base + TA_TREE_OF_VALUE;
-    uint32_t index = base + TA_TREE_OF_INDEX;
+    uint32_t builtin = base + TA_TREE_OF_BUILTIN;
     uint32_t open[] = {
         ta_tree_set(ir, method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = source, .kind = TA_SYMBOL, .key = TA_WELL_KNOWN_ITERATOR})),
         ta_tree_set(ir, iterator, ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
             ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){ .receiver = source, .method = method })}, 1})),
         ta_tree_set(ir, method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = iterator, .kind = TA_STRING, .key = TA_FIELD_NEXT}))};
     uint32_t done = ta_tree_truth(lowering, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0);
-    uint32_t built_in = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GE_S, .type = TA_BOOLEAN,
-        .left = ta_tree_get(ir, cursor, TA_BOOLEAN), .right = ta_tree_integer(ir, 1)});
     uint32_t gen_done = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_LE_S, .type = TA_BOOLEAN,
         .left = ta_tree_get(ir, cursor, TA_BOOLEAN), .right = ta_tree_integer(ir, -3)});
     uint32_t gen_exit[] = {
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_STEPPING, TA_ITERATOR)}),
         ta_ir_br(ir, (ta_ir_br_fields){.label = head->exit})};
     uint32_t ended[] = {
-        ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = head->exit, .condition = built_in}),
         ta_tree_when(ir, gen_done, (ta_ir_children){gen_exit, 2}),
         ta_tree_when(ir, ta_tree_is(ir, cursor, 0), (ta_ir_children){open, 3}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_STEPPING, TA_ITERATOR)}),
@@ -1795,59 +1769,42 @@ static bool ta_tree_of_parts(ta_tree_lowering *lowering, const ta_tree_loop_head
     /* An end is distinct from a yielded undefined. */
     uint32_t end = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = ta_tree_get(ir, value, TA_DYNAMIC),
         .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(0), .type = TA_DYNAMIC})});
-    uint32_t fallback = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+    uint32_t generic = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
         ta_tree_set(ir, value, ta_tree_call(ir, TA_INTRINSIC_ITER_STEP, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, cursor, TA_ITERATOR)}, 1})),
-        ta_tree_when(ir, end, (ta_ir_children){ended, 8})}, 2}});
-    uint32_t start;
-    if (!array) {
-        start = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
-            ta_tree_set(ir, source, ta_ir_box(ir, head->right, 0)),
-            ta_tree_set(ir, iterator, ta_tree_get(ir, source, TA_DYNAMIC)),
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR,
-                .value = ta_tree_call(ir, TA_INTRINSIC_ITER_MAKE, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, source, TA_DYNAMIC),
-                    ta_tree_integer(ir, TA_ITER_FOR_OF)}, 2})})}, 3}});
-    } else {
-        uint32_t check = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ITER_MAKE, .type = TA_BOOLEAN,
-            .arguments = {(uint32_t[]){ta_tree_get(ir, source, TA_DYNAMIC), ta_tree_integer(ir, TA_ITER_ARRAY_CHECK)}, 2}});
-        uint32_t fast_setup[] = {
-            ta_tree_set(ir, index, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})),
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, 0, TA_ITERATOR)})};
-        /* The guard already found a custom iterator, so the ordinary protocol opens it on the
-         * first step; an array has no built-in handle to take. */
-        uint32_t slow_setup[] = {
-            ta_tree_set(ir, index, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = -1})),
-            ta_tree_set(ir, iterator, ta_tree_get(ir, source, TA_DYNAMIC)),
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR,
-                .value = ta_tree_constant(ir, 0, TA_ITERATOR)})};
-        uint32_t choose = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = check,
-            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {fast_setup, 2}}),
-            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {slow_setup, 3}})});
-        start = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
-            ta_tree_set(ir, source, ta_ir_box(ir, head->right, 0)), choose}, 2}});
-    }
-    uint32_t step = fallback;
-    if (array) {
-        uint32_t length = ta_tree_call(ir, TA_INTRINSIC_ARRAY_LENGTH, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, source, TA_DYNAMIC)}, 1});
-        uint32_t exhausted = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_GE, .type = TA_BOOLEAN,
-            .left = ta_tree_get(ir, index, TA_NUMBER), .right = length});
-        uint32_t done_steps[] = {
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, 0, TA_ITERATOR)}),
-            ta_ir_br(ir, (ta_ir_br_fields){.label = head->exit})};
-        uint32_t fast_steps[] = {
-            ta_tree_when(ir, exhausted, (ta_ir_children){done_steps, 2}),
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_STEPPING, TA_ITERATOR)}),
-            ta_tree_set(ir, value, ta_tree_call(ir, TA_INTRINSIC_ARRAY_READ, (ta_ir_children){(uint32_t[]){
-                ta_tree_get(ir, source, TA_DYNAMIC), ta_tree_get(ir, index, TA_NUMBER)}, 2})),
-            ta_tree_set(ir, index, ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_ADD, .type = TA_NUMBER,
-                .left = ta_tree_get(ir, index, TA_NUMBER), .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})})),
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_INSIDE, TA_ITERATOR)})};
-        uint32_t fast = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_GE, .type = TA_BOOLEAN,
-            .left = ta_tree_get(ir, index, TA_NUMBER), .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})});
-        uint32_t choose = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = fast,
-            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {fast_steps, 5}}),
-            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&fallback, 1}})});
-        step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&choose, 1}});
-    }
+        ta_tree_when(ir, end, (ta_ir_children){ended, 7})}, 2}});
+    uint32_t builtin_end = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN, .left = ta_tree_get(ir, value, TA_DYNAMIC),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(0), .type = TA_DYNAMIC})});
+    uint32_t builtin_done[] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, 0, TA_ITERATOR)}),
+        ta_ir_br(ir, (ta_ir_br_fields){.label = head->exit})};
+    uint32_t builtin_step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_STEPPING, TA_ITERATOR)}),
+        ta_tree_set(ir, value, ta_tree_call(ir, TA_INTRINSIC_ITER_STEP, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, builtin, TA_ITERATOR)}, 1})),
+        ta_tree_when(ir, builtin_end, (ta_ir_children){builtin_done, 2}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR, .value = ta_tree_constant(ir, TA_TREE_OF_INSIDE, TA_ITERATOR)})}, 4}});
+    uint32_t step_built_in = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GE_S, .type = TA_BOOLEAN,
+        .left = ta_tree_get(ir, builtin, TA_BOOLEAN), .right = ta_tree_integer(ir, 1)});
+    uint32_t choose = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = step_built_in,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&builtin_step, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&generic, 1}})});
+    uint32_t fallback = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&choose, 1}});
+    uint32_t take_builtin[] = {
+        ta_tree_set(ir, builtin, ta_tree_get(ir, cursor, TA_ITERATOR)),
+        ta_tree_set(ir, iterator, ta_ir_box(ir, ta_tree_get(ir, cursor, TA_ITERATOR), 0)),
+        ta_tree_set(ir, cursor, ta_tree_constant(ir, 0, TA_ITERATOR))};
+    uint32_t take_built_in = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_GE_S, .type = TA_BOOLEAN,
+        .left = ta_tree_get(ir, cursor, TA_BOOLEAN), .right = ta_tree_integer(ir, 1)});
+    uint32_t take = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = take_built_in,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {take_builtin, 3}})});
+    uint32_t start = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+        ta_tree_set(ir, source, ta_ir_box(ir, head->right, 0)),
+        ta_tree_set(ir, iterator, ta_tree_get(ir, source, TA_DYNAMIC)),
+        ta_tree_set(ir, builtin, ta_tree_constant(ir, 0, TA_ITERATOR)),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cursor, .variable = TA_ITERATOR,
+            .value = ta_tree_call(ir, TA_INTRINSIC_ITER_MAKE, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, source, TA_DYNAMIC),
+                ta_tree_integer(ir, TA_ITER_FOR_OF)}, 2})}),
+        take}, 5}});
+    uint32_t step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&fallback, 1}});
     return !ir->failed && ta_tree_push(lowering, start) && ta_tree_push(lowering, step);
 }
 
@@ -2157,10 +2114,22 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
         uint32_t base = ir->nodes[owner->state[2]].index;
         ta_tree_loop_head loop = {.base = base, .exit = owner->state[0], .right = value};
         bool awaits = ta_tree_for_awaits(lowering, &owner->node);
-        bool array = !awaits && type == TA_ARRAY;
-        if (!(awaits ? ta_tree_of_await_parts(lowering, &loop) : ta_tree_of_parts(lowering, &loop, array)))
+        if (!(awaits ? ta_tree_of_await_parts(lowering, &loop) : ta_tree_of_parts(lowering, &loop)))
             return false;
-        if (array) ir->nodes[owner->state[2]].bits = 1;
+        if (!awaits) {
+            uint32_t start = lowering->values[lowering->value_count - 2];
+            uint32_t step = lowering->values[lowering->value_count - 1];
+            ta_ir_deferred *deferred = ta_allocate(lowering->program->scratch, sizeof *deferred, _Alignof(ta_ir_deferred));
+            if (deferred == NULL) return ta_tree_frame_full(lowering);
+            *deferred = (ta_ir_deferred){
+                .next = ir->deferred, .entry = owner->state[2], .start = start, .step = step,
+                .fallback = ir->nodes[step].first, .source = base + TA_TREE_OF_SOURCE,
+                .cursor = base + TA_TREE_OF_CURSOR, .iterator = base + TA_TREE_OF_ITERATOR,
+                .method = base + TA_TREE_OF_METHOD, .value = base + TA_TREE_OF_VALUE,
+                .index = base + TA_TREE_OF_INDEX, .builtin = base + TA_TREE_OF_BUILTIN,
+                .exit = owner->state[0]};
+            ir->deferred = deferred;
+        }
         bound = base + TA_TREE_OF_VALUE;
     }
     /* The binding joins the step. */
@@ -2180,17 +2149,30 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return true;
 }
 
+static ta_ir_deferred *ta_tree_deferred_for(ta_ir *ir, uint32_t entry)
+{
+    for (ta_ir_deferred *deferred = ir->deferred; deferred != NULL; deferred = deferred->next)
+        if (deferred->entry == entry) return deferred;
+    return NULL;
+}
+
 /* After a for-of's loop: IteratorClose when the body was left (cursor -2) by break, return, throw
  * or an outer loop's exit; a throw discards the errors of closing, and is thrown again. */
 static uint32_t ta_tree_of_end(ta_tree_lowering *lowering, uint32_t entry, bool awaits)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t base = ir->nodes[entry].index, kind = base, thrown = base + 1;
-    ta_tree_close_request request = {.base = base, .awaits = awaits, .array = ir->nodes[entry].bits != 0};
+    ta_tree_close_request request = {.base = base, .awaits = awaits};
     uint32_t quiet = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
-    ta_ir_attach(ir, quiet, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_guard(ir, ta_tree_close(lowering, request),
+    uint32_t quiet_close = ta_tree_close(lowering, request);
+    ta_ir_attach(ir, quiet, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_guard(ir, quiet_close,
         ta_ir_br(ir, (ta_ir_br_fields){.label = quiet}))}));
     uint32_t loud = ta_tree_close(lowering, request);
+    ta_ir_deferred *deferred = ta_tree_deferred_for(ir, entry);
+    if (deferred != NULL) {
+        deferred->close_quiet = quiet_close;
+        deferred->close_loud = loud;
+    }
     uint32_t closing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_tree_is(ir, kind, TA_TREE_THROWN),
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&quiet, 1}}), .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&loud, 1}})});
     uint32_t rethrow = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .values = {(uint32_t[]){ta_tree_get(ir, thrown, TA_DYNAMIC)}, 1}});
@@ -2226,7 +2208,7 @@ static bool ta_tree_for_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         return ta_tree_using_open(lowering, frame, count);
     }
     if (ta_tree_for_in(lowering, &head)) return true;
-    static const uint8_t types[TA_TREE_OF_LOCALS - TA_TREE_OF_SOURCE] = {TA_DYNAMIC, TA_ITERATOR, TA_DYNAMIC, TA_DYNAMIC, TA_DYNAMIC, TA_NUMBER};
+    static const uint8_t types[TA_TREE_OF_LOCALS - TA_TREE_OF_SOURCE] = {TA_DYNAMIC, TA_ITERATOR, TA_DYNAMIC, TA_DYNAMIC, TA_DYNAMIC, TA_NUMBER, TA_ITERATOR};
     uint32_t entry = ta_tree_open_cleanup(lowering);
     if (entry == 0) return false;
     uint32_t base = lowering->ir.nodes[entry].index;

@@ -157,6 +157,9 @@ enum { TA_ENV_READ, TA_ENV_OPTIONAL, TA_ENV_PRESENT, TA_ENV_CHECK_VAR, TA_ENV_CH
        TA_ENV_CHECK_LET, TA_ENV_CHECK_CONST, TA_ENV_CREATE_VAR, TA_ENV_CREATE_FUNCTION,
        TA_ENV_CREATE_LET, TA_ENV_CREATE_CONST };
 
+/* A for-of cursor while the protocol's next, done or value runs and while its body runs. */
+enum { TA_TREE_OF_STEPPING = -1, TA_TREE_OF_INSIDE = -2 };
+
 /* TA_ITER_PROTOCOL: the built-in iterator of a string, an array, a collection or an iterator,
  * else handle 0, which a for-of hands to the iteration protocol; ITER_STEP on 0, -1 or -2 ends.
  * TA_ITER_ARRAY_CHECK: the array a checked annotation promises (a non-array traps), true when its

@@ -879,6 +879,119 @@ static bool ta_test_optimize(ta_test_pair *pair)
     return passed;
 }
 
+/* A focused IR fixture for synchronous for-of expansion: the source store holds either a dispatch
+ * call that call selection retypes to an array downstream or an unknown local. The descriptor is
+ * the same shape lowering records; after preparation, wasm gets the array step and close prepare,
+ * bytecode gets only the contract check over its compact iterator path, and unknown stays generic. */
+static bool ta_test_for_of_case(ta_test_pair *pair, uint32_t target, bool array_fact)
+{
+    static const uint8_t written[] = {0};
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    ta_function functions[1] = {{.result_type = TA_ARRAY, .code = {(const uint8_t *)written, 1}}};
+    ta_program *program = &pair->tree.program;
+    program->target = target;
+    program->functions = functions;
+    program->function_count = 1;
+    program->definitions = 1;
+    program->arity = 2;
+    pair->function = (ta_function){.local_count = 8, .result_type = TA_VOID,
+        .local_types = {TA_DYNAMIC, TA_ITERATOR, TA_DYNAMIC, TA_DYNAMIC, TA_DYNAMIC, TA_NUMBER, TA_ITERATOR, TA_DYNAMIC}};
+    pair->tree.body.function = &pair->function;
+    ir->result = TA_VOID;
+    ir->function = &pair->function;
+    ir->program = program;
+    uint32_t source_value = ta_test_local(ir, 7, TA_DYNAMIC);
+    if (array_fact) {
+        uint32_t receiver = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+        uint32_t callee = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_FIRST_GUEST_SLOT, .type = TA_FUNCTION});
+        uint32_t arguments[] = {receiver, callee};
+        source_value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH,
+            .frame = TA_IR_CALL_ARGUMENTS, .type = TA_DYNAMIC, .arguments = {arguments, 2}});
+    }
+    uint32_t source_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_DYNAMIC,
+        .value = source_value});
+    uint32_t iterator_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 0, TA_DYNAMIC)});
+    uint32_t make_arguments[] = {ta_test_local(ir, 0, TA_DYNAMIC),
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_ITER_FOR_OF, .type = TA_BOOLEAN})};
+    uint32_t cursor_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 1, .variable = TA_ITERATOR,
+        .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ITER_MAKE,
+            .type = TA_ITERATOR, .arguments = {make_arguments, 2}})});
+    uint32_t start_body[] = {source_store, iterator_store, cursor_store};
+    uint32_t start = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {start_body, 3}});
+    uint32_t step_arguments[] = {ta_test_local(ir, 1, TA_ITERATOR)};
+    uint32_t value_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_DYNAMIC,
+        .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ITER_STEP,
+            .type = TA_DYNAMIC, .arguments = {step_arguments, 1}})});
+    uint32_t fallback = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&value_store, 1}});
+    uint32_t step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&fallback, 1}});
+    uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_IR_NEVER});
+    ta_ir_attach(ir, loop, step);
+    ta_ir_attach(ir, loop, ta_ir_br(ir, (ta_ir_br_fields){.label = loop}));
+    uint32_t exit = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_ir_attach(ir, exit, loop);
+    uint32_t close_quiet = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    uint32_t close_loud = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    uint32_t root_body[] = {start, exit, close_quiet, close_loud};
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {root_body, 4}});
+    ta_ir_deferred deferred = {.entry = exit, .start = start, .step = step, .fallback = fallback,
+        .close_quiet = close_quiet, .close_loud = close_loud, .source = 0, .cursor = 1, .iterator = 2,
+        .method = 3, .value = 4, .index = 5, .builtin = 6, .exit = exit};
+    ir->deferred = &deferred;
+    bool passed = ta_ir_prepare(ir, &root, true);
+    uint32_t lengths = 0, reads = 0, guards = 0, makes = 0, ats = 0;
+    bool closed = ir->nodes[close_quiet].first != 0 && ir->nodes[close_loud].first != 0;
+    if (passed) {
+        for (uint32_t at = root; at != 0;) {
+            const ta_ir_node *node = &ir->nodes[at];
+            if (node->kind == TA_IR_CALL_INTRINSIC) {
+                if (node->index == TA_INTRINSIC_ARRAY_LENGTH) ++lengths;
+                else if (node->index == TA_INTRINSIC_ARRAY_READ) ++reads;
+                else if (node->index == TA_INTRINSIC_ARRAY_ITERATOR_AT) ++ats;
+                else if (node->index == TA_INTRINSIC_ITER_MAKE) {
+                    ++makes;
+                    uint32_t source = node->first, mode = source ? ir->nodes[source].next : 0;
+                    if (mode != 0 && ir->nodes[mode].kind == TA_IR_I32_CONST &&
+                        ir->nodes[mode].bits == TA_ITER_ARRAY_CHECK) ++guards;
+                }
+            }
+            if (node->first != 0) {
+                at = node->first;
+                continue;
+            }
+            while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+            at = at == root ? 0 : ir->nodes[at].next;
+        }
+        bool wasm = target == TA_TINYSCRIPT_TARGET_WASM;
+        if (!array_fact) {
+            passed = lengths == 0 && reads == 0 && guards == 0 && makes == 1 && ats == 0 && !closed;
+        } else if (wasm) {
+            passed = lengths != 0 && reads != 0 && guards != 0 && ats != 0 && closed;
+        } else {
+            passed = lengths == 0 && reads == 0 && guards != 0 && makes > 1 && ats == 0 && !closed;
+        }
+    }
+    if (!passed) {
+        fprintf(stderr, "ir-test: for-of expansion %s %s failed (lengths %u, reads %u, guards %u, makes %u, ats %u, closed %d)\n",
+            array_fact ? "array" : "unknown", target == TA_TINYSCRIPT_TARGET_WASM ? "wasm" : "bytecode",
+            lengths, reads, guards, makes, ats, closed ? 1 : 0);
+    }
+    ta_ir_end(ir);
+    return passed;
+}
+
+static bool ta_test_for_of_expansion(ta_test_pair *pair)
+{
+    static const uint32_t targets[] = {TA_TINYSCRIPT_TARGET_BYTECODE, TA_TINYSCRIPT_TARGET_WASM};
+    bool passed = true;
+    for (size_t target = 0; target < sizeof targets / sizeof targets[0]; ++target) {
+        passed &= ta_test_for_of_case(pair, targets[target], false);
+        passed &= ta_test_for_of_case(pair, targets[target], true);
+    }
+    return passed;
+}
+
 /* Both fact sources use the same selector: runtime operation constants, exact intrinsic families,
  * no lost operand/selector effects, and no allocation while flow scratch borrows the arena. */
 static bool ta_test_scalar_specialization(ta_test_pair *pair)
@@ -4071,6 +4184,7 @@ int main(int argc, char **argv)
     passed &= ta_test_depth(pair);
     passed &= ta_test_typeof_sharing(pair);
     passed &= ta_test_optimize(pair);
+    passed &= ta_test_for_of_expansion(pair);
     passed &= ta_test_scalar_specialization(pair);
     passed &= ta_test_flow_types(pair);
     passed &= ta_test_scalar_objects(pair);
