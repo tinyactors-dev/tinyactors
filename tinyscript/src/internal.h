@@ -557,6 +557,13 @@ typedef struct {
     bool escapes, closed, result_proven;
 } ta_function_summary;
 
+/* A private multi-result entry's ordered result types, allocated only for entries with more than
+ * one result; ordinary functions keep the single result_type field and leave this NULL. */
+typedef struct ta_ir_result_shape {
+    uint8_t count;
+    uint8_t types[];
+} ta_ir_result_shape;
+
 typedef struct {
     ta_bytes name;
     ta_bytes parameters[TA_MAX_PARAMETERS];
@@ -576,6 +583,7 @@ typedef struct {
     uint32_t body; /* The start byte of its body: a block's brace, or a concise arrow body. */
     uint32_t end; /* The byte its function ends at. */
     uint8_t result_type;
+    const ta_ir_result_shape *result_shape; /* Private multi-result entry; NULL for ordinary ABI. */
     uint8_t result_contract; /* Explicit scalar annotation, independent of a generic entry's ABI. */
     /* An explicit scalar result that also admits undefined (`number | undefined`): every return
      * checks it as result_contract would, and the result stays tagged. 0 for none. */

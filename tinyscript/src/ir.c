@@ -66,6 +66,16 @@ uint32_t ta_ir_add(ta_ir *ir, ta_ir_node node)
     return ir->count++;
 }
 
+const ta_ir_result_shape *ta_ir_result_shape_make(ta_arena *arena, uint8_t count, const uint8_t *types)
+{
+    if (arena == NULL || types == NULL || count < 2 || count > TA_LITERAL_FIELDS) return NULL;
+    ta_ir_result_shape *shape = ta_allocate(arena, sizeof *shape + count, _Alignof(ta_ir_result_shape));
+    if (shape == NULL) return NULL;
+    shape->count = count;
+    ta_copy(shape->types, types, count);
+    return shape;
+}
+
 void ta_ir_attach(ta_ir *ir, uint32_t parent, uint32_t child)
 {
     if (child == 0 || ir->failed) return;

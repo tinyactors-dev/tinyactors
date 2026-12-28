@@ -32,7 +32,16 @@ typedef struct {
  * return/throw and finally paths in the same tree. Never classify calls by backend encoding. */
 static bool ta_ir_flow_call(uint8_t kind)
 {
-    return kind == TA_IR_CALL_INTRINSIC || kind == TA_IR_CALL_DEFINITION || kind == TA_IR_CALL_INDIRECT;
+    return kind == TA_IR_CALL_INTRINSIC || kind == TA_IR_CALL_DEFINITION ||
+        kind == TA_IR_CALL_INDIRECT || kind == TA_IR_CALL_MULTI;
+}
+
+static bool ta_ir_call_multi_writes(const ta_ir *ir, const ta_ir_node *entry, uint32_t local)
+{
+    if (entry->kind != TA_IR_CALL_MULTI) return false;
+    for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next)
+        if (ir->nodes[child].kind == TA_IR_LOCAL_TARGET && ir->nodes[child].index == local) return true;
+    return false;
 }
 
 static void *ta_ir_flow_array(ta_arena *arena, uint32_t count, size_t width)
@@ -97,7 +106,7 @@ static bool ta_ir_flow_node(ta_ir_flow *flow, uint32_t node)
         while (handler != 0 && ir->nodes[handler].index != entry->index) handler = flow->handler[handler];
         return ta_ir_flow_connect(flow, operation, handler ? ta_ir_flow_target(flow, ir->nodes[handler].target) : 0);
     }
-    if (entry->kind == TA_IR_RETURN || entry->kind == TA_IR_UNREACHABLE)
+    if (entry->kind == TA_IR_RETURN || entry->kind == TA_IR_RETURN_MULTI || entry->kind == TA_IR_UNREACHABLE)
         return ta_ir_flow_connect(flow, operation, 0);
     if (ta_ir_flow_call(entry->kind) && flow->handler[node] != 0 &&
         !ta_ir_flow_connect(flow, operation, 3 * flow->handler[node] + 2)) return false;
@@ -132,7 +141,8 @@ static bool ta_ir_flow_begin(ta_ir_flow *flow, ta_ir *ir, uint32_t root)
     for (uint32_t at = 0; at < flow->count; ++at) {
         uint32_t node = flow->order[at];
         const ta_ir_node *entry = &ir->nodes[node];
-        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET ||
+            entry->kind == TA_IR_LOCAL_TEE || entry->kind == TA_IR_LOCAL_TARGET) {
             if (entry->index == UINT32_MAX) return false;
             if (flow->local_count <= entry->index) flow->local_count = entry->index + 1;
         }
@@ -170,6 +180,12 @@ static bool ta_ir_flow_begin(ta_ir_flow *flow, ta_ir *ir, uint32_t root)
     for (uint32_t at = 0; at < flow->count; ++at) {
         uint32_t node = flow->order[at], point = 3 * node + 1;
         const ta_ir_node *entry = &ir->nodes[node];
+        if (entry->kind == TA_IR_CALL_MULTI) {
+            for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next)
+                if (ir->nodes[child].kind == TA_IR_LOCAL_TARGET && !flow->points[point].reachable)
+                    flow->unreachable[ir->nodes[child].index] = 1;
+            continue;
+        }
         if (entry->kind != TA_IR_LOCAL_GET && entry->kind != TA_IR_LOCAL_SET && entry->kind != TA_IR_LOCAL_TEE) continue;
         if (!flow->points[point].reachable) {
             flow->unreachable[entry->index] = 1;
@@ -225,13 +241,16 @@ static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
         const ta_ir_node *written = &ir->nodes[point / 3];
         if (point % 3 == 1 && (written->kind == TA_IR_LOCAL_SET || written->kind == TA_IR_LOCAL_TEE))
             ta_ir_flow_interval(flow, written->index, point);
+        if (point % 3 == 1 && ta_ir_call_multi_writes(ir, written, local))
+            ta_ir_flow_interval(flow, local, point);
         if (live != NULL && point % 3 == 1 && ta_ir_flow_call(ir->nodes[point / 3].kind)) live[local] = 1;
         for (uint32_t edge = flow->points[point].incoming; edge != 0; edge = flow->edges[edge].incoming) {
             uint32_t source = flow->edges[edge].source;
             if (!flow->points[source].reachable || flow->points[source].live == generation) continue;
             const ta_ir_node *entry = &ir->nodes[source / 3];
-            if (source % 3 == 1 && entry->index == local &&
-                (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE)) {
+            if (source % 3 == 1 && ((entry->index == local &&
+                (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE)) ||
+                ta_ir_call_multi_writes(ir, entry, local))) {
                 flow->points[source].dead_store = false;
                 ta_ir_flow_interval(flow, local, source);
                 continue;
@@ -4390,6 +4409,9 @@ static void ta_ir_boxes_kill_writes(ta_ir_boxes *boxes, uint32_t node, uint32_t 
     while (depth > 0) {
         const ta_ir_node *entry = &ir->nodes[stack[--depth]];
         if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) ta_ir_boxes_kill(boxes, entry->index, keep);
+        if (entry->kind == TA_IR_CALL_MULTI)
+            for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next)
+                if (ir->nodes[child].kind == TA_IR_LOCAL_TARGET) ta_ir_boxes_kill(boxes, ir->nodes[child].index, keep);
         for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
             if (depth == TA_IR_OPT_STACK_LIMIT) {
                 ta_ir_boxes_forget(boxes);
@@ -5533,6 +5555,8 @@ static void ta_ir_count_locals(const ta_ir *ir, uint32_t root, ta_ir_local_uses 
             } else if (node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) {
                 if (uses.writes[node->index] < TA_IR_LOCAL_USE_LIMIT) ++uses.writes[node->index];
                 if (uses.stores[node->index] == 0) uses.stores[node->index] = at;
+            } else if (node->kind == TA_IR_LOCAL_TARGET) {
+                if (uses.writes[node->index] < TA_IR_LOCAL_USE_LIMIT) ++uses.writes[node->index];
             }
         }
         if (node->first != 0) { at = node->first; continue; }
@@ -5546,7 +5570,7 @@ static void ta_ir_count_locals(const ta_ir *ir, uint32_t root, ta_ir_local_uses 
 static bool ta_ir_operand_kind(uint8_t kind)
 {
     switch (kind) {
-    case TA_IR_RETURN: case TA_IR_THROW: case TA_IR_LOCAL_SET: case TA_IR_LOCAL_TEE:
+    case TA_IR_RETURN: case TA_IR_RETURN_MULTI: case TA_IR_THROW: case TA_IR_LOCAL_SET: case TA_IR_LOCAL_TEE:
     case TA_IR_GLOBAL_SET: case TA_IR_DROP: case TA_IR_BR: case TA_IR_BR_IF:
     case TA_IR_BR_TABLE: case TA_IR_IF: case TA_IR_CALL_INTRINSIC:
     case TA_IR_CALL_DEFINITION: case TA_IR_CALL_INDIRECT: case TA_IR_UNARY:

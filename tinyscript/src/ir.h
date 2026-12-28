@@ -45,7 +45,8 @@ typedef struct {
     ta_ir_node *nodes;
     uint32_t count, capacity;
     size_t top, saved; /* The arena's capacity after the array's last growth, and before its first. */
-    uint8_t result; /* The function's result type: what a return expects. */
+    uint8_t result; /* The function's single result type: what an ordinary return expects. */
+    const ta_ir_result_shape *result_shape; /* Private multi-result entry; NULL for ordinary ABI. */
     uint8_t code_needs; /* Symbolic requirements of the successfully prepared reachable tree. */
     uint32_t named_initializers; /* Surviving named calls whose physical operands selection adds. */
     const ta_program *program; /* Signatures of symbolic definitions; NULL for standalone assembler tests. */
@@ -137,6 +138,26 @@ void ta_ir_end(ta_ir *ir);
  * and ir->failed unchanged, when the arena has no room for the larger array. An optimization
  * that adds nodes reserves them first and declines on false. */
 bool ta_ir_reserve(ta_ir *ir, uint32_t room);
+/* A private multi-result shape of count (2..TA_LITERAL_FIELDS) ordered types, in arena; NULL when
+ * the count is not private multi-result or the arena is spent. Ordinary single results use NULL. */
+const ta_ir_result_shape *ta_ir_result_shape_make(ta_arena *arena, uint8_t count, const uint8_t *types);
+static inline uint32_t ta_ir_result_count(const ta_ir *ir)
+{
+    return ir->result_shape != NULL ? ir->result_shape->count : ir->result == TA_VOID ? 0u : 1u;
+}
+static inline uint8_t ta_ir_result_type_at(const ta_ir *ir, uint32_t ordinal)
+{
+    return ir->result_shape != NULL ? ir->result_shape->types[ordinal] : ir->result;
+}
+static inline uint32_t ta_function_result_count(const ta_function *function)
+{
+    return function->result_shape != NULL ? function->result_shape->count :
+        function->result_type == TA_VOID ? 0u : 1u;
+}
+static inline uint8_t ta_function_result_type_at(const ta_function *function, uint32_t ordinal)
+{
+    return function->result_shape != NULL ? function->result_shape->types[ordinal] : function->result_type;
+}
 /* A node, its type from its kind's rules when the kind fixes it; 0 when the arena is spent. */
 uint32_t ta_ir_add(ta_ir *ir, ta_ir_node node);
 /* Appends child to parent's children; a 0 child is an absent optional one. */

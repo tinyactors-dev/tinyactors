@@ -2264,7 +2264,7 @@
       <about>Returns from the function, with its result when it has one.</about>
       <child name="value" expects="result" optional="true"/>
       <emit><child/><opcode name="return"/></emit>
-    </node>
+    </node><node name="return_multi" result="never"><about>Returns the fields of a private multi-result function, in field order.</about><child name="values" expects="any" list="true"/><emit><children/><opcode name="return"/></emit></node>
     <node name="throw" operands="tag" result="never">
       <about>Throws the tag's exception with its values; a throw site.</about>
       <child name="values" expects="dynamic" list="true"/>
@@ -2292,7 +2292,7 @@
       <about>Writes a local and keeps the value.</about>
       <child name="value" expects="variable"/>
       <emit><child/><opcode name="local.tee"/><unsigned operand="local"/></emit>
-    </node>
+    </node><node name="local_target" operands="local variable" result="void" print="local.target"><about>A destination local for one lane of a private multi-result call.</about><emit/></node>
     <node name="global_get" operands="global" result="given" print="global.get">
       <about>Reads a global; its type is the global's.</about>
       <emit><opcode name="global.get"/><unsigned operand="global"/></emit>
@@ -2334,7 +2334,7 @@
       <about>A symbolic definition or driver call. Known-count dispatch keeps only the receiver, callee and supplied arguments. A named initializer keeps receiver, callee and its hidden naming key, with zero supplied arguments. A frame dispatch carries physical lanes and a runtime count; construction retains its frame contract. Instruction selection alone materializes physical dispatch frames. Ordinary WebAssembly selection uses return_call only when the verified tree returns this call's unchanged result with no enclosing exception handler or pending cleanup; the caller's shadow roots leave before the transfer. A throw site.</about>
       <child name="arguments" expects="any" list="true"/>
       <emit><children/><mark/><call-definition/></emit>
-    </node>
+    </node><node name="call_multi" operands="definition" result="void" print="call.multi"><about>Calls a private multi-result definition and writes its result lanes to fresh local targets.</about><child name="items" expects="any" list="true"/><emit><children/><mark/><call-definition/></emit></node>
     <node name="call_indirect" result="given" print="call_indirect">
       <about>A call through the image's function table, of the generic signature (type 0, table 0): the entry is the last argument, a slot the dispatch_slot intrinsic gives. Only the dispatch driver writes one. Ordinary WebAssembly selection uses return_call_indirect when the verified tree proves the same unchanged-result tail position as a definition call, with no enclosing handler.</about>
       <child name="arguments" expects="any" list="true"/>

@@ -4347,6 +4347,231 @@ static bool ta_test_resume_dispatch(ta_test_pair *pair)
     return passed;
 }
 
+/* A valid caller of the private two-result callee: parameter-free caller, three locals (two
+ * fresh result targets and one argument local). The call is followed by a read of a caller local
+ * so flow liveness sees the call as a call. */
+static uint32_t ta_test_multi_caller(ta_test_pair *pair, ta_function *functions, bool *addressed,
+                                     uint32_t *call_out, uint32_t *target_out)
+{
+    pair->tree.program.functions = functions;
+    pair->tree.program.function_count = 2;
+    pair->tree.program.definitions = 2;
+    pair->tree.program.addressed = addressed;
+    ta_ir *ir = &pair->ir;
+    ir->program = &pair->tree.program;
+    ir->function = &functions[0];
+    ir->result = TA_VOID;
+    uint32_t argument = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 2, .type = TA_DYNAMIC});
+    uint32_t target0 = ta_ir_local_target(ir, (ta_ir_local_target_fields){.local = 0, .variable = TA_DYNAMIC});
+    uint32_t target1 = ta_ir_local_target(ir, (ta_ir_local_target_fields){.local = 1, .variable = TA_NUMBER});
+    uint32_t items[3] = {argument, target0, target1};
+    uint32_t call = ta_ir_call_multi(ir, (ta_ir_call_multi_fields){.definition = 1, .items = {items, 3},
+        .site = TA_TEST_SITE});
+    uint32_t after = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_local_get(ir,
+        (ta_ir_local_get_fields){.local = 2, .type = TA_DYNAMIC})});
+    uint32_t body[2] = {call, after};
+    if (call_out != NULL) *call_out = call;
+    if (target_out != NULL) *target_out = target0;
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {body, 2}});
+}
+
+static bool ta_test_private_results(ta_test_pair *pair)
+{
+    bool passed = true;
+    uint8_t types[2] = {TA_DYNAMIC, TA_NUMBER};
+    ta_function functions[2];
+    bool addressed[2] = {false, false};
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    ta_arena *arena = &pair->tree.arena;
+    functions[0].parameter_count = 0;
+    functions[0].local_count = 0;
+    if (!ta_append_local_type(arena, &functions[0], TA_DYNAMIC) ||
+        !ta_append_local_type(arena, &functions[0], TA_NUMBER) ||
+        !ta_append_local_type(arena, &functions[0], TA_DYNAMIC)) return false;
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    if (functions[1].result_shape == NULL) return false;
+    uint32_t call = 0, target = 0;
+    uint32_t root = ta_test_multi_caller(pair, functions, addressed, &call, &target);
+    passed &= ta_ir_verify(&pair->ir, root) && ta_ir_prepare(&pair->ir, &root, false);
+    uint8_t live_bytes[sizeof(ta_frame_live) + 3] = {0};
+    ta_frame_live *live = (ta_frame_live *)live_bytes;
+    live->count = 3;
+    passed &= ta_ir_live_locals(&pair->ir, root, live) && live->locals[2] != 0;
+    ta_ir_end(&pair->ir);
+
+    /* N=1 is the ordinary single-result path, never a private descriptor. */
+    passed &= ta_ir_result_shape_make(arena, 1, types) == NULL;
+
+    /* A private entry may not be exported, rebound, addressed or wrapped. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[0].local_count = 0;
+    for (uint32_t i = 0; i < 3; ++i)
+        if (!ta_append_local_type(arena, &functions[0], i == 1 ? TA_NUMBER : TA_DYNAMIC)) return false;
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    if (functions[1].result_shape == NULL) return false;
+    root = ta_test_multi_caller(pair, functions, addressed, &call, &target);
+    functions[1].exported = true;
+    passed &= !ta_ir_verify(&pair->ir, root);
+    functions[1].exported = false;
+    functions[1].rebound = true;
+    passed &= !ta_ir_verify(&pair->ir, root);
+    functions[1].rebound = false;
+    addressed[1] = true;
+    passed &= !ta_ir_verify(&pair->ir, root);
+    addressed[1] = false;
+    passed &= ta_ir_verify(&pair->ir, root);
+    ta_ir_end(&pair->ir);
+
+    /* The ordinary call path cannot call a private multi-result entry. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    if (!ta_append_local_type(arena, &functions[0], TA_DYNAMIC)) return false;
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    if (functions[1].result_shape == NULL) return false;
+    pair->tree.program.functions = functions;
+    pair->tree.program.function_count = 2;
+    pair->tree.program.definitions = 2;
+    pair->tree.program.addressed = addressed;
+    ta_ir *ir = &pair->ir;
+    ir->program = &pair->tree.program;
+    ir->function = &functions[0];
+    ir->result = TA_VOID;
+    uint32_t argument = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 0, .type = TA_DYNAMIC});
+    uint32_t ordinary = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = 1,
+        .type = TA_VOID, .arguments = {&argument, 1}});
+    passed &= !ta_ir_verify(ir, ordinary);
+    ta_ir_end(ir);
+
+    /* Return forms: a multi entry needs return_multi with N values; an ordinary entry rejects it. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    pair->tree.program.functions = functions;
+    pair->tree.program.function_count = 2;
+    pair->tree.program.definitions = 2;
+    pair->tree.program.addressed = addressed;
+    ir = &pair->ir;
+    ir->program = &pair->tree.program;
+    ir->function = &functions[1];
+    ir->result = TA_VOID;
+    ir->result_shape = functions[1].result_shape;
+    uint32_t values[2] = {ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})};
+    uint32_t return_multi = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {values, 2}});
+    passed &= return_multi != 0 && ta_ir_verify(ir, return_multi);
+    uint32_t single = ta_ir_return(ir, (ta_ir_return_fields){.value = values[0]});
+    passed &= !ta_ir_verify(ir, single);
+    ir->function = &functions[0];
+    ir->result_shape = NULL;
+    passed &= !ta_ir_verify(ir, return_multi);
+    ta_ir_end(ir);
+
+    /* Wrong lane count or type is rejected. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    pair->tree.program.functions = functions;
+    pair->tree.program.function_count = 2;
+    pair->tree.program.definitions = 2;
+    pair->tree.program.addressed = addressed;
+    ir = &pair->ir;
+    ir->program = &pair->tree.program;
+    ir->function = &functions[1];
+    ir->result = TA_VOID;
+    ir->result_shape = functions[1].result_shape;
+    uint32_t only = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    uint32_t short_return = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {&only, 1}});
+    passed &= !ta_ir_verify(ir, short_return);
+    uint32_t wrong[2] = {only, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})};
+    uint32_t wrong_return = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {wrong, 2}});
+    passed &= !ta_ir_verify(ir, wrong_return);
+    ta_ir_end(ir);
+
+    /* Call targets must be fresh, distinct, non-parameter locals of the right type and not read
+     * by the arguments; a local target is invalid outside call_multi. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[0].parameter_count = 0;
+    functions[0].local_count = 0;
+    for (uint32_t i = 0; i < 3; ++i)
+        if (!ta_append_local_type(arena, &functions[0], i == 1 ? TA_NUMBER : TA_DYNAMIC)) return false;
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    root = ta_test_multi_caller(pair, functions, addressed, &call, &target);
+    uint32_t first_target = pair->ir.nodes[call].first;
+    first_target = pair->ir.nodes[first_target].next; /* target0 */
+    uint32_t second_target = pair->ir.nodes[first_target].next; /* target1 */
+    uint32_t first_argument = pair->ir.nodes[call].first;
+    uint32_t saved_local = pair->ir.nodes[second_target].index;
+    pair->ir.nodes[second_target].index = pair->ir.nodes[first_target].index;
+    passed &= !ta_ir_verify(&pair->ir, root);
+    pair->ir.nodes[second_target].index = saved_local;
+    uint8_t saved_type = pair->ir.nodes[second_target].variable;
+    pair->ir.nodes[second_target].variable = TA_DYNAMIC;
+    passed &= !ta_ir_verify(&pair->ir, root);
+    pair->ir.nodes[second_target].variable = saved_type;
+    uint32_t saved_arg_local = pair->ir.nodes[first_argument].index;
+    pair->ir.nodes[first_argument].index = pair->ir.nodes[first_target].index;
+    passed &= !ta_ir_verify(&pair->ir, root);
+    pair->ir.nodes[first_argument].index = saved_arg_local;
+    passed &= ta_ir_verify(&pair->ir, root);
+    ta_ir_end(&pair->ir);
+
+    /* A parameter target is rejected even when its declared type matches. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[0].parameter_count = 1;
+    functions[0].parameter_types[0] = TA_DYNAMIC;
+    functions[0].local_count = 0;
+    if (!ta_append_local_type(arena, &functions[0], TA_DYNAMIC) ||
+        !ta_append_local_type(arena, &functions[0], TA_NUMBER)) return false;
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    pair->tree.program.functions = functions;
+    pair->tree.program.function_count = 2;
+    pair->tree.program.definitions = 2;
+    pair->tree.program.addressed = addressed;
+    ir = &pair->ir;
+    ir->program = &pair->tree.program;
+    ir->function = &functions[0];
+    ir->result = TA_VOID;
+    uint32_t parameter_target = ta_ir_local_target(ir, (ta_ir_local_target_fields){.local = 0, .variable = TA_DYNAMIC});
+    uint32_t normal_target = ta_ir_local_target(ir, (ta_ir_local_target_fields){.local = 2, .variable = TA_NUMBER});
+    uint32_t param_arg = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 1, .type = TA_DYNAMIC});
+    uint32_t param_items[3] = {param_arg, parameter_target, normal_target};
+    uint32_t bad_call = ta_ir_call_multi(ir, (ta_ir_call_multi_fields){.definition = 1,
+        .items = {param_items, 3}});
+    passed &= !ta_ir_verify(ir, bad_call);
+    uint32_t stray = ta_ir_local_target(ir, (ta_ir_local_target_fields){.local = 1, .variable = TA_DYNAMIC});
+    passed &= !ta_ir_verify(ir, stray);
+    ta_ir_end(ir);
+
+    return passed;
+}
+
 int main(int argc, char **argv)
 {
     ta_test_pair *pair = calloc(1, sizeof *pair);
@@ -4423,6 +4648,7 @@ int main(int argc, char **argv)
     passed &= ta_test_suspend_destinations(pair);
     passed &= ta_test_suspend_handlers(pair);
     passed &= ta_test_resume_dispatch(pair);
+    passed &= ta_test_private_results(pair);
     free(pair);
     if (!passed) return 1;
     printf("ir-test: the IR writes what the code helpers write\n");

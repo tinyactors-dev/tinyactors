@@ -19,6 +19,18 @@ static uint8_t ta_ir_expected(const ta_ir *ir, ta_ir_edge edge)
     const ta_ir_node *node = &ir->nodes[edge.node];
     const ta_ir_rule *rule = ta_ir_rule_of(&ta_ir_kinds[node->kind], edge.ordinal);
     if (rule == NULL) return 0;
+    if (node->kind == TA_IR_RETURN && ir->result_shape != NULL) return 0;
+    if (node->kind == TA_IR_RETURN_MULTI) {
+        if (ir->result_shape == NULL || edge.ordinal >= ir->result_shape->count) return 0;
+        return ir->result_shape->types[edge.ordinal];
+    }
+    if (node->kind == TA_IR_CALL_MULTI) {
+        if (ir->program == NULL || node->index >= ir->program->function_count) return 0;
+        const ta_function *function = &ir->program->functions[node->index];
+        if (function->result_shape == NULL || function->result_shape->count < 2) return 0;
+        if (edge.ordinal < function->parameter_count) return function->parameter_types[edge.ordinal];
+        return edge.ordinal < function->parameter_count + function->result_shape->count ? TA_VOID : 0;
+    }
     switch (rule->expects) {
         case TA_IR_EXPECT_ANY: {
             if (node->kind != TA_IR_CALL_DEFINITION || ir->program == NULL) return TA_IR_EXPECT_ANY;
@@ -29,6 +41,7 @@ static uint8_t ta_ir_expected(const ta_ir *ir, ta_ir_edge edge)
                     edge.ordinal == ir->program->arity + 2u ? TA_BOOLEAN : 0;
             if (node->index >= ir->program->function_count) return 0;
             const ta_function *function = &ir->program->functions[node->index];
+            if (function->result_shape != NULL) return 0;
             return edge.ordinal < function->parameter_count ? function->parameter_types[edge.ordinal] : 0;
         }
         case TA_IR_EXPECT_VARIABLE: return node->variable;
@@ -163,6 +176,53 @@ static bool ta_ir_same_representation(uint8_t have, uint8_t want)
         (want != 0 && ta_ir_representation(have) == ta_ir_representation(want));
 }
 
+/* A private multi-result entry has at least two ordered result lanes and never enters an
+ * exported, rebound, addressed or generic-callable path. */
+static bool ta_ir_private_result_entry_ok(const ta_ir *ir, const ta_function *function)
+{
+    if (function == NULL || function->result_shape == NULL ||
+        function->result_shape->count < 2 || function->result_shape->count > TA_LITERAL_FIELDS) return false;
+    if (function->exported || function->rebound || function->closure_entry || function->wrapper ||
+        function->generator || function->async) return false;
+    if (ir->program != NULL && ir->program->functions != NULL && ir->program->addressed != NULL) {
+        uintptr_t base = (uintptr_t)ir->program->functions, address = (uintptr_t)function;
+        if (address >= base && (address - base) % sizeof *function == 0) {
+            uint32_t index = (uint32_t)((address - base) / sizeof *function);
+            if (index < ir->program->function_count && ir->program->addressed[index]) return false;
+        }
+    }
+    return true;
+}
+
+static bool ta_ir_result_shape_same(const ta_ir_result_shape *left, const ta_ir_result_shape *right)
+{
+    return left == right || (left != NULL && right != NULL && left->count == right->count &&
+        (left->count == 0 || ta_equal((ta_bytes){left->types, left->count}, (ta_bytes){right->types, right->count})));
+}
+
+static bool ta_ir_local_declared(const ta_ir *ir, uint32_t local, uint8_t type)
+{
+    if (ir->function == NULL) return false;
+    const ta_function *function = ir->function;
+    if (local >= function->parameter_count + function->local_count) return false;
+    uint8_t declared = local < function->parameter_count ? function->parameter_types[local] :
+        ta_local_type(function, local - function->parameter_count);
+    return ta_ir_representation(declared) == ta_ir_representation(type);
+}
+
+static bool ta_ir_reads_local_in(const ta_ir *ir, uint32_t root, uint32_t local)
+{
+    if (root == 0) return false;
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if (entry->kind == TA_IR_LOCAL_GET && entry->index == local) return true;
+        if (entry->first != 0) { at = entry->first; continue; }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    return false;
+}
+
 static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
 {
     const ta_ir_node *node = &ir->nodes[at];
@@ -186,7 +246,46 @@ static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
         const ta_ir_rule *rule = &ta_ir_rules[kind->first_rule + missing];
         if (!rule->optional && !rule->list) return false;
     }
-    if (node->kind == TA_IR_RETURN && node->first == 0 && ir->result != TA_VOID) return false;
+    if (node->kind == TA_IR_RETURN && (node->first == 0 ? ir->result != TA_VOID : ir->result_shape != NULL)) return false;
+    if (node->kind == TA_IR_RETURN_MULTI) {
+        if (ir->result_shape == NULL || ir->function == NULL || !ta_ir_private_result_entry_ok(ir, ir->function) ||
+            !ta_ir_result_shape_same(ir->result_shape, ir->function->result_shape) ||
+            ordinal != ir->result_shape->count) return false;
+    }
+    if (node->kind == TA_IR_LOCAL_TARGET) {
+        if (ir->function == NULL || node->parent == 0 || ir->nodes[node->parent].kind != TA_IR_CALL_MULTI ||
+            node->index < ir->function->parameter_count || !ta_ir_local_declared(ir, node->index, node->variable)) return false;
+        const ta_ir_node *call = &ir->nodes[node->parent];
+        if (ir->program == NULL || call->index >= ir->program->function_count) return false;
+        const ta_function *callee = &ir->program->functions[call->index];
+        if (callee->result_shape == NULL || callee->result_shape->count < 2) return false;
+        uint32_t position = 0;
+        for (uint32_t child = call->first; child != 0 && child != at; child = ir->nodes[child].next) ++position;
+        if (position < callee->parameter_count) return false;
+        uint32_t target = position - callee->parameter_count;
+        if (target >= callee->result_shape->count || node->variable != callee->result_shape->types[target]) return false;
+    }
+    if (node->kind == TA_IR_CALL_MULTI) {
+        if (ir->function == NULL || ir->program == NULL || node->index >= ir->program->function_count) return false;
+        const ta_function *callee = &ir->program->functions[node->index];
+        if (!ta_ir_private_result_entry_ok(ir, callee) || callee->result_shape->count < 2 ||
+            ordinal != callee->parameter_count + callee->result_shape->count) return false;
+        uint32_t child = node->first;
+        for (uint32_t parameter = 0; parameter < callee->parameter_count; ++parameter) {
+            if (child == 0) return false;
+            child = ir->nodes[child].next;
+        }
+        uint32_t seen = 0;
+        for (; child != 0; child = ir->nodes[child].next, ++seen) {
+            if (ir->nodes[child].kind != TA_IR_LOCAL_TARGET || seen >= callee->result_shape->count) return false;
+            uint32_t local = ir->nodes[child].index;
+            if (local < ir->function->parameter_count) return false;
+            for (uint32_t previous = node->first; previous != child; previous = ir->nodes[previous].next)
+                if (ir->nodes[previous].kind == TA_IR_LOCAL_TARGET && ir->nodes[previous].index == local) return false;
+            for (uint32_t argument = node->first; argument != child; argument = ir->nodes[argument].next)
+                if (ir->nodes[argument].kind != TA_IR_LOCAL_TARGET && ta_ir_reads_local_in(ir, argument, local)) return false;
+        }
+    }
     if (node->kind == TA_IR_BR && node->first == 0) {
         const ta_ir_node *target = &ir->nodes[node->target];
         if (target->kind != TA_IR_LOOP && target->type != TA_VOID) return false;
@@ -215,7 +314,8 @@ static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
         } else {
             if (node->index >= ir->program->function_count) return false;
             const ta_function *function = &ir->program->functions[node->index];
-            if (ordinal != function->parameter_count || !ta_ir_same_representation(node->type, function->result_type)) return false;
+            if (function->result_shape != NULL || ordinal != function->parameter_count ||
+                !ta_ir_same_representation(node->type, function->result_type)) return false;
         }
     }
     if (node->kind == TA_IR_CALL_INTRINSIC) {
@@ -247,6 +347,10 @@ typedef struct {
 static bool ta_ir_check(const ta_ir *ir, uint32_t root, ta_ir_preparation *facts)
 {
     if (!ta_ir_topology(ir, root)) return false;
+    if (ir->function != NULL && ir->function->result_shape != NULL) {
+        if (!ta_ir_private_result_entry_ok(ir, ir->function) ||
+            !ta_ir_result_shape_same(ir->result_shape, ir->function->result_shape)) return false;
+    } else if (ir->result_shape != NULL) return false;
     ta_ir_preparation found = {0};
     for (uint32_t at = root; at != 0;) {
         if (!ta_ir_verify_node(ir, at)) return false;
