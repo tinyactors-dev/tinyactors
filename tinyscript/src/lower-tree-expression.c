@@ -2728,7 +2728,7 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
         arguments[2 + index] = value;
     }
     bool closure = target.closure != 0 && values.count < TA_CLOSURE_ADAPTERS &&
-        ta_address_definition(lowering->program, lowering->program->definitions + target.closure - 1);
+        ta_address_definition(lowering->body, lowering->program->definitions + target.closure - 1);
     return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
         .definition = closure ? TA_CALL_CLOSURE + target.closure - 1 : TA_CALL_DISPATCH, .type = TA_DYNAMIC,
         .site = site, .arguments = {arguments, values.count + 2}});
@@ -2857,7 +2857,7 @@ static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_g
         }
         return 0;
     }
-    if (!guarded || (!contracts && !ta_address_definition(program, call->definition))) return 0;
+    if (!guarded || (!contracts && !ta_address_definition(lowering->body, call->definition))) return 0;
 
     uint32_t temporaries[TA_MAX_OPERANDS];
     uint8_t got_types[TA_MAX_OPERANDS];
@@ -3020,7 +3020,7 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
     if (self) lowering->widening->self_called = true;
     uint32_t receiver = call->receiver, callee_value = call->callee;
     if (!member) {
-        if (!ta_address_definition(program, call->definition)) return 0;
+        if (!ta_address_definition(lowering->body, call->definition)) return 0;
         receiver = ta_tree_undefined(ir);
         callee_value = ta_ir_box(ir, ta_tree_definition_function(lowering, call->definition, site), site);
         if (receiver == 0 || callee_value == 0) return 0;
@@ -4158,7 +4158,7 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     uint32_t arity = program->arity;
     bool by_list = ta_tree_by_list(lowering, &frame->node);
     if ((!by_list && values.count > arity) || arity + 3 > TA_MAX_OPERANDS ||
-        !ta_address_definition(program, lowering->body->owner)) return 0;
+        !ta_address_definition(lowering->body, lowering->body->owner)) return 0;
     /* The environment: the frame's locals in scope (captures and the function's own, all cells), then
      * the names of the scopes around the call that none of them is ('u'). */
     ta_tree_eval_scope scope_storage = {.lowering = lowering, .entries = scope_storage.inline_entries,

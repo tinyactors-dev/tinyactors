@@ -666,9 +666,7 @@ ta_wasm_link_outcome ta_wasm_link(ta_program *program)
             target += program->intrinsic_count;
         }
         if (target >= program->intrinsic_count + program->function_count) return TA_WASM_LINK_INVALID;
-        call->resolved = target;
-        call->operand[0] = (uint8_t)((target & 127) | 128);
-        call->operand[1] = (uint8_t)(target >> 7);
+        ta_patch_call(program, call, target);
     }
     return TA_WASM_LINKED;
 }
@@ -725,7 +723,8 @@ bool ta_definition_call(ta_body *body, uint32_t function, bool tail)
     ta_write_byte(&body->writer, tail ? TA_OP_RETURN_CALL : TA_OP_CALL);
     ta_buffer *output = body->writer.output;
     *call = (ta_call_site){.previous = body->program->calls, .operand = output->data + output->length,
-        .function = function, .resolved = UINT32_MAX};
+        .function = function, .resolved = UINT32_MAX,
+        .owner = body->function ? (uint32_t)(body->function - body->program->functions) : UINT32_MAX};
     body->program->calls = call;
     ta_write_byte(&body->writer, 128);
     ta_write_byte(&body->writer, 0);

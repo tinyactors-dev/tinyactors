@@ -193,7 +193,7 @@ trap tax
     <command args="proxy.wasm"><stdout>trap total
 trap tax
 [5,70]</stdout></command>
-    <command args="disassemble proxy.wasm"><calls to="shape_read" min="3"/></command>
+    <command args="disassemble proxy.wasm"><calls to="shape_read" count="2"/></command>
   </case>
   <case id="relation-recursive-records">
     <description>A recursive builder nests its own literals; the walk over the nested records reads every level by predicted slot, through a binding reassigned from a field.</description>

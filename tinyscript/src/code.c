@@ -1,6 +1,20 @@
 /* Selected-target pipeline, emission transactions, generic entries and frame facts. */
 #include "ir.h"
 
+/* Linking and compaction both use the operand width reserved by instruction selection. */
+void ta_patch_call(ta_program *program, ta_call_site *call, uint32_t target)
+{
+    call->resolved = target;
+    if (program->target == TA_TINYSCRIPT_TARGET_WASM) {
+        call->operand[0] = (uint8_t)((target & 127u) | 128u);
+        call->operand[1] = (uint8_t)(target >> 7);
+    } else {
+        uint8_t *slot = (uint8_t *)program->functions[call->owner].bc_code.data + call->op_offset;
+        slot[0] = (uint8_t)(target & 0xffu);
+        slot[1] = (uint8_t)(target >> 8);
+    }
+}
+
 static bool ta_body_registers(const ta_body *body)
 {
     return body->program->target == TA_TINYSCRIPT_TARGET_DEFAULT ||
@@ -169,7 +183,8 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
     ta_emission_mark mark = {
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
         .calls = program->calls, .positions = program->positions,
-        .bc_calls = program->bc_calls, .bc_positions = program->bc_positions,
+        .bc_positions = program->bc_positions,
+        .value_uses = program->value_uses, .value_uses_full = program->value_uses_full,
         .code = body->function->code, .bc_code = body->function->bc_code,
         .frame_live = body->frame_live, .pieces = body->pieces, .frame_liveness = program->frame_liveness,
         .wasm_ordinal = body->wasm_ordinal,
@@ -199,8 +214,9 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     }
     program->calls = mark->calls;
     program->positions = mark->positions;
-    program->bc_calls = mark->bc_calls;
     program->bc_positions = mark->bc_positions;
+    program->value_uses = mark->value_uses;
+    program->value_uses_full = mark->value_uses_full;
     program->code_needs = mark->code_needs;
     body->function->code = mark->code;
     body->function->bc_code = mark->bc_code;

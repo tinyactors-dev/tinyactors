@@ -212,11 +212,11 @@ ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tre
 static uint32_t ta_tree_definition_value(ta_tree_lowering *lowering, uint32_t definition, uint32_t site);
 
 /* A namespace's function exports are read from their table slots: their addresses are taken. */
-static bool ta_tree_namespace_addresses(ta_program *program, const ta_namespace_plan *plan)
+static bool ta_tree_namespace_addresses(const ta_body *body, const ta_namespace_plan *plan)
 {
     for (uint32_t i = 0; i < plan->count; ++i) {
-        ta_resolution resolved = ta_resolve_export(program, plan->target, plan->names[i]);
-        if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && !ta_address_definition(program, resolved.function))
+        ta_resolution resolved = ta_resolve_export(body->program, plan->target, plan->names[i]);
+        if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && !ta_address_definition(body, resolved.function))
             return false;
     }
     return true;
@@ -265,7 +265,8 @@ static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse
     const ta_namespace_plan *plan = program->namespaces;
     while (plan && plan->module != module) plan = plan->next;
     uint32_t helper = ta_find_function(program, program->import_helper - 1, ta_text("deferredNamespace"));
-    if (!plan || !program->plans[module].evaluator || helper == UINT32_MAX || !ta_tree_namespace_addresses(program, plan)) return 0;
+    if (!plan || !program->plans[module].evaluator || helper == UINT32_MAX ||
+        !ta_tree_namespace_addresses(lowering->body, plan)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, node);
     uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
@@ -294,7 +295,7 @@ uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_
     const ta_namespace_plan *plan = program->namespaces;
     while (plan && plan->module != source) plan = plan->next;
     if (plan == NULL) return 0;
-    if (!ta_tree_namespace_addresses(program, plan)) return 0;
+    if (!ta_tree_namespace_addresses(lowering->body, plan)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
     return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
@@ -1015,6 +1016,10 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
             .value_capacity = TA_MODULE_VALUES, .widening = &widening};
         widening.asked = false;
         if (ta_module_attempt(&lowering, &program, target->script)) {
+            if (body->program->value_uses_full) {
+                compilation->status = TA_TINYSCRIPT_LIMIT;
+                return false;
+            }
             uint32_t end = body->function->parameter_count + body->function->local_count, last = body->module_spare_count;
             if (first == end) return true;
             if (last && body->module_spare[last - 1].end == first) body->module_spare[last - 1].end = end;
@@ -1028,6 +1033,10 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         }
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
+        if (body->program->value_uses_full) {
+            compilation->status = TA_TINYSCRIPT_LIMIT;
+            return false;
+        }
         ta_tree_outcome outcome = ta_tree_classify_failure(&lowering);
         if (outcome == TA_TREE_OUTCOME_LIMIT) {
             if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &program);
@@ -1179,9 +1188,10 @@ static uint32_t ta_tree_evaluated(ta_ir *ir, const ta_body *body, uint32_t value
         .type = TA_DYNAMIC, .arguments = {arguments, 2}});
 }
 
-uint32_t ta_tree_evaluator_value(ta_ir *ir, ta_program *program, uint32_t definition)
+uint32_t ta_tree_evaluator_value(ta_ir *ir, ta_body *body, uint32_t definition)
 {
-    if (!ta_address_definition(program, definition)) return 0;
+    ta_program *program = body->program;
+    if (!ta_address_definition(body, definition)) return 0;
     int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
     uint32_t value = !program->linked ? ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION}) :
         ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION,
@@ -1216,7 +1226,8 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
         /* Its graph does not link: the import() rejects before anything is evaluated. A namespace
          * module's descriptor still names its function exports' slots. */
         for (const ta_namespace_plan *named = program->namespaces; named; named = named->next)
-            if (named->module == source->source && !ta_tree_namespace_addresses(program, named)) return false;
+            if (named->module == source->source &&
+                !ta_tree_namespace_addresses(body, named)) return false;
         root = ta_evaluator_throw(at, ir, (ta_evaluator_error){load ? TA_ERROR_TYPEERROR : TA_ERROR_SYNTAXERROR, failure});
     } else {
         uint32_t module = source->source;
@@ -1305,8 +1316,8 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
                     uint32_t helper = program->evaluate_helper ? ta_find_function(program, program->evaluate_helper - 1,
                         cycle ? ta_text("cycleEvaluate") : ta_text("asyncEvaluate")) : UINT32_MAX;
                     uint32_t local = ta_frame_local(program->scratch, body->function, TA_DYNAMIC);
-                    uint32_t arguments[2] = {ta_tree_evaluator_value(ir, program, awaited[which] - 1),
-                        cycle ? ta_tree_evaluator_value(ir, program, cycle - 1) : 1};
+                    uint32_t arguments[2] = {ta_tree_evaluator_value(ir, body, awaited[which] - 1),
+                        cycle ? ta_tree_evaluator_value(ir, body, cycle - 1) : 1};
                     if (helper == UINT32_MAX || local == UINT32_MAX || arguments[0] == 0 || arguments[1] == 0 ||
                         (first_started != UINT32_MAX && local != first_started + started_count)) return false;
                     if (first_started == UINT32_MAX) first_started = local;
@@ -1350,7 +1361,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
 static uint32_t ta_tree_definition_value(ta_tree_lowering *lowering, uint32_t definition, uint32_t site)
 {
     ta_program *program = lowering->program;
-    if (!ta_address_definition(program, definition)) return 0;
+    if (!ta_address_definition(lowering->body, definition)) return 0;
     ta_ir *ir = &lowering->ir;
     int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
     uint32_t value = !program->linked ? ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION}) :

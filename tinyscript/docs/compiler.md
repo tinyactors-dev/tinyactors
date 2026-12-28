@@ -991,11 +991,15 @@ After the source functions, the compiler:
   Drivers use the same assembler, preparation and selected backend as
   source functions. Their fixed parts are declared in the specification
   and generated; `src/protocol.c` assembles the program-dependent parts.
-- **links direct calls.** Backend fixups resolve references after imports,
-  definitions and generated drivers are known. An image holds at most 16384
-  functions and intrinsics. The compiler then serializes source positions
-  recorded during selection; see [the machine representation](ir.md#generated-operations-and-symbolic-control-flow)
-  for the boundaries between verification, emission and linking.
+- **links direct calls.** Both backends record the body making each call
+  and resolve the target once imports, definitions and drivers are known.
+- **removes unreachable bodies.** The compiler checks every function first,
+  so an unused function can still cause a compilation error. Starting at
+  host exports, module initialization, namespaces and runtime drivers, it
+  follows calls and the function values each reachable body creates. It
+  keeps function values' table slots stable and renumbers the surviving
+  bodies, their call targets and their debugging and root records before
+  writing source positions. See [the machine representation](ir.md#generated-operations-and-symbolic-control-flow).
 - **writes the target image**: native TSB declarations and metadata, or a
   WebAssembly module with custom sections.
 

@@ -1251,4 +1251,39 @@ export function main(): string {
       <contains function="viaModuleChain">return_call</contains>
     </command>
   </case>
+<case id="probe-reachable-values">
+  <description>Only the live callback contributes executable arithmetic. An invalid unreachable body still fails compilation.</description>
+  <file name="pricing.ts">export function unused(x:number){return x*123}
+export function unusedCallback(){return unused}
+export function fee(x:number){return x+5}
+</file>
+  <file name="index.ts">export * from "./pricing.ts";</file>
+  <file name="order.ts">import {fee} from "./index.ts";
+function select(){return fee}
+export function main(){return select()(37)}
+</file>
+  <file name="invalid.ts">function ignored(){break;} export function main(){return 42}</file>
+  <command args="run --target bytecode order.ts">
+    <stdout>42</stdout>
+  </command>
+  <command args="inspect --target bytecode order.ts">
+    <matches pattern="f64[._]mul" count="0"/>
+    <contains>f64_add</contains>
+  </command>
+  <command args="run --target bytecode invalid.ts">
+    <exit>failure</exit>
+    <contains stream="stderr">syntax error</contains>
+  </command>
+  <command args="run --target wasm order.ts">
+    <stdout>42</stdout>
+  </command>
+  <command args="inspect --target wasm order.ts">
+    <matches pattern="f64[._]mul" count="0"/>
+    <contains>f64.add</contains>
+  </command>
+  <command args="run --target wasm invalid.ts">
+    <exit>failure</exit>
+    <contains stream="stderr">syntax error</contains>
+  </command>
+</case>
 </cases>

@@ -464,9 +464,8 @@ flattened:
 
 /* Only host and namespace consumers see a whole export surface. Follow star exports from
  * those surfaces. Named exports and imports resolve to individual functions below. */
-static bool *ta_summary_reached(const ta_tree_unit *unit, const ta_program *program, ta_arena *arena)
+bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *program, ta_arena *arena)
 {
-    const ta_compilation *compilation = unit->compilation;
     uint32_t count = compilation->source_count;
     bool *reached = ta_allocate(arena, (size_t)count + 1, 1);
     if (!reached) return NULL;
@@ -615,7 +614,7 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
      * targets that function. An export stays open when a link reaches an importer that is not
      * summarized or that uses its binding other than by calling it (or exports it again). */
     bool *open = ta_allocate(arena, (size_t)count + 1, 1);
-    bool *reached = ta_summary_reached(unit, program, arena);
+    bool *reached = ta_export_surfaces(compilation, program, arena);
     if (!open || !reached) goto opt_out;
     ta_zero(open, (size_t)count + 1);
     for (const ta_export_entry *e = program->exports; e; e = e->next) {
@@ -907,7 +906,7 @@ static bool ta_start_bindings(ta_body *body)
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
     bool any = false;
     for (const ta_module_binding *b = p->bindings; b; b = b->next) {
-        if (!b->function || !ta_address_definition(p, b->function - 1)) {
+        if (!b->function || !ta_address_definition(body, b->function - 1)) {
             if (b->function) {
                 ta_ir_end(ir);
                 return false;
@@ -982,7 +981,7 @@ static bool ta_start_evaluate(ta_body *body, uint32_t evaluator, bool awaited)
     uint32_t helper = p->evaluate_helper ? ta_find_function(p, p->evaluate_helper - 1, ta_text("asyncEvaluate")) : UINT32_MAX;
     ta_start_tree tree;
     ta_ir *ir = ta_start_begin(&tree, body, TA_VOID);
-    uint32_t argument = ta_tree_evaluator_value(ir, p, evaluator - 1);
+    uint32_t argument = ta_tree_evaluator_value(ir, body, evaluator - 1);
     if (helper == UINT32_MAX || argument == 0) return false;
     uint32_t promise = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper, .type = TA_DYNAMIC,
         .arguments = {&argument, 1}});
@@ -1467,6 +1466,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
     if (!lowered || (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) ||
             !ta_build_iterable_driver(program) || !ta_build_coercion_driver(compilation, program))))
         return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
+    if (program->value_uses_full) return TA_TINYSCRIPT_LIMIT;
     if (program->target == TA_TINYSCRIPT_TARGET_WASM) {
         ta_wasm_link_outcome linked = ta_wasm_link(program);
         /* A short allocation or adapter's code buffer uses the ordinary buffer diagnostic below;
@@ -1482,6 +1482,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
                 "a function's WebAssembly code calls what the image does not define", request->entry_source, 0, {0}});
             return TA_TINYSCRIPT_UNSUPPORTED;
         }
+        if (!ta_prune_functions(compilation, program)) return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
         if (!ta_collect_positions(compilation, program)) return TA_TINYSCRIPT_LIMIT;
     } else {
         if (!ta_bc_link(program)) {
@@ -1489,6 +1490,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
                 "a function's register code calls what the image does not define", request->entry_source, 0, {0}});
             return TA_TINYSCRIPT_UNSUPPORTED;
         }
+        if (!ta_prune_functions(compilation, program)) return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
         if (!ta_collect_bc_positions(compilation, program)) return TA_TINYSCRIPT_LIMIT;
     }
     ta_image image = {
@@ -1581,10 +1583,19 @@ ta_tinyscript_status ta_compile_linked(const ta_compile_call *compile)
     return ta_compile_module(&call);
 }
 
-bool ta_address_definition(ta_program *program, uint32_t definition)
+bool ta_address_definition(const ta_body *body, uint32_t definition)
 {
+    ta_program *program = body->program;
+    uint32_t owner = (uint32_t)(body->function - program->functions);
     /* Functions the compiler links after the source's (library bodies) have no address. */
-    if (definition > program->definitions + program->closure_count) return false;
+    if (definition >= program->definitions + program->closure_count) return false;
     program->addressed[definition] = true;
+    ta_value_use *use = ta_allocate(program->scratch, sizeof *use, _Alignof(ta_value_use));
+    if (use == NULL) {
+        program->value_uses_full = true;
+        return false;
+    }
+    *use = (ta_value_use){.previous = program->value_uses, .owner = owner, .target = definition};
+    program->value_uses = use;
     return true;
 }

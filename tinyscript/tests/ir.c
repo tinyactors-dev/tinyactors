@@ -1999,8 +1999,8 @@ static bool ta_test_dispatch_selection(ta_test_pair *pair)
                         passed &= payload.data[8] == TA_BC_DISPATCH_CALL && payload.data[9] == 8 &&
                             payload.data[11] == supplied; /* Physical bytecode frame and semantic count. */
                     }
-                    passed &= pair->tree.program.bc_calls != NULL &&
-                        pair->tree.program.bc_calls->function == TA_CALL_DISPATCH && ir->count == semantic_count;
+                    passed &= pair->tree.program.calls != NULL &&
+                        pair->tree.program.calls->function == TA_CALL_DISPATCH && ir->count == semantic_count;
                 }
                 ta_ir_end(ir);
                 continue;
@@ -2097,7 +2097,7 @@ static bool ta_test_dispatch_selection(ta_test_pair *pair)
                         if (emitted) {
                             passed &= pair->function.bc_code.length == former.bc_code.length &&
                                 memcmp(pair->function.bc_code.data, former.bc_code.data, former.bc_code.length) == 0;
-                            const ta_bc_call_site *call = pair->tree.program.bc_calls;
+                            const ta_call_site *call = pair->tree.program.calls;
                             bool found = call != NULL && call->op_offset >= 6 &&
                                 call->op_offset < pair->function.bc_code.length;
                             passed &= found;
@@ -2105,8 +2105,8 @@ static bool ta_test_dispatch_selection(ta_test_pair *pair)
                                 passed &= call->function == TA_CALL_DISPATCH &&
                                     pair->function.bc_code.data[call->op_offset - 6] == TA_BC_CALL_GUEST &&
                                     pair->function.bc_code.data[call->op_offset - 5] == arity + 5;
-                                passed &= pair->hand.program.bc_calls != NULL &&
-                                    call->op_offset == pair->hand.program.bc_calls->op_offset;
+                                passed &= pair->hand.program.calls != NULL &&
+                                    call->op_offset == pair->hand.program.calls->op_offset;
                             }
                             const ta_bc_position_site *position = pair->tree.program.bc_positions;
                             const ta_bc_position_site *old_position = pair->hand.program.bc_positions;
@@ -2252,8 +2252,8 @@ static bool ta_test_pipeline(ta_test_pair *pair)
             passed &= (pair->function.code.length != 0) == (targets[target] == TA_TINYSCRIPT_TARGET_WASM);
             if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE)
                 passed &= pair->function.code.data == NULL && pair->tree.code.length == 0 &&
-                    pair->tree.program.calls == NULL && pair->tree.program.positions == NULL &&
-                    pair->tree.program.bc_calls != NULL;
+                    pair->tree.program.positions == NULL && pair->tree.program.calls != NULL &&
+                    pair->tree.program.calls->op_offset < pair->function.bc_code.length;
             ta_ir_end(ir);
         }
     for (size_t target = 0; target < sizeof targets / sizeof targets[0]; ++target) {
@@ -2449,7 +2449,7 @@ static bool ta_test_emission_transaction(ta_test_pair *pair)
         passed &= !ta_function_written(&pair->function) && pair->function.code.length == 0 &&
             pair->function.bc_code.length == 0 && pair->tree.program.code.length == 0 &&
             pair->tree.program.calls == NULL && pair->tree.program.positions == NULL &&
-            pair->tree.program.bc_calls == NULL && pair->tree.program.bc_positions == NULL &&
+            pair->tree.program.bc_positions == NULL &&
             pair->tree.body.roots == NULL && pair->tree.program.root_bodies == NULL;
         passed &= ta_ir_emit_code(ir, &pair->tree.body, root) && ta_body_finish(&pair->tree.body);
         passed &= ta_function_written(&pair->function);
@@ -2566,12 +2566,12 @@ static bool ta_test_code_needs(ta_test_pair *pair)
                             passed = false;
                         }
                         if (emitted && needed && scenario != 3)
-                            passed &= mode == 0 ? program->bc_calls != NULL : program->calls != NULL;
+                            passed &= program->calls != NULL;
                         if (emitted && needed && scenario == 1 && mode != 0)
                             passed &= program->calls != NULL && program->calls->function == TA_CALL_DISPATCH + 1u;
                         ta_restore_emission(body, &mark);
                         passed &= program->code_needs == prior && program->intrinsic_count == 0 &&
-                            program->calls == NULL && program->bc_calls == NULL && !ta_function_written(&pair->function) &&
+                            program->calls == NULL && !ta_function_written(&pair->function) &&
                             body->pieces == NULL && body->frame_live == NULL && program->frame_liveness == NULL;
                         /* No rolled-back compact call may leave an adapter or an import behind. */
                         if (scenario == 1 && mode != 0)
@@ -2606,12 +2606,10 @@ static bool ta_test_dispatch_needs(ta_test_pair *pair)
             program->arity = 0;
             program->needs_descriptors = scenario == 1;
             program->code_needs = scenario == 2 ? TA_CODE_NEEDS_DISPATCH : scenario == 3 ? TA_CODE_NEEDS_CONSTRUCT : 0;
-            ta_call_site wasm = {.function = UINT32_MAX};
-            ta_bc_call_site bytecode = {.function = UINT32_MAX};
+            ta_call_site call = {.function = UINT32_MAX};
             if (scenario == 0) {
                 program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] = 1;
-                program->calls = &wasm;
-                program->bc_calls = &bytecode;
+                program->calls = &call;
             }
             bool built = ta_build_dispatch(NULL, NULL, program);
             passed &= built && program->function_count == (scenario == 0 ? 0u : scenario == 3 ? 2u : 1u);
@@ -3554,6 +3552,7 @@ static bool ta_test_wasm_link_outcomes(ta_test_pair *pair)
 {
     ta_test_reset(&pair->tree);
     ta_program *program = &pair->tree.program;
+    program->target = TA_TINYSCRIPT_TARGET_WASM;
     uint8_t code = TA_OP_END;
     ta_function function = {.code = {&code, 1}};
     uint8_t operand[2] = {0};

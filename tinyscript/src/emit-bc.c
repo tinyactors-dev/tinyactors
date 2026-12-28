@@ -2082,7 +2082,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     ta_function *function = emitter.body->function;
     size_t mark = program->scratch->used;
     /* Sites linked before a later allocation fails go with the arena tail the failure gives back. */
-    ta_bc_call_site *calls_mark = program->bc_calls;
+    ta_call_site *calls_mark = program->calls;
     ta_bc_position_site *positions_mark = program->bc_positions;
     uint16_t result_reg = result.value;
     uint32_t total_locals = function->parameter_count + function->local_count;
@@ -2223,25 +2223,26 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
 
     /* Attach direct-call fixups and register-PC source positions onto program lists. */
     for (uint32_t index = 0; index < emitter.call_count; ++index) {
-        ta_bc_call_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_bc_call_site));
+        ta_call_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_call_site));
         if (site == NULL) {
             program->scratch->used = mark;
-            program->bc_calls = calls_mark;
+            program->calls = calls_mark;
             return false;
         }
-        *site = (ta_bc_call_site){
-            .previous = program->bc_calls,
+        *site = (ta_call_site){
+            .previous = program->calls,
             .owner = owner_index,
             .op_offset = (uint32_t)(ops_offset + (size_t)emitter.calls[index].op_index * 8u + 6u),
             .function = emitter.calls[index].function,
+            .resolved = UINT32_MAX,
         };
-        program->bc_calls = site;
+        program->calls = site;
     }
     for (uint32_t index = 0; index < emitter.site_count; ++index) {
         ta_bc_position_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_bc_position_site));
         if (site == NULL) {
             program->scratch->used = mark;
-            program->bc_calls = calls_mark;
+            program->calls = calls_mark;
             program->bc_positions = positions_mark;
             return false;
         }
@@ -2587,7 +2588,7 @@ static uint32_t ta_bc_payload_dropped(ta_bytes payload)
  * An unresolved target or one outside the operand's range fails linking. */
 bool ta_bc_link(ta_program *program)
 {
-    for (const ta_bc_call_site *call = program->bc_calls; call != NULL; call = call->previous) {
+    for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
         if (call->owner >= program->function_count) continue;
         ta_function *owner = &program->functions[call->owner];
         if (owner->bc_code.data == NULL || call->op_offset + 2u > owner->bc_code.length) continue;
@@ -2613,9 +2614,7 @@ bool ta_bc_link(ta_program *program)
             return false;
         }
         if (target > UINT16_MAX) return false;
-        uint8_t *slot = (uint8_t *)owner->bc_code.data + call->op_offset;
-        slot[0] = (uint8_t)(target & 0xffu);
-        slot[1] = (uint8_t)(target >> 8);
+        ta_patch_call(program, call, target);
     }
     return true;
 }

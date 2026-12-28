@@ -376,7 +376,7 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
     ta_program *program = lowering->program;
     ta_lexical *fn = program->closures[site->id - 1];
     uint32_t definition = program->definitions + site->id - 1;
-    if (!ta_address_definition(program, definition)) return 0;
+    if (!ta_address_definition(lowering->body, definition)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t count = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.type = TA_BOOLEAN});
     uint32_t arguments[2] = {
@@ -1475,7 +1475,8 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
     ta_body *body = lowering->body;
     const ta_function *function = body->function;
     uint32_t arity = program->arity;
-    if (function->parameter_count > arity || arity + 3 > TA_MAX_OPERANDS || !ta_address_definition(program, body->owner)) return 0;
+    if (function->parameter_count > arity || arity + 3 > TA_MAX_OPERANDS ||
+        !ta_address_definition(body, body->owner)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
@@ -1554,7 +1555,8 @@ uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree
 {
     ta_program *program = lowering->program;
     uint32_t definition = ta_callable(program, lowering->place->source_index, ta_tree_text(lowering, node));
-    if (definition == UINT32_MAX || program->functions[definition].arguments_main || !ta_address_definition(program, definition))
+    if (definition == UINT32_MAX || program->functions[definition].arguments_main ||
+        !ta_address_definition(lowering->body, definition))
         return 0;
     return ta_tree_definition_function(lowering, definition, ta_tree_site(lowering, node));
 }

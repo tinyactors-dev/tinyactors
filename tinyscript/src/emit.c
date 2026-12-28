@@ -1196,7 +1196,10 @@ static void ta_image_metadata(ta_writer *module, ta_writer *body, const ta_image
         }
         ta_metadata(module, body, image);
     }
-    if (image->table_count > TA_FIRST_GUEST_SLOT) {
+    bool callables = false;
+    for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot)
+        if (image->table_functions[slot]) callables = true;
+    if (callables) {
         ta_name(body, ta_text("tinyscript.functions"));
         ta_write_byte(body, 2); /* 2: each callable's argument reach follows its name. */
         for (uint32_t slot = TA_FIRST_GUEST_SLOT; slot < image->table_count; ++slot) {

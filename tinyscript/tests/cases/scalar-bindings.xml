@@ -430,7 +430,7 @@ export async function main() {
 }
 </file>
     <command args="run carried.ts"><stdout>[5,20,21,[15,15,"undefined",14,"number",14],6,[1,12],7]</stdout></command>
-    <command args="inspect carried.ts"><matches pattern=" value_(?:add|arith|update) " absent="true"/><matches pattern=" f64_add " count="11"/></command>
+    <command args="inspect carried.ts"><matches pattern=" value_(?:add|arith|update) " absent="true"/><matches pattern=" f64_add " count="9"/></command>
     <command args="build -g --target wasm --no-link -o carried.wasm carried.ts"/>
     <command args="carried.wasm"><stdout>[5,20,21,[15,15,"undefined",14,"number",14],6,[1,12],7]</stdout></command>
     <command args="inspect carried.wasm"><calls to="value_add" count="0"/><calls to="value_update" count="0"/></command>

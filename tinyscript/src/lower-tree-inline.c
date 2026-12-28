@@ -138,7 +138,8 @@ static uint32_t ta_tree_inline_target(ta_tree_lowering *lowering, uint32_t value
     if (!slot || nodes[slot].kind != TA_IR_I32_CONST) return 0;
     uint32_t definition = (uint32_t)nodes[slot].bits - TA_FIRST_GUEST_SLOT;
     uint32_t closure = definition - program->definitions;
-    if (closure >= program->closure_count || !ta_address_definition(program, definition)) return 0;
+    if (closure >= program->closure_count ||
+        !ta_address_definition(lowering->body, definition)) return 0;
     return TA_CALL_CLOSURE + closure;
 }
 
@@ -330,6 +331,9 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
         }
         made[index] = ta_ir_add(ir, node);
         if (made[index] == 0) return 0;
+        /* The original body may disappear once its callers inline it. */
+        uint32_t definition = ta_ir_constant_definition(ir, made[index]);
+        if (definition != UINT32_MAX && !ta_address_definition(lowering->body, definition)) return 0;
         if (index != first) ta_ir_attach(ir, made[node.parent], made[index]);
     }
     if (ir->failed || ir->count != mark + end - first) return 0;

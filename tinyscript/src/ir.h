@@ -124,6 +124,7 @@ typedef struct {
  * Facts describe operand values at their reads, not their storage lanes; representation inserts
  * conversions when a selected scalar operation still has tagged children. */
 void ta_ir_specialize_scalar(ta_ir *ir, uint32_t node, ta_ir_scalar_facts facts);
+uint32_t ta_ir_constant_definition(const ta_ir *ir, uint32_t value);
 /* A refusal belongs to the call that survives selection, not to a source
  * expression which may subsequently be inlined or scalarized. */
 enum {

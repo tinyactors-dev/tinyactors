@@ -997,7 +997,7 @@ static uint32_t ta_ir_number_typeof_guard(ta_ir *ir, uint32_t node);
 /* Inlining and scalar replacement can expose a function after the source call was lowered.
  * Only discard constant operands. A method must first prove its receiver unobservable. The call
  * uses the same refusal and undefined padding as source selection. */
-static uint32_t ta_ir_constant_definition(const ta_ir *ir, uint32_t value)
+uint32_t ta_ir_constant_definition(const ta_ir *ir, uint32_t value)
 {
     const ta_ir_node *entry = &ir->nodes[value];
     if (!ir->program || ir->program->linked) return UINT32_MAX;

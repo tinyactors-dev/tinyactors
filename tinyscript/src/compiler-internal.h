@@ -54,9 +54,13 @@ typedef struct ta_export_entry {
 
 typedef struct ta_call_site {
     struct ta_call_site *previous;
-    uint8_t *operand;
+    union {
+        uint8_t *operand; /* WASM: fixed-width LEB in the code buffer. */
+        uint32_t op_offset; /* Bytecode: little-endian aux field in the owner's payload. */
+    };
     uint32_t function;
-    uint32_t resolved; /* Late WebAssembly module index, also consumed by ordinary root facts. */
+    uint32_t resolved; /* Linked index including imports, also consumed by WASM root facts. */
+    uint32_t owner; /* Physical index in program->functions of the calling body. */
 } ta_call_site;
 
 /* A source position from a selected instruction ordinal to the next site (tinyscript.positions):
@@ -67,14 +71,6 @@ typedef struct ta_position_site {
     uint8_t *at;
     uint32_t source, offset, ordinal;
 } ta_position_site;
-
-/* A Backend A direct-call fixup (resolved in ta_bc_link once intrinsic_count and dispatch settle). */
-typedef struct ta_bc_call_site {
-    struct ta_bc_call_site *previous;
-    uint32_t owner; /* 0-based index in program->functions */
-    uint32_t op_offset; /* Byte offset of the 2-byte little-endian aux field inside fn->bc_code */
-    uint32_t function; /* Target definition index, TA_CALL_DISPATCH, or UINT32_MAX (construct) */
-} ta_bc_call_site;
 
 /* A source position in Backend A register bytecode (serialized into tinyscript.bc-positions). */
 typedef struct ta_bc_position_site {
@@ -250,6 +246,13 @@ typedef struct ta_namespace_plan {
 /* An interned literal: its record's one-based offset in the program's data (0: empty) and hash. */
 typedef struct { uint32_t offset, hash; } ta_literal_slot;
 
+/* One function value use: the physical body that made it and the definition or closure it names. */
+typedef struct ta_value_use {
+    struct ta_value_use *previous;
+    uint32_t owner; /* Physical index in program->functions. */
+    uint32_t target; /* Definition or closure index (program->definitions + closure). */
+} ta_value_use;
+
 typedef struct {
     ta_module_binding *bindings, *last_binding;
     ta_export_entry *exports, *last_export;
@@ -314,11 +317,12 @@ typedef struct {
     const ta_frame_live *frame_liveness; /* Completed WebAssembly bodies only, in the scratch arena. */
     const ta_root_body *root_bodies;
     uint32_t wasm_undefined_global; /* One-based immutable global after the three host globals; 0: inline. */
-    ta_bc_call_site *bc_calls;
     ta_bc_position_site *bc_positions;
     ta_bytes bc_position_section;
     uint32_t target; /* ta_tinyscript_target from compile request */
     bool *addressed; /* Per definition and closure. */
+    ta_value_use *value_uses; /* Function value uses, each by the physical body that made it. */
+    bool value_uses_full; /* The compilation workspace had no room for a use record. */
     uint32_t *table_functions; /* Per table slot: TA_FIRST_GUEST_SLOT, then each definition and closure. */
     uint32_t table_count;
     uint32_t arity;
@@ -407,8 +411,9 @@ typedef struct {
     size_t data_length;
     ta_call_site *calls;
     ta_position_site *positions;
-    ta_bc_call_site *bc_calls; /* The register code's lists and payload live in the arena too. */
     ta_bc_position_site *bc_positions;
+    ta_value_use *value_uses;
+    bool value_uses_full;
     ta_bytes code, bc_code;
     ta_frame_live *frame_live;
     const ta_continuation_piece *pieces;
@@ -701,7 +706,14 @@ bool ta_logical_opcode(uint8_t opcode);
 
 bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name);
 
-/* Gives the definition an entry in the function table (its generic entry); false for one with no address. */
-bool ta_address_definition(ta_program *program, uint32_t definition);
+/* Gives the definition an entry in the function table (its generic entry); false for one with no
+ * address. Records that the physical body owner took it as a value. */
+bool ta_address_definition(const ta_body *body, uint32_t definition);
+/* Per source, whether a host or namespace can observe the whole export surface. */
+bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *program, ta_arena *arena);
+/* After every body is lowered and validated, keeps only the functions reachable from observable
+ * roots and function-value uses, remapping the image's function indices. */
+bool ta_prune_functions(ta_compilation *compilation, ta_program *program);
+void ta_patch_call(ta_program *program, ta_call_site *call, uint32_t target);
 
 #endif

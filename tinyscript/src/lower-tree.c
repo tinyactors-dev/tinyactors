@@ -1595,6 +1595,10 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         widening.self_called = false;
         generic.asked = false;
         if (ta_tree_attempt(&lowering, &declaration)) {
+            if (body->program->value_uses_full) {
+                compilation->status = TA_TINYSCRIPT_LIMIT;
+                return false;
+            }
             /* Direct recursion settles at a fixed point, optimistically: when the calls of itself
              * dispatched, it is lowered again with them direct, taken to give a scalar (the result
              * inferred, else a number). The assumption is kept when the lowering infers that result
@@ -1614,6 +1618,10 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         }
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
+        if (body->program->value_uses_full) {
+            compilation->status = TA_TINYSCRIPT_LIMIT;
+            return false;
+        }
         ta_tree_outcome outcome = ta_tree_classify_failure(&lowering);
         if (outcome == TA_TREE_OUTCOME_LIMIT) {
             if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &declaration);
