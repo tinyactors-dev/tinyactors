@@ -254,9 +254,12 @@ static uint8_t ta_summary_call(ta_summary_walk *walk, uint32_t index)
     ta_summary_node *nodes = walk->nodes;
     uint32_t arguments = ta_summary_child(walk, index, TA_GRAMMAR_FIELD_arguments);
     uint32_t tails = 0;
+    bool chained = false;
     if (nodes[index].symbol == TA_GRAMMAR_member_or_call) {
         for (uint32_t child = index + 1; child < nodes[index].after; child = nodes[child].after)
             if (nodes[child].symbol == TA_GRAMMAR_call_tail) {
+                /* The resolved edge ends at the first call. Later tails consume its result. */
+                if (arguments != UINT32_MAX) { chained = true; break; }
                 ++tails;
                 arguments = ta_summary_child(walk, child, TA_GRAMMAR_FIELD_arguments);
             }
@@ -270,10 +273,9 @@ static uint8_t ta_summary_call(ta_summary_walk *walk, uint32_t index)
     if (target == UINT32_MAX || !walk->program->functions[target].summary) return TA_DYNAMIC;
     ta_function *callee = &walk->program->functions[target];
     uint32_t ordinal = 0;
-    bool spread = false;
     for (uint32_t child = arguments + 1; child < nodes[arguments].after; child = nodes[child].after) {
         ta_grammar_symbol symbol = (ta_grammar_symbol)nodes[child].symbol;
-        if (symbol == TA_GRAMMAR_spread_element) spread = true;
+        if (symbol == TA_GRAMMAR_spread_element) break;
         if (ta_trivia_symbol(symbol) || nodes[child].end == nodes[child].start) continue;
         ta_bytes text = {walk->text.data + nodes[child].start, nodes[child].end - nodes[child].start};
         if (ta_equal(text, ta_text("(")) || ta_equal(text, ta_text(")")) || ta_equal(text, ta_text(","))) continue;
@@ -281,10 +283,10 @@ static uint8_t ta_summary_call(ta_summary_walk *walk, uint32_t index)
             ta_summary_add(walk, &callee->summary->parameters[ordinal], nodes[child].value);
         ++ordinal;
     }
-    if (spread || ordinal != callee->parameter_count)
-        for (uint32_t p = 0; p < callee->parameter_count; ++p)
-            ta_summary_add(walk, &callee->summary->parameters[p], TA_DYNAMIC);
-    return callee->summary->result;
+    /* Only missing arguments and the suffix starting at a spread have unknown values. */
+    for (uint32_t p = ordinal; p < callee->parameter_count; ++p)
+        ta_summary_add(walk, &callee->summary->parameters[p], TA_DYNAMIC);
+    return chained ? TA_DYNAMIC : callee->summary->result;
 }
 
 /* A bitwise operator converts both operands to i32 and returns a Number (unless an operand is a

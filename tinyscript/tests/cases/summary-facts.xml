@@ -114,4 +114,25 @@ export function main() {
     <command args="build --target wasm --no-link -o results.wasm results.js"/>
     <command args="results.wasm"><stdout>"7|paid|true|7|3|paid1|last"</stdout></command>
   </case>
+  <case id="summary-argument-prefix">
+  <description>Later operations on a call result and an omitted trailing argument leave supplied numeric arguments specialized.</description>
+  <file name="totals.js">function subtotal(value, tax) { return value + 1; }
+function fee(value) { console.log(value + 2); return () =&gt; "paid"; }
+export function main() { return [subtotal(41), fee(7)().length]; }
+</file>
+  <command args="run --target bytecode totals.js">
+    <stdout>9
+[42,4]</stdout>
+  </command>
+  <command args="inspect --target bytecode totals.js">
+    <contains absent="true">value_add</contains>
+  </command>
+  <command args="run --target wasm totals.js">
+    <stdout>9
+[42,4]</stdout>
+  </command>
+  <command args="inspect --target wasm totals.js">
+    <contains absent="true">value_add</contains>
+  </command>
+</case>
 </cases>
