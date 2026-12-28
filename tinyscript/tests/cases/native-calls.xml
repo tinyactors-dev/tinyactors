@@ -628,12 +628,30 @@ export function main() {
     <command args="leaf-intrinsics.wasm"><stdout>"TypeError,TypeError,TypeError,TypeError,TypeError,RangeError,7,7,4294967295,-1,0,true,-0.19999999999999998,9007199254740991,1,-1,0.5,NaN,Infinity,-Infinity,NaN,TypeError,TypeError,TypeError,1,TypeError | 5,2,7,16,11,12,0,16,0,NaN,1,5,NaN,5,1,3,2,abcdefgnumber | own,own/inherited,a/b,x/y/z,x/y/z,a/b,desc:a desc:b keys proto,2/b,2/b,2/b/hidden,0/2,0/1,0/1/2,t | ,,2,0,proto,1/2/1,TypeError,x,0,extra,159600,400,399 | 27000,180000 | a:1 a b:2 b c:3 c done | 1,,2,-1,0,true,1,TypeError,TypeError,2,patched:a,own:a,1,undefined,undefined,TypeError,1/2/3,undefined,0,TypeError,20"</stdout></command>
   </case>
   <case id="native-calls-typed-push">
-    <description>push on a local, aliased and parameter Line[] keeps the known array receiver through argument evaluation, guards the method against the original native push before the fast call and dispatches the captured method otherwise, on both targets: repeated loop pushes, one and two argument calls, three argument fallback, a patched Array.prototype.push, an own push, a push getter, argument and receiver mutations, an inherited index setter, a frozen array and push's return value.</description>
+    <description>push and includes on a local, aliased and parameter Line[] keep the known array receiver and captured method identity through argument evaluation, guard the method against the original native before the fast call and dispatch the captured method otherwise, on both targets: repeated loop pushes, one and two argument calls, three argument fallback, patched Array.prototype methods, own methods, prototype replacement, getters, argument and receiver mutations, an inherited index setter, frozen arrays, return values and a computed key.</description>
     <file name="push.ts"><![CDATA[interface Line { sku: string; quantity: number; cents: number; }
 
 export function pushOne(lines: Line[], line: Line): number { return lines.push(line); }
 export function pushTwo(lines: Line[], a: Line, b: Line): number { return lines.push(a, b); }
 export function pushThree(lines: Line[], a: Line, b: Line, c: Line): number { return lines.push(a, b, c); }
+export function includesOne(lines: Line[], line: Line): boolean { return lines.includes(line); }
+export function includesTwo(lines: Line[], line: Line, from: number): boolean { return lines.includes(line, from); }
+export function includesThree(lines: Line[], line: Line): boolean { return lines.includes(line, 0, 1); }
+
+export function loopPush(): number {
+  const lines: Line[] = [];
+  let total = 0;
+  for (let i = 0; i < 3; i++) total += lines.push({ sku: 'tea', quantity: i + 1, cents: 100 });
+  return total + lines.length;
+}
+
+export function loopIncludes(): boolean {
+  const item: Line = { sku: 'tea', quantity: 1, cents: 100 };
+  const lines: Line[] = [item];
+  let found = false;
+  for (let i = 0; i < 3; i++) found = lines.includes(item);
+  return found;
+}
 
 function basic(): string {
   const lines: Line[] = [];
@@ -718,12 +736,118 @@ function twoAndThree(): string {
   return a + ':' + b + ':' + lines.length;
 }
 
+function includesBasic(): string {
+  const lines: Line[] = [];
+  const first: Line = { sku: 'tea', quantity: 1, cents: 100 };
+  const second: Line = { sku: 'coffee', quantity: 2, cents: 200 };
+  lines.push(first);
+  lines.push(second);
+  return [includesOne(lines, first), includesOne(lines, second), includesOne(lines, { sku: 'x', quantity: 0, cents: 0 }),
+    includesTwo(lines, first, 0), includesTwo(lines, first, 1), includesTwo(lines, second, -1)].join(',');
+}
+
+function includesAliases(): string {
+  const lines: Line[] = [];
+  const rows = lines;
+  const item: Line = { sku: 'a', quantity: 1, cents: 2 };
+  pushOne(rows, item);
+  return [includesOne(rows, item), includesOne(lines, item), includesTwo(lines, item, 0)].join(':');
+}
+
+function includesPatched(): string {
+  const lines: Line[] = [];
+  const item: Line = { sku: 'patched', quantity: 1, cents: 1 };
+  pushOne(lines, item);
+  const original = Array.prototype.includes;
+  let calls = 0;
+  (Array.prototype as any).includes = function (this: any, wanted: any, from?: number) {
+    calls++;
+    return !original.call(this, wanted, from);
+  };
+  let result = false;
+  try { result = includesOne(lines, item); }
+  finally { (Array.prototype as any).includes = original; }
+  return result + ':' + calls + ':' + includesOne(lines, item);
+}
+
+function includesOwn(): string {
+  const lines: Line[] = [];
+  let calls = 0;
+  (lines as any).includes = function () { calls++; return true; };
+  const result = includesOne(lines, { sku: 'own', quantity: 1, cents: 1 });
+  return result + ':' + calls + ':' + lines.length;
+}
+
+function includesPrototype(): string {
+  const lines: Line[] = [];
+  const item: Line = { sku: 'proto', quantity: 1, cents: 1 };
+  lines.push(item);
+  const original = Object.getPrototypeOf(lines);
+  const custom = { includes: function () { return false; } };
+  Object.setPrototypeOf(lines, custom);
+  let customResult = false;
+  try { customResult = includesOne(lines, item); }
+  finally { Object.setPrototypeOf(lines, original); }
+  return customResult + ':' + includesOne(lines, item);
+}
+
+function includesGetterAndOrder(): string {
+  const lines: Line[] = [];
+  const item: Line = { sku: 'get', quantity: 1, cents: 1 };
+  pushOne(lines, item);
+  const original = Array.prototype.includes;
+  let reads = 0;
+  Object.defineProperty(Array.prototype, 'includes', { get() { reads++; return original; }, configurable: true });
+  let first = false;
+  try { first = includesOne(lines, item); }
+  finally { Object.defineProperty(Array.prototype, 'includes', { value: original, writable: true, configurable: true }); }
+  const second = lines.includes((Array.prototype.includes = function () { return false; }, item) as any);
+  (Array.prototype as any).includes = original;
+  return reads + ':' + first + ':' + second;
+}
+
+function includesReceiverOrder(): string {
+  let lines: Line[] = [];
+  const item: Line = { sku: 'old', quantity: 1, cents: 1 };
+  lines.push(item);
+  const result = lines.includes((lines = [], item));
+  return result + ':' + lines.length;
+}
+
+function includesFrozen(): string {
+  const lines: Line[] = [];
+  const item: Line = { sku: 'frozen', quantity: 1, cents: 1 };
+  lines.push(item);
+  Object.freeze(lines);
+  return includesOne(lines, item) + ':' + includesOne(lines, { sku: 'none', quantity: 0, cents: 0 });
+}
+
+function includesExtraArgument(): string {
+  const lines: Line[] = [];
+  const item: Line = { sku: 'three', quantity: 1, cents: 1 };
+  lines.push(item);
+  return includesThree(lines, item) + ':' + includesOne(lines, item);
+}
+
+function computedKey(): string {
+  const lines: Line[] = [];
+  const item: Line = { sku: 'computed', quantity: 1, cents: 1 };
+  lines.push(item);
+  const key = 'inc' + 'ludes';
+  return (lines as any)[key](item) + ':' + includesOne(lines, item);
+}
+
 export function main() {
-  return [basic(), aliases(), patched(), own(), getterAndOrder(), receiverOrder(), inheritedSetter(), frozen(), twoAndThree()].join(' | ');
+  return [basic(), aliases(), patched(), own(), getterAndOrder(), receiverOrder(), inheritedSetter(), frozen(), twoAndThree(),
+    includesBasic(), includesAliases(), includesPatched(), includesOwn(), includesPrototype(), includesGetterAndOrder(),
+    includesReceiverOrder(), includesFrozen(), includesExtraArgument(), computedKey(), loopPush() + ':' + loopIncludes()].join(' | ');
 }
 ]]></file>
-    <command args="run push.ts"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5"</stdout></command>
+    <command args="run push.ts"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5 | true,true,false,true,false,true | true:true:true | false:1:true | true:1:0 | false:true | 1:true:true | true:0 | true:false | true:true | true:true | 9:true"</stdout></command>
     <command args="build --target wasm --no-link -o push.wasm push.ts"/>
-    <command args="push.wasm"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5"</stdout></command>
+    <command args="push.wasm"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5 | true,true,false,true,false,true | true:true:true | false:1:true | true:1:0 | false:true | 1:true:true | true:0 | true:false | true:true | true:true | 9:true"</stdout></command>
+    <command args="inspect push.ts"><matches pattern="^func [0-9]+ call_native$"/><matches pattern="^func [0-9]+ call_native_pair$"/><matches function="pushOne" pattern="call_intrinsic" count="1"/><matches function="pushOne" pattern="dispatch_call" count="1"/><contains function="pushOne">jmp_i64_cmp</contains><matches function="pushTwo" pattern="call_intrinsic" count="1"/><matches function="pushTwo" pattern="dispatch_call" count="1"/><matches function="pushThree" pattern="call_intrinsic" absent="true"/><contains function="pushThree">dispatch_call</contains><matches function="includesOne" pattern="call_intrinsic" count="1"/><matches function="includesOne" pattern="dispatch_call" count="1"/><contains function="includesOne">jmp_i64_cmp</contains><matches function="includesTwo" pattern="call_intrinsic" count="1"/><matches function="includesTwo" pattern="dispatch_call" count="1"/><matches function="includesThree" pattern="call_intrinsic" absent="true"/><contains function="includesThree">dispatch_call</contains><matches function="loopPush" pattern="call_intrinsic" count="1"/><matches function="loopPush" pattern="dispatch_call" count="1"/><contains function="loopPush">jmp_i64_cmp</contains><matches function="loopIncludes" pattern="call_intrinsic" count="1"/><matches function="loopIncludes" pattern="dispatch_call" count="1"/><contains function="loopIncludes">jmp_i64_cmp</contains></command>
+    <command args="inspect --target wasm push.ts"><calls in="pushOne" to="call_native" count="1"/><calls in="pushTwo" to="call_native_pair" count="1"/><calls in="pushThree" to="call_native" count="0"/><calls in="pushThree" to="call_native_pair" count="0"/><calls in="includesOne" to="call_native" count="1"/><calls in="includesTwo" to="call_native_pair" count="1"/><calls in="includesThree" to="call_native" count="0"/><calls in="includesThree" to="call_native_pair" count="0"/><calls in="loopPush" to="call_native" count="1"/><calls in="loopIncludes" to="call_native" count="1"/><contains function="pushOne">i64.eq</contains><contains function="includesOne">i64.eq</contains><contains function="loopPush">i64.eq</contains><contains function="loopIncludes">i64.eq</contains></command>
+
   </case>
 </cases>

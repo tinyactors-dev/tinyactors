@@ -1038,10 +1038,135 @@ uint32_t ta_ir_constant_definition(const ta_ir *ir, uint32_t value)
     return definition < ir->program->definitions ? definition : UINT32_MAX;
 }
 
+/* The native method a constant method key names for a receiver of `owner`'s kind, by
+ * ta_native_method_at metadata; UINT32_MAX when no native method matches. */
+static uint32_t ta_ir_native_method(const ta_ir *ir, uint16_t owner, uint32_t key)
+{
+    if (ir->program == NULL || ir->nodes[key].kind != TA_IR_I32_CONST || ir->nodes[key].type != TA_STRING) return UINT32_MAX;
+    ta_bytes units;
+    if (!ta_literal_utf16_at((ta_bytes){ir->program->data.data, ir->program->data.length},
+            (uint32_t)ir->nodes[key].bits, &units)) return UINT32_MAX;
+    for (uint32_t id = 1; id < TA_NATIVE_COUNT; ++id) {
+        const ta_native_method *method = ta_native_method_at(id);
+        if (method->owner != owner || method->length != units.length) continue;
+        if (ta_equal(units, (ta_bytes){method->units, method->length})) return id;
+    }
+    return UINT32_MAX;
+}
+
+/* A native a program's RegExp search protocol hooks in dispatch: selecting it here would bypass
+ * the hook, so leave its calls to the dispatch. */
+static bool ta_ir_native_hooked(const ta_ir *ir, uint32_t id)
+{
+    return ir->program != NULL && ir->program->regex_objects &&
+        (id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TEST);
+}
+
+/* A member call whose receiver is a captured typed local and whose method is the one property read
+ * of a constant key: keep the receiver, method and arguments in temporaries, guard the captured
+ * method against the original native's tag, and call that native directly with a dispatch fallback
+ * that uses the same captured operands. */
+static bool ta_ir_select_native_member(ta_ir *ir, uint32_t node)
+{
+    if (ir->function == NULL || ir->arena == NULL || ir->program == NULL) return false;
+    uint32_t receiver = ir->nodes[node].first;
+    if (receiver == 0 || ir->nodes[receiver].kind != TA_IR_LOCAL_TEE) return false;
+    uint32_t method = ir->nodes[receiver].next;
+    if (method == 0 || ir->nodes[method].kind != TA_IR_CALL_INTRINSIC) return false;
+    uint32_t intrinsic = ir->nodes[method].index;
+    if (intrinsic != TA_INTRINSIC_VALUE_READ_FIELD && intrinsic != TA_INTRINSIC_SHAPE_READ) return false;
+    uint32_t read_receiver = ir->nodes[method].first;
+    uint8_t receiver_type = ir->nodes[receiver].variable;
+    uint32_t receiver_local = ir->nodes[receiver].index;
+    if (read_receiver == 0 || ir->nodes[read_receiver].kind != TA_IR_LOCAL_GET ||
+        ir->nodes[read_receiver].index != receiver_local || ir->nodes[read_receiver].type != receiver_type) return false;
+    if (receiver_type == TA_DYNAMIC || receiver_type == TA_VOID || receiver_type == TA_IR_NEVER) return false;
+    uint32_t key = ir->nodes[read_receiver].next;
+    uint32_t id = ta_ir_native_method(ir, receiver_type, key);
+    if (id == UINT32_MAX || ta_ir_native_hooked(ir, id)) return false;
+    uint32_t arguments[TA_MAX_OPERANDS], count = 0;
+    for (uint32_t child = ir->nodes[method].next; child != 0; child = ir->nodes[child].next) {
+        if (count == TA_MAX_OPERANDS) return false;
+        arguments[count++] = child;
+    }
+    if (count != 1 && count != 2) return false;
+    ta_function *function = ir->function;
+    if (function->parameter_count + function->local_count + 2 + count > TA_MAX_LOCALS) return false;
+    if (!ta_ir_reserve(ir, 16 + 8 * count)) return false;
+    uint32_t receiver_dynamic = ta_frame_local(ir->arena, function, TA_DYNAMIC);
+    uint32_t method_local = ta_frame_local(ir->arena, function, TA_DYNAMIC);
+    uint32_t argument_locals[2] = {UINT32_MAX, UINT32_MAX};
+    if (receiver_dynamic == UINT32_MAX || method_local == UINT32_MAX) return false;
+    for (uint32_t index = 0; index < count; ++index) {
+        argument_locals[index] = ta_frame_local(ir->arena, function, TA_DYNAMIC);
+        if (argument_locals[index] == UINT32_MAX) return false;
+    }
+    uint32_t site = ir->nodes[node].site, parent = ir->nodes[node].parent, next = ir->nodes[node].next;
+    ir->nodes[receiver].parent = ir->nodes[receiver].next = 0;
+    ir->nodes[method].parent = ir->nodes[method].next = 0;
+    for (uint32_t index = 0; index < count; ++index)
+        ir->nodes[arguments[index]].parent = ir->nodes[arguments[index]].next = 0;
+    /* The receiver's tee becomes the dynamic temporary both the method read and the calls use. */
+    ir->nodes[receiver].kind = TA_IR_LOCAL_SET;
+    ir->nodes[receiver].type = TA_VOID;
+    ir->nodes[receiver].index = receiver_dynamic;
+    ir->nodes[receiver].variable = TA_DYNAMIC;
+    ir->nodes[read_receiver].index = receiver_dynamic;
+    ir->nodes[read_receiver].type = TA_DYNAMIC;
+    uint32_t steps[5], step_count = 0;
+    steps[step_count++] = receiver;
+    uint32_t method_set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = method_local, .variable = TA_DYNAMIC,
+        .site = site, .value = method});
+    if (method_set == 0) return false;
+    steps[step_count++] = method_set;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t argument = arguments[index];
+        uint8_t type = ir->nodes[argument].type;
+        uint32_t value = type == TA_DYNAMIC ? argument : ta_ir_box(ir, argument, site);
+        uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = argument_locals[index], .variable = TA_DYNAMIC,
+            .site = site, .value = value});
+        if (value == 0 || set == 0) return false;
+        steps[step_count++] = set;
+    }
+    uint32_t condition = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I64_EQ, .type = TA_BOOLEAN,
+        .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = method_local, .type = TA_DYNAMIC}),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | id, .type = TA_DYNAMIC})});
+    uint32_t fast_arguments[4];
+    fast_arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = receiver_dynamic, .type = TA_DYNAMIC});
+    fast_arguments[1] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | id, .type = TA_DYNAMIC});
+    for (uint32_t index = 0; index < count; ++index)
+        fast_arguments[2 + index] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = argument_locals[index],
+            .type = TA_DYNAMIC});
+    uint32_t fast_call = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = count == 1 ? TA_INTRINSIC_CALL_NATIVE : TA_INTRINSIC_CALL_NATIVE_PAIR,
+        .type = TA_DYNAMIC, .site = site, .arguments = {fast_arguments, count + 2}});
+    uint32_t slow_arguments[4];
+    slow_arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = receiver_dynamic, .type = TA_DYNAMIC});
+    slow_arguments[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = method_local, .type = TA_DYNAMIC});
+    for (uint32_t index = 0; index < count; ++index)
+        slow_arguments[2 + index] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = argument_locals[index],
+            .type = TA_DYNAMIC});
+    uint32_t slow_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = TA_CALL_DISPATCH, .frame = TA_IR_CALL_ARGUMENTS, .type = TA_DYNAMIC, .site = site,
+        .arguments = {slow_arguments, count + 2}});
+    if (condition == 0 || fast_call == 0 || slow_call == 0) return false;
+    uint32_t consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&fast_call, 1}});
+    uint32_t alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&slow_call, 1}});
+    uint32_t choice = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .site = site, .condition = condition,
+        .consequent = consequent, .alternative = alternative});
+    if (consequent == 0 || alternative == 0 || choice == 0) return false;
+    steps[step_count++] = choice;
+    ir->nodes[node] = (ta_ir_node){.kind = TA_IR_SEQUENCE, .type = TA_DYNAMIC, .site = site, .parent = parent, .next = next};
+    for (uint32_t index = 0; index < step_count; ++index) ta_ir_attach(ir, node, steps[index]);
+    return !ir->failed;
+}
+
 static bool ta_ir_select_call(ta_ir *ir, uint32_t node)
 {
     ta_ir_node *call = &ir->nodes[node];
     if (call->index != TA_CALL_DISPATCH || call->bits != TA_IR_CALL_ARGUMENTS) return false;
+    if (ta_ir_select_native_member(ir, node)) return true;
+    call = &ir->nodes[node];
     uint32_t receiver = call->first, value = ir->nodes[receiver].next;
     uint32_t definition = ta_ir_constant_definition(ir, value);
     if (definition == UINT32_MAX) {
