@@ -3409,14 +3409,6 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
  * explicit scalar contract assertions do no graph work, and all decisions precede allocation-free
  * changes to the tree. */
 enum { TA_IR_REFINE_LOCALS = 32, TA_IR_REFINE_ALIASES = 64, TA_IR_REFINE_TRUTH = 64, TA_IR_REFINE_WORK = 8000000 };
-/* What a refinement call changed, so the driver reruns only consumers that can observe it. */
-enum {
-    TA_IR_REFINE_CHANGED = 1u << 0,
-    TA_IR_REFINE_CONTRACT = 1u << 1,
-    TA_IR_REFINE_RETYPE = 1u << 2,
-    TA_IR_REFINE_TRUTH_TEST = 1u << 3,
-};
-
 typedef struct {
     ta_ir_flow *flow;
     const uint32_t *locals; /* candidate local slots */
@@ -3922,7 +3914,7 @@ static bool ta_ir_refine_contract(ta_ir *ir, uint32_t node, const uint8_t *known
 
 /* Only proven primitives bypass string_part: objects can execute guest code and symbols must
  * still throw for ToString. The value stays tagged; local declarations/reads never change lane. */
-static uint8_t ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
+static bool ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
 {
     ta_ir_node *entry = &ir->nodes[node];
     uint32_t left = entry->first, right = left ? ir->nodes[left].next : 0;
@@ -3940,10 +3932,9 @@ static uint8_t ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
             .kind = TA_IR_UNARY, .type = TA_NUMBER, .opcode = TA_IR_OP_F64_CONVERT_I32_U, .site = entry->site};
         known[right] = TA_BOOLEAN;
         known[node] = TA_NUMBER;
-        return TA_IR_REFINE_CHANGED;
+        return true;
     }
-    uint8_t changed = ta_ir_specialize_scalar(ir, node, (ta_ir_scalar_facts){known[left], known[right]}) ?
-        TA_IR_REFINE_CHANGED : 0;
+    bool changed = ta_ir_specialize_scalar(ir, node, (ta_ir_scalar_facts){known[left], known[right]});
     if (entry->type != TA_DYNAMIC) known[node] = entry->type;
     else if (entry->kind == TA_IR_CALL_INTRINSIC) {
         ta_ir_refine_call call = {.entry = entry};
@@ -3961,7 +3952,7 @@ static uint8_t ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
             else if (b == TA_IR_NEVER) known[node] = a;
         }
     }
-    if (ta_ir_refine_contract(ir, node, known)) return TA_IR_REFINE_CHANGED | TA_IR_REFINE_CONTRACT;
+    if (ta_ir_refine_contract(ir, node, known)) return true;
     if (entry->kind == TA_IR_SEQUENCE || entry->kind == TA_IR_LOCAL_TEE) {
         if (entry->type == TA_DYNAMIC && entry->last != 0) known[node] = known[entry->last];
         return changed;
@@ -3972,7 +3963,7 @@ static uint8_t ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
         (type == TA_STRING || type == TA_NUMBER || type == TA_BOOLEAN || type == TA_VOID || type == TA_BIGINT || type == TA_NULL)) {
         entry->kind = TA_IR_SEQUENCE;
         known[node] = type;
-        return TA_IR_REFINE_CHANGED;
+        return true;
     }
     return changed;
 }
@@ -3997,7 +3988,7 @@ typedef struct {
     uint8_t type;
 } ta_ir_refine_truth;
 
-static uint8_t ta_ir_refine(ta_ir *ir, uint32_t root)
+static bool ta_ir_refine(ta_ir *ir, uint32_t root)
 {
     uint32_t tested[TA_IR_REFINE_LOCALS], tested_count = 0;
     uint32_t dynamic[TA_IR_REFINE_LOCALS], dynamic_count = 0;
@@ -4033,17 +4024,17 @@ static uint8_t ta_ir_refine(ta_ir *ir, uint32_t root)
         while (node != root && ir->nodes[node].next == 0) node = ir->nodes[node].parent;
         node = node == root ? 0 : ir->nodes[node].next;
     }
-    if (!applicable) return 0;
+    if (!applicable) return false;
     for (uint32_t at = 0; at < tested_count; ++at) ta_ir_refine_add_local(locals, &local_count, tested[at]);
     for (uint32_t at = 0; at < dynamic_count; ++at) ta_ir_refine_add_local(locals, &local_count, dynamic[at]);
-    if (local_count == 0) return 0;
+    if (local_count == 0) return false;
     for (uint32_t slot = 0; slot < local_count; ++slot) {
         alias_slot[slot] = UINT8_MAX;
         for (uint32_t at = 0; at < tested_count; ++at)
             if (locals[slot] == tested[at]) alias_slot[slot] = (uint8_t)at;
     }
     ta_ir_flow flow;
-    if (!ta_ir_flow_begin(&flow, ir, root)) return 0;
+    if (!ta_ir_flow_begin(&flow, ir, root)) return false;
     ta_arena scratch = *ir->arena;
     scratch.spill = NULL;
     uint8_t *known = ta_ir_flow_array(&scratch, ir->count, sizeof *known);
@@ -4059,10 +4050,10 @@ static uint8_t ta_ir_refine(ta_ir *ir, uint32_t root)
     }
     if (!fits || state.types == NULL || state.seen == NULL || (tested_count != 0 && state.aliases == NULL)) {
         ta_ir_flow_end(&flow);
-        return 0;
+        return false;
     }
     uint32_t budget = TA_IR_REFINE_WORK;
-    if (!ta_ir_refine_flow(&state, root, &budget)) { ta_ir_flow_end(&flow); return 0; }
+    if (!ta_ir_refine_flow(&state, root, &budget)) { ta_ir_flow_end(&flow); return false; }
     uint8_t retype[TA_IR_REFINE_LOCALS] = {0};
     for (uint32_t slot = 0; slot < local_count; ++slot) {
         uint32_t local = locals[slot];
@@ -4090,7 +4081,7 @@ static uint8_t ta_ir_refine(ta_ir *ir, uint32_t root)
     }
     /* Reverse breadth-first order is bottom-up; children provide facts for their consumers.
      * No allocation is allowed while the graph and known array borrow the arena gap. */
-    uint8_t changed = 0;
+    bool changed = false;
     for (uint32_t at = flow.count; at-- > 0;) changed |= ta_ir_refine_operation(ir, flow.order[at], known);
     /* A private local whose every reachable write and read holds one scalar keeps that scalar's
      * representation. The representation pass inserts the box at any dynamic use. Parameters keep
@@ -4099,7 +4090,7 @@ static uint8_t ta_ir_refine(ta_ir *ir, uint32_t root)
         for (uint32_t slot = 0; slot < local_count; ++slot) {
             uint8_t type = retype[slot];
             if (type == 0) continue;
-            changed |= TA_IR_REFINE_CHANGED | TA_IR_REFINE_RETYPE;
+            changed = true;
             uint32_t local = locals[slot];
             ta_ir_refine_local_type(ir->function, local, type);
             for (uint32_t point = flow.reads[local]; point != 0; point = flow.points[point].next_use)
@@ -4133,8 +4124,7 @@ static uint8_t ta_ir_refine(ta_ir *ir, uint32_t root)
         if (node >= ir->count) continue;
         const ta_ir_node *entry = &ir->nodes[node];
         if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_TRUTH) continue;
-        if (ta_ir_truth_simplify(ir, node, truths[at].type) != 0)
-            changed |= TA_IR_REFINE_CHANGED | TA_IR_REFINE_TRUTH_TEST;
+        if (ta_ir_truth_simplify(ir, node, truths[at].type) != 0) changed = true;
     }
     return changed;
 }
@@ -4443,35 +4433,22 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
     if (replaced) ta_ir_const_prop(ir, *root);
     /* Select calls before checking their consumers, including annotated returns. Field and call
      * selection, refinement, truth tests and constant propagation exchange facts: each pass
-     * reports whether it changed the tree, and a round without changes stops. A changed pass
-     * reruns only the consumers that can observe its facts; the cap declines further rounds,
-     * never correctness, and the structural passes below run once. */
-    bool need_fields = true, need_refine = true, need_truth = true, need_const = true;
+     * reports whether it changed the tree, and a round without changes stops. The cap declines
+     * further rounds, never correctness, and the structural passes below run once. */
     for (uint32_t round = 0; round < TA_IR_OPT_CONVERGE && !ir->failed; ++round) {
-        bool fields = false;
-        if (need_fields) {
-            ta_ir_rewrite_request request = {.stage = TA_REWRITE_FIELDS};
-            if (!ta_ir_rewrite_tree(ir, root, &request)) return false;
-            fields = request.changed;
-        }
+        ta_ir_rewrite_request request = {.stage = TA_REWRITE_FIELDS};
+        if (!ta_ir_rewrite_tree(ir, root, &request)) return false;
+        bool changed = request.changed;
         if (round == 0 && replaced && ir->function && ta_ir_dead_stores(ir, *root)) {
             if (!ta_ir_rewrite(ir, root)) return false;
-            fields = true;
+            changed = true;
         }
         /* Private writable fields and array elements are now ordinary locals. Include them in the
          * same flow analysis as source locals, before lowering typeof predicates to tag tests. */
-        uint8_t refine = need_refine ? ta_ir_refine(ir, *root) : 0;
-        bool truth = need_truth && ta_ir_truth_tests(ir, *root);
-        bool constants = need_const && ta_ir_const_prop(ir, *root);
-        if (!(fields || refine != 0 || truth || constants)) break;
-        /* A changed pass feeds the consumers that can observe its facts. Refinement already
-         * feeds truth tests itself, and only a retype, removed contract or lowered truth can
-         * give constant propagation a new constant store to see. */
-        need_fields = true;
-        need_refine = fields || truth || constants;
-        need_truth = fields || truth || constants;
-        need_const = fields || truth || constants ||
-            (refine & (TA_IR_REFINE_CONTRACT | TA_IR_REFINE_RETYPE | TA_IR_REFINE_TRUTH_TEST)) != 0;
+        if (ta_ir_refine(ir, *root)) changed = true;
+        if (ta_ir_truth_tests(ir, *root)) changed = true;
+        if (ta_ir_const_prop(ir, *root)) changed = true;
+        if (!changed) break;
     }
     ta_ir_eliminate_tdz(ir, *root);
     ta_ir_trim_dead(ir, *root);

@@ -685,4 +685,73 @@ export function main() {
       <contains function="guarded">f64.gt</contains>
     </command>
   </case>
+  <case id="flow-types-retype-convergence">
+    <description>Facts proven after a sequence or string length changes a node's type feed refinement again: the retyped local lowers to scalar arithmetic and scalar truth tests without value_truth or boxing, while a mixed number/string write keeps the dynamic truth test on both targets.</description>
+    <file name="retype-convergence.ts">export function seqValue(x: any): number {
+  if (typeof x !== 'number') return 0;
+  let y: any;
+  y = (x + 1, x + 2);
+  return y + 3;
+}
+export function seqTruth(x: any): number {
+  if (typeof x !== 'number') return 0;
+  let y: any;
+  y = (x + 1, x + 2);
+  return y ? 1 : 0;
+}
+export function stringLength(x: any): number {
+  if (typeof x !== 'string') return 0;
+  let n: any;
+  n = x.length;
+  return n + 1;
+}
+export function stringTruth(x: any): number {
+  if (typeof x !== 'string') return 0;
+  let n: any;
+  n = x.length;
+  return n ? 1 : 0;
+}
+export function mixedWrite(flag: boolean): number {
+  let value: any;
+  if (flag) value = 2; else value = '';
+  return value ? 1 : 0;
+}
+export function main() {
+  return [seqValue(2), seqTruth(2), stringLength('abc'), stringTruth('abc'),
+    mixedWrite(true), mixedWrite(false)];
+}</file>
+    <command args="run retype-convergence.ts"><stdout>[7,1,4,1,1,0]</stdout></command>
+    <command args="run --target wasm retype-convergence.ts"><stdout>[7,1,4,1,1,0]</stdout></command>
+    <command args="inspect retype-convergence.ts">
+      <matches function="seqValue" pattern=" value_truth " absent="true"/>
+      <matches function="seqValue" pattern=" value_number " absent="true"/>
+      <matches function="seqValue" pattern=" value_add " absent="true"/>
+      <matches function="seqValue" pattern=" f64_add " count="3"/>
+      <matches function="seqTruth" pattern=" value_truth " absent="true"/>
+      <matches function="seqTruth" pattern=" jmp_f64_cmp " count="1"/>
+      <matches function="stringLength" pattern=" value_number " absent="true"/>
+      <matches function="stringLength" pattern=" value_add " absent="true"/>
+      <matches function="stringLength" pattern=" f64_add " count="1"/>
+      <matches function="stringTruth" pattern=" value_truth " absent="true"/>
+      <matches function="stringTruth" pattern=" jmp_f64_cmp " count="1"/>
+      <matches function="mixedWrite" pattern=" value_truth " count="1"/>
+      <matches function="mixedWrite" pattern=" jmp_f64_cmp " absent="true"/>
+    </command>
+    <command args="inspect --target wasm retype-convergence.ts">
+      <calls in="seqValue" to="value_truth" count="0"/>
+      <calls in="seqValue" to="value_number" count="0"/>
+      <calls in="seqValue" to="value_add" count="0"/>
+      <contains function="seqValue">f64.add</contains>
+      <calls in="seqTruth" to="value_truth" count="0"/>
+      <contains function="seqTruth">f64.gt</contains>
+      <calls in="stringLength" to="value_truth" count="0"/>
+      <calls in="stringLength" to="value_number" count="0"/>
+      <calls in="stringLength" to="value_add" count="0"/>
+      <contains function="stringLength">f64.add</contains>
+      <calls in="stringTruth" to="value_truth" count="0"/>
+      <contains function="stringTruth">f64.gt</contains>
+      <calls in="mixedWrite" to="value_truth" count="1"/>
+      <contains function="mixedWrite" absent="true">f64.abs</contains>
+    </command>
+  </case>
 </cases>
