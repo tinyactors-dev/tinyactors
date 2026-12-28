@@ -263,7 +263,95 @@ typedef struct ta_value_use {
     ta_namespace_plan *namespace_plan; /* A namespace use owns all its function exports together. */
 } ta_value_use;
 
+typedef struct ta_program ta_program;
+struct ta_tree_unit;
+
+/* Cross-function specializations, planned after linked facts and before body scheduling. A
+ * call-site plan is keyed by (source, resolved call index, target); identical plans for the
+ * same target share one private specialized body (variant). The original typed and generic
+ * ABIs stay untouched for every caller that does not use the plan. */
+enum { TA_SPECIALIZATION_RECORD = 1u << 0, TA_SPECIALIZATION_CALLBACK = 1u << 1,
+       TA_SPECIALIZATION_RESULT = 1u << 2 };
+enum { TA_SPECIALIZATION_CONSUMER_NONE = 0, TA_SPECIALIZATION_CONSUMER_DESTRUCTURE = 1,
+       TA_SPECIALIZATION_CONSUMER_MEMBER_READ = 2 };
+enum { TA_SPECIALIZATION_NO_SLOT = 0xff };
+
+typedef struct { uint32_t binding, source; } ta_callback_capture;
 typedef struct {
+    uint8_t parameter;            /* One-based formal ordinal in the helper target. */
+    uint32_t formal_binding;      /* Resolved binding identity of that formal. */
+    uint32_t callback_source;     /* Resolved source containing the callback expression. */
+    uint32_t callback_closure;    /* Resolved function/closure index, or TA_RESOLVE_NONE. */
+    uint32_t callback_entry;      /* Private ta_function index for the callback entry variant. */
+    uint8_t callback_parameters;  /* Declared parameter count of the callback. */
+    uint8_t environment_base;     /* First hidden environment argument in the helper variant ABI. */
+    uint8_t environment_count;    /* Capture count. */
+    uint8_t capture_count;
+    ta_callback_capture *captures;
+} ta_callback_specialization;
+
+typedef struct {
+    uint8_t count;                    /* 0 = none; 2..TA_LITERAL_FIELDS = private multi-result. */
+    uint8_t types[TA_LITERAL_FIELDS]; /* IR result type per field, field/layout order. */
+    const ta_image_layout *layout;    /* Field keys/order of the returned private record. */
+    uint8_t consumer;                 /* TA_SPECIALIZATION_CONSUMER_* */
+    uint8_t consumed;                 /* Number of consumed fields (0 for none). */
+    uint8_t fields[TA_LITERAL_FIELDS];/* Layout ordinal for each consumed field, consumer order. */
+    uint32_t member;                  /* Layout ordinal for consumer==MEMBER_READ. */
+} ta_result_specialization;
+
+typedef struct ta_specialization_variant {
+    struct ta_specialization_variant *next;
+    uint32_t source;                  /* Original source definition index. */
+    uint32_t definition;              /* Private ta_function index in program->functions. */
+    uint32_t cost;                    /* Estimated source body cost (bytes). */
+    uint64_t key;                     /* Component signature; equal keys share this body. */
+    uint8_t source_parameter_count;   /* Source parameters in slots 0..source_parameter_count-1. */
+    uint8_t parameter_count;          /* Full variant ABI parameter count. */
+    uint8_t source_parameter_types[TA_MAX_PARAMETERS];
+    uint8_t parameter_types[TA_MAX_PARAMETERS];
+    const ta_ts_summary *record_shapes[TA_MAX_PARAMETERS]; /* Split record parameter shape, else NULL. */
+    uint8_t record_bases[TA_MAX_PARAMETERS]; /* Hidden field slot base, or TA_SPECIALIZATION_NO_SLOT. */
+    uint8_t record_optional[TA_MAX_PARAMETERS]; /* Source record parameter may be omitted. */
+    uint8_t record_needs_present[TA_MAX_PARAMETERS]; /* A plain member read needs the argument present. */
+    uint8_t record_presence[TA_MAX_PARAMETERS]; /* Hidden boolean slot for an optional record arg, or NO_SLOT. */
+    uint32_t record_used[TA_MAX_PARAMETERS]; /* Summary fields the target reads (bits by field ordinal). */
+    ta_callback_specialization *callbacks; /* Callback component (cc54), count in callback_count. */
+    uint8_t callback_count;
+    ta_result_specialization result;  /* Result component (21ef): shape/types for the variant. */
+} ta_specialization_variant;
+
+typedef struct ta_call_specialization {
+    struct ta_call_specialization *next;
+    uint32_t source;                  /* Caller source index. */
+    uint32_t call;                    /* Resolved call index in source->calls. */
+    uint32_t caller;                  /* Resolved function index of the caller. */
+    uint32_t target;                  /* Original callee definition index. */
+    uint32_t variant;                 /* Private specialized ta_function index. */
+    uint8_t flags;                    /* TA_SPECIALIZATION_* components present. */
+    ta_callback_specialization *callbacks;
+    uint8_t callback_count;
+    ta_result_specialization result;  /* Call-site result consumer component. */
+} ta_call_specialization;
+
+typedef struct {
+    const ta_program *program;
+    uint32_t source, call, target;
+} ta_call_specialization_request;
+
+typedef struct {
+    const ta_program *program;
+    const ta_image_layout *layout;
+    ta_bytes name;
+} ta_specialization_field_query;
+
+bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, const struct ta_tree_unit *unit);
+const ta_call_specialization *ta_call_specialization_for(const ta_call_specialization_request *request);
+ta_specialization_variant *ta_specialization_variant_create(ta_program *program, uint32_t source, uint32_t cost);
+bool ta_specialization_variant_ready(ta_program *program, ta_specialization_variant *variant);
+bool ta_specialization_layout_field(const ta_specialization_field_query *query, uint32_t *field);
+
+typedef struct ta_program {
     ta_module_binding *bindings, *last_binding;
     ta_export_entry *exports, *last_export;
     ta_module_plan *plans;
@@ -353,6 +441,11 @@ typedef struct {
      * call a privileged intrinsic by its name, and none reads the global object (d-bc-builtins). */
     bool builtins;
     const ta_image_layout *layouts, *layout_buckets[64];
+    /* Private cross-function specializations planned after linked facts: call-site plans keyed
+     * by (source, resolved call index, target), and their shared private bodies. */
+    ta_call_specialization *call_specializations;
+    ta_specialization_variant *specialization_variants;
+    uint32_t call_specialization_count, specialization_variant_count;
     ta_buffer data;
     ta_buffer code;
     /* A write into code or data found no room: a LIMIT then names the image's buffer when it bounded

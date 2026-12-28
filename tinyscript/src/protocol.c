@@ -593,7 +593,7 @@ static uint8_t ta_program_code_needs(const ta_program *program)
 
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program)
 {
-    uint32_t definitions = program->function_count;
+    uint32_t definitions = program->definitions;
     /* A generator's or async function's body is lowered only as its generic entry (lower-tree.c),
      * so one of the program's that nothing calls gets an entry too: its early errors are reported
      * like any function's. Not a body the compiler makes (the module steps' async body has no source

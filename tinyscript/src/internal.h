@@ -623,6 +623,8 @@ typedef struct {
     ta_bytes bc_code; /* Direct register bytecode payload (src/emit-bc.c), empty for a WebAssembly target. */
     /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
     const struct ta_inline_body *inline_body;
+    /* A private specialized body's descriptor (specialize.c): NULL for a source or generated entry. */
+    const struct ta_specialization_variant *specialization;
     ta_function_summary *summary; /* Compilation-arena facts; never serialized into an image. */
 } ta_function;
 

@@ -66,6 +66,9 @@ typedef struct {
     bool exhausted; /* Failed for the arena: the compilation's workspace ran out (LIMIT, not a refusal). */
 } ta_ir;
 
+/* Rewrites a private specialized function's parameter reads to its hidden field parameters. */
+bool ta_specialization_rewrite(ta_ir *ir, uint32_t *root);
+
 typedef struct {
     const uint32_t *nodes;
     uint32_t count;

@@ -39,7 +39,7 @@ module Tinyscript
     # compiler"): these objects, lower-tree*'s and the parsers stay out, and
     # tools/wasm-runtime/no-compiler.c refuses eval, new Function and evaluateScript.
     COMPILE_NAMES = %w[binding code commonjs compiler discovery emit emit-bc estree hints imports ir ir-opt
-                       ir-check ir-wasm literal place protocol resolve shadow source].freeze
+                       ir-check ir-wasm literal place protocol resolve shadow source specialize].freeze
     # The host protocol's and the API's tables, written from their specifications and checked in:
     # protocol-generate and api-generate write them, spec fails when one is stale.
     PROTOCOL_GENERATED = { 'engine' => 'src/host-protocol.inc', 'states' => 'protocol/host-protocol-states.inc',

@@ -65,6 +65,7 @@ struct ta_tree_frame {
     uint32_t values; /* The height of the value stack when the node was entered. */
     uint32_t state[3]; /* The case's: a definition, a local, an IR node. */
     uint32_t member_definition; /* A member call's proven definition + 1, set at its member tail; 0: none. */
+    uint32_t call; /* A direct call's resolved call index, set on entering its chain. */
     uint16_t symbol;
     uint8_t use; /* ta_tree_use: what the consumer observes. */
     uint8_t visit; /* ta_tree_visit; enter may change it. */
@@ -299,6 +300,10 @@ uint32_t ta_tree_binding_at(const ta_tree_lowering *lowering, const tinyparse_tr
  * binding fact for a name (through stable aliases), else the unified hints query. slot is
  * UINT32_MAX; value_type 0 when the expression has no explicit scalar element contract. */
 ta_tree_field_contract ta_tree_element_contract(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* A specialized variant's source parameter count and type, or the function's own. */
+uint32_t ta_function_source_parameters(const ta_function *function);
+uint8_t ta_function_source_type(const ta_function *function, uint32_t index);
+
 /* The program, source and resolved tables a callable binding lookup reads. */
 typedef struct {
     const ta_program *program;

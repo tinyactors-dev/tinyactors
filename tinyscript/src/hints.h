@@ -47,6 +47,11 @@ typedef struct {
 } ta_hint_summary_request;
 bool ta_hint_type_summary(const ta_hint_summary_request *request, ta_ts_summary *summary);
 
+/* A plain formal parameter's explicit record field summary (an inline object type, a local
+ * interface/alias, or a linked imported type), and whether the formal is optional. NULL when
+ * the parameter has no readable record annotation or is a pattern/rest/default. */
+const ta_ts_summary *ta_hint_parameter_record_summary(const ta_hint_node_query *query, ta_arena *arena, bool *optional);
+
 /* Predicts the shaped record slot of a member access, propagating object shapes across function
  * return types, local/const initializers, typed array/tuple/Record indexing, for-of iterables,
  * method return types, classes, and `satisfies`/`as const`. Unchecked `as T` supplies no contract.

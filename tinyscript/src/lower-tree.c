@@ -1209,7 +1209,8 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : function;
     uint32_t base = lowering->body->generic_source ? 1 : 0;
     bool parameter_forms = false;
-    for (uint32_t index = 0; index < source->parameter_count; ++index)
+    uint32_t source_parameters = ta_function_source_parameters(source);
+    for (uint32_t index = 0; index < source_parameters; ++index)
         parameter_forms = parameter_forms || ta_tree_parameter_form(source, index);
     /* An exported async function called by its name gets its promise from the generic entry. */
     if (((source->names_arguments && !source->generator) || (source->async && function->exported)) && !base) {
@@ -1222,6 +1223,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
          * every guest call takes the generic entry (lower-tree-function.c). */
         ta_ir *ir = &lowering->ir;
         ir->result = function->result_type;
+        ir->result_shape = function->result_shape;
         uint32_t never = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
         return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {&never, 1}});
     }
@@ -1243,12 +1245,12 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
          * arguments, read only as log_arguments reads them (ta_tree_arguments_log). */
         if (source->arguments_main) continue;
         uint32_t index = 0;
-        while (index < source->parameter_count && !ta_equal(source->parameters[index], entry->name)) ++index;
-        if (index == source->parameter_count) return 0;
+        while (index < source_parameters && !ta_equal(source->parameters[index], entry->name)) ++index;
+        if (index == source_parameters) return 0;
         if (ta_tree_parameter_form(source, index)) continue;
         /* A generic entry still receives tagged lanes. Check the annotation before its body or
          * any capture can observe the parameter, without changing the call's representation. */
-        uint8_t incoming = base ? TA_DYNAMIC : function->parameter_types[index];
+        uint8_t incoming = base ? TA_DYNAMIC : ta_function_source_type(function, index);
         if (!parameter_forms && entry->scalar_contract != 0 && incoming == TA_DYNAMIC) {
             ta_ir *ir = &lowering->ir;
             uint32_t value = ta_tree_assert_binding(lowering, binding,
@@ -1275,9 +1277,10 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         /* A generic entry's parameters are tagged already; a speculative lane may widen.
          * An annotated or source-proven lane keeps the representation callers pass:
          * only its binding moves to a tagged local, filled from the incoming lane. */
-        if (!base && ta_tree_widened(lowering, binding) && !entry->captured && function->parameter_types[index] != TA_DYNAMIC &&
+        if (!base && function->specialization == NULL && ta_tree_widened(lowering, binding) && !entry->captured &&
+            ta_function_source_type(function, index) != TA_DYNAMIC &&
             (!(function->inferred_parameters & (1u << index)) || ta_tree_proven_parameter(function, index))) {
-            uint8_t type = function->parameter_types[index];
+            uint8_t type = ta_function_source_type(function, index);
             uint32_t slot = ta_tree_declare_binding(lowering, binding, TA_DYNAMIC);
             if (slot == UINT32_MAX) return 0;
             uint32_t copy = ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC,
@@ -1286,9 +1289,9 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
             copied = copied == 0 ? copy : ta_ir_sequence(&lowering->ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}});
             continue;
         }
-        if (!base && ta_tree_widened(lowering, binding)) function->parameter_types[index] = TA_DYNAMIC;
+        if (!base && function->specialization == NULL && ta_tree_widened(lowering, binding)) function->parameter_types[index] = TA_DYNAMIC;
         if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = index + base,
-            .type = base ? TA_DYNAMIC : function->parameter_types[index]})) return 0;
+            .type = base ? TA_DYNAMIC : ta_function_source_type(function, index)})) return 0;
     }
     /* An arrow's body is its arrow_body child's (a node of no field): a block, or an expression
      * whose value it returns. */
@@ -1363,6 +1366,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         return 0;
     }
     ir->result = function->result_type;
+    ir->result_shape = function->result_shape;
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
     if (copied != 0) ta_ir_attach(ir, root, copied);
     ta_ir_attach(ir, root, prologue);
@@ -1524,6 +1528,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     lowering->values = (uint32_t *)(stacks + TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES);
     ta_ir_begin(&lowering->ir, arena);
     lowering->ir.program = body->program;
+    lowering->ir.result_shape = body->function->result_shape;
     const ta_place *saved = body->place;
     body->place = lowering->place;
     lowering->math_generic = lowering->generic == NULL || lowering->widening->generic_math;
@@ -1531,9 +1536,10 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     uint32_t root = ta_tree_build(lowering, declaration);
     if (root != 0 && (lowering->math_name_count != 0 || lowering->math_number))
         root = ta_tree_math_guard(lowering, (ta_tree_math_bodies){&start, declaration, root});
-    if (root != 0) ta_tree_inline_keep(lowering, root);
+    if (root != 0 && body->function->specialization == NULL) ta_tree_inline_keep(lowering, root);
     lowering->ir.function = body->function;
-    bool written = ta_ir_prepare(&lowering->ir, &root, true);
+    bool written = root == 0 || body->function->specialization == NULL || ta_specialization_rewrite(&lowering->ir, &root);
+    written = written && ta_ir_prepare(&lowering->ir, &root, true);
     written = written && lowering->compilation->status == TA_TINYSCRIPT_OK && ta_ir_emit_code(&lowering->ir, body, root);
     if (written) written = ta_body_finish(body);
     written = ta_body_written(body) && written && lowering->compilation->status == TA_TINYSCRIPT_OK;

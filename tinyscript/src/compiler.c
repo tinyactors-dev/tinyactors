@@ -760,6 +760,7 @@ bool ta_call_receiver_independent(const ta_program *program, uint32_t definition
  * export forwards unchanged. Keep contracts and closed scalar proofs intact. */
 static void ta_widen_parameters(const ta_program *program, ta_function *function)
 {
+    if (function->specialization != NULL) return;
     const ta_resolved_source *resolved;
     uint32_t own = ta_definition_function(program, function, &resolved);
     if (own == TA_RESOLVE_NONE || !function->inferred_parameters) return;
@@ -793,6 +794,7 @@ typedef struct { const bool *active; uint32_t *position; } ta_callee_search;
 
 static uint32_t ta_next_callee(const ta_program *program, const ta_function *function, ta_callee_search search)
 {
+    if (function->specialization != NULL) return UINT32_MAX;
     const ta_resolved_source *resolved;
     uint32_t own = ta_definition_function(program, function, &resolved);
     if (own == TA_RESOLVE_NONE) return UINT32_MAX;
@@ -845,7 +847,9 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
             }
             ta_widen_parameters(program, function);
             ta_place reader = {compilation, program->sources[function->source], function->source, function->body};
-            ta_body body = {.function = function, .owner = entry->index, .program = program, .library = program->builtins, .writer = {&program->code, false}};
+            /* A private variant shares its source definition's nested closures. */
+            uint32_t owner = function->specialization != NULL ? function->specialization->source : entry->index;
+            ta_body body = {.function = function, .owner = owner, .program = program, .library = program->builtins, .writer = {&program->code, false}};
             if (function->generator && function->result_type == TA_VOID) {
                 /* A host generator's return at a yield completes with the value a RETURN resume sends, of any type. */
                 function->result_type = TA_DYNAMIC;
@@ -1465,7 +1469,8 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
     }
     const ta_tree_unit unit = {compilation, compiler};
     bool lowered = ta_inventory_closures(compilation, program) && ta_size_definitions(program) && ta_analyze_functions(&unit, program) &&
-        ta_compile_functions(compilation, program, &unit) && ta_compile_initializers(compilation, program, &unit) &&
+        ta_specialization_plan(compilation, program, &unit) && ta_compile_functions(compilation, program, &unit) &&
+        ta_compile_initializers(compilation, program, &unit) &&
         ta_build_dispatch(compilation, &unit, program);
     if (!lowered || (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) ||
             !ta_build_iterable_driver(program) || !ta_build_coercion_driver(compilation, program))))

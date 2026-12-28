@@ -4453,6 +4453,110 @@ bool ta_hint_type_summary(const ta_hint_summary_request *request, ta_ts_summary 
     return true;
 }
 
+/* The stored record field summary of a type node: an inline object type, a local interface or
+ * object alias, or a linked imported type. Nested named aliases are followed only when they are
+ * plain (non-generic) and depth remains. */
+typedef struct {
+    const ta_hint_context *context;
+    ta_arena *arena;
+    uint32_t depth;
+} ta_hint_record_reading;
+
+static const ta_ts_summary *ta_hint_record_summary_node(ta_hint_record_reading *reading, ta_syntax_node node)
+{
+    if (reading->depth >= TA_HINT_MAX_DEPTH || !ta_hint_summary_inner(&node)) return NULL;
+    ta_grammar_symbol symbol = ta_node_symbol(&node);
+    if (symbol == TA_GRAMMAR_object_type) {
+        ta_hint_fields built = {0};
+        if (!ta_hint_summary_object(reading->context, &node, &built) || built.count > UINT8_MAX) return NULL;
+        ta_ts_summary *made = ta_allocate(reading->arena, sizeof *made, _Alignof(ta_ts_summary));
+        if (made == NULL) return NULL;
+        *made = (ta_ts_summary){.kind = TA_TS_SUMMARY_FIELDS, .count = (uint8_t)built.count};
+        if (built.count != 0) {
+            ta_ts_field *fields = ta_allocate(reading->arena, built.count * sizeof *fields, _Alignof(ta_ts_field));
+            if (fields == NULL) return NULL;
+            ta_copy(fields, built.fields, built.count * sizeof *fields);
+            made->fields = fields;
+        }
+        return made;
+    }
+    if (symbol != TA_GRAMMAR_type_identifier) return NULL;
+    ta_hint_type_name found = ta_hint_lexical_type_name(reading->context, &node);
+    if (found.kind == TA_HINT_TYPE_SHADOW) return NULL;
+    if (found.kind == TA_HINT_TYPE_DECLARATION) {
+        ta_syntax_node declared_name = found.declaration;
+        if (ta_hint_cursor_field(&declared_name, TA_GRAMMAR_FIELD_name)) {
+            ta_bytes name = ta_hint_text(reading->context, &declared_name);
+            const ta_ts_declaration *entry = ta_type_name_lookup(reading->context->facts, name, ta_node_start(&node));
+            if (entry != NULL && entry->summary != NULL && entry->summary->kind == TA_TS_SUMMARY_FIELDS)
+                return entry->summary;
+        }
+        ta_syntax_node body = found.declaration;
+        if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body) && !ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_value))
+            return NULL;
+        ta_syntax_node params = found.declaration;
+        if (ta_hint_cursor_field(&params, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&params)) return NULL;
+        ++reading->depth;
+        const ta_ts_summary *result = ta_hint_record_summary_node(reading, body);
+        --reading->depth;
+        return result;
+    }
+    if (found.kind == TA_HINT_TYPE_ALIAS) {
+        ta_syntax_node params = found.declaration;
+        if (ta_hint_cursor_field(&params, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&params)) return NULL;
+        ta_syntax_node body = found.declaration;
+        if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_value)) return NULL;
+        ++reading->depth;
+        const ta_ts_summary *result = ta_hint_record_summary_node(reading, body);
+        --reading->depth;
+        return result;
+    }
+    if (found.kind == TA_HINT_TYPE_NONE && reading->context->facts != NULL) {
+        const ta_ts_summary *summary = ta_imported_type_summary(reading->context->facts, ta_hint_text(reading->context, &node));
+        return summary != NULL && summary->kind == TA_TS_SUMMARY_FIELDS ? summary : NULL;
+    }
+    return NULL;
+}
+
+const ta_ts_summary *ta_hint_parameter_record_summary(const ta_hint_node_query *query, ta_arena *arena, bool *optional)
+{
+    if (optional != NULL) *optional = false;
+    if (query == NULL || query->syntax == NULL || query->node == NULL || arena == NULL) return NULL;
+    ta_syntax_node parameter = {query->syntax, *query->node};
+    ta_syntax_node target = parameter;
+    if (ta_node_symbol(&parameter) == TA_GRAMMAR_formal_parameter) {
+        ta_syntax_node child = parameter;
+        if (!ta_node_first(&child)) return NULL;
+        do {
+            ta_grammar_symbol symbol = ta_node_symbol(&child);
+            ta_grammar_field field = ta_field(child.syntax, (const tinyparse_tree_cursor *)&child.storage);
+            if (symbol == TA_GRAMMAR_rest_parameter || symbol == TA_GRAMMAR_rest_pattern ||
+                field == TA_GRAMMAR_FIELD_value) return NULL;
+            if (symbol == TA_GRAMMAR_TOKEN_QUESTION && optional != NULL) *optional = true;
+            if (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_binding_target ||
+                symbol == TA_GRAMMAR_object_pattern || symbol == TA_GRAMMAR_array_pattern) {
+                if (target.syntax == NULL || ta_node_symbol(&target) != TA_GRAMMAR_identifier) target = child;
+            }
+        } while (ta_node_next(&child));
+        while (ta_node_symbol(&target) == TA_GRAMMAR_binding_target && ta_node_first(&target)) {
+            ta_syntax_node inner = target;
+            ta_node_first(&inner);
+            if (ta_node_symbol(&inner) != TA_GRAMMAR_identifier) return NULL;
+            target = inner;
+        }
+        if (ta_node_symbol(&target) != TA_GRAMMAR_identifier) return NULL;
+    } else if (ta_node_symbol(&parameter) == TA_GRAMMAR_identifier) {
+        return NULL;
+    } else return NULL;
+    ta_syntax_node annotation = parameter;
+    if (!ta_hint_cursor_field(&annotation, TA_GRAMMAR_FIELD_type)) return NULL;
+    if (!ta_hint_cursor_field(&annotation, TA_GRAMMAR_FIELD_type)) return NULL;
+    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved,
+        .facts = query->facts, .text = query->text};
+    ta_hint_record_reading reading = {&context, arena, 0};
+    return ta_hint_record_summary_node(&reading, annotation);
+}
+
 ta_hint_field ta_hint_annotation_scalar(const ta_hint_node_query *query)
 {
     ta_hint_field none = {.slot = UINT32_MAX};
