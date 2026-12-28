@@ -86,6 +86,7 @@ typedef struct ta_bc_position_site {
 
 typedef struct {
     ta_bytes name;
+    uint32_t binding; /* The resolved declaration, or TA_RESOLVE_NONE for a synthetic capture. */
     bool writable;
 } ta_capture;
 

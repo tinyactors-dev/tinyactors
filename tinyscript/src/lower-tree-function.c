@@ -240,8 +240,9 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         for (uint32_t i = 0; i < count && !seen; ++i) seen = ta_equal(fn->captures[i].name, entry->name);
         if (seen) continue;
         const ta_tree_local *local = ta_tree_local_of(lowering, binding);
+        if (!local && entry->canonical != binding) local = ta_tree_local_of(lowering, entry->canonical);
         if (local == NULL || !(local->cell || local->by_value) || count == capacity || fn->captures == NULL) return 0;
-        fn->captures[count++] = (ta_capture){.name = entry->name, .writable = entry->kind != TA_BIND_CONST};
+        fn->captures[count++] = (ta_capture){.name = entry->name, .binding = binding, .writable = entry->kind != TA_BIND_CONST};
         uint32_t arguments[2] = {closure, ta_tree_capture_cell(lowering, local)};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
@@ -259,7 +260,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         for (uint32_t j = 0; j < count && !seen; ++j) seen = ta_equal(fn->captures[j].name, entry->name);
         if (seen) continue;
         if (count == capacity || fn->captures == NULL) return 0;
-        fn->captures[count++] = (ta_capture){.name = entry->name, .writable = entry->kind != TA_BIND_CONST};
+        fn->captures[count++] = (ta_capture){.name = entry->name, .binding = local->binding, .writable = entry->kind != TA_BIND_CONST};
         uint32_t arguments[2] = {closure, ta_tree_cell_handle(lowering, local->slot)};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
@@ -321,7 +322,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
             cell = ta_tree_cell_new(lowering, value);
         }
         if (count == capacity || fn->captures == NULL) return 0;
-        fn->captures[count++] = (ta_capture){.name = ta_text(ta_eval_frame_names[which])};
+        fn->captures[count++] = (ta_capture){.name = ta_text(ta_eval_frame_names[which]), .binding = TA_RESOLVE_NONE};
         uint32_t arguments[2] = {closure, cell};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
@@ -388,7 +389,7 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
      * class made (lowering->fields_cell), captured after the others under the name class.fields. */
     if (closure != 0 && fn->fields != NULL && lowering->fields_cell != 0) {
         if (fn->captures == NULL) return 0;
-        fn->captures[fn->capture_count++] = (ta_capture){.name = ta_text("class.fields")};
+        fn->captures[fn->capture_count++] = (ta_capture){.name = ta_text("class.fields"), .binding = TA_RESOLVE_NONE};
         uint32_t cell[2] = {closure, ta_tree_cell_handle(lowering, lowering->fields_cell - 1)};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {cell, 2}});
@@ -396,7 +397,7 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
     /* An auto-accessor's getter or setter: its storage's private name, the one cell it reads. */
     if (closure != 0 && fn->auto_accessor && lowering->accessor_storage != 0) {
         if (fn->captures == NULL) return 0;
-        fn->captures[fn->capture_count++] = (ta_capture){.name = ta_text("accessor.storage")};
+        fn->captures[fn->capture_count++] = (ta_capture){.name = ta_text("accessor.storage"), .binding = TA_RESOLVE_NONE};
         uint32_t cell[2] = {closure, ta_tree_cell_handle(lowering, lowering->accessor_storage - 1)};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {cell, 2}});
@@ -536,27 +537,6 @@ bool ta_tree_clause_functions(ta_tree_lowering *lowering, const tinyparse_tree_c
             !ta_tree_declared_functions(lowering, &clause, into)) return false;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     return true;
-}
-
-/* The binding of an enclosing function named name that this function's body refers to, or
- * TA_RESOLVE_NONE: a capture its body does not use. */
-static uint32_t ta_tree_outer_binding(const ta_tree_lowering *lowering, ta_bytes name)
-{
-    const ta_resolved_source *resolved = lowering->resolved;
-    const ta_resolved_function *function = &resolved->functions[lowering->function];
-    for (uint32_t r = ta_tree_first_reference(resolved, function->start); r < resolved->reference_count &&
-         resolved->references[r].start < function->end; ++r) {
-        uint32_t binding = resolved->references[r].binding;
-        if (binding == TA_RESOLVE_NONE || !ta_equal(resolved->bindings[binding].name, name)) continue;
-        uint32_t start = resolved->scopes[resolved->bindings[binding].scope].start;
-        if (start < function->start || start >= function->end) return binding;
-    }
-    /* A function around a direct eval captures names it does not refer to: the scopes around it. */
-    for (uint32_t at = function->sees_eval ? resolved->scopes[function->scope].parent : TA_RESOLVE_NONE; at != TA_RESOLVE_NONE;
-         at = resolved->scopes[at].parent)
-        for (uint32_t binding = resolved->scopes[at].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next)
-            if (ta_equal(resolved->bindings[binding].name, name)) return binding;
-    return TA_RESOLVE_NONE;
 }
 
 /* Appends statement to the prologue's sequence, made at the first. */
@@ -1049,17 +1029,18 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     if (check != 0) ta_tree_prologue_add(lowering, prologue, check);
     if (!ta_tree_overflow_take(lowering, prologue)) return false;
     /* A nested function's captures: the cells its closure holds, in its closure's order, each
-     * bound to the enclosing function's binding its body refers to by that name. */
+     * bound to the declaration recorded when the closure was built. */
     const ta_lexical *lexical = body_of->lexical;
     for (uint32_t i = 0; lexical && i < lexical->capture_count; ++i) {
         ta_bytes name = lexical->captures[i].name;
-        uint32_t *frame_cell = !lexical->arrow && !lexical->eval_frame ? NULL : ta_equal(name, ta_text("this")) ? &lowering->this_cell :
+        uint32_t binding = lexical->captures[i].binding;
+        uint32_t *frame_cell = binding != TA_RESOLVE_NONE || (!lexical->arrow && !lexical->eval_frame) ? NULL :
+            ta_equal(name, ta_text("this")) ? &lowering->this_cell :
             ta_equal(name, ta_text("new.target")) ? &lowering->new_target_cell :
             ta_equal(name, ta_text("arguments")) ? &lowering->arguments_cell :
             ta_equal(name, ta_text("super.home")) ? &lowering->home_cell :
             ta_equal(name, ta_text("super.callee")) ? &lowering->callee_cell :
             ta_equal(name, ta_text("class.fields")) ? &lowering->instance_fields_cell : NULL;
-        uint32_t binding = frame_cell ? TA_RESOLVE_NONE : ta_tree_outer_binding(lowering, name);
         if (binding == TA_RESOLVE_NONE && !frame_cell) continue;
         /* An arrow's this or new.target: the cell ta_tree_class_this (lower-tree-class.c) or
          * ta_tree_new_target reads. */

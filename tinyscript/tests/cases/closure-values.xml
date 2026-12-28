@@ -322,4 +322,69 @@ export function main() {
     <command args="loop-alloc.wasm"><stdout>"0,1,2,3"</stdout></command>
     <command args="inspect --target wasm loop-alloc.ts"><contains absent="true">cell_new</contains></command>
   </case>
+  <case id="closure-capture-bindings">
+    <description>Captures carry their exact resolved binding through nested and shadowed scopes, legal var redeclarations, direct eval and arrow frame names, so each closure reads the binding it named on both targets.</description>
+    <file name="capture-bindings.js"><![CDATA[
+function chain(tag) {
+  let x = tag + ':chain';
+  return () => () => x;
+}
+function shadowed(tag) {
+  let x = tag + ':outer';
+  function middle() {
+    let x = tag + ':middle';
+    return () => x;
+  }
+  return [middle(), () => x];
+}
+function redeclared(value) {
+  var x = value;
+  var x = x + ':var';
+  return () => x;
+}
+function paramVar(x) {
+  var x = x + ':param';
+  return () => x;
+}
+function split(a = () => x, x = 'param') {
+  var x = 'body';
+  return [a, () => x];
+}
+function hoist(value) {
+  var x = value;
+  function x() { return 'fn'; }
+  return () => x;
+}
+function evalSplit(a = () => eval('x'), x = 'eval-param') {
+  var x = 'eval-body';
+  return [a, () => eval('x')];
+}
+function evals(tag) {
+  let x = tag + ':outer';
+  function middle() {
+    let x = tag + ':middle';
+    return () => eval('x');
+  }
+  return [middle(), () => eval('x')];
+}
+function frames(tag) {
+  function method(value) {
+    const arrow = () => this.name + ':' + arguments[0] + ':' + value;
+    return arrow();
+  }
+  return method.call({ name: tag }, tag);
+}
+export function main() {
+  const a = shadowed('s');
+  const b = evals('e');
+  const s = split();
+  const e = evalSplit();
+  return [chain('c')()(), a[0](), a[1](), redeclared('r')(), paramVar('p')(), s[0](), s[1](), hoist('h')(),
+    e[0](), e[1](), b[0](), b[1](), frames('f')].join(' ');
+}
+]]></file>
+    <command args="run capture-bindings.js"><stdout>"c:chain s:middle s:outer r:var p:param param body h eval-param eval-body e:middle e:outer f:f:f"</stdout></command>
+    <command args="build --target wasm --no-link -o capture-bindings.wasm capture-bindings.js"/>
+    <command args="capture-bindings.wasm"><stdout>"c:chain s:middle s:outer r:var p:param param body h eval-param eval-body e:middle e:outer f:f:f"</stdout></command>
+  </case>
 </cases>
