@@ -19,6 +19,8 @@ typedef struct {
     bool optional[TA_MAX_PARAMETERS];
     bool needs_present[TA_MAX_PARAMETERS];
     uint32_t used[TA_MAX_PARAMETERS]; /* Shape fields the target reads, by field ordinal. */
+    const uint32_t *dependencies; /* Resolved call IDs forwarding split source parameters. */
+    uint32_t dependency_count;
 } ta_spec_record_summary;
 
 typedef struct {
@@ -942,6 +944,7 @@ static bool ta_spec_analyze_summaries(ta_spec_context *context, ta_spec_summary_
         summary->definition = state->definition;
         summary->cost = state->cost;
         summary->parameter_count = (uint8_t)state->parameter_count;
+        uint32_t forward_count = 0;
         for (uint32_t p = 0; p < state->parameter_count; ++p) {
             ta_spec_param_analysis *param = &state->params[p];
             if (!param->split) continue;
@@ -949,6 +952,35 @@ static bool ta_spec_analyze_summaries(ta_spec_context *context, ta_spec_summary_
             summary->optional[p] = param->optional;
             summary->needs_present[p] = param->needs_present;
             summary->used[p] = param->used;
+            for (uint32_t r = 0; r < param->ref_count; ++r)
+                if (param->refs[r].kind == TA_SPEC_REF_FORWARD) ++forward_count;
+        }
+        if (forward_count != 0) {
+            uint32_t *dependencies = ta_allocate(program->scratch,
+                (size_t)forward_count * sizeof *dependencies, _Alignof(uint32_t));
+            if (dependencies == NULL) return false;
+            uint32_t filled = 0;
+            for (uint32_t p = 0; p < state->parameter_count; ++p) {
+                ta_spec_param_analysis *param = &state->params[p];
+                if (!param->split) continue;
+                for (uint32_t r = 0; r < param->ref_count; ++r)
+                    if (param->refs[r].kind == TA_SPEC_REF_FORWARD)
+                        dependencies[filled++] = param->refs[r].call;
+            }
+            for (uint32_t a = 1; a < filled; ++a) {
+                uint32_t value = dependencies[a], b = a;
+                while (b > 0 && dependencies[b - 1] > value) {
+                    dependencies[b] = dependencies[b - 1];
+                    --b;
+                }
+                dependencies[b] = value;
+            }
+            for (uint32_t d = 0; d < filled; ++d) {
+                if (summary->dependency_count != 0 &&
+                    dependencies[summary->dependency_count - 1] == dependencies[d]) continue;
+                dependencies[summary->dependency_count++] = dependencies[d];
+            }
+            summary->dependencies = dependencies;
         }
         cache->entries[i].summary = summary;
     }
@@ -1323,10 +1355,14 @@ static ta_specialization_variant *ta_spec_create_variant(ta_program *program, co
     }
     return variant;
 fail:
+    for (uint32_t c = 0; c < variant->callback_count; ++c) {
+        ta_callback_specialization *callback = &variant->callbacks[c];
+        if (callback->callback_entry >= old_functions && callback->callback_entry < program->function_count)
+            callback->callback_entry = 0;
+    }
     program->function_count = old_functions;
     if (program->specializations != NULL) program->specializations->variant_count = old_variants;
     program->arity = old_arity;
-    for (uint32_t c = 0; c < variant->callback_count; ++c) variant->callbacks[c].callback_entry = 0;
     return NULL;
 }
 
@@ -1456,6 +1492,13 @@ typedef struct {
 } ta_spec_closure;
 
 typedef struct {
+    uint32_t variant, next;
+    const ta_resolved_source *resolved;
+    uint32_t source;
+    const ta_spec_record_summary *summary;
+} ta_spec_closure_frame;
+
+typedef struct {
     const ta_spec_closure *closure;
     const ta_specialization_plans *state;
     uint32_t total_cost;
@@ -1473,68 +1516,112 @@ static bool ta_spec_closure_contains(const ta_spec_closure *closure, const ta_sp
     return false;
 }
 
-/* Add wanted and every variant its body needs for a forwarded split source parameter. Dependencies
- * already created are closed by construction; a cycle stops at the first occurrence. */
+static bool ta_spec_closure_append(ta_spec_closure *closure, const ta_specialization_variant *wanted)
+{
+    if (ta_spec_find_variant(closure->program, wanted) != NULL) return false;
+    if (ta_spec_closure_contains(closure, wanted)) return false;
+    if (closure->count >= TA_SPEC_VARIANTS_MAX) {
+        closure->overflow = true;
+        return false;
+    }
+    closure->variants[closure->count++] = *wanted;
+    return true;
+}
+
+/* Load the recorded forwarding dependencies for one closure variant. Only a record-split
+ * variant forwards record fields; callback variants have no record dependencies. */
+static bool ta_spec_closure_frame_init(const ta_spec_closure *closure, uint32_t variant,
+    ta_spec_closure_frame *frame)
+{
+    *frame = (ta_spec_closure_frame){.variant = variant};
+    const ta_specialization_variant *wanted = &closure->variants[variant];
+    if (wanted->source >= closure->program->definitions ||
+        wanted->source_parameter_count > TA_MAX_PARAMETERS) return false;
+    const ta_function *function = &closure->program->functions[wanted->source];
+    if (function->source >= closure->program->source_capacity) return false;
+    const ta_source_facts *facts = closure->program->sources[function->source];
+    if (facts == NULL || facts->tree_facts == NULL) return false;
+    frame->resolved = &facts->tree_facts->resolved;
+    frame->source = function->source;
+    uint32_t index = ta_spec_analysis_index(closure->summaries, wanted->source);
+    if (index == UINT32_MAX) return false;
+    const ta_spec_record_summary *summary = closure->summaries->entries[index].summary;
+    bool splits = false;
+    for (uint32_t p = 0; p < wanted->source_parameter_count && !splits; ++p)
+        splits = wanted->record_shapes[p] != NULL;
+    if (!splits) return true;
+    if (summary == NULL || summary->parameter_count != wanted->source_parameter_count) return false;
+    frame->summary = summary;
+    return true;
+}
+
+/* Add wanted and every variant its body needs for a forwarded split source parameter. The
+ * worklist walks the resolved call IDs stored by summary analysis in source call order; an
+ * explicit stack keeps traversal iterative, and a cycle stops at the first occurrence. */
 static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specialization_variant *wanted)
 {
     if (closure->failed || closure->overflow) return;
-    if (ta_spec_find_variant(closure->program, wanted) != NULL) return;
-    if (ta_spec_closure_contains(closure, wanted)) return;
-    if (closure->count >= TA_SPEC_VARIANTS_MAX) {
-        closure->overflow = true;
-        return;
-    }
-    closure->variants[closure->count++] = *wanted;
-    if (wanted->source >= closure->program->definitions) {
+    if (!ta_spec_closure_append(closure, wanted)) return;
+    ta_spec_closure_frame stack[TA_SPEC_VARIANTS_MAX];
+    uint32_t depth = 0;
+    if (!ta_spec_closure_frame_init(closure, closure->count - 1, &stack[depth])) {
         closure->failed = true;
         return;
     }
-    const ta_function *function = &closure->program->functions[wanted->source];
-    if (function->source >= closure->program->source_capacity) {
-        closure->failed = true;
-        return;
-    }
-    const ta_source_facts *facts = closure->program->sources[function->source];
-    if (facts == NULL || facts->tree_facts == NULL) {
-        closure->failed = true;
-        return;
-    }
-    const ta_resolved_source *resolved = &facts->tree_facts->resolved;
-    uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
-        sizeof *resolved->functions}, function->text_start);
-    const ta_resolved_relations *relations = &resolved->relations;
-    if (own == TA_RESOLVE_NONE || relations->parameter_first == NULL || relations->parameter_count == NULL ||
-        relations->parameters == NULL || own >= resolved->function_count ||
-        relations->parameter_count[own] != wanted->source_parameter_count) {
-        closure->failed = true;
-        return;
-    }
-    for (uint32_t c = 0; c < resolved->call_count; ++c) {
-        const ta_resolved_call *edge = &resolved->calls[c];
-        if (edge->function != own) continue;
-        bool forwards = false;
-        for (uint32_t r = 0; r < resolved->reference_count && !forwards; ++r) {
-            const ta_resolved_reference *reference = &resolved->references[r];
-            if (reference->function != own || reference->call != c) continue;
-            for (uint32_t p = 0; p < wanted->source_parameter_count; ++p) {
-                if (wanted->record_shapes[p] == NULL) continue;
-                if (reference->binding == relations->parameters[relations->parameter_first[own] + p]) {
-                    forwards = true;
-                    break;
-                }
-            }
+    ++depth;
+    while (depth != 0) {
+        ta_spec_closure_frame *frame = &stack[depth - 1];
+        if (frame->summary == NULL || frame->next >= frame->summary->dependency_count) {
+            --depth;
+            continue;
         }
-        if (!forwards) continue;
+        uint32_t call = frame->summary->dependencies[frame->next++];
+        if (call >= frame->resolved->call_count) {
+            closure->failed = true;
+            return;
+        }
         ta_spec_candidate dependency;
-        ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){closure->context, resolved,
-            closure->summaries, closure->callback_index, function->source, c}, &dependency);
+        ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){closure->context,
+            frame->resolved, closure->summaries, closure->callback_index, frame->source, call}, &dependency);
         if (outcome != TA_SPEC_EDGE_WANTED) {
             closure->failed = true;
             return;
         }
-        ta_spec_closure_add(closure, &dependency.wanted);
-        if (closure->failed || closure->overflow) return;
+        if (!ta_spec_closure_append(closure, &dependency.wanted)) {
+            if (closure->overflow) return;
+            continue;
+        }
+        if (!ta_spec_closure_frame_init(closure, closure->count - 1, &stack[depth])) {
+            closure->failed = true;
+            return;
+        }
+        ++depth;
     }
+}
+
+/* Create every variant of a dependency closure, or roll back all of them: a failed creation
+ * must neither leave a partial cycle published nor let its cost escape accounting. */
+static bool ta_spec_closure_create(ta_program *program, const ta_spec_closure *closure)
+{
+    uint32_t old_functions = program->function_count;
+    uint32_t old_variants = program->specializations != NULL ? program->specializations->variant_count : 0;
+    uint32_t old_arity = program->arity;
+    for (uint32_t k = closure->count; k-- > 0;) {
+        if (ta_spec_create_variant(program, &closure->variants[k]) != NULL) continue;
+        for (uint32_t at = k + 1; at < closure->count; ++at) {
+            const ta_specialization_variant *created = &closure->variants[at];
+            for (uint32_t c = 0; c < created->callback_count; ++c) {
+                ta_callback_specialization *callback = &created->callbacks[c];
+                if (callback->callback_entry >= old_functions && callback->callback_entry < program->function_count)
+                    callback->callback_entry = 0;
+            }
+        }
+        program->function_count = old_functions;
+        if (program->specializations != NULL) program->specializations->variant_count = old_variants;
+        program->arity = old_arity;
+        return false;
+    }
+    return true;
 }
 
 static bool ta_spec_closure_fits(ta_spec_budget_query query, uint32_t *block_cost)
@@ -1597,13 +1684,7 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
         if (closure.failed || closure.overflow || closure.count == 0) continue;
         uint32_t block_cost = 0;
         if (!ta_spec_closure_fits((ta_spec_budget_query){&closure, state, total_cost}, &block_cost)) continue;
-        bool created = true;
-        for (uint32_t k = closure.count; k-- > 0;)
-            if (ta_spec_create_variant(program, &closure.variants[k]) == NULL) {
-                created = false;
-                break;
-            }
-        if (!created) continue;
+        if (!ta_spec_closure_create(program, &closure)) continue;
         total_cost += block_cost;
     }
     if (state->variant_count == 0) return true;
