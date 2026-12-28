@@ -23,6 +23,31 @@ typedef struct {
     uint8_t depth;
 } ta_hint_context;
 
+/* Shape propagation across call, local, array-index, for-of, and assertion boundaries. */
+enum {
+    TA_HINT_MAX_DEPTH = 12,
+    TA_HINT_SHAPE_STEPS = 64,
+    TA_HINT_UNION_DEPTH = 4,
+    TA_HINT_NONE = 0,
+    TA_HINT_NODE = 1,
+    TA_HINT_HOST = 2,
+    TA_HINT_STATIC = 3, /* A class declaration's constructor: node is the class, its members the static fields. */
+    TA_HINT_SUMMARY = 4, /* A linked imported summary, e.g. an array's resolved element. */
+};
+
+typedef struct ta_hint_shape {
+    ta_syntax_node node;
+    const ta_tinyscript_record_layout *host;
+    const ta_ts_summary *summary;
+    uint8_t kind;
+    uint8_t peeled; /* Array dimensions already peeled from a primary_type's [] suffixes. */
+    bool prediction_only; /* Source values predict layouts, never downstream scalar contracts. */
+    bool optional; /* An optional tuple element may yield undefined. */
+    bool keyed; /* An element of a Record or an index signature, which a string key may also name. */
+    uint8_t alternate_count;
+    ta_syntax_node alternates[TA_HINT_UNION_DEPTH];
+} ta_hint_shape;
+
 typedef struct {
     ta_ts_field fields[TA_LITERAL_FIELDS];
     uint32_t count;
@@ -38,6 +63,8 @@ typedef struct {
     ta_ts_summary *summary;
 } ta_hint_summary_target;
 static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_summary *summary, ta_hint_fields *built);
+static bool ta_hint_summary_collection_node(const ta_hint_summary_target *target, ta_syntax_node node, bool *built);
+static ta_hint_shape ta_hint_function_return(ta_hint_context *context, const ta_syntax_node *func);
 
 /* A type name's nearest lexical binding: a type parameter or mapped binder shadows outer
  * declarations, and a unique alias, interface/class or enum names what it finds. */
@@ -824,6 +851,29 @@ static void ta_result_contract(const ta_signature_request *request, ta_function 
     function->result_optional = contract.optional ? contract.value_type : 0;
 }
 
+/* The retained summary of a function's collection return shape, read through the local return
+ * shape while its tree is alive so importing sources can read it after the tree is gone. */
+static bool ta_result_summary(const ta_signature_request *request, ta_ts_summary **summary)
+{
+    *summary = NULL;
+    const ta_resolved_source *resolved = ta_tree_resolved(request->tree->facts ? request->tree->facts->tree_facts : NULL);
+    if (resolved == NULL) return true;
+    ta_hint_context context = {.syntax = request->tree->syntax, .resolved = resolved,
+        .facts = request->tree->facts, .text = request->tree->text};
+    ta_hint_shape shape = ta_hint_function_return(&context, request->node);
+    if (shape.kind != TA_HINT_NODE || shape.prediction_only) return true;
+    ta_ts_summary made = {0};
+    ta_hint_summary_target target = {.context = &context, .arena = &request->compilation->arena, .summary = &made};
+    bool built = false;
+    if (!ta_hint_summary_collection_node(&target, shape.node, &built)) return false;
+    if (!built || made.kind != TA_TS_SUMMARY_COLLECTION) return true;
+    ta_ts_summary *stored = ta_allocate(&request->compilation->arena, sizeof *stored, _Alignof(ta_ts_summary));
+    if (stored == NULL) return false;
+    *stored = made;
+    *summary = stored;
+    return true;
+}
+
 bool ta_signature(const ta_signature_request *request, ta_function *function)
 {
     ta_compilation *compilation = request->compilation;
@@ -857,6 +907,17 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
         function->result_contract == 0 && function->result_optional == 0 &&
         !ta_annotate_signature(request, result_annotation.deferred, TA_TS_ANNOTATION_RESULT))
         return ta_limit(&place, "result annotations exceed workspace");
+    if (request->tree->facts != NULL) {
+        ta_ts_summary *summary = NULL;
+        if (!ta_result_summary(request, &summary)) return ta_limit(&place, "result summaries exceed workspace");
+        if (summary != NULL) {
+            ta_ts_annotation *entry = ta_allocate(&request->compilation->arena, sizeof *entry, _Alignof(ta_ts_annotation));
+            if (entry == NULL) return ta_limit(&place, "result summaries exceed workspace");
+            *entry = (ta_ts_annotation){.next = request->tree->facts->annotations, .owner = request->owner,
+                .parameter = TA_TS_ANNOTATION_RESULT, .summary = summary};
+            request->tree->facts->annotations = entry;
+        }
+    }
     function->infer_result = function->result_type == 0 && !function->generator;
     if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
     function->body = ta_node_start(&body);
@@ -902,31 +963,6 @@ bool ta_closure_signature(const ta_signature_request *request, ta_lexical *fn)
     fn->after = ta_node_end(node);
     return true;
 }
-
-/* Shape propagation across call, local, array-index, for-of, and assertion boundaries. */
-enum {
-    TA_HINT_MAX_DEPTH = 12,
-    TA_HINT_SHAPE_STEPS = 64,
-    TA_HINT_UNION_DEPTH = 4,
-    TA_HINT_NONE = 0,
-    TA_HINT_NODE = 1,
-    TA_HINT_HOST = 2,
-    TA_HINT_STATIC = 3, /* A class declaration's constructor: node is the class, its members the static fields. */
-    TA_HINT_SUMMARY = 4, /* A linked imported summary, e.g. an array's resolved element. */
-};
-
-typedef struct {
-    ta_syntax_node node;
-    const ta_tinyscript_record_layout *host;
-    const ta_ts_summary *summary;
-    uint8_t kind;
-    uint8_t peeled; /* Array dimensions already peeled from a primary_type's [] suffixes. */
-    bool prediction_only; /* Source values predict layouts, never downstream scalar contracts. */
-    bool optional; /* An optional tuple element may yield undefined. */
-    bool keyed; /* An element of a Record or an index signature, which a string key may also name. */
-    uint8_t alternate_count;
-    ta_syntax_node alternates[TA_HINT_UNION_DEPTH];
-} ta_hint_shape;
 
 /* The key domains a type's index signature covers. Literal keys are finite named fields, not an
  * open index signature. */
@@ -2927,6 +2963,14 @@ static ta_hint_shape ta_hint_callee_return(ta_hint_context *context, const ta_sy
     uint32_t binding = ta_hint_ref_binding(context, head);
     if (binding == TA_RESOLVE_NONE) return (ta_hint_shape){0};
     const ta_resolved_binding *entry = &context->resolved->bindings[binding];
+    if (entry->kind == TA_BIND_IMPORT) {
+        if (context->facts != NULL)
+            for (const ta_ts_annotation *linked = context->facts->annotations; linked != NULL; linked = linked->next)
+                if (linked->imported && linked->owner == entry->start && linked->summary != NULL)
+                    return (ta_hint_shape){.kind = TA_HINT_SUMMARY, .summary = linked->summary,
+                        .optional = linked->summary->optional};
+        return (ta_hint_shape){0};
+    }
     ta_syntax_node ident;
     if (!ta_hint_binding_node(context, binding, &ident)) return (ta_hint_shape){0};
     ta_syntax_node parent = ident;

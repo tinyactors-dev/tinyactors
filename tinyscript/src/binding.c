@@ -2260,7 +2260,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     if (!ta_settle_early_errors(compilation, program)) return false;
     ta_place linking = {compilation, program->sources[request->entry_source], request->entry_source, 0};
     if (!ta_link_exports(&linking, program)) return false;
-    ta_link_type_summaries(program);
+    if (!ta_link_type_summaries(program)) return ta_limit(&linking, "type summaries exceed workspace");
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import item = program->imports[index];
         ta_place place = {compilation, program->sources[item.source], item.source, item.offset};

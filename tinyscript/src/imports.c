@@ -2906,6 +2906,7 @@ static void ta_link_annotations(ta_program *program)
         const ta_source_facts *facts = program->sources[source];
         if (facts == NULL) continue;
         for (const ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
+            if (entry->summary != NULL || entry->imported) continue;
             ta_function *function;
             if (entry->closure) {
                 if (entry->owner == 0 || entry->owner > program->closure_count) continue;
@@ -2929,7 +2930,7 @@ static void ta_link_annotations(ta_program *program)
     }
 }
 
-void ta_link_type_summaries(ta_program *program)
+bool ta_link_type_summaries(ta_program *program)
 {
     for (uint32_t source = 0; source < program->source_capacity; ++source) {
         ta_source_facts *facts = program->sources[source];
@@ -2957,7 +2958,47 @@ void ta_link_type_summaries(ta_program *program)
             }
         }
     }
+    /* Result collection summaries link in the source that declares them, after every type name's
+     * summary is linked, then reach each importer whose export is a stable function definition. */
+    for (uint32_t source = 0; source < program->source_capacity; ++source) {
+        ta_source_facts *facts = program->sources[source];
+        if (facts == NULL) continue;
+        ta_type_link link = {.program = program, .source = source};
+        for (ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
+            if (entry->imported || entry->summary == NULL) continue;
+            ta_link_collection_summary(&link, entry->summary);
+        }
+    }
+    ta_ts_annotation *links = NULL;
+    if (program->import_count != 0) {
+        links = ta_allocate(program->scratch, (size_t)program->import_count * sizeof *links, _Alignof(ta_ts_annotation));
+        if (links == NULL) return false;
+    }
+    uint32_t link_count = 0;
+    for (uint32_t index = 0; index < program->import_count; ++index) {
+        const ta_import *item = &program->imports[index];
+        ta_source_facts *consumer = item->source < program->source_capacity ? program->sources[item->source] : NULL;
+        if (consumer == NULL) continue;
+        uint32_t function = ta_export_definition(program, ta_resolve_import(program, item));
+        if (function >= program->function_count) continue;
+        uint32_t source = program->functions[function].source;
+        const ta_source_facts *declaring = source < program->source_capacity ? program->sources[source] : NULL;
+        if (declaring == NULL) continue;
+        ta_ts_summary *summary = NULL;
+        for (const ta_ts_annotation *entry = declaring->annotations; entry != NULL; entry = entry->next) {
+            if (entry->imported || entry->summary == NULL || entry->owner != function ||
+                entry->parameter != TA_TS_ANNOTATION_RESULT || entry->closure) continue;
+            summary = entry->summary;
+            break;
+        }
+        if (summary == NULL) continue;
+        ta_ts_annotation *linked = &links[link_count++];
+        *linked = (ta_ts_annotation){.next = consumer->annotations, .owner = item->binding,
+            .parameter = TA_TS_ANNOTATION_RESULT, .imported = true, .summary = summary};
+        consumer->annotations = linked;
+    }
     ta_link_annotations(program);
+    return true;
 }
 
 typedef struct {

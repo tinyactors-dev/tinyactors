@@ -1,0 +1,188 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="imported-return-contracts">
+  <case id="imported-return-field-read">
+    <description>An imported explicit collection return contract checks a field read from its element on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export function source(): Line[] { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="use.ts">import { source } from "./line.ts";
+export function main() { return source()[0].qty * source()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-return-for-of">
+    <description>An imported explicit collection return contract checks an element bound by for-of on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export function source(): Line[] { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="use.ts">import { source } from "./line.ts";
+export function main() { let total = 0; for (const r of source()) total += r.qty; return total; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="reexported-return-field-read">
+    <description>An explicit collection return contract survives a re-export barrel for a field read on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export function source(): Line[] { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="mid.ts">export { source } from "./line.ts";
+</file>
+    <file name="use.ts">import { source } from "./mid.ts";
+export function main() { return source()[0].qty * source()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="reexported-return-for-of">
+    <description>An explicit collection return contract survives a re-export barrel for for-of on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export function source(): Line[] { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="mid.ts">export { source } from "./line.ts";
+</file>
+    <file name="use.ts">import { source } from "./mid.ts";
+export function main() { let total = 0; for (const r of source()) total += r.qty; return total; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-return-const-arrow">
+    <description>An imported exported const arrow keeps its explicit collection return contract on both targets.</description>
+    <file name="arrow.ts">export interface Line { qty: number; cents: number; }
+export const source = (): Line[] =&gt; [{ qty: "2", cents: 3 }] as any;
+</file>
+    <file name="use.ts">import { source } from "./arrow.ts";
+export function main() { return source()[0].qty * source()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-return-number-element">
+    <description>An imported collection return contract with a scalar element checks the element read on both targets.</description>
+    <file name="nums.ts">export function nums(): number[] { return ["2"] as any; }
+</file>
+    <file name="use.ts">import { nums } from "./nums.ts";
+export function main() { return nums()[0] + 1; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-return-valid">
+    <description>An imported explicit collection return contract accepts values that satisfy its fields on both targets.</description>
+    <file name="valid.ts">export interface Line { qty: number; cents: number; }
+export function source(): Line[] { return [{ qty: 2, cents: 3 }]; }
+</file>
+    <file name="use.ts">import { source } from "./valid.ts";
+export function main() { return source()[0].qty * source()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <stdout>6</stdout>
+    </command>
+  </case>
+  <case id="imported-return-live-binding">
+    <description>An imported mutable binding keeps its live value without freezing the initial function's return contract on both targets.</description>
+    <file name="live.ts">export interface Line { qty: number; }
+export let source: () =&gt; Line[] = () =&gt; [{ qty: 2 }] as any;
+source = () =&gt; [{ qty: "4" }] as any;
+</file>
+    <file name="use.ts">import { source } from "./live.ts";
+export function main() { return source()[0].qty.length; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <stdout>1</stdout>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <stdout>1</stdout>
+    </command>
+  </case>
+  <case id="imported-inferred-return-field-read">
+    <description>An imported function with an omitted return annotation keeps the element field contract its local return proves on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export function source() { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; return rows; }
+</file>
+    <file name="use.ts">import { source } from "./line.ts";
+export function main() { return source()[0].qty * source()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-inferred-return-for-of">
+    <description>An imported function with an omitted return annotation checks a for-of element against its local return's field contract on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export function source() { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; return rows; }
+</file>
+    <file name="use.ts">import { source } from "./line.ts";
+export function main() { let total = 0; for (const r of source()) total += r.qty; return total; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+</cases>

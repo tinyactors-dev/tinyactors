@@ -598,7 +598,7 @@ ta_resolution ta_resolve_import(const ta_program *program, const ta_import *item
 void ta_link_member_calls(const ta_compilation *compilation, const ta_program *program);
 bool ta_link_exports(ta_place *place, ta_program *program);
 /* Attach imported interface summaries to importing sources through the existing import edges. */
-void ta_link_type_summaries(ta_program *program);
+bool ta_link_type_summaries(ta_program *program);
 bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module);
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
 const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta_bytes name);

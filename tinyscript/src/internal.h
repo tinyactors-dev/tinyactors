@@ -341,7 +341,9 @@ typedef struct ta_ts_summary {
 
 /* A parameter or result annotation that waits on a loaded type summary: its owner function
  * (an index in program->functions, or a one-based closure id when closure is set), its parameter
- * index (TA_TS_ANNOTATION_RESULT for its result) and the imported type name, in source-owned bytes. */
+ * index (TA_TS_ANNOTATION_RESULT for its result) and the imported type name, in source-owned bytes.
+ * A retained collection result shape has its summary here instead, and once modules link an
+ * importing source has that summary on an entry whose owner is the import binding's start. */
 enum { TA_TS_ANNOTATION_RESULT = UINT8_MAX };
 typedef struct ta_ts_annotation {
     struct ta_ts_annotation *next;
@@ -349,6 +351,8 @@ typedef struct ta_ts_annotation {
     uint32_t owner;
     uint8_t parameter;
     bool closure;
+    bool imported;
+    ta_ts_summary *summary;
 } ta_ts_annotation;
 
 /* A type-only import binding, and the value-import edge it follows when one exists. */
