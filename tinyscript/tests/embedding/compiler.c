@@ -1278,6 +1278,86 @@ static int native_scalar_case(regions memory, ta_tinyscript_module *module, cons
     return 1;
 }
 
+/* A fused instruction stands for one intrinsic, and the loader holds an image to it: the registers
+ * the instruction reads and writes are that intrinsic's, so an image that points one at another
+ * import is refused, and so is a compare or arithmetic instruction whose operator in c is none
+ * that instruction knows. */
+static size_t fused_op_image_at(ta_buffer image, ta_bc_op op)
+{
+    uint8_t bytes[8] = {op.opcode, op.cost, op.dst, op.a, op.b, op.c, (uint8_t)op.aux, (uint8_t)(op.aux >> 8)};
+    return image_pattern(image, (ta_bytes){bytes, sizeof bytes});
+}
+
+static int fused_op_validation(regions memory)
+{
+    static const char code_text[] =
+        "export function unitPrice(prices: number[], line: number): number { return prices[line]; }\n"
+        "export function overdue(due: number, today: number): boolean { return due < today; }\n"
+        "export function choose(due: number, today: number): number { if (due < today) return 1; return 2; }\n"
+        "export function bits(a: number, b: number): number { return (a | 0) & (b | 0); }\n"
+        "export function boolEq(a: boolean, b: boolean): boolean { return a === b; }\n"
+        "export function boolBranch(a: boolean, b: boolean): number { if (a === b) return 1; return 2; }\n";
+    ta_tinyscript_source input = {ta_text("order-lines.ts"), ta_text(code_text)};
+    ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .target = TA_TINYSCRIPT_TARGET_BYTECODE};
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "the order lines compile")) return 0;
+    ta_tinyscript_program_request prepare = {.image = {compiled.image.data, compiled.image.length},
+        .workspace = {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+               "the image prepares")) return 0;
+    const ta_tinyscript_module *module = (const ta_tinyscript_module *)prepared.module;
+    ta_bc_op read = {0}, compare = {0}, branch = {0}, arith = {0}, icmp = {0}, ibranch = {0}, i64branch = {0};
+    for (uint32_t index = module->import_count; index < module->function_count; ++index)
+        for (uint32_t at = 0; at < module->functions[index].bc_count; ++at) {
+            ta_bc_op op = module->functions[index].bc[at];
+            if (op.opcode == TA_BC_ARRAY_READ) read = op;
+            if (op.opcode == TA_BC_F64_CMP) compare = op;
+            if (op.opcode == TA_BC_JMP_F64_CMP) branch = op;
+            if (op.opcode == TA_BC_I32_ARITH) arith = op;
+            if (op.opcode == TA_BC_I32_CMP) icmp = op;
+            if (op.opcode == TA_BC_JMP_I32_CMP) ibranch = op;
+            if (op.opcode == TA_BC_JMP_I64_CMP) i64branch = op;
+        }
+    uint32_t imports = module->import_count;
+    if (!check(read.opcode == TA_BC_ARRAY_READ && compare.opcode == TA_BC_F64_CMP &&
+               branch.opcode == TA_BC_JMP_F64_CMP && arith.opcode == TA_BC_I32_ARITH && icmp.opcode == TA_BC_I32_CMP &&
+               ibranch.opcode == TA_BC_JMP_I32_CMP && i64branch.opcode == TA_BC_JMP_I64_CMP,
+               "the image has the fused array, compare, branch and arithmetic instructions")) return 0;
+    size_t at = fused_op_image_at(compiled.image, read);
+    if (!check(at < compiled.image.length, "the array read is in the image")) return 0;
+    /* Opening the damaged image reuses the module's workspace. Choose the import first. */
+    uint32_t other = 0;
+    while (other < imports && module->imports[other] == module->imports[read.aux]) ++other;
+    if (!check(other < imports, "the image contains another intrinsic")) return 0;
+    compiled.image.data[at + 6] = (uint8_t)other;
+    compiled.image.data[at + 7] = (uint8_t)(other >> 8);
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
+               "an array read that names another import is refused")) return 0;
+    compiled.image.data[at + 6] = (uint8_t)read.aux;
+    compiled.image.data[at + 7] = (uint8_t)(read.aux >> 8);
+    const struct { ta_bc_op op; uint8_t operator; const char *description; } invalid[] = {
+        {compare, TA_OP_I32_ADD, "a compare whose operator is not a compare is refused"},
+        {branch, TA_OP_I32_ADD, "a compare-and-branch whose operator is not a compare is refused"},
+        {arith, TA_OP_F64_ADD, "an integer instruction whose operator is not an integer one is refused"},
+        {icmp, TA_OP_I32_ADD, "an integer compare whose operator is not a compare is refused"},
+        {ibranch, TA_OP_I32_ADD, "an integer compare-and-branch whose operator is not a compare is refused"},
+        {i64branch, TA_OP_I32_ADD, "an i64 compare-and-branch whose operator is not an equality is refused"}
+    };
+    for (size_t k = 0; k < sizeof invalid / sizeof invalid[0]; ++k) {
+        at = fused_op_image_at(compiled.image, invalid[k].op);
+        if (!check(at < compiled.image.length, "the fused instruction is in the image")) return 0;
+        compiled.image.data[at + 5] = invalid[k].operator;
+        if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
+                   invalid[k].description)) return 0;
+        compiled.image.data[at + 5] = invalid[k].op.c;
+    }
+    return check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+                 "the image as compiled prepares again");
+}
+
 static int native_register_scalars(regions memory)
 {
     const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("scalar.ts"),

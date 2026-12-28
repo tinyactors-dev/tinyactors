@@ -241,6 +241,23 @@ static uint32_t ta_bc_scalar_arity(uint8_t opcode)
     return ta_instructions[opcode].scalar_arity;
 }
 
+/* Whether a fused instruction's operator in c is one the emitter writes for that instruction. */
+static bool ta_bc_valid_operator(uint8_t opcode, uint8_t operator)
+{
+    switch (opcode) {
+        case TA_BC_F64_CMP: case TA_BC_JMP_F64_CMP: case TA_BC_JMP_F64_CMP_FAR:
+            return ta_bc_is_f64_cmp(operator);
+        case TA_BC_I32_ARITH:
+            return ta_bc_is_i32_arith(operator);
+        case TA_BC_I32_CMP: case TA_BC_JMP_I32_CMP: case TA_BC_JMP_I32_CMP_FAR:
+            return ta_bc_is_i32_cmp(operator);
+        case TA_BC_JMP_I64_CMP: case TA_BC_JMP_I64_CMP_FAR:
+            return operator == TA_OP_I64_EQ || operator == TA_OP_I64_NE;
+        default:
+            return true;
+    }
+}
+
 /* A call's operand list: count registers at its offset, inside the function's list. */
 static bool ta_bc_valid_args(const ta_bc_load_state *state, const ta_bc_op *op, uint32_t count)
 {
@@ -333,8 +350,9 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_PACK_WORD:
         case TA_BC_F64_ADD: case TA_BC_F64_SUB: case TA_BC_F64_MUL: case TA_BC_F64_DIV:
         case TA_BC_I64_EQ: case TA_BC_I64_NE: case TA_BC_I64_OR:
-        case TA_BC_F64_CMP: case TA_BC_I32_ARITH: case TA_BC_I32_CMP:
             return op->dst < width && op->a < width && op->b < width;
+        case TA_BC_F64_CMP: case TA_BC_I32_ARITH: case TA_BC_I32_CMP:
+            return ta_bc_valid_operator(op->opcode, op->c) && op->dst < width && op->a < width && op->b < width;
         case TA_BC_F64_NEG: case TA_BC_I32_EQZ: case TA_BC_I64_EXTEND_I32_U:
         case TA_BC_I32_WRAP_I64: case TA_BC_F64_CONVERT_I32_S:
             return op->dst < width && op->a < width;
@@ -343,11 +361,13 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_JMP_FALSE: case TA_BC_JMP_TRUE:
             return ta_bc_valid_target(state, op->aux) && op->a < width;
         case TA_BC_JMP_I64_CMP: case TA_BC_JMP_F64_CMP: case TA_BC_JMP_I32_CMP:
-            return ta_bc_valid_target(state, op->aux) && op->a < width && op->b < width;
+            return ta_bc_valid_target(state, op->aux) && ta_bc_valid_operator(op->opcode, op->c) &&
+                   op->a < width && op->b < width;
         case TA_BC_JMP_FAR: case TA_BC_JMP_FALSE_FAR: case TA_BC_JMP_TRUE_FAR:
         case TA_BC_JMP_I64_CMP_FAR: case TA_BC_JMP_F64_CMP_FAR: case TA_BC_JMP_I32_CMP_FAR: {
             uint32_t at = (uint32_t)(op - state->ops);
-            if (at + 1u >= state->op_count || op[1].opcode != TA_BC_FAR_TARGET || !ta_bc_valid_target(state, ta_bc_wide_operand(op + 1)))
+            if (at + 1u >= state->op_count || op[1].opcode != TA_BC_FAR_TARGET || !ta_bc_valid_target(state, ta_bc_wide_operand(op + 1)) ||
+                !ta_bc_valid_operator(op->opcode, op->c))
                 return false;
             if (op->opcode == TA_BC_JMP_FAR) return op->c == 0 || (op->dst < width && op->a < width);
             if (op->opcode == TA_BC_JMP_FALSE_FAR || op->opcode == TA_BC_JMP_TRUE_FAR) return op->a < width;
@@ -369,7 +389,8 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         }
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL:
-            if (op->dst >= width || op->aux >= module->import_count) return false;
+            if (op->dst >= width || op->aux >= module->import_count ||
+                ta_bc_intrinsic_opcode(module->imports[op->aux]) != op->opcode) return false;
             return ta_bc_valid_args(state, op, op->a) && op->a == module->functions[op->aux].type->count;
         case TA_BC_DISPATCH_CALL: {
             /* The dispatch, or the native frame import in its place, of the generic call's signature. */
@@ -422,7 +443,9 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             return (argc < 1u || op->a < width) && (argc < 2u || op->b < width);
         }
         default: {
-            if (op->aux >= module->import_count) return false;
+            /* A fused instruction: its import the intrinsic it stands for, whose signature the imports
+             * section checked, so the registers it reads and writes are the ones bounded here. */
+            if (op->aux >= module->import_count || ta_bc_intrinsic_opcode(module->imports[op->aux]) != op->opcode) return false;
             const ta_type *type = module->functions[op->aux].type;
             uint32_t argc = type->count;
             if (argc > 3u) return false;
