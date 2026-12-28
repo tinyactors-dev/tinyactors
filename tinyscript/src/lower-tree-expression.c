@@ -2976,6 +2976,7 @@ typedef struct {
 typedef struct {
     uint32_t count;
     const ta_image_layout *layout;
+    const ta_ts_summary *shape; /* A forwarded split record parameter's fields, in shape order. */
     uint32_t values[TA_LITERAL_FIELDS];
 } ta_tree_spec_literal;
 
@@ -3000,6 +3001,56 @@ static bool ta_tree_spec_literal_read(ta_tree_lowering *lowering, uint32_t node,
     if (value != 0) return false;
     out->count = count;
     out->layout = layout;
+    out->shape = NULL;
+    return true;
+}
+
+/* The literal ordinal holding the target shape's field: a record literal's layout ordinal, or a
+ * forwarded split record parameter's field ordinal when the shapes agree. */
+static bool ta_tree_spec_literal_field(const ta_tree_lowering *lowering, const ta_tree_spec_literal *literal,
+    const ta_ts_summary *shape, uint32_t field, uint32_t *ordinal)
+{
+    if (literal->shape != NULL) {
+        const ta_ts_field *want = &shape->fields[field];
+        for (uint32_t at = 0; at < literal->shape->count; ++at) {
+            const ta_ts_field *have = &literal->shape->fields[at];
+            if (!ta_resolve_same_name(have->name, want->name)) continue;
+            if (have->type != want->type || have->optional != want->optional || have->parameter != want->parameter)
+                return false;
+            *ordinal = at;
+            return true;
+        }
+        return false;
+    }
+    return ta_specialization_layout_field(&(ta_specialization_field_query){lowering->program,
+        literal->layout, shape->fields[field].name}, ordinal);
+}
+
+static bool ta_tree_spec_shape_equal(const ta_ts_summary *left, const ta_ts_summary *right)
+{
+    if (left == right) return true;
+    if (left == NULL || right == NULL || left->kind != right->kind || left->count != right->count) return false;
+    for (uint32_t f = 0; f < left->count; ++f) {
+        const ta_ts_field *a = &left->fields[f], *b = &right->fields[f];
+        if (!ta_resolve_same_name(a->name, b->name) || a->type != b->type || a->optional != b->optional ||
+            a->parameter != b->parameter) return false;
+    }
+    return true;
+}
+
+/* A variant body's reference to one of its own split record source parameters: the source slot
+ * holds undefined and the values live in the hidden field slots. */
+static bool ta_tree_specialized_source_record(const ta_tree_lowering *lowering, uint32_t node, uint32_t *slot)
+{
+    const ta_function *function = lowering->body->function;
+    const ta_specialization_variant *spec = function->specialization;
+    const ta_ir *ir = &lowering->ir;
+    if (spec == NULL || node == 0 || node >= ir->count) return false;
+    const ta_ir_node *entry = &ir->nodes[node];
+    if (entry->kind != TA_IR_LOCAL_GET || entry->type != TA_DYNAMIC ||
+        entry->index >= spec->source_parameter_count || entry->index >= function->parameter_count ||
+        spec->record_shapes[entry->index] == NULL) return false;
+    *slot = entry->index;
     return true;
 }
 
@@ -3042,6 +3093,15 @@ static bool ta_tree_private_argument(const ta_tree_lowering *lowering, ta_ir_chi
     return false;
 }
 
+static bool ta_tree_specialized_source_argument(const ta_tree_lowering *lowering, ta_ir_children arguments)
+{
+    for (uint32_t at = 0; at < arguments.count; ++at) {
+        uint32_t slot = UINT32_MAX;
+        if (ta_tree_specialized_source_record(lowering, arguments.nodes[at], &slot)) return true;
+    }
+    return false;
+}
+
 typedef struct {
     const ta_tree_lowering *lowering;
     const ta_resolved_reference *reference;
@@ -3079,8 +3139,7 @@ static bool ta_tree_private_call_compatible(ta_tree_private_call_query query)
     uint32_t summary_to_literal[TA_LITERAL_FIELDS];
     for (uint32_t f = 0; f < shape->count; ++f) {
         uint32_t ordinal = 0;
-        summary_to_literal[f] = ta_specialization_layout_field(&(ta_specialization_field_query){lowering->program,
-            query.literal->layout, shape->fields[f].name}, &ordinal) ? ordinal : UINT32_MAX;
+        summary_to_literal[f] = ta_tree_spec_literal_field(lowering, query.literal, shape, f, &ordinal) ? ordinal : UINT32_MAX;
     }
     int32_t last = -1;
     for (uint32_t ordinal = 0; ordinal < query.literal->count; ++ordinal) {
@@ -3258,24 +3317,42 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
             }
             if (ta_tree_spec_literal_read(lowering, values.nodes[p], &records[p].literal)) {
                 inline_literal[p] = true;
-            } else if (!callback) {
-                const ta_tree_private_record *private_record = ta_tree_private_record_at(lowering, values.nodes[p]);
-                if (private_record == NULL) return ta_tree_joint_decline(lowering, call, spec);
-                records[p].literal.count = private_record->count;
-                records[p].literal.layout = private_record->layout;
-                for (uint32_t ordinal = 0; ordinal < private_record->count; ++ordinal) {
-                    uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){
-                        .local = private_record->fields[ordinal], .type = private_record->types[ordinal]});
-                    if (value == 0) return ir->failed ? 0 : ta_tree_joint_decline(lowering, call, spec);
-                    records[p].literal.values[ordinal] = value;
-                }
             } else {
-                return ta_tree_joint_decline(lowering, call, spec);
+                const ta_tree_private_record *private_record = callback ? NULL : ta_tree_private_record_at(lowering, values.nodes[p]);
+                if (private_record != NULL) {
+                    records[p].literal.count = private_record->count;
+                    records[p].literal.layout = private_record->layout;
+                    records[p].literal.shape = NULL;
+                    for (uint32_t ordinal = 0; ordinal < private_record->count; ++ordinal) {
+                        uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                            .local = private_record->fields[ordinal], .type = private_record->types[ordinal]});
+                        if (value == 0) return ir->failed ? 0 : ta_tree_joint_decline(lowering, call, spec);
+                        records[p].literal.values[ordinal] = value;
+                    }
+                } else {
+                    uint32_t source_slot = UINT32_MAX;
+                    const ta_specialization_variant *source_spec = lowering->body->function->specialization;
+                    if (source_spec == NULL || !ta_tree_specialized_source_record(lowering, values.nodes[p], &source_slot))
+                        return ta_tree_joint_decline(lowering, call, spec);
+                    const ta_ts_summary *source_shape = source_spec->record_shapes[source_slot];
+                    uint32_t source_base = source_spec->record_bases[source_slot];
+                    if (!ta_tree_spec_shape_equal(source_shape, shape) || source_base == TA_SPECIALIZATION_NO_SLOT ||
+                        source_shape->count != shape->count || source_base + source_shape->count > source_spec->parameter_count)
+                        return ta_tree_joint_decline(lowering, call, spec);
+                    records[p].literal.count = shape->count;
+                    records[p].literal.layout = NULL;
+                    records[p].literal.shape = source_shape;
+                    for (uint32_t f = 0; f < shape->count; ++f) {
+                        uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = source_base + f,
+                            .type = source_spec->parameter_types[source_base + f]});
+                        if (value == 0) return ta_tree_joint_decline(lowering, call, spec);
+                        records[p].literal.values[f] = value;
+                    }
+                }
             }
             for (uint32_t f = 0; f < shape->count; ++f) {
                 uint32_t ordinal = 0;
-                if (ta_specialization_layout_field(&(ta_specialization_field_query){program,
-                        records[p].literal.layout, shape->fields[f].name}, &ordinal))
+                if (ta_tree_spec_literal_field(lowering, &records[p].literal, shape, f, &ordinal))
                     records[p].summary_to_literal[f] = ordinal;
             }
             for (uint32_t ordinal = 0; ordinal < records[p].literal.count; ++ordinal) {
@@ -3518,11 +3595,11 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
         uint32_t specialized = ta_tree_specialized_call(lowering, call);
         if (ir->failed) return 0;
         if (specialized != 0) return member ? ta_tree_member_effects(lowering, call, specialized) : specialized;
-        if (ta_tree_private_argument(lowering, values)) {
+        if (ta_tree_private_argument(lowering, values) || ta_tree_specialized_source_argument(lowering, values)) {
             ir->failed = true;
             return 0;
         }
-    } else if (ta_tree_private_argument(lowering, values)) {
+    } else if (ta_tree_private_argument(lowering, values) || ta_tree_specialized_source_argument(lowering, values)) {
         ir->failed = true;
         return 0;
     }
