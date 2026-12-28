@@ -730,7 +730,9 @@ module Tinyscript
              builtins_command) { sh!(*builtins_command) }
         wasm = Toolchain::Target.release('wasm32-freestanding').compile_command
         flags = [*cpp, *WASM_FLAGS]
-        generate = link(path('wasm32/generate'), ['tools/wasm-runtime/generate.c'], before: [*cpp, *@cflags, *WARN])
+        generate = link(path('wasm32/generate'), ['tools/wasm-runtime/generate.c'],
+                        before: [*cpp, *@cflags, *WARN],
+                        deps: ['src/internal.h', 'include/tinyscript.h', path('bc.inc'), path('instructions.inc')])
         capture_into(path('wasm32/wasm-runtime-exports.inc'), [generate], "./#{generate}")
         units = [['tools/wasm-runtime/builtins.c', path('wasm32/builtins-image.o'), flags],
                  ['tools/wasm-runtime/runtime.c', path('wasm32/runtime.o'), ["-I#{path('wasm32')}", *flags, *WARN]]]
