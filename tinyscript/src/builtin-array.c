@@ -69,7 +69,7 @@ static bool ta_array_pristine_uncached(ta_tinyscript_executor *state)
     if (base_handle) {
         base = ta_record_at(state, base_handle);
         if (!base || base->prototype.bits != ta_record_ref(root).bits ||
-            base->indices != TA_INDICES_NONE || ta_record_own(base, &return_key, &raw)) return false;
+            ta_record_has_numeric_key(base) || ta_record_own(base, &return_key, &raw)) return false;
     }
     if (array_iterator_handle) {
         const ta_record *array_iterator = ta_record_at(state, array_iterator_handle);

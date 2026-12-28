@@ -2141,4 +2141,153 @@ static int array_pristine_realm(regions memory)
     return ok;
 }
 
+/* array_pristine reads %IteratorPrototype%'s own numeric keys as well as %ArrayIteratorPrototype%'s:
+ * an own data property or accessor there fails the snapshot, its getter never runs, and deleting the
+ * key restores the answer after the cache was filled. */
+static int array_pristine_iterator(regions memory)
+{
+    static const char source[] =
+        "const arrayIterator:any=Object.getPrototypeOf([].values());\n"
+        "const iterator:any=Object.getPrototypeOf(arrayIterator);\n"
+        "let probes=0;\n"
+        "export function baseData(){iterator[3]=4;return 0;}\n"
+        "export function baseGetter(){Object.defineProperty(iterator,'2',{get:function(){probes++;return 5;},configurable:true});return 0;}\n"
+        "export function deleteBase(){delete iterator[2];delete iterator[3];return 0;}\n"
+        "export function probesRun(){return probes;}\n";
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("array-pristine-base.ts"),
+        {(const uint8_t *)source, sizeof source - 1}});
+    if (!module) return 0;
+    static const struct { const char *mutation; double expected, restored; bool quiet; } cases[] = {
+        {NULL, 1, 1, false},
+        {"baseData", 0, 1, false},
+        {"baseGetter", 0, 1, true},
+    };
+    int ok = 1;
+    for (uint32_t i = 0; ok && i < sizeof cases / sizeof cases[0]; ++i) {
+        ta_tinyscript_session *realm = NULL;
+        if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
+                .program = module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK,
+                "open a session for %IteratorPrototype% numeric keys")) return 0;
+        ta_tinyscript_step out;
+        double before = -1, result = -1;
+        if (cases[i].mutation) {
+            ta_tinyscript_engine *state = ta_enter(realm);
+            ok = state && !state->session.frame_count && !state->hot.value_count;
+            if (ok) before = array_pristine_result(state);
+            ok = ok && check(before == 1, "array_pristine starts pristine before %IteratorPrototype% changes") &&
+                run_whole(realm, cases[i].mutation, &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+        }
+        if (ok) {
+            ta_tinyscript_engine *state = ta_enter(realm);
+            ok = state && !state->session.frame_count && !state->hot.value_count;
+            if (ok) result = array_pristine_result(state);
+        }
+        ok = ok && check(result == cases[i].expected, cases[i].mutation ? cases[i].mutation : "%IteratorPrototype% pristine");
+        if (ok && cases[i].quiet) {
+            ok = run_whole(realm, "probesRun", &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+            check(ok, "array_pristine reads %IteratorPrototype%'s own storage without invoking its getter");
+        }
+        if (ok && cases[i].mutation) {
+            ok = run_whole(realm, "deleteBase", &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+            double restored = -1;
+            if (ok) {
+                ta_tinyscript_engine *state = ta_enter(realm);
+                ok = state && !state->session.frame_count && !state->hot.value_count;
+                if (ok) restored = array_pristine_result(state);
+            }
+            ok = ok && check(restored == cases[i].restored, "array_pristine reflects a restored %IteratorPrototype%");
+        }
+        if (realm) ta_tinyscript_session_close(realm);
+    }
+    return ok;
+}
+
+/* A session that copied Array.prototype before an offload keeps its copy a prototype after reload:
+ * the copy's numeric writes move field_epoch and a cached array_pristine answer cannot stay stale. */
+static int array_pristine_reload(regions memory)
+{
+    static const char source[] =
+        "const nativePush=Array.prototype.push;\n"
+        "export function replacePush(){Array.prototype.push=function(){return 0;};return 0;}\n"
+        "export function restorePush(){Array.prototype.push=nativePush;return 0;}\n"
+        "export function addNumeric(){(Array.prototype as any)[1]=42;return 0;}\n"
+        "export function deleteNumeric(){delete (Array.prototype as any)[1];return 0;}\n";
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("array-pristine-reload.ts"),
+        {(const uint8_t *)source, sizeof source - 1}});
+    if (!module) return 0;
+    ta_tinyscript_engine *engine = NULL, *engine2 = NULL;
+    ta_tinyscript_session *session = NULL, *back = NULL;
+    ta_tinyscript_step out;
+    static uint8_t blob[1 << 20];
+    ta_tinyscript_buffer offload = {blob, sizeof blob, 0};
+    bool ok = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}},
+            &engine) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK &&
+        run_whole(session, "replacePush", &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+        ta_tinyscript_session_offload(session, NULL, &offload) == TA_TINYSCRIPT_OK && offload.length != 0,
+        "offload a session whose Array.prototype copy replaced push");
+    if (session) ta_tinyscript_session_close(session);
+    if (engine) ta_tinyscript_engine_close(engine);
+    if (ok) ok = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}},
+            &engine2) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = module, .engine = engine2,
+            .workspace = {memory.frames, RUN_BYTES, 0}, .image = {blob, offload.length}}, &back, NULL) == TA_TINYSCRIPT_OK,
+        "reload the session with an overridden Array.prototype copy");
+    if (ok) {
+        ta_tinyscript_engine *state = ta_enter(back);
+        const ta_array *prototype = state ? ta_array_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE)) : NULL;
+        ok = check(state && prototype && prototype->is_prototype, "a reloaded Array.prototype copy stays a prototype") &&
+            check(run_whole(back, "restorePush", &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+                array_pristine_result(ta_enter(back)) == 1, "array_pristine is true after restoring push after reload") &&
+            check(run_whole(back, "addNumeric", &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+                array_pristine_result(ta_enter(back)) == 0, "a numeric write after reload invalidates cached array_pristine") &&
+            check(run_whole(back, "deleteNumeric", &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+                array_pristine_result(ta_enter(back)) == 1, "deleting the reloaded numeric key restores array_pristine");
+    }
+    if (back) ta_tinyscript_session_close(back);
+    if (engine2) ta_tinyscript_engine_close(engine2);
+    return ok;
+}
+
+/* A clean session of a shared image keeps its pristine answer while another session of the program
+ * copies and changes Array.prototype; neither session's cache answers for the other. */
+static int array_pristine_sessions(regions memory)
+{
+    static const char source[] =
+        "const nativePush=Array.prototype.push;\n"
+        "export function replacePush(){Array.prototype.push=function(){return 0;};return 0;}\n"
+        "export function restorePush(){Array.prototype.push=nativePush;return 0;}\n"
+        "export function addNumeric(){(Array.prototype as any)[1]=42;return 0;}\n";
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("array-pristine-sessions.ts"),
+        {(const uint8_t *)source, sizeof source - 1}});
+    if (!module) return 0;
+    ta_tinyscript_engine *engine = NULL;
+    ta_tinyscript_session *clean = NULL, *dirty = NULL;
+    ta_tinyscript_step out;
+    static uint8_t dirty_frames[RUN_BYTES];
+    bool ok = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}},
+            &engine) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}}, &clean) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = module,
+            .workspace = {dirty_frames, RUN_BYTES, 0}}, &dirty) == TA_TINYSCRIPT_OK,
+        "open two sessions of one program sharing the image");
+    if (ok) {
+        ok = check(array_pristine_result(ta_enter(clean)) == 1, "the clean session starts pristine") &&
+            check(run_whole(dirty, "replacePush", &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+                array_pristine_result(ta_enter(dirty)) == 0, "the dirty session replaces push") &&
+            check(array_pristine_result(ta_enter(clean)) == 1, "the clean session stays pristine while the other changes") &&
+            check(run_whole(dirty, "restorePush", &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+                array_pristine_result(ta_enter(dirty)) == 1, "the dirty session restores push") &&
+            check(run_whole(dirty, "addNumeric", &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
+                array_pristine_result(ta_enter(dirty)) == 0, "the dirty session adds a numeric key") &&
+            check(array_pristine_result(ta_enter(clean)) == 1, "the clean session stays pristine after a numeric write elsewhere");
+    }
+    if (dirty) ta_tinyscript_session_close(dirty);
+    if (clean) ta_tinyscript_session_close(clean);
+    if (engine) ta_tinyscript_engine_close(engine);
+    return ok;
+}
+
 #include "embedding/compiler.inc"

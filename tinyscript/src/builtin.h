@@ -2567,6 +2567,8 @@ bool ta_builtins_literal(uint32_t reference, ta_bytes *units);
 /* The image's own record of an image handle, ignoring the session's copy; NULL for any other id. */
 const ta_record *ta_image_original_record(const ta_tinyscript_executor *state, uint32_t id);
 ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);
+/* The session handle of the copy of an image handle, or 0. */
+uint32_t ta_image_copy(const ta_tinyscript_executor *state, uint32_t id);
 
 static inline ta_object *ta_session_object_at(const ta_tinyscript_executor *state, uint32_t id, ta_object_kind kind)
 {
@@ -3236,7 +3238,15 @@ static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 
     }
     ta_hot_state *hot = ta_hot(state);
     uint32_t ref = (uint32_t)parent.bits;
-    if (ref - 1u < hot->object_count) {
+    bool session = ref - 1u < hot->object_count;
+    if (!session && ta_image_handle(ref)) {
+        uint32_t copy = ta_image_copy(state, ref);
+        if (copy) {
+            ref = copy;
+            session = true;
+        }
+    }
+    if (session) {
         ta_object *slot = hot->objects - ref;
         bool accessors = false;
         if (kind == TA_RECORD && slot->kind == TA_OBJECT_RECORD) {

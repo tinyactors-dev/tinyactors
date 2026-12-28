@@ -377,4 +377,14 @@ tinyscript: unsupported runtime operation: super() in eval code of a constructor
 }</file>
     <command args="run linked-regexp.js"><stdout>[true,0,"/(?&lt;id&gt;\\d+)\\/(\\w+)/gi","42","cafe ☕",true,"SyntaxError"]</stdout></command>
   </case>
-</cases>
+<case id="create-realm-array-cache"><description>A guest realm's own array_pristine and native array iteration caches follow its Array.prototype push, @@iterator, numeric keys and restoration across realm switches, matching the program realm's caches on both targets.</description><file name="realm-cache.js">import { createRealm } from "tinyscript:compiler";
+export function main() {
+  const other = createRealm(), g = other.global;
+  other.evalScript("var nativePush = Array.prototype.push;\nvar literal = function () { const rows = [{ qty: 1, cents: 10 }, { qty: 2, cents: 20 }]; let t = 0; for (const r of rows) t += r.qty * r.cents; return t; };\nvar pushed = function () { const rows = []; rows.push({ qty: 1, cents: 10 }, { qty: 2, cents: 20 }); let t = 0; for (const r of rows) t += r.qty * r.cents; return t; };\nvar replacePush = function () { Array.prototype.push = function (a, b) { a.qty = 100; b.qty = 100; return nativePush.call(this, a, b); }; };\nvar restorePush = function () { Array.prototype.push = nativePush; };\nvar replaceIterator = function () { this.saved = Array.prototype[Symbol.iterator]; Array.prototype[Symbol.iterator] = function* () { yield { qty: 9, cents: 10 }; }; };\nvar restoreIterator = function () { Array.prototype[Symbol.iterator] = this.saved; };\nvar addNumeric = function () { Array.prototype[5] = { qty: 9, cents: 10 }; };\nvar deleteNumeric = function () { delete Array.prototype[5]; };\nvar read5 = function () { const rows = [{ qty: 1, cents: 10 }]; const v = rows[5]; return v ? v.qty : -1; };");
+  const out = [];
+  out.push(g.literal(), g.pushed());
+  g.replacePush(); out.push(g.pushed()); g.restorePush(); out.push(g.pushed());
+  g.replaceIterator(); out.push(g.literal()); g.restoreIterator(); out.push(g.literal());
+  g.addNumeric(); out.push(g.read5()); g.deleteNumeric(); out.push(g.read5());
+  return out;
+}</file><command args="run realm-cache.js"><stdout>[50,50,3000,50,90,50,9,-1]</stdout></command><command args="run --target wasm realm-cache.js"><stdout>[50,50,3000,50,90,50,9,-1]</stdout></command></case></cases>

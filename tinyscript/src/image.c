@@ -53,6 +53,13 @@ ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta
     return slot->kind == kind ? slot : NULL;
 }
 
+/* The session handle of the copy of an image handle, or 0: a prototype link may still name the
+ * image handle after the session copied it. */
+uint32_t ta_image_copy(const ta_tinyscript_executor *state, uint32_t id)
+{
+    return ta_image_handle(id) ? ta_override_of(state, id) : 0;
+}
+
 uint32_t ta_handle_bound(const ta_tinyscript_executor *state)
 {
     return state->hot.object_count + 1 + state->session.program->image.count;
