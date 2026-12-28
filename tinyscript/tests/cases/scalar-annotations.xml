@@ -277,4 +277,72 @@
       <stdout>x a 1 null</stdout>
     </command>
   </case>
+  <case id="scalar-annotation-mapped-binder-shadow">
+    <description>A mapped-type binder shadows an outer numeric alias in the mapped value type.</description>
+    <file name="mapped.ts">type Total = number; type M = { [Total in 'a']: Total }; function read(m: M, k: 'a') { return m[k]; } console.log(read({ a: 'a' }, 'a'));</file>
+    <command args="run --target bytecode mapped.ts">
+      <stdout>a</stdout>
+    </command>
+    <command args="run --target wasm mapped.ts">
+      <stdout>a</stdout>
+    </command>
+  </case>
+  <case id="scalar-annotation-mapped-binder-control-trap">
+    <description>Without the mapped binder shadow, the outer numeric alias still rejects a string in the mapped value type.</description>
+    <file name="control.ts">type Total = number; type M = { [Key in 'a']: Total }; function read(m: M, k: 'a') { return m[k]; } console.log("contract"); read({ a: 'a' } as any, 'a');</file>
+    <command args="run --target bytecode control.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm control.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
+  <case id="scalar-annotation-switch-scope-shadow">
+    <description>A type alias declared in a switch case shadows an outer numeric alias for a nested function's parameter contract.</description>
+    <file name="switch.ts">type Total = number; function run(k: number, value: any) { switch (k) { case 1: type Total = string; function take(x: Total) { return x; } return take(value); } return ""; } console.log(run(1, "ok"));</file>
+    <command args="run --target bytecode switch.ts">
+      <stdout>ok</stdout>
+    </command>
+    <command args="run --target wasm switch.ts">
+      <stdout>ok</stdout>
+    </command>
+  </case>
+  <case id="scalar-annotation-switch-block-shadow">
+    <description>A braced switch-case statement block keeps the same nearest-shadow rule for a local string alias.</description>
+    <file name="braced.ts">type Total = number; function run(k: number, value: any) { switch (k) { case 1: { type Total = string; function take(x: Total) { return x; } return take(value); } } return ""; } console.log(run(1, "ok"));</file>
+    <command args="run --target bytecode braced.ts">
+      <stdout>ok</stdout>
+    </command>
+    <command args="run --target wasm braced.ts">
+      <stdout>ok</stdout>
+    </command>
+  </case>
+  <case id="scalar-annotation-switch-shape-shadow">
+    <description>A switch-case interface shadows an outer numeric interface for a field read contract.</description>
+    <file name="shape.ts">interface Shape { value: number } function read(value: any, k: number) { switch (k) { case 1: interface Shape { value: string } const shape: Shape = value; return shape.value; } return ""; } console.log(read({ value: "ok" }, 1));</file>
+    <command args="run --target bytecode shape.ts">
+      <stdout>ok</stdout>
+    </command>
+    <command args="run --target wasm shape.ts">
+      <stdout>ok</stdout>
+    </command>
+  </case>
+  <case id="scalar-annotation-switch-outer-alias-trap">
+    <description>Without a switch-local shadow, the outer numeric alias still rejects a string.</description>
+    <file name="outer.ts">type Total = number; function take(x: Total) { return x; } console.log("contract"); take("ok" as any);</file>
+    <command args="run --target bytecode outer.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">execution trapped</contains>
+    </command>
+    <command args="run --target wasm outer.ts">
+      <exit>failure</exit>
+      <stdout>contract</stdout>
+      <contains stream="stderr">wasm trap</contains>
+    </command>
+  </case>
 </cases>

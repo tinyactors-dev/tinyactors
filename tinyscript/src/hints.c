@@ -13,7 +13,32 @@ typedef struct {
     bool refused;
 } ta_type_reading;
 
+typedef struct {
+    const ta_syntax *syntax;
+    const ta_resolved_source *resolved;
+    ta_bytes text;
+    uint8_t depth;
+} ta_hint_context;
+
+/* A type name's nearest lexical binding: a type parameter or mapped binder shadows outer
+ * declarations, and a unique alias, interface/class or enum names what it finds. */
+typedef enum {
+    TA_HINT_TYPE_NONE = 0,
+    TA_HINT_TYPE_SHADOW,
+    TA_HINT_TYPE_ALIAS,
+    TA_HINT_TYPE_DECLARATION,
+    TA_HINT_TYPE_ENUM,
+    TA_HINT_TYPE_AMBIGUOUS
+} ta_hint_type_kind;
+
+typedef struct {
+    ta_hint_type_kind kind;
+    ta_syntax_node declaration; /* the binder, alias, interface/class or enum declaration */
+    ta_syntax_node scope;       /* the scope that declared it */
+} ta_hint_type_name;
+
 static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type, bool *arguments);
+static ta_hint_type_name ta_hint_lexical_type_name(const ta_hint_context *context, const ta_syntax_node *at);
 
 static bool ta_type_word(const ta_type_reading *reading, const ta_syntax_node *node, const char *word)
 {
@@ -60,54 +85,21 @@ static bool ta_hint_declaration(ta_syntax_node *statement)
     return ta_node_symbol(statement) != TA_GRAMMAR_declaration || ta_node_first(statement);
 }
 
-/* Looks up a unique top-level non-generic `type Name = Value;` declaration and returns its value node. */
-static bool ta_top_type_alias(const ta_source_tree *tree, ta_bytes name, ta_syntax_node *out)
+/* Walks the statements of a lexical type scope: the program, a statement block, or a switch body's
+ * case clauses (whose statements share the switch block's scope). */
+static bool ta_hint_scope_next(ta_node_walk *walk)
 {
-    ta_syntax_node root = {.syntax = tree->syntax};
-    tinyparse_tree_cursor_reset((tinyparse_tree_cursor *)&root.storage, tree->syntax->tree);
-    if (!ta_node_first(&root)) return false;
-    uint32_t matches = 0;
-    ta_syntax_node found = root;
-    do {
-        ta_syntax_node statement = root;
-        if (!ta_hint_declaration(&statement)) continue;
-        ta_grammar_symbol symbol = ta_node_symbol(&statement);
-        if (symbol != TA_GRAMMAR_type_alias_declaration && symbol != TA_GRAMMAR_interface_declaration &&
-            symbol != TA_GRAMMAR_class_declaration)
-            continue;
-        ta_syntax_node decl_name = statement;
-        if (!ta_node_field(&decl_name, TA_GRAMMAR_FIELD_name)) continue;
-        if (!ta_equal(ta_node_text(tree, &decl_name), name)) continue;
-        if (symbol != TA_GRAMMAR_type_alias_declaration) return false;
-        ta_syntax_node params = statement;
-        if (ta_node_field(&params, TA_GRAMMAR_FIELD_type_parameters)) return false;
-        found = statement;
-        if (++matches > 1) return false;
-    } while (ta_node_next(&root));
-    if (matches != 1) return false;
-    return ta_node_field(&found, TA_GRAMMAR_FIELD_value) && (*out = found, true);
-}
-
-/* Type parameters shadow source declarations even before the source's declaration facts are
- * available. A constraint predicts a shape, not a scalar representation for every instantiation. */
-static bool ta_type_parameter_shadows(const ta_source_tree *tree, const ta_syntax_node *head)
-{
-    ta_bytes name = ta_node_text(tree, head);
-    ta_syntax_node scope = *head;
-    while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage)) {
-        ta_syntax_node parameters = scope;
-        if (!ta_node_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) || !ta_node_first(&parameters)) continue;
-        do {
-            ta_syntax_node parameter = parameters;
-            if (ta_node_symbol(&parameter) == TA_GRAMMAR_type_parameter &&
-                ta_node_field(&parameter, TA_GRAMMAR_FIELD_name) &&
-                ta_resolve_same_name(ta_node_text(tree, &parameter), name)) return true;
-        } while (ta_node_next(&parameters));
+    bool skip = walk->started;
+    if (!skip) (void)ta_walk_next(walk, false); /* The scope itself. */
+    while (ta_walk_next(walk, skip)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&walk->node);
+        skip = symbol != TA_GRAMMAR_switch_case && symbol != TA_GRAMMAR_switch_default;
+        if (skip && !ta_trivia_symbol(symbol)) return true;
     }
     return false;
 }
 
-/* A named type: a declared name (resolving non-generic top-level type aliases), Record or a shape
+/* A named type: a declared name (resolving a non-generic lexical type alias), Record or a shape
  * utility is dynamic; a collection its kind. */
 static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *head, const ta_syntax_node *arguments)
 {
@@ -115,12 +107,14 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
         {"Array", TA_ARRAY}, {"ReadonlyArray", TA_ARRAY}, {"Set", TA_SET}, {"WeakRef", TA_WEAK_REF},
         {"WeakMap", TA_WEAK_MAP}, {"WeakSet", TA_WEAK_SET}, {"Map", TA_MAP},
     };
-    if (ta_type_parameter_shadows(reading->tree, head)) return TA_DYNAMIC;
-    ta_bytes name = ta_node_text(reading->tree, head);
-    const ta_ts_declaration *declared = ta_type_name_lookup(reading->tree->facts, name, ta_node_start(head));
-    if (arguments == NULL && (declared == NULL || declared->scope_end == 0)) {
-        ta_syntax_node alias_value;
-        if (ta_top_type_alias(reading->tree, name, &alias_value)) {
+    ta_hint_context context = {.syntax = reading->tree->syntax, .text = reading->tree->text};
+    ta_hint_type_name found = ta_hint_lexical_type_name(&context, head);
+    if (found.kind == TA_HINT_TYPE_SHADOW) return TA_DYNAMIC;
+    if (arguments == NULL && found.kind == TA_HINT_TYPE_ALIAS) {
+        ta_syntax_node declaration = found.declaration;
+        ta_syntax_node params = declaration, alias_value = declaration;
+        if (!ta_node_field(&params, TA_GRAMMAR_FIELD_type_parameters) &&
+            ta_node_field(&alias_value, TA_GRAMMAR_FIELD_value)) {
             bool saved = reading->refused;
             uint8_t kind = ta_read_type(reading, &alias_value, NULL);
             if (reading->refused && !saved) {
@@ -130,12 +124,18 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
             return kind;
         }
     }
-    if (declared != NULL || ta_equal(name, ta_text("Record")) || ta_shape_utility(name) ||
+    if (found.kind != TA_HINT_TYPE_NONE) {
+        if (found.kind == TA_HINT_TYPE_ENUM && arguments == NULL) {
+            uint8_t enumeration = ta_enum_annotation(reading->tree->facts, ta_node_text(reading->tree, head),
+                ta_node_start(head));
+            return enumeration != 0 ? enumeration : TA_DYNAMIC;
+        }
+        return TA_DYNAMIC;
+    }
+    ta_bytes name = ta_node_text(reading->tree, head);
+    if (ta_equal(name, ta_text("Record")) || ta_shape_utility(name) ||
         (arguments == NULL && ta_equal(name, ta_text("Function"))))
         return TA_DYNAMIC;
-    /* An enum's name: its members' representation, when they share one (d-typescript-enums). */
-    uint8_t enumeration = arguments == NULL ? ta_enum_annotation(reading->tree->facts, name, ta_node_start(head)) : 0;
-    if (enumeration != 0) return enumeration;
     for (size_t at = 0; at < sizeof collections / sizeof collections[0]; ++at) {
         if (!ta_equal(name, ta_text(collections[at].name))) continue;
         return arguments == NULL ? collections[at].kind : ta_generic_collection(reading, arguments, collections[at].kind);
@@ -797,13 +797,6 @@ typedef struct {
 } ta_hint_shape;
 
 typedef struct {
-    const ta_syntax *syntax;
-    const ta_resolved_source *resolved;
-    ta_bytes text;
-    uint8_t depth;
-} ta_hint_context;
-
-typedef struct {
     ta_bytes wanted;
     ta_bytes names[TA_LITERAL_FIELDS];
     uint32_t count;
@@ -989,63 +982,21 @@ static bool ta_hint_append_values(ta_hint_search *search, const ta_hint_search *
 
 static bool ta_hint_find_type_decl(const ta_hint_context *context, const ta_syntax_node *at, ta_syntax_node *out)
 {
-    ta_bytes name = ta_hint_text(context, at);
-    ta_syntax_node scope = *at;
-    do {
-        ta_syntax_node parameters = scope;
-        if (ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) {
-            do {
-                ta_syntax_node parameter_name = parameters;
-                if (ta_node_symbol(&parameters) == TA_GRAMMAR_type_parameter &&
-                    ta_hint_cursor_field(&parameter_name, TA_GRAMMAR_FIELD_name) &&
-                    ta_resolve_same_name(ta_hint_text(context, &parameter_name), name)) return false;
-            } while (ta_node_next(&parameters));
-        }
-        ta_grammar_symbol scope_symbol = ta_node_symbol(&scope);
-        if (scope_symbol != TA_GRAMMAR_program && scope_symbol != TA_GRAMMAR_statement_block) continue;
-        ta_syntax_node child = scope, found = scope;
-        if (!ta_node_first(&child)) continue;
-        uint32_t matches = 0;
-        do {
-            ta_syntax_node statement = child;
-            if (!ta_hint_declaration(&statement)) continue;
-            ta_grammar_symbol symbol = ta_node_symbol(&statement);
-            if (symbol != TA_GRAMMAR_interface_declaration && symbol != TA_GRAMMAR_type_alias_declaration &&
-                symbol != TA_GRAMMAR_class_declaration) continue;
-            ta_syntax_node decl_name = statement;
-            if (!ta_hint_cursor_field(&decl_name, TA_GRAMMAR_FIELD_name) ||
-                !ta_resolve_same_name(ta_hint_text(context, &decl_name), name)) continue;
-            found = statement;
-            if (++matches > 1) return false;
-        } while (ta_node_next(&child));
-        if (matches == 1) {
-            *out = found;
-            return true;
-        }
-    } while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage));
-    return false;
+    ta_hint_type_name found = ta_hint_lexical_type_name(context, at);
+    if (found.kind != TA_HINT_TYPE_ALIAS && found.kind != TA_HINT_TYPE_DECLARATION) return false;
+    *out = found.declaration;
+    return true;
 }
 
 static bool ta_hint_type_param_constraint(const ta_hint_context *context, const ta_syntax_node *at, ta_syntax_node *out)
 {
-    ta_bytes wanted = ta_hint_text(context, at);
-    ta_syntax_node walk = *at;
-    while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&walk.storage)) {
-        ta_syntax_node params = walk;
-        if (!ta_hint_cursor_field(&params, TA_GRAMMAR_FIELD_type_parameters)) continue;
-        if (!ta_node_first(&params)) continue;
-        do {
-            if (ta_node_symbol(&params) != TA_GRAMMAR_type_parameter) continue;
-            ta_syntax_node param_name = params, constraint = params;
-            if (!ta_hint_cursor_field(&param_name, TA_GRAMMAR_FIELD_name)) continue;
-            if (!ta_resolve_same_name(ta_hint_text(context, &param_name), wanted)) continue;
-            if (!ta_hint_cursor_field(&constraint, TA_GRAMMAR_FIELD_constraint) ||
-                !ta_hint_cursor_field(&constraint, TA_GRAMMAR_FIELD_type)) return false;
-            *out = constraint;
-            return true;
-        } while (ta_node_next(&params));
-    }
-    return false;
+    ta_hint_type_name found = ta_hint_lexical_type_name(context, at);
+    if (found.kind != TA_HINT_TYPE_SHADOW || ta_node_symbol(&found.declaration) != TA_GRAMMAR_type_parameter) return false;
+    ta_syntax_node constraint = found.declaration;
+    if (!ta_hint_cursor_field(&constraint, TA_GRAMMAR_FIELD_constraint) ||
+        !ta_hint_cursor_field(&constraint, TA_GRAMMAR_FIELD_type)) return false;
+    *out = constraint;
+    return true;
 }
 
 static bool ta_hint_push_type_name(const ta_hint_listing *listing, const ta_syntax_node *name_node)
@@ -2642,6 +2593,102 @@ static bool ta_hint_enum_named(const ta_hint_enum_reading *reading, const ta_syn
     return ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name) && ta_resolve_same_name(ta_hint_text(reading->context, &name), reading->name);
 }
 
+/* Whether the mapped-type clause of scope (or the clause itself) binds name as a type variable. */
+static bool ta_hint_mapped_binder(const ta_hint_context *context, const ta_syntax_node *scope, ta_bytes name)
+{
+    ta_syntax_node clause = *scope;
+    if (ta_node_symbol(scope) == TA_GRAMMAR_index_signature) {
+        ta_syntax_node child = *scope;
+        bool found = false;
+        for (bool more = ta_node_first(&child); more; more = ta_node_next(&child))
+            if (ta_node_symbol(&child) == TA_GRAMMAR_mapped_type_clause) {
+                clause = child;
+                found = true;
+                break;
+            }
+        if (!found) return false;
+    } else if (ta_node_symbol(scope) != TA_GRAMMAR_mapped_type_clause) return false;
+    ta_syntax_node binder = clause;
+    if (!ta_hint_cursor_field(&binder, TA_GRAMMAR_FIELD_name)) return false;
+    return ta_resolve_same_name(ta_hint_text(context, &binder), name);
+}
+
+/* The declarations of name in one lexical type scope. A name declared twice in the scope is
+ * ambiguous; a single type alias, interface/class or enum declaration names what the scope binds. */
+static ta_hint_type_name ta_hint_scope_type_name(const ta_hint_context *context, const ta_syntax_node *scope, ta_bytes name)
+{
+    ta_hint_type_name result = {.kind = TA_HINT_TYPE_NONE, .scope = *scope};
+    ta_hint_enum_reading reading = {.context = context, .scope = *scope, .name = name, .budget = TA_HINT_ENUM_STEPS};
+    ta_node_walk walk;
+    ta_walk_begin(&walk, scope);
+    uint32_t types = 0, enums = 0;
+    ta_syntax_node declaration = *scope;
+    while (ta_hint_scope_next(&walk)) {
+        ta_syntax_node candidate = walk.node, declared = walk.node;
+        bool ambient;
+        if (ta_hint_enum_statement(&candidate, &ambient)) {
+            if (ta_hint_enum_named(&reading, &candidate)) {
+                declaration = candidate;
+                ++enums;
+            }
+            continue;
+        }
+        if (!ta_hint_declaration(&declared)) continue;
+        ta_grammar_symbol symbol = ta_node_symbol(&declared);
+        if (symbol != TA_GRAMMAR_interface_declaration && symbol != TA_GRAMMAR_type_alias_declaration &&
+            symbol != TA_GRAMMAR_class_declaration) continue;
+        ta_syntax_node decl_name = declared;
+        if (!ta_hint_cursor_field(&decl_name, TA_GRAMMAR_FIELD_name) ||
+            !ta_resolve_same_name(ta_hint_text(context, &decl_name), name)) continue;
+        declaration = declared;
+        ++types;
+    }
+    if (types == 0 && enums == 0) return result;
+    if (types == 0) {
+        result.kind = TA_HINT_TYPE_ENUM;
+        result.declaration = declaration;
+        return result;
+    }
+    if (types != 1 || enums != 0) {
+        result.kind = TA_HINT_TYPE_AMBIGUOUS;
+        return result;
+    }
+    result.declaration = declaration;
+    result.kind = ta_node_symbol(&declaration) == TA_GRAMMAR_type_alias_declaration ?
+        TA_HINT_TYPE_ALIAS : TA_HINT_TYPE_DECLARATION;
+    return result;
+}
+
+/* The nearest lexical type-name binding for a use at at: type parameters and mapped binders shadow
+ * declarations, and the nearest program, statement-block or switch-body declaration shadows outer
+ * scopes even when a nearer scope declares only a different kind of type. */
+static ta_hint_type_name ta_hint_lexical_type_name(const ta_hint_context *context, const ta_syntax_node *at)
+{
+    ta_hint_type_name none = {.kind = TA_HINT_TYPE_NONE};
+    ta_bytes name = ta_hint_text(context, at);
+    ta_syntax_node scope = *at;
+    do {
+        ta_syntax_node parameters = scope;
+        if (ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) {
+            do {
+                ta_syntax_node parameter_name = parameters;
+                if (ta_node_symbol(&parameters) == TA_GRAMMAR_type_parameter &&
+                    ta_hint_cursor_field(&parameter_name, TA_GRAMMAR_FIELD_name) &&
+                    ta_resolve_same_name(ta_hint_text(context, &parameter_name), name))
+                    return (ta_hint_type_name){.kind = TA_HINT_TYPE_SHADOW, .declaration = parameters, .scope = scope};
+            } while (ta_node_next(&parameters));
+        }
+        if (ta_hint_mapped_binder(context, &scope, name))
+            return (ta_hint_type_name){.kind = TA_HINT_TYPE_SHADOW, .declaration = scope, .scope = scope};
+        ta_grammar_symbol symbol = ta_node_symbol(&scope);
+        if (symbol == TA_GRAMMAR_program || symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_switch_body) {
+            ta_hint_type_name found = ta_hint_scope_type_name(context, &scope, name);
+            if (found.kind != TA_HINT_TYPE_NONE) return found;
+        }
+    } while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage));
+    return none;
+}
+
 static bool ta_hint_enum_const(const ta_syntax_node *declaration)
 {
     ta_syntax_node first = *declaration;
@@ -2651,10 +2698,11 @@ static bool ta_hint_enum_const(const ta_syntax_node *declaration)
 /* Whether a member named name precedes the byte before in the enum's declarations. */
 static bool ta_hint_enum_earlier(ta_hint_enum_reading *reading, ta_bytes name, uint32_t before)
 {
-    ta_syntax_node statement = reading->scope;
-    for (bool more = ta_node_first(&statement); more; more = ta_node_next(&statement)) {
+    ta_node_walk walk;
+    ta_walk_begin(&walk, &reading->scope);
+    while (ta_hint_scope_next(&walk)) {
         if (reading->budget-- == 0) return false;
-        ta_syntax_node declaration = statement, body;
+        ta_syntax_node statement = walk.node, declaration = statement, body;
         bool ambient;
         if (ta_node_start(&statement) >= before) return false;
         if (!ta_hint_enum_statement(&declaration, &ambient) || !ta_hint_enum_named(reading, &declaration)) continue;
@@ -2736,10 +2784,11 @@ static uint8_t ta_hint_enum_value(ta_hint_enum_reading *reading, const ta_syntax
 static uint8_t ta_hint_enum_scalar(ta_hint_enum_reading *reading)
 {
     uint8_t kind = 0;
-    ta_syntax_node statement = reading->scope;
-    for (bool more = ta_node_first(&statement); more; more = ta_node_next(&statement)) {
+    ta_node_walk walk;
+    ta_walk_begin(&walk, &reading->scope);
+    while (ta_hint_scope_next(&walk)) {
         if (reading->budget-- == 0) return 0;
-        ta_syntax_node declaration = statement, body;
+        ta_syntax_node declaration = walk.node, body;
         bool ambient;
         if (!ta_hint_enum_statement(&declaration, &ambient) || !ta_hint_enum_named(reading, &declaration)) continue;
         if (ambient && !ta_hint_enum_const(&declaration)) return 0;
@@ -2762,56 +2811,23 @@ static uint8_t ta_hint_enum_scalar(ta_hint_enum_reading *reading)
 typedef enum { TA_HINT_NAME_NONE, TA_HINT_NAME_ALIAS, TA_HINT_NAME_ENUM } ta_hint_name_kind;
 typedef struct { ta_syntax_node alias; uint8_t scalar; } ta_hint_named;
 
-/* A type name's declaration in the nearest scope declaring it: a type alias (its value), an enum
- * whose members share a scalar (that scalar), or none: a type parameter, an interface, a class,
- * an import, a mixed or ambient enum, or a name declared twice. */
+/* A type name's declaration in the nearest lexical scope: a type alias (its value), an enum whose
+ * members share a scalar (that scalar), or none: a type parameter or mapped binder, an interface,
+ * a class, an import, a mixed or ambient enum, or a name declared twice. */
 static ta_hint_name_kind ta_hint_scalar_name(const ta_hint_context *context, const ta_syntax_node *at, ta_hint_named *out)
 {
-    ta_bytes name = ta_hint_text(context, at);
-    ta_syntax_node scope = *at;
-    do {
-        ta_syntax_node parameters = scope;
-        if (ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) {
-            do {
-                ta_syntax_node parameter_name = parameters;
-                if (ta_node_symbol(&parameters) == TA_GRAMMAR_type_parameter &&
-                    ta_hint_cursor_field(&parameter_name, TA_GRAMMAR_FIELD_name) &&
-                    ta_resolve_same_name(ta_hint_text(context, &parameter_name), name)) return TA_HINT_NAME_NONE;
-            } while (ta_node_next(&parameters));
-        }
-        ta_grammar_symbol scope_symbol = ta_node_symbol(&scope);
-        if (scope_symbol != TA_GRAMMAR_program && scope_symbol != TA_GRAMMAR_statement_block) continue;
-        ta_hint_enum_reading reading = {.context = context, .scope = scope, .name = name, .budget = TA_HINT_ENUM_STEPS};
-        uint32_t types = 0, enums = 0;
-        ta_syntax_node child = scope, alias = scope;
-        for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
-            ta_syntax_node statement = child, declaration = child;
-            bool ambient;
-            if (ta_hint_enum_statement(&declaration, &ambient)) {
-                if (ta_hint_enum_named(&reading, &declaration)) ++enums;
-                continue;
-            }
-            if (!ta_hint_declaration(&statement)) continue;
-            ta_grammar_symbol symbol = ta_node_symbol(&statement);
-            if (symbol != TA_GRAMMAR_interface_declaration && symbol != TA_GRAMMAR_type_alias_declaration &&
-                symbol != TA_GRAMMAR_class_declaration) continue;
-            ta_syntax_node decl_name = statement;
-            if (!ta_hint_cursor_field(&decl_name, TA_GRAMMAR_FIELD_name) ||
-                !ta_resolve_same_name(ta_hint_text(context, &decl_name), name)) continue;
-            alias = statement;
-            ++types;
-        }
-        if (types == 0 && enums == 0) continue;
-        if (types == 0) {
-            out->scalar = ta_hint_enum_scalar(&reading);
-            return out->scalar == 0 ? TA_HINT_NAME_NONE : TA_HINT_NAME_ENUM;
-        }
-        if (types != 1 || enums != 0 || ta_node_symbol(&alias) != TA_GRAMMAR_type_alias_declaration ||
-            !ta_hint_cursor_field(&alias, TA_GRAMMAR_FIELD_value)) return TA_HINT_NAME_NONE;
+    ta_hint_type_name found = ta_hint_lexical_type_name(context, at);
+    if (found.kind == TA_HINT_TYPE_ALIAS) {
+        ta_syntax_node alias = found.declaration;
+        if (!ta_hint_cursor_field(&alias, TA_GRAMMAR_FIELD_value)) return TA_HINT_NAME_NONE;
         out->alias = alias;
         return TA_HINT_NAME_ALIAS;
-    } while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage));
-    return TA_HINT_NAME_NONE;
+    }
+    if (found.kind != TA_HINT_TYPE_ENUM) return TA_HINT_NAME_NONE;
+    ta_hint_enum_reading reading = {.context = context, .scope = found.scope, .name = ta_hint_text(context, at),
+        .budget = TA_HINT_ENUM_STEPS};
+    out->scalar = ta_hint_enum_scalar(&reading);
+    return out->scalar == 0 ? TA_HINT_NAME_NONE : TA_HINT_NAME_ENUM;
 }
 
 /* An annotation's scalar contract: number, boolean or string, through aliases, enums whose
