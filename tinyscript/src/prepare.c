@@ -14,7 +14,7 @@ static bool ta_bind_coercion_records(ta_tinyscript_module *module)
             return false;
         ta_prepared_function *import = &ta_preparing_functions(module)[slot];
         const ta_type *type = module->functions[target - 1].type;
-        if (type->results != NULL || import->coercion || !ta_intrinsics[module->imports[slot]].coerce_mask ||
+        if (ta_type_multi(type) || import->coercion || !ta_intrinsics[module->imports[slot]].coerce_mask ||
             type->result != import->type->result ||
             !ta_equal((ta_bytes){type->arguments, type->count}, (ta_bytes){import->type->arguments, import->type->count}))
             return false;
@@ -38,7 +38,7 @@ static bool ta_bind_abi_records(ta_tinyscript_module *module)
         if (index < module->import_count || index >= module->function_count) return false;
         ta_prepared_function *fn = &ta_preparing_functions(module)[index];
         ta_bytes signature = ta_slice(&records, 1u + fn->type->count);
-        if (fn->type->results != NULL || records.failed || fn->source_signature != NULL || fn->name.length == 0 ||
+        if (ta_type_multi(fn->type) || records.failed || fn->source_signature != NULL || fn->name.length == 0 ||
             ta_export_carriers[signature.data[0]] != fn->type->result) return false;
         for (uint32_t arg = 0; arg < fn->type->count; ++arg)
             if (ta_export_carriers[signature.data[arg + 1]] != fn->type->arguments[arg]) return false;
@@ -65,7 +65,7 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
         if (units > (module->data.length - offset - 4) / 2 || ref <= module->import_count ||
             ref > module->function_count || module->functions[ref - 1].callable_kind) return false;
         ta_prepared_function *fn = &ta_preparing_functions(module)[ref - 1];
-        if (fn->type->results != NULL) return false;
+        if (ta_type_multi(fn->type)) return false;
         fn->callable_kind = kind;
         fn->source_arity = (uint8_t)arity;
         fn->name_offset = offset;

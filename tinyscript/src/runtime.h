@@ -37,20 +37,32 @@ typedef struct {
     const uint8_t *arguments; /* Borrow the standard WASM signature bytes. */
     uint8_t count;
     uint8_t result;
-    /* A private multi-result function's ordered WASM result lanes; NULL for an ordinary
-     * single-result or void type. Multi-result types keep result TA_VOID so single-result ABI
-     * paths refuse them. */
-    const ta_ir_result_shape *results;
+    /* A private multi-result type stores its result count in the padding after result and borrows
+     * the contiguous result lane bytes following the signature's result-count LEB. Ordinary types
+     * leave this 0 and keep their single result in result. */
+    uint8_t result_count;
 } ta_type;
+
+static inline bool ta_type_multi(const ta_type *type)
+{
+    return type->result_count != 0;
+}
 
 static inline uint32_t ta_type_result_count(const ta_type *type)
 {
-    return type->results != NULL ? type->results->count : type->result == TA_VOID ? 0u : 1u;
+    return type->result_count != 0 ? type->result_count : type->result == TA_VOID ? 0u : 1u;
+}
+
+static inline const uint8_t *ta_type_result_lanes(const ta_type *type)
+{
+    const uint8_t *at = type->arguments + type->count;
+    while ((*at & 0x80u) != 0) ++at;
+    return at + 1;
 }
 
 static inline uint8_t ta_type_result_at(const ta_type *type, uint32_t index)
 {
-    return type->results != NULL ? type->results->types[index] : type->result;
+    return type->result_count != 0 ? ta_type_result_lanes(type)[index] : type->result;
 }
 
 typedef struct { uint32_t target, base; } ta_jump;

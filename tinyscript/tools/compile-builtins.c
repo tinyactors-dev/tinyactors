@@ -160,7 +160,7 @@ static int emit_module(const ta_tinyscript_program *module)
     }
     fprintf(out, "static const ta_type ta_bb_types[%u] = {\n", module->type_count ? module->type_count : 1);
     for (uint32_t i = 0; i < module->type_count; ++i)
-        fprintf(out, "    {ta_bb_type%u, %u, %u, NULL},\n", i, module->types[i].count, module->types[i].result);
+        fprintf(out, "    {ta_bb_type%u, %u, %u, 0},\n", i, module->types[i].count, module->types[i].result);
     fprintf(out, "};\n");
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const ta_prepared_function *fn = &module->functions[i];
