@@ -21,7 +21,7 @@ static bool ta_native_signature(ta_input *input, ta_type *type)
     ta_bytes arguments = ta_slice(input, count);
     if (input->failed) return false;
     for (uint32_t i = 0; i < count; ++i) if (!ta_value_type(arguments.data[i])) return false;
-    *type = (ta_type){arguments.data, (uint8_t)count, result};
+    *type = (ta_type){arguments.data, (uint8_t)count, result, NULL};
     return true;
 }
 
@@ -75,8 +75,8 @@ bool ta_decode_native(ta_input *input, ta_tinyscript_module *module, ta_arena *a
     module->function_count = count;
     module->import_count = imports;
     for (uint32_t k = 0; k < width; ++k) lanes[k] = k + 1u == width ? TA_BOOLEAN : TA_I64;
-    ta_preparing_types(module)[0] = (ta_type){lanes, (uint8_t)width, TA_I64};
-    ta_preparing_types(module)[count + 1u] = (ta_type){payload, 1, TA_VOID};
+    ta_preparing_types(module)[0] = (ta_type){lanes, (uint8_t)width, TA_I64, NULL};
+    ta_preparing_types(module)[count + 1u] = (ta_type){payload, 1, TA_VOID, NULL};
     for (uint32_t i = 0; i < count; ++i) {
         ta_prepared_function *fn = &ta_preparing_functions(module)[i];
         ta_type *type = &ta_preparing_types(module)[i + 1u];

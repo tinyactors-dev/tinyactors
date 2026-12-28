@@ -49,14 +49,42 @@ static void ta_metadata(ta_writer *writer, ta_writer *body, const ta_image *imag
     body->output->length = 0;
 }
 
-static void ta_type(ta_writer *writer, ta_bytes arguments, uint8_t result)
+typedef struct {
+    ta_bytes arguments;
+    const uint8_t *results;
+    uint32_t count;
+} ta_type_signature;
+
+static void ta_type_write(ta_writer *writer, ta_type_signature signature)
 {
     ta_write_byte(writer, 0x60);
-    ta_write_unsigned(writer, (uint32_t)arguments.length);
-    for (size_t index = 0; index < arguments.length; ++index)
-        ta_write_byte(writer, ta_wasm_type(arguments.data[index]));
-    ta_write_byte(writer, result == TA_VOID ? 0 : 1);
-    if (result != TA_VOID) ta_write_byte(writer, ta_wasm_type(result));
+    ta_write_unsigned(writer, (uint32_t)signature.arguments.length);
+    for (size_t index = 0; index < signature.arguments.length; ++index)
+        ta_write_byte(writer, ta_wasm_type(signature.arguments.data[index]));
+    ta_write_unsigned(writer, signature.count);
+    for (uint32_t index = 0; index < signature.count; ++index)
+        ta_write_byte(writer, ta_wasm_type(signature.results[index]));
+}
+
+static void ta_type(ta_writer *writer, ta_bytes arguments, uint8_t result)
+{
+    ta_type_write(writer, (ta_type_signature){arguments, &result, result == TA_VOID ? 0u : 1u});
+}
+
+static bool ta_private_multi(const ta_function *function)
+{
+    return function->result_shape != NULL && function->result_shape->count >= 2;
+}
+
+static void ta_function_type(ta_writer *writer, const ta_function *function)
+{
+    ta_bytes arguments = {function->parameter_types, function->parameter_count};
+    if (ta_private_multi(function)) {
+        ta_type_write(writer, (ta_type_signature){arguments, function->result_shape->types,
+            function->result_shape->count});
+        return;
+    }
+    ta_type(writer, arguments, function->result_type);
 }
 
 /* A wasm-host module's function past its own, tinyscript.globals(address): the runtime gives it the
@@ -139,6 +167,10 @@ static bool ta_resume_plan_open(ta_resume_plan *plan, const ta_image *image, ta_
     for (uint32_t index = 0; index < image->count; ++index) buckets[index] = UINT32_MAX;
     for (uint32_t owner = 0; owner < image->count; ++owner) {
         const ta_function *function = &image->functions[owner];
+        if (ta_private_multi(function)) {
+            plan->owners[owner] = UINT32_MAX;
+            continue;
+        }
         bool saved = ta_suspending(image, function);
         uint32_t hash = ((uint32_t)ta_wasm_type(function->result_type) * 2u + saved) * 16777619u;
         hash = (hash ^ function->parameter_count) * 16777619u;
@@ -165,6 +197,7 @@ static bool ta_resume_plan_open(ta_resume_plan *plan, const ta_image *image, ta_
         start += plan->groups[group].count;
     }
     for (uint32_t owner = 0; owner < image->count; ++owner) {
+        if (plan->owners[owner] == UINT32_MAX) continue;
         ta_resume_group *group = &plan->groups[plan->owners[owner]];
         plan->members[group->start + group->filled++] = owner;
     }
@@ -307,10 +340,8 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         ta_type(writer, (ta_bytes){ta_signatures[signature].arguments, ta_signatures[signature].count},
                 ta_signatures[signature].result);
     }
-    for (uint32_t index = 0; index < image->count; ++index) {
-        const ta_function *function = &image->functions[index];
-        ta_type(writer, (ta_bytes){function->parameter_types, function->parameter_count}, function->result_type);
-    }
+    for (uint32_t index = 0; index < image->count; ++index)
+        ta_function_type(writer, &image->functions[index]);
     /* The runtime's exception tag, shared by guest throws and runtime errors. */
     const uint8_t payload = TA_DYNAMIC;
     ta_type(writer, (ta_bytes){&payload, 1}, TA_VOID);
@@ -713,6 +744,10 @@ static void ta_resume_page(ta_writer *writer, uint32_t page, ta_body_parts parts
     ta_write_unsigned(&body, count);
     for (uint32_t label = 0; label < count; ++label) {
         ta_write_byte(&body, TA_OP_END);
+        if (groups[label] == UINT32_MAX) {
+            ta_write_byte(&body, TA_OP_UNREACHABLE);
+            continue;
+        }
         ta_index_instruction(&body, TA_OP_LOCAL_GET, 0);
         ta_index_instruction(&body, TA_OP_LOCAL_GET, 1);
         ta_index_instruction(&body, TA_OP_RETURN_CALL, plan->first_function + plan->pages + groups[label]);

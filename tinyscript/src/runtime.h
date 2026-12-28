@@ -37,7 +37,21 @@ typedef struct {
     const uint8_t *arguments; /* Borrow the standard WASM signature bytes. */
     uint8_t count;
     uint8_t result;
+    /* A private multi-result function's ordered WASM result lanes; NULL for an ordinary
+     * single-result or void type. Multi-result types keep result TA_VOID so single-result ABI
+     * paths refuse them. */
+    const ta_ir_result_shape *results;
 } ta_type;
+
+static inline uint32_t ta_type_result_count(const ta_type *type)
+{
+    return type->results != NULL ? type->results->count : type->result == TA_VOID ? 0u : 1u;
+}
+
+static inline uint8_t ta_type_result_at(const ta_type *type, uint32_t index)
+{
+    return type->results != NULL ? type->results->types[index] : type->result;
+}
 
 typedef struct { uint32_t target, base; } ta_jump;
 

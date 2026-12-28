@@ -4350,13 +4350,21 @@ static bool ta_test_resume_dispatch(ta_test_pair *pair)
 /* A valid caller of the private two-result callee: parameter-free caller, three locals (two
  * fresh result targets and one argument local). The call is followed by a read of a caller local
  * so flow liveness sees the call as a call. */
-static uint32_t ta_test_multi_caller(ta_test_pair *pair, ta_function *functions, bool *addressed,
-                                     uint32_t *call_out, uint32_t *target_out)
+typedef struct {
+    ta_test_pair *pair;
+    ta_function *functions;
+    bool *addressed;
+    uint32_t *call, *target;
+} ta_test_multi_request;
+
+static uint32_t ta_test_multi_caller(ta_test_multi_request request)
 {
+    ta_test_pair *pair = request.pair;
+    ta_function *functions = request.functions;
     pair->tree.program.functions = functions;
     pair->tree.program.function_count = 2;
     pair->tree.program.definitions = 2;
-    pair->tree.program.addressed = addressed;
+    pair->tree.program.addressed = request.addressed;
     ta_ir *ir = &pair->ir;
     ir->program = &pair->tree.program;
     ir->function = &functions[0];
@@ -4370,8 +4378,8 @@ static uint32_t ta_test_multi_caller(ta_test_pair *pair, ta_function *functions,
     uint32_t after = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_local_get(ir,
         (ta_ir_local_get_fields){.local = 2, .type = TA_DYNAMIC})});
     uint32_t body[2] = {call, after};
-    if (call_out != NULL) *call_out = call;
-    if (target_out != NULL) *target_out = target0;
+    if (request.call != NULL) *request.call = call;
+    if (request.target != NULL) *request.target = target0;
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {body, 2}});
 }
 
@@ -4395,7 +4403,7 @@ static bool ta_test_private_results(ta_test_pair *pair)
     functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
     if (functions[1].result_shape == NULL) return false;
     uint32_t call = 0, target = 0;
-    uint32_t root = ta_test_multi_caller(pair, functions, addressed, &call, &target);
+    uint32_t root = ta_test_multi_caller((ta_test_multi_request){pair, functions, addressed, &call, &target});
     passed &= ta_ir_verify(&pair->ir, root) && ta_ir_prepare(&pair->ir, &root, false);
     uint8_t live_bytes[sizeof(ta_frame_live) + 3] = {0};
     ta_frame_live *live = (ta_frame_live *)live_bytes;
@@ -4469,7 +4477,7 @@ static bool ta_test_private_results(ta_test_pair *pair)
     functions[1].result_type = TA_VOID;
     functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
     if (functions[1].result_shape == NULL) return false;
-    root = ta_test_multi_caller(pair, functions, addressed, &call, &target);
+    root = ta_test_multi_caller((ta_test_multi_request){pair, functions, addressed, &call, &target});
     functions[1].exported = true;
     passed &= !ta_ir_verify(&pair->ir, root);
     functions[1].exported = false;
@@ -4621,7 +4629,7 @@ static bool ta_test_private_results(ta_test_pair *pair)
     functions[1].parameter_types[0] = TA_DYNAMIC;
     functions[1].result_type = TA_VOID;
     functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
-    root = ta_test_multi_caller(pair, functions, addressed, &call, &target);
+    root = ta_test_multi_caller((ta_test_multi_request){pair, functions, addressed, &call, &target});
     uint32_t first_target = pair->ir.nodes[call].first;
     first_target = pair->ir.nodes[first_target].next; /* target0 */
     uint32_t second_target = pair->ir.nodes[first_target].next; /* target1 */
@@ -4673,6 +4681,134 @@ static bool ta_test_private_results(ta_test_pair *pair)
     passed &= !ta_ir_verify(ir, stray);
     ta_ir_end(ir);
 
+    return passed;
+}
+
+/* The WASM backend emits native multi-value signatures for private entries, stores call results
+ * in reverse local order, and keeps the merged/runtime-image paths valid. */
+static bool ta_test_private_results_wasm(ta_test_pair *pair)
+{
+    static const uint8_t runtime[] = {0,97,115,109,1,0,0,0,
+        1,5,1,96,1,126,0, 5,3,1,0,1, 13,3,1,0,0,
+        7,22,2,6,'m','e','m','o','r','y',2,0,
+        9,'e','x','c','e','p','t','i','o','n',4,0};
+    size_t capacity = 1u << 20;
+    uint8_t *output_bytes = calloc(1, capacity), *workspace = calloc(1, capacity);
+    uint8_t *merged_bytes = calloc(1, capacity), *converted_bytes = calloc(1, capacity);
+    if (output_bytes == NULL || workspace == NULL || merged_bytes == NULL || converted_bytes == NULL) {
+        free(output_bytes); free(workspace); free(merged_bytes); free(converted_bytes);
+        return false;
+    }
+    ta_test_begin(pair);
+    ta_arena *arena = &pair->tree.arena;
+    ta_program *program = &pair->tree.program;
+    program->target = TA_TINYSCRIPT_TARGET_WASM;
+    ta_function functions[3] = {0};
+    bool addressed[3] = {false, false, false};
+    program->functions = functions;
+    program->function_count = 3;
+    program->definitions = 3;
+    program->addressed = addressed;
+    program->arity = 3;
+    bool passed = ta_append_local_type(arena, &functions[0], TA_DYNAMIC) &&
+        ta_append_local_type(arena, &functions[0], TA_NUMBER) &&
+        ta_append_local_type(arena, &functions[0], TA_DYNAMIC);
+    functions[0].result_type = TA_NUMBER;
+    functions[0].exported = true;
+    functions[0].script = true;
+    functions[0].source = 0;
+    functions[0].name = ta_text("main");
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    uint8_t types[2] = {TA_DYNAMIC, TA_NUMBER};
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    passed &= functions[1].result_shape != NULL;
+    functions[2].result_type = TA_VOID;
+    ta_buffer code = {pair->tree.code.data, pair->tree.code.capacity, 0};
+    {
+        ta_body body = {.program = program, .function = &functions[2], .writer = {&code, false}};
+        ta_ir ir;
+        ta_ir_begin(&ir, arena);
+        ir.program = program;
+        ir.function = &functions[2];
+        ir.result = TA_VOID;
+        uint32_t root = ta_ir_sequence(&ir, (ta_ir_sequence_fields){.type = TA_VOID});
+        bool ok = ta_ir_prepare(&ir, &root, false) && ta_ir_emit(&ir, &body, root);
+        ta_ir_end(&ir);
+        passed &= ok && ta_wasm_body_finish(&body);
+    }
+    {
+        ta_body body = {.program = program, .function = &functions[1], .writer = {&code, false}};
+        ta_ir ir;
+        ta_ir_begin(&ir, arena);
+        ir.program = program;
+        ir.function = &functions[1];
+        ir.result = TA_VOID;
+        ir.result_shape = functions[1].result_shape;
+        uint32_t value = ta_ir_local_get(&ir, (ta_ir_local_get_fields){.local = 0, .type = TA_DYNAMIC});
+        uint32_t number = ta_ir_f64_const(&ir, (ta_ir_f64_const_fields){.f64 = 1.5});
+        uint32_t values[2] = {value, number};
+        uint32_t root = ta_ir_return_multi(&ir, (ta_ir_return_multi_fields){.values = {values, 2}});
+        bool ok = ta_ir_prepare(&ir, &root, false) && ta_ir_emit(&ir, &body, root);
+        ta_ir_end(&ir);
+        passed &= ok && ta_wasm_body_finish(&body);
+    }
+    {
+        ta_body body = {.program = program, .function = &functions[0], .writer = {&code, false}};
+        ta_ir ir;
+        ta_ir_begin(&ir, arena);
+        ir.program = program;
+        ir.function = &functions[0];
+        ir.result = TA_NUMBER;
+        uint32_t argument = ta_ir_local_get(&ir, (ta_ir_local_get_fields){.local = 2, .type = TA_DYNAMIC});
+        uint32_t target0 = ta_ir_local_target(&ir, (ta_ir_local_target_fields){.local = 0, .variable = TA_DYNAMIC});
+        uint32_t target1 = ta_ir_local_target(&ir, (ta_ir_local_target_fields){.local = 1, .variable = TA_NUMBER});
+        uint32_t items[3] = {argument, target0, target1};
+        uint32_t call = ta_ir_call_multi(&ir, (ta_ir_call_multi_fields){.definition = 1, .items = {items, 3}});
+        uint32_t helper = ta_ir_call_definition(&ir, (ta_ir_call_definition_fields){.definition = 2, .type = TA_VOID});
+        uint32_t value = ta_ir_local_get(&ir, (ta_ir_local_get_fields){.local = 1, .type = TA_NUMBER});
+        uint32_t statements[3] = {call, helper, value};
+        uint32_t root = ta_ir_sequence(&ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {statements, 3}});
+        bool ok = ta_ir_prepare(&ir, &root, false) && ta_ir_emit(&ir, &body, root);
+        ta_ir_end(&ir);
+        const ta_root_selection *roots = body.roots;
+        passed &= ok && roots != NULL && roots->call_count == 2 && !roots->calls->runtime &&
+            roots->calls->resolved != NULL;
+        const ta_root_site *write1 = NULL;
+        for (const ta_root_site *site = roots != NULL ? roots->sites : NULL; site != NULL; site = site->previous)
+            if (site->kind == TA_ROOT_WRITE_LOCAL && site->index == 1) write1 = site;
+        passed &= write1 != NULL && write1->at - functions[0].code.data == 7;
+        passed &= ok && ta_wasm_body_finish(&body);
+    }
+    passed &= ta_wasm_link(program) == TA_WASM_LINKED;
+    ta_image image = {.functions = functions, .count = 3, .target = TA_TINYSCRIPT_TARGET_WASM,
+        .root_bodies = program->root_bodies, .entry_source = 0};
+    ta_buffer output = {output_bytes, capacity, 0};
+    passed &= ta_emit(&image, &output, &pair->hand.arena) == TA_EMITTED;
+    ta_tinyscript_program *program_handle = NULL;
+    ta_tinyscript_program_request open = {.image = {output.data, output.length},
+        .workspace = {workspace, capacity, 0}, .inspection = 1};
+    passed &= ta_tinyscript_program_open(&open, &program_handle, NULL) == TA_TINYSCRIPT_OK;
+    if (program_handle != NULL) ta_tinyscript_program_close(program_handle);
+    ta_buffer converted = {converted_bytes, capacity, 0};
+    ta_tinyscript_runtime_image_request runtime_image = {.module = {output.data, output.length},
+        .scratch = {workspace, capacity, 0}};
+    passed &= ta_tinyscript_runtime_image(&runtime_image, &converted) == TA_TINYSCRIPT_OK;
+    open = (ta_tinyscript_program_request){.image = {converted.data, converted.length},
+        .workspace = {workspace, capacity, 0}, .inspection = 1};
+    passed &= ta_tinyscript_program_open(&open, &program_handle, NULL) == TA_TINYSCRIPT_OK;
+    if (program_handle != NULL) ta_tinyscript_program_close(program_handle);
+    ta_buffer merged = {merged_bytes, capacity, 0};
+    ta_tinyscript_merge_request merge = {.runtime = {runtime, sizeof runtime},
+        .module = {output.data, output.length}, .scratch = {workspace, capacity, 0}};
+    passed &= ta_tinyscript_merge(&merge, &merged) == TA_TINYSCRIPT_OK;
+    open = (ta_tinyscript_program_request){.image = {merged.data, merged.length},
+        .workspace = {workspace, capacity, 0}, .inspection = 1};
+    passed &= ta_tinyscript_program_open(&open, &program_handle, NULL) == TA_TINYSCRIPT_OK;
+    if (program_handle != NULL) ta_tinyscript_program_close(program_handle);
+    if (!passed) fprintf(stderr, "ir-test: private multi-result WASM emission failed\n");
+    free(output_bytes); free(workspace); free(merged_bytes); free(converted_bytes);
     return passed;
 }
 
@@ -4753,6 +4889,7 @@ int main(int argc, char **argv)
     passed &= ta_test_suspend_handlers(pair);
     passed &= ta_test_resume_dispatch(pair);
     passed &= ta_test_private_results(pair);
+    passed &= ta_test_private_results_wasm(pair);
     free(pair);
     if (!passed) return 1;
     printf("ir-test: the IR writes what the code helpers write\n");

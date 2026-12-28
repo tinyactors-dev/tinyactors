@@ -148,9 +148,23 @@ static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module, ta_ar
         for (uint32_t parameter = 0; parameter < count; ++parameter)
             if (!ta_value_type(type->arguments[parameter])) return false;
         count = ta_unsigned(input);
-        if (count > 1) return false;
-        type->result = count ? ta_byte(input) : TA_VOID;
-        if (count && !ta_value_type(type->result)) return false;
+        if (count > TA_LITERAL_FIELDS) return false;
+        if (count > 1) {
+            ta_bytes lanes = ta_slice(input, count);
+            if (input->failed) return false;
+            for (uint32_t result = 0; result < count; ++result)
+                if (!ta_value_type(lanes.data[result])) return false;
+            ta_ir_result_shape *shape = ta_allocate(arena, sizeof *shape + count, _Alignof(ta_ir_result_shape));
+            if (shape == NULL) return false;
+            shape->count = (uint8_t)count;
+            ta_copy(shape->types, lanes.data, count);
+            type->result = TA_VOID;
+            type->results = shape;
+        } else {
+            type->result = count ? ta_byte(input) : TA_VOID;
+            type->results = NULL;
+            if (count && !ta_value_type(type->result)) return false;
+        }
     }
     return true;
 }
@@ -201,7 +215,8 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_
         if (module->engine_image && kind == 4) {
             if (module->tags || !ta_equal(name, ta_text("exception")) || ta_byte(input) != 0) return false;
             uint32_t index = ta_unsigned(input);
-            if (index >= module->type_count || module->types[index].result != TA_VOID || module->types[index].count != 1 ||
+            if (index >= module->type_count || module->types[index].results != NULL ||
+                module->types[index].result != TA_VOID || module->types[index].count != 1 ||
                 module->types[index].arguments[0] != TA_I64) return false;
             const ta_type **tags = ta_allocate(arena, sizeof *tags, _Alignof(const ta_type *));
             if (!tags) return false;
@@ -245,7 +260,7 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_
         uint32_t type_index = ta_unsigned(input);
         if (type_index >= module->type_count) return false;
         const ta_type *type = &module->types[type_index];
-        if (imported_width && imported_width != type->count) return false;
+        if (type->results != NULL || (imported_width && imported_width != type->count)) return false;
         uint8_t expected = ta_intrinsics[intrinsic].type;
         if (ta_signatures[expected].repeat_last) {
             uint8_t prefix = ta_signatures[expected].count;
@@ -428,6 +443,12 @@ static bool ta_pop_type(ta_validation *state, uint8_t type)
 
 static bool ta_close_control(ta_validation *state, const ta_control *control)
 {
+    if (control == &state->control[0] && state->function->type->results != NULL) {
+        const ta_ir_result_shape *results = state->function->type->results;
+        for (uint32_t index = results->count; index > 0; --index)
+            if (!ta_pop_type(state, results->types[index - 1])) return false;
+        return state->value_count == control->base;
+    }
     return (control->result == TA_VOID || ta_pop_type(state, control->result)) &&
         state->value_count == control->base;
 }
@@ -477,6 +498,7 @@ static bool ta_control_instruction(ta_validation *state, ta_instruction *instruc
             (opcode == TA_OP_BR_IF && !ta_pop_type(state, TA_BOOLEAN))) return false;
         uint32_t level = state->control_count - 1 - instruction->argument;
         const ta_control *target = &state->control[level];
+        if (level == 0 && state->function->type->results != NULL) return false;
         bool loop = level != 0 && state->instructions[target->instruction].opcode == TA_OP_LOOP;
         uint8_t result = loop ? TA_VOID : target->result;
         instruction->carries_value = result != TA_VOID;
@@ -490,8 +512,13 @@ static bool ta_control_instruction(ta_validation *state, ta_instruction *instruc
         current->unreachable = true;
         return true;
     }
-    if (opcode == TA_OP_RETURN && state->function->type->result != TA_VOID &&
-        !ta_pop_type(state, state->function->type->result)) return false;
+    if (opcode == TA_OP_RETURN) {
+        const ta_type *function = state->function->type;
+        if (function->results != NULL) {
+            for (uint32_t index = function->results->count; index > 0; --index)
+                if (!ta_pop_type(state, function->results->types[index - 1])) return false;
+        } else if (function->result != TA_VOID && !ta_pop_type(state, function->result)) return false;
+    }
     state->value_count = current->base;
     current->unreachable = true;
     return true;
@@ -502,6 +529,11 @@ static bool ta_validate_call(ta_validation *state, const ta_type *type)
     uint32_t count = type->count;
     while (count != 0)
         if (!ta_pop_type(state, type->arguments[--count])) return false;
+    if (type->results != NULL) {
+        for (uint32_t result = 0; result < type->results->count; ++result)
+            if (!ta_push_type(state, type->results->types[result])) return false;
+        return true;
+    }
     return type->result == TA_VOID || ta_push_type(state, type->result);
 }
 
@@ -542,11 +574,13 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             return ta_control_instruction(state, instruction);
         case TA_OP_RETURN_CALL:
             if (argument >= state->module->function_count ||
+                state->module->functions[argument].type->results != NULL || state->function->type->results != NULL ||
                 state->module->functions[argument].type->result != state->function->type->result ||
                 !ta_validate_call(state, state->module->functions[argument].type)) return false;
             return ta_control_instruction(state, instruction);
         case TA_OP_RETURN_CALL_INDIRECT:
             if (argument >= state->module->type_count || instruction->table_index >= state->module->table_count ||
+                state->module->types[argument].results != NULL || state->function->type->results != NULL ||
                 state->module->types[argument].result != state->function->type->result ||
                 !ta_pop_type(state, TA_BOOLEAN) || !ta_validate_call(state, &state->module->types[argument])) return false;
             return ta_control_instruction(state, instruction);
@@ -555,6 +589,7 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
             return ta_validate_call(state, state->module->functions[argument].type);
         case TA_OP_CALL_INDIRECT:
             return argument < state->module->type_count && instruction->table_index < state->module->table_count &&
+                state->module->types[argument].results == NULL &&
                 ta_pop_type(state, TA_BOOLEAN) && ta_validate_call(state, &state->module->types[argument]);
         case TA_OP_DROP: return ta_pop_type(state, TA_VOID);
         case TA_OP_SELECT: {
@@ -660,6 +695,7 @@ static bool ta_decode_handlers(ta_input *input, ta_validation *state, ta_arena *
         if (depth >= state->control_count) return false;
         uint32_t level = state->control_count - depth - 1;
         const ta_control *label = &state->control[level];
+        if (level == 0 && state->function->type->results != NULL) return false;
         bool loop = level && state->instructions[label->instruction].opcode == TA_OP_LOOP;
         if (payload != (loop ? TA_VOID : label->result)) return false;
         handlers[i] = (ta_handler){state->count, tag, level ? label->instruction : TA_NO_TARGET, label->base};
@@ -684,6 +720,7 @@ static bool ta_decode_jump_table(ta_input *input, ta_validation *state, ta_instr
         if (depth >= state->control_count || input->failed) return false;
         uint32_t level = state->control_count - depth - 1;
         const ta_control *label = &state->control[level];
+        if (level == 0 && state->function->type->results != NULL) return false;
         bool loop = level && state->instructions[label->instruction].opcode == TA_OP_LOOP;
         uint8_t lane = loop ? TA_VOID : label->result;
         if (i && lane != result) return false;
@@ -1019,7 +1056,8 @@ static bool ta_engine_references(ta_bytes bytes, ta_tinyscript_module *module)
             if (widths) {
                 uint32_t width = ta_unsigned(&section);
                 ta_prepared_function *prepared = &ta_preparing_functions(module)[function];
-                if (section.failed || width < prepared->type->count || width > TA_MAX_LOCALS) return false;
+                if (prepared->type->results != NULL || section.failed || width < prepared->type->count || width > TA_MAX_LOCALS)
+                    return false;
                 prepared->root_count = prepared->frame_width = prepared->suspended_width = width;
                 prepared->continuation = TA_CONTINUATION_COMPILED;
             }
@@ -1027,6 +1065,26 @@ static bool ta_engine_references(ta_bytes bytes, ta_tinyscript_module *module)
         if (section.failed || section.position != section.bytes.length) return false;
     }
     return !input.failed;
+}
+
+/* A private multi-result entry is direct-call only: it may not be exported, addressed by a
+ * table, started, or named as one of the runtime's dispatch drivers. */
+static bool ta_wasm_private_results(const ta_tinyscript_module *module)
+{
+    for (uint32_t index = module->import_count; index < module->function_count; ++index) {
+        const ta_prepared_function *function = &module->functions[index];
+        if (function->type->results == NULL) continue;
+        uint32_t one_based = index + 1u;
+        if (function->name.length != 0 || module->start_function == one_based ||
+            module->dispatch == one_based || module->definition_driver == one_based ||
+            module->own_value_driver == one_based || module->iterable_driver == one_based) return false;
+        for (uint32_t table = 0; table < module->table_count; ++table) {
+            const ta_funcref_table *slots = &module->tables[table];
+            for (uint32_t slot = 0; slot < slots->length; ++slot)
+                if (slots->slots[slot] == one_based) return false;
+        }
+    }
+    return true;
 }
 
 static bool ta_decode_wasm_sections(ta_input *input, const ta_wasm_content *content)
@@ -1081,7 +1139,8 @@ static bool ta_decode_wasm_sections(ta_input *input, const ta_wasm_content *cont
                 for (uint32_t i = 0; i < count; ++i) {
                     if (ta_byte(&section) != 0) return false;
                     uint32_t type = ta_unsigned(&section);
-                    if (type >= module->type_count || module->types[type].result != TA_VOID) return false;
+                    if (type >= module->type_count || module->types[type].result != TA_VOID ||
+                        module->types[type].results != NULL) return false;
                     tags[i] = &module->types[type];
                 }
                 break;
@@ -1092,7 +1151,7 @@ static bool ta_decode_wasm_sections(ta_input *input, const ta_wasm_content *cont
                 uint32_t start = ta_unsigned(&section);
                 if (start < module->import_count || start >= module->function_count) return false;
                 const ta_type *type = module->functions[start].type;
-                if (type->count || type->result != TA_VOID) return false;
+                if (type->count || type->result != TA_VOID || type->results != NULL) return false;
                 module->start_function = start + 1;
                 break;
             }
@@ -1113,6 +1172,7 @@ static bool ta_decode_wasm_sections(ta_input *input, const ta_wasm_content *cont
         module->pages = (uint32_t)pages;
         if (!ta_engine_references(input->bytes, module)) return false;
     }
+    if (!ta_wasm_private_results(module)) return false;
     return (code || module->function_count == module->import_count) && !input->failed &&
         (!content->metadata || module->engine_image);
 }
@@ -1211,8 +1271,13 @@ static bool ta_wasm_outer_imports(ta_bytes bytes, uint32_t expected)
 
 static bool ta_wasm_type_equal(const ta_type *left, const ta_type *right)
 {
-    return left->count == right->count && left->result == right->result &&
-        ta_equal((ta_bytes){left->arguments, left->count}, (ta_bytes){right->arguments, right->count});
+    if (left->count != right->count ||
+        !ta_equal((ta_bytes){left->arguments, left->count}, (ta_bytes){right->arguments, right->count})) return false;
+    uint32_t results = ta_type_result_count(left);
+    if (results != ta_type_result_count(right)) return false;
+    for (uint32_t index = 0; index < results; ++index)
+        if (ta_type_result_at(left, index) != ta_type_result_at(right, index)) return false;
+    return true;
 }
 
 static bool ta_wasm_outer_types(ta_bytes bytes, const ta_wasm_content *content)
@@ -1229,9 +1294,11 @@ static bool ta_wasm_outer_types(ta_bytes bytes, const ta_wasm_content *content)
         if (input.failed) return false;
         if (i >= content->relocations->types) {
             const ta_type *type = &content->module->types[i - content->relocations->types];
-            if (parameters != type->count || results != (uint32_t)(type->result != TA_VOID) ||
-                !ta_equal(arguments, (ta_bytes){type->arguments, type->count}) || (results && result.data[0] != type->result))
-                return false;
+            uint32_t expected = ta_type_result_count(type);
+            if (parameters != type->count || results != expected ||
+                !ta_equal(arguments, (ta_bytes){type->arguments, type->count})) return false;
+            for (uint32_t index = 0; index < results; ++index)
+                if (result.data[index] != ta_type_result_at(type, index)) return false;
         }
     }
     return input.position == input.bytes.length;

@@ -115,6 +115,46 @@ static uint32_t ta_ir_child_count(const ta_ir *ir, const ta_ir_node *node)
     return count;
 }
 
+static uint32_t ta_unsigned_width(uint32_t value)
+{
+    uint32_t width = 1;
+    while (value >= 128u) {
+        value >>= 7;
+        ++width;
+    }
+    return width;
+}
+
+static uint32_t ta_ir_multi_targets(const ta_ir *ir, const ta_ir_node *node, uint32_t *targets)
+{
+    uint32_t count = 0;
+    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
+        if (ir->nodes[child].kind != TA_IR_LOCAL_TARGET) continue;
+        if (count == TA_LITERAL_FIELDS) return UINT32_MAX;
+        targets[count++] = child;
+    }
+    return count;
+}
+
+/* CALL_MULTI has already emitted its call: store the result lanes in reverse order. */
+static bool ta_ir_multi_stores(const ta_ir *ir, ta_body *body, const ta_ir_node *node)
+{
+    uint32_t targets[TA_LITERAL_FIELDS];
+    uint32_t count = ta_ir_multi_targets(ir, node, targets);
+    if (count == UINT32_MAX || count < 2) return false;
+    if (ir->program != NULL && node->index < ir->program->function_count) {
+        const ta_ir_result_shape *shape = ir->program->functions[node->index].result_shape;
+        if (shape == NULL || shape->count != count) return false;
+    }
+    for (uint32_t index = count; index > 0; --index) {
+        uint32_t local = ir->nodes[targets[index - 1]].index;
+        if (local >= TA_MAX_LOCALS) return false;
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, local);
+        ++body->wasm_ordinal;
+    }
+    return true;
+}
+
 static uint32_t ta_ir_compact_count(const ta_ir *ir, const ta_ir_node *node)
 {
     if (node->kind != TA_IR_CALL_DEFINITION || node->index != TA_CALL_DISPATCH ||
@@ -132,7 +172,7 @@ static uint32_t ta_ir_compact_count(const ta_ir *ir, const ta_ir_node *node)
 static bool ta_ir_tail_call(const ta_ir *ir, const ta_body *body, uint32_t at)
 {
     const ta_ir_node *call = &ir->nodes[at];
-    if (body->function == NULL || ir->program == NULL ||
+    if (body->function == NULL || body->function->result_shape != NULL || ir->program == NULL ||
         (call->kind != TA_IR_CALL_DEFINITION && call->kind != TA_IR_CALL_INDIRECT && call->kind != TA_IR_CALL_INTRINSIC) ||
         (call->kind == TA_IR_CALL_DEFINITION && call->index == UINT32_MAX) ||
         ta_ir_wasm(call->type) != ta_wasm_type(body->function->result_type)) return false;
@@ -220,6 +260,7 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
             if (count != UINT32_MAX) target = TA_CALL_DISPATCH + 1u + count;
             if (ta_call_closure(target)) target = TA_CALL_ADAPTER + ta_ir_child_count(ir, node) - 2u;
             if (!ta_definition_call(body, target, site.tail)) return ir->exhausted = true, false;
+            if (node->kind == TA_IR_CALL_MULTI && !ta_ir_multi_stores(ir, body, node)) return false;
             return true;
         }
         case TA_IR_STEP_MARK:
@@ -457,17 +498,40 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
         uint8_t type = selector->ir->nodes[child].type;
         if (type != TA_VOID && type != TA_IR_NEVER) ta_root_pop(selector);
     }
-    if (node->kind == TA_IR_CALL_INTRINSIC || node->kind == TA_IR_CALL_DEFINITION || node->kind == TA_IR_CALL_INDIRECT) {
+    bool definition_call = node->kind == TA_IR_CALL_DEFINITION || node->kind == TA_IR_CALL_MULTI;
+    if (node->kind == TA_IR_CALL_INTRINSIC || definition_call || node->kind == TA_IR_CALL_INDIRECT) {
         ta_root_call *call = ta_root_allocate(selector, sizeof *call);
         if (call != NULL) {
             *call = (ta_root_call){.previous = selector->selection.calls,
                 .pending = reachable && !frame->tail ? selector->selection.values : NULL, .at = frame->operation,
-                .resolved = node->kind == TA_IR_CALL_DEFINITION ? &selector->body->program->calls->resolved : NULL,
+                .resolved = definition_call ? &selector->body->program->calls->resolved : NULL,
                 .ordinal = selector->selection.call_count++,
-                .runtime = node->kind != TA_IR_CALL_DEFINITION, .reachable = reachable};
+                .runtime = !definition_call, .reachable = reachable};
             selector->selection.calls = call;
         }
         if (frame->tail) ta_root_record(selector, (ta_root_site){.at = frame->operation, .kind = TA_ROOT_LEAVE});
+    }
+    if (node->kind == TA_IR_CALL_MULTI) {
+        uint32_t targets[TA_LITERAL_FIELDS];
+        uint32_t count = ta_ir_multi_targets(selector->ir, node, targets);
+        if (count == UINT32_MAX || count < 2 || frame->operation == NULL) {
+            selector->ir->failed = true;
+            return;
+        }
+        if (reachable) {
+            const uint8_t *write_at = frame->operation + 3;
+            for (uint32_t index = count; index > 0; --index) {
+                const ta_ir_node *target = &selector->ir->nodes[targets[index - 1]];
+                if (target->index >= TA_MAX_LOCALS) {
+                    selector->ir->failed = true;
+                    return;
+                }
+                write_at += 1 + ta_unsigned_width(target->index);
+                if (ta_root_local_live(selector, target->index))
+                    ta_root_record(selector, (ta_root_site){.at = write_at, .index = (uint16_t)target->index,
+                        .kind = TA_ROOT_WRITE_LOCAL, .lane = ta_ir_wasm(target->variable)});
+            }
+        }
     }
     if ((node->kind == TA_IR_LOCAL_GET || node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) &&
         node->index >= TA_MAX_LOCALS) {
@@ -486,10 +550,11 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
             .access.global = {.index = node->index, .length = (uint32_t)(after - frame->operation)},
             .kind = node->kind == TA_IR_GLOBAL_GET ? TA_ROOT_READ_GLOBAL : TA_ROOT_WRITE_GLOBAL,
             .lane = ta_ir_wasm(node->kind == TA_IR_GLOBAL_GET ? node->type : node->variable)});
-    if (node->kind == TA_IR_RETURN)
+    if (node->kind == TA_IR_RETURN || node->kind == TA_IR_RETURN_MULTI)
         ta_root_record(selector, (ta_root_site){.at = frame->operation, .kind = TA_ROOT_LEAVE});
     if (node->kind == TA_IR_BR || node->kind == TA_IR_BR_IF || node->kind == TA_IR_BR_TABLE ||
-        node->kind == TA_IR_RETURN || node->kind == TA_IR_THROW || node->kind == TA_IR_UNREACHABLE)
+        node->kind == TA_IR_RETURN || node->kind == TA_IR_RETURN_MULTI || node->kind == TA_IR_THROW ||
+        node->kind == TA_IR_UNREACHABLE)
         ta_root_boundary(selector);
     if (node->type == TA_IR_NEVER || frame->tail) {
         selector->selection.values = selector->block == 0 ? NULL : selector->frames[selector->block].base;

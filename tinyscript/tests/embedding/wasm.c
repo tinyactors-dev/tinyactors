@@ -20,6 +20,67 @@ static void wasm_section(ta_buffer *out, uint8_t kind, const ta_buffer *body)
     out->length += body->length;
 }
 
+static void wasm_put(ta_buffer *out, const void *data, size_t length)
+{
+    memcpy(out->data + out->length, data, length);
+    out->length += length;
+}
+
+static void wasm_put_byte(ta_buffer *out, uint8_t value)
+{
+    out->data[out->length++] = value;
+}
+
+static void wasm_put_name(ta_buffer *out, const char *name)
+{
+    size_t length = strlen(name);
+    wasm_unsigned(out, (uint32_t)length);
+    wasm_put(out, name, length);
+}
+
+typedef struct {
+    const uint8_t *arguments, *results;
+    uint32_t argument_count, result_count;
+} wasm_type_spec;
+
+static void wasm_put_type(ta_buffer *out, wasm_type_spec type)
+{
+    wasm_put_byte(out, 0x60);
+    wasm_unsigned(out, type.argument_count);
+    wasm_put(out, type.arguments, type.argument_count);
+    wasm_unsigned(out, type.result_count);
+    wasm_put(out, type.results, type.result_count);
+}
+
+static void wasm_put_code(ta_buffer *out, const uint8_t *code, size_t length)
+{
+    wasm_unsigned(out, (uint32_t)length);
+    wasm_put(out, code, length);
+}
+
+static void wasm_start(ta_buffer *out)
+{
+    out->length = 0;
+    wasm_put_byte(out, 0);
+    wasm_put_byte(out, 'a');
+    wasm_put_byte(out, 's');
+    wasm_put_byte(out, 'm');
+    wasm_put_byte(out, 1);
+    wasm_put_byte(out, 0);
+    wasm_put_byte(out, 0);
+    wasm_put_byte(out, 0);
+}
+
+static ta_tinyscript_status wasm_open_module(regions memory, ta_buffer *module)
+{
+    ta_tinyscript_program_request request = {.image = {module->data, module->length},
+        .workspace = {memory.module, MODULE_BYTES, 0}, .inspection = 1};
+    ta_tinyscript_program *program = NULL;
+    ta_tinyscript_status status = ta_tinyscript_program_open(&request, &program, NULL);
+    if (program != NULL) ta_tinyscript_program_close(program);
+    return status;
+}
+
 static int many_functions(regions memory)
 {
     enum { DEFINED = 600 };
@@ -366,6 +427,115 @@ static int exact_wasm_words(regions memory)
     if (!check(open_call(image.module, &request, &state) == TA_TINYSCRIPT_INVALID,
                "reject truncated i64 argument")) return 0;
     return 1;
+}
+
+/* Native WASM multi-value types belong only to private direct-called entries: a defined
+ * unexported, untabled function. Malformed uses (export, table, tail call, indirect call,
+ * imported, start, short return) are refused before execution. */
+static int wasm_multi_results(regions memory)
+{
+    static const uint8_t multi_results[] = {TA_BOOLEAN, TA_NUMBER};
+    static const uint8_t i32_result[] = {TA_BOOLEAN};
+    static const uint8_t number_argument[] = {TA_NUMBER};
+    static const uint8_t callee[] = {0, 0x41, 7, 0x44, 0,0,0,0,0,0,0xf8,0x3f, 0x0b};
+    static const uint8_t caller[] = {2, 1, 0x7f, 1, 0x7c, 0x10, 0, 0x21, 1, 0x21, 0, 0x20, 0, 0x0b};
+    ta_buffer module = {memory.image, IMAGE_BYTES, 0};
+    ta_buffer body = {memory.compilation, COMPILE_BYTES, 0};
+    wasm_type_spec multi = {NULL, multi_results, 0, 2};
+    wasm_type_spec single = {NULL, i32_result, 0, 1};
+
+    /* Valid: private multi-result callee, exported ordinary caller. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 2); wasm_put_type(&body, multi); wasm_put_type(&body, single);
+    wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 2); wasm_unsigned(&body, 0); wasm_unsigned(&body, 1);
+    wasm_section(&module, 3, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_name(&body, "main"); wasm_put_byte(&body, 0);
+    wasm_unsigned(&body, 1); wasm_section(&module, 7, &body);
+    body.length = 0; wasm_unsigned(&body, 2); wasm_put_code(&body, callee, sizeof callee);
+    wasm_put_code(&body, caller, sizeof caller); wasm_section(&module, 10, &body);
+    if (!check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_OK,
+               "a private multi-result function and its direct caller validate")) return 0;
+
+    /* Exported multi-result function. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 2); wasm_put_type(&body, multi); wasm_put_type(&body, single);
+    wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_unsigned(&body, 0); wasm_section(&module, 3, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_name(&body, "main"); wasm_put_byte(&body, 0);
+    wasm_unsigned(&body, 0); wasm_section(&module, 7, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_code(&body, callee, sizeof callee);
+    wasm_section(&module, 10, &body);
+    if (!check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_INVALID,
+               "an exported multi-result function is refused")) return 0;
+
+    /* Tabled multi-result function. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_type(&body, multi); wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_unsigned(&body, 0); wasm_section(&module, 3, &body);
+    body.length = 0; wasm_put_byte(&body, 1); wasm_put_byte(&body, 0x70); wasm_put_byte(&body, 0);
+    wasm_put_byte(&body, 1); wasm_section(&module, 4, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_byte(&body, 0); wasm_put_byte(&body, 0x41);
+    wasm_put_byte(&body, 0); wasm_put_byte(&body, 0x0b); wasm_unsigned(&body, 1); wasm_unsigned(&body, 0);
+    wasm_section(&module, 9, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_code(&body, callee, sizeof callee);
+    wasm_section(&module, 10, &body);
+    if (!check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_INVALID,
+               "a table-addressed multi-result function is refused")) return 0;
+
+    /* return_call to a multi-result function. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_type(&body, multi); wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 2); wasm_unsigned(&body, 0); wasm_unsigned(&body, 0);
+    wasm_section(&module, 3, &body);
+    static const uint8_t tail[] = {0, 0x12, 0, 0x0b};
+    body.length = 0; wasm_unsigned(&body, 2); wasm_put_code(&body, callee, sizeof callee);
+    wasm_put_code(&body, tail, sizeof tail); wasm_section(&module, 10, &body);
+    if (!check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_INVALID,
+               "return_call to a multi-result function is refused")) return 0;
+
+    /* call_indirect through a multi-result type. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_type(&body, multi); wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_unsigned(&body, 0); wasm_section(&module, 3, &body);
+    body.length = 0; wasm_put_byte(&body, 1); wasm_put_byte(&body, 0x70); wasm_put_byte(&body, 0);
+    wasm_put_byte(&body, 1); wasm_section(&module, 4, &body);
+    static const uint8_t indirect[] = {0, 0x41, 0, 0x11, 0, 0, 0x0b};
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_code(&body, indirect, sizeof indirect);
+    wasm_section(&module, 10, &body);
+    if (!check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_INVALID,
+               "call_indirect through a multi-result type is refused")) return 0;
+
+    /* Short return from a two-result function. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_type(&body, multi); wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_unsigned(&body, 0); wasm_section(&module, 3, &body);
+    static const uint8_t short_body[] = {0, 0x41, 7, 0x0b};
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_code(&body, short_body, sizeof short_body);
+    wasm_section(&module, 10, &body);
+    if (!check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_INVALID,
+               "a short multi-result return is refused")) return 0;
+
+    /* Multi-result import. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 1);
+    wasm_put_type(&body, (wasm_type_spec){number_argument, multi_results, 1, 2});
+    wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_name(&body, "tinyscript");
+    wasm_put_name(&body, "log_number"); wasm_put_byte(&body, 0); wasm_unsigned(&body, 0);
+    wasm_section(&module, 2, &body);
+    if (!check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_INVALID,
+               "a multi-result import is refused")) return 0;
+
+    /* Multi-result start function. */
+    wasm_start(&module);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_type(&body, multi); wasm_section(&module, 1, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_unsigned(&body, 0); wasm_section(&module, 3, &body);
+    body.length = 0; wasm_unsigned(&body, 0); wasm_section(&module, 8, &body);
+    body.length = 0; wasm_unsigned(&body, 1); wasm_put_code(&body, callee, sizeof callee);
+    wasm_section(&module, 10, &body);
+    return check(wasm_open_module(memory, &module) == TA_TINYSCRIPT_INVALID,
+                 "a multi-result start function is refused");
 }
 
 #include "embedding/wasm.inc"
