@@ -4248,10 +4248,9 @@ static void ta_resolve_flow(const ta_resolve_request *request, ta_resolved_sourc
             if (target != TA_RESOLVE_NONE) flow->binding_escape[target] |= TA_ESCAPE_VALUE_USE;
         }
     }
-    bool direct_eval = false;
     for (uint32_t index = 0; index < out->call_count; ++index) {
         const ta_resolved_call *call = &out->calls[index];
-        if (call->direct_eval) direct_eval = true;
+        if (call->direct_eval) out->direct_eval = true;
         if (call->end == call->first + 1 && out->steps[call->first].initializer) {
             uint32_t receiver = out->references[call->reference].binding;
             if (receiver != TA_RESOLVE_NONE && out->bindings[receiver].kind == TA_BIND_CONST &&
@@ -4284,7 +4283,7 @@ static void ta_resolve_flow(const ta_resolve_request *request, ta_resolved_sourc
         bool eval = scope->sees_eval || (scope->function != TA_RESOLVE_NONE && out->functions[scope->function].sees_eval);
         uint16_t *escape = &flow->binding_escape[index];
         if (binding->assigned || binding->redeclared) *escape |= TA_ESCAPE_ASSIGNED;
-        if (eval || (direct_eval && (*escape & TA_ESCAPE_RECEIVER))) *escape |= TA_ESCAPE_EVAL;
+        if (eval || (out->direct_eval && (*escape & TA_ESCAPE_RECEIVER))) *escape |= TA_ESCAPE_EVAL;
         if (scope->kind == TA_SCOPE_MODULE && !module) *escape |= TA_ESCAPE_SCRIPT_GLOBAL;
         flow->binding_function[index] = function;
         flow->origin[index] = function != TA_RESOLVE_NONE ? TA_ORIGIN_FUNCTION :

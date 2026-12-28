@@ -1864,10 +1864,7 @@ static bool ta_value_used(const ta_module_reader *reader, ta_bytes name)
         const ta_resolved_binding *binding = &resolved->bindings[b];
         if (binding->kind != TA_BIND_IMPORT || resolved->scopes[binding->scope].kind != TA_SCOPE_MODULE ||
             !ta_equal(binding->name, name)) continue;
-        if (binding->exported) return true;
-        for (uint32_t r = 0; r < resolved->reference_count; ++r)
-            if (resolved->references[r].binding == b) return true;
-        return false;
+        return binding->exported || binding->first_use != TA_RESOLVE_NONE;
     }
     /* No binding found: keep the import, as before. */
     return true;
@@ -2007,8 +2004,11 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
     program->plans[reader->tree->source].last_dependency->specifier = written;
     uint32_t namespace = source;
     if (namespace_import != UINT32_MAX) {
-        namespace = ta_namespace_module(reader, source);
-        if (namespace == UINT32_MAX || !ta_add_dependency(reader, namespace)) return false;
+        ta_import *item = &program->imports[namespace_import];
+        if (ta_reader_resolved(reader)->direct_eval || ta_value_used(reader, item->name)) {
+            namespace = ta_namespace_module(reader, source);
+            if (namespace == UINT32_MAX || !ta_add_dependency(reader, namespace)) return false;
+        } else item->namespace_unused = true;
     }
     for (uint32_t index = start; index < program->import_count; ++index)
         program->imports[index].target = index == namespace_import ? namespace : source;
@@ -2800,6 +2800,7 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
     }
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import *item = &program->imports[index];
+        if (item->namespace_unused) continue;
         ta_place at = {reader->compilation, program->sources[item->source], item->source, item->offset};
         item->resolved = ta_resolve_export(program, item->target, item->original);
         /* A TypeScript module's import of a name a JavaScript module does not export is a type's, as

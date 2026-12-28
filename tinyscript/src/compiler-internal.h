@@ -40,6 +40,7 @@ typedef struct {
     ta_resolution resolved; /* Filled once the inventory is complete. */
     uint32_t offset; /* Its specifier's start, where a resolution error is reported. */
     uint32_t binding; /* The start of the name it binds in its source: its resolved binding's. */
+    bool namespace_unused; /* Still a declaration for duplicate checks, but needs no namespace object. */
 } ta_import;
 
 /* An export that is not a declaration's own: export {local as name},
