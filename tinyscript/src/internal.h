@@ -158,8 +158,11 @@ enum { TA_ENV_READ, TA_ENV_OPTIONAL, TA_ENV_PRESENT, TA_ENV_CHECK_VAR, TA_ENV_CH
        TA_ENV_CREATE_LET, TA_ENV_CREATE_CONST };
 
 /* TA_ITER_PROTOCOL: the built-in iterator of a string, an array, a collection or an iterator,
- * else handle 0, which a for-of hands to the iteration protocol; ITER_STEP on 0, -1 or -2 ends. */
-enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL, TA_ITER_PROTOCOL, TA_ITER_FOR_OF, TA_ITER_CLOSE_CHECK };
+ * else handle 0, which a for-of hands to the iteration protocol; ITER_STEP on 0, -1 or -2 ends.
+ * TA_ITER_ARRAY_CHECK: the array a checked annotation promises (a non-array traps), true when its
+ * iteration is the native one. TA_ITER_ARRAY_AT with an index in its low bits makes an array
+ * iterator positioned at that index. */
+enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL, TA_ITER_PROTOCOL, TA_ITER_FOR_OF, TA_ITER_CLOSE_CHECK, TA_ITER_ARRAY_CHECK, TA_ITER_ARRAY_AT = 1 << 30 };
 /* What a generated import() body is (ta_function.evaluator): none, a module's evaluator, or the refusal that traps. */
 enum { TA_EVALUATOR_NONE, TA_EVALUATOR_MODULE, TA_EVALUATOR_REFUSAL, TA_EVALUATOR_MISSING, TA_EVALUATOR_READY };
 

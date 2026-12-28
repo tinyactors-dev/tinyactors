@@ -2,6 +2,25 @@
  * prototypes. */
 #include "builtin.h"
 
+/* Whether an array's iteration is the native one: its @@iterator resolves to
+ * %Array.prototype.values%, and %ArrayIteratorPrototype%.next is still the intrinsic step. No
+ * guest code runs: an accessor, a proxy or a replaced method fails the comparison and takes the
+ * ordinary protocol. */
+static bool ta_iterator_native_array(const ta_tinyscript_executor *state, const ta_array *array)
+{
+    ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    ta_array_lookup(state, (ta_array_key){array, &key}, &method);
+    if (method != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits) return false;
+    uint32_t species = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
+    if (!species) return true;
+    const ta_record *prototype = ta_record_at(state, species);
+    ta_key next = ta_fixed_key(TA_FIELD_NEXT);
+    uint64_t found = 0;
+    return prototype && ta_record_own(prototype, &next, &found) &&
+        found == ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits;
+}
+
 bool ta_string_iter_element(ta_tinyscript_executor *state)
 {
     double index = ta_pop(state);
@@ -26,6 +45,20 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
         }
         return ta_push(state, 1);
     }
+    if (mode == TA_ITER_ARRAY_CHECK) {
+        if (kind != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        const ta_array *array = ta_array_at(state, ref);
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_push(state, ta_iterator_native_array(state, array) ? 1 : 0);
+    }
+    if (mode & TA_ITER_ARRAY_AT) {
+        if (kind != TA_ARRAY || !ta_array_at(state, ref)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_iterator *iterator = ta_allocate(ta_heap_arena(state), sizeof *iterator, _Alignof(ta_iterator));
+        if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *iterator = (ta_iterator){.receiver = ref, .source = TA_ARRAY, .mode = TA_ITER_VALUES,
+            .index = mode & (uint32_t)(TA_ITER_ARRAY_AT - 1), .current = ta_tag_prefix(TA_VOID)};
+        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator}) && ta_realm_iterator(state);
+    }
     if (mode == TA_ITER_FOR_OF) {
         if (kind == TA_RECORD) {
             const ta_generator_record *generator = ta_generator_at(state, ref);
@@ -47,11 +80,8 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
          * calls it, so only %Array.prototype.values% takes the built-in iterator. */
         if (kind == TA_ARRAY) {
             const ta_array *array = ta_array_at(state, ref);
-            ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
-            uint64_t method = ta_tag_prefix(TA_VOID);
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            ta_array_lookup(state, (ta_array_key){array, &key}, &method);
-            if (method != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits) return ta_push(state, 0);
+            if (!ta_iterator_native_array(state, array)) return ta_push(state, 0);
         }
         mode = TA_ITER_DEFAULT;
     }

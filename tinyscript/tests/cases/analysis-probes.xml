@@ -1732,4 +1732,262 @@ export function main() {
       <stdout>"xy!|6"</stdout>
     </command>
   </case>
-</cases>
+<case id="probe-for-of-array-fast-path"><description>Semantic probe: Line[] literals, pushed arrays, readonly arrays, tuples and local aliases iterate with array_length and array_read each turn and f64 field arithmetic on both targets, while the shared protocol fallback (iter_step, property_read, dispatch_call) stays in the same loop; generic any inputs keep only the protocol path.</description><file name="rows.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+
+export function literal(): number {
+  const rows: Line[] = [
+    { qty: 2, cents: 125 },
+    { qty: 3, cents: 40 },
+    { qty: 1, cents: 7 },
+  ];
+  let total = 0;
+  for (const row of rows) total += row.qty * row.cents;
+  return total;
+}
+
+export function pushed(): number {
+  const rows: Line[] = [];
+  rows.push({ qty: 2, cents: 125 }, { qty: 3, cents: 40 }, { qty: 1, cents: 7 });
+  let total = 0;
+  for (const row of rows) total += row.qty * row.cents;
+  return total;
+}
+
+export function readOnly(rows: readonly Line[]): number {
+  let total = 0;
+  for (const row of rows) total += row.qty * row.cents;
+  return total;
+}
+
+export function tuple(pair: [Line, Line]): number {
+  let total = 0;
+  for (const row of pair) total += row.qty * row.cents;
+  return total;
+}
+
+export function generic(rows: any): number {
+  let total = 0;
+  for (const row of rows) total += row.qty * row.cents;
+  return total;
+}
+
+export function main() {
+  const rows: Line[] = [{ qty: 2, cents: 125 }, { qty: 3, cents: 40 }, { qty: 1, cents: 7 }];
+  return [literal(), pushed(), readOnly(rows), tuple([{ qty: 5, cents: 9 }, { qty: 7, cents: 4 }]), generic(rows)];
+}
+]]></file><command args="run rows.ts"><stdout>[377,377,377,73,377]</stdout></command><command args="run --target wasm rows.ts"><stdout>[377,377,377,73,377]</stdout></command><command args="inspect rows.ts"><contains function="literal">array_length</contains><contains function="literal">array_read</contains><contains function="literal">f64_mul</contains><contains function="literal">iter_step</contains><contains function="literal">property_read</contains><contains function="pushed">array_length</contains><contains function="pushed">array_read</contains><contains function="pushed">f64_mul</contains><contains function="pushed">iter_step</contains><contains function="readOnly">array_length</contains><contains function="readOnly">array_read</contains><contains function="readOnly">f64_mul</contains><contains function="tuple">array_length</contains><contains function="tuple">array_read</contains><contains function="generic" absent="true">array_length</contains><contains function="generic" absent="true">array_read</contains><contains function="generic">iter_step</contains><contains function="generic">property_read</contains></command><command args="inspect --target wasm rows.ts"><contains function="literal">f64.mul</contains><contains function="pushed">f64.mul</contains><contains function="readOnly">f64.mul</contains></command><command args="build -g --target wasm --no-link -o rows.wasm rows.ts"/><command args="rows.wasm"><stdout>[377,377,377,73,377]</stdout></command><command args="disassemble rows.wasm"><calls in="literal" to="array_length" min="1"/><calls in="literal" to="array_read" min="1"/><calls in="literal" to="iter_make" min="1"/><calls in="literal" to="iter_step" min="1"/><calls in="literal" to="property_read" min="1"/><calls in="pushed" to="array_length" min="1"/><calls in="pushed" to="array_read" min="1"/><calls in="pushed" to="iter_step" min="1"/><calls in="readOnly" to="array_length" min="1"/><calls in="readOnly" to="array_read" min="1"/><calls in="tuple" to="array_length" min="1"/><calls in="tuple" to="array_read" min="1"/><calls in="generic" to="array_length" count="0"/><calls in="generic" to="array_read" count="0"/><calls in="generic" to="iter_step" min="1"/></command></case><case id="probe-for-of-array-iterator-controls"><description>Semantic probe: an array's own iterator, a replaced Array.prototype[Symbol.iterator], a replaced %ArrayIteratorPrototype%.next and a next getter are observed on both targets, while a valid Line[] with a custom iterator does not trap and a generic any input keeps the protocol.</description><file name="controls.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+function line(qty: number): Line { return { qty, cents: qty * 10 }; }
+function total(rows: Line[]): number {
+  let sum = 0;
+  for (const row of rows) sum += row.qty * row.cents;
+  return sum;
+}
+function generic(rows: any): number {
+  let sum = 0;
+  for (const row of rows) sum += row.qty * row.cents;
+  return sum;
+}
+
+export function customIterator(): number {
+  const rows: Line[] = [line(1), line(2)];
+  let starts = 0;
+  (rows as any)[Symbol.iterator] = function* () {
+    starts++;
+    yield line(3);
+    yield line(4);
+  };
+  try { return total(rows) + starts; } finally { delete (rows as any)[Symbol.iterator]; }
+}
+
+export function replacedIterator(): number {
+  const rows: Line[] = [line(1), line(2)];
+  const proto = Array.prototype as any;
+  const original = proto[Symbol.iterator];
+  proto[Symbol.iterator] = function* () { yield line(5); yield line(6); };
+  try { return total(rows); } finally { proto[Symbol.iterator] = original; }
+}
+
+export function replacedNext(): string {
+  const empty: Line[] = [];
+  const proto = Object.getPrototypeOf(empty[Symbol.iterator]()) as any;
+  const had = Object.prototype.hasOwnProperty.call(proto, 'next');
+  const previous = proto.next;
+  const log: string[] = [];
+  Object.defineProperty(proto, 'next', {
+    configurable: true, writable: true,
+    value: function (this: unknown): IteratorResult<Line> {
+      log.push('replaced-next-before');
+      return { done: true, value: undefined };
+    }
+  });
+  const seen: number[] = [];
+  try {
+    for (const item of [line(1), line(2)]) seen.push(item.qty);
+  } finally { if (had) proto.next = previous; else delete proto.next; }
+  return seen.length + ':' + log.join(',');
+}
+
+export function nextGetter(): string {
+  const empty: Line[] = [];
+  const proto = Object.getPrototypeOf(empty[Symbol.iterator]()) as any;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, 'next')!;
+  const log: string[] = [];
+  Object.defineProperty(proto, 'next', {
+    configurable: true,
+    get() { log.push('get-next'); return descriptor.value; }
+  });
+  const seen: number[] = [];
+  try {
+    for (const item of [line(1), line(2), line(3)]) seen.push(item.qty);
+  } finally { Object.defineProperty(proto, 'next', descriptor); }
+  return seen.join(',') + ':' + log.join(',');
+}
+
+export function main() {
+  return [total([line(1), line(2)]), generic([line(2), line(3)]), customIterator(), replacedIterator(),
+    replacedNext(), nextGetter()];
+}
+]]></file><command args="run controls.ts"><stdout>[50,130,251,610,"0:replaced-next-before","1,2,3:get-next"]</stdout></command><command args="run --target wasm controls.ts"><stdout>[50,130,251,610,"0:replaced-next-before","1,2,3:get-next"]</stdout></command></case><case id="probe-for-of-array-mutation-and-close"><description>Semantic probe: array growth and shrink, element getters, a return method installed before or during the loop, a return deleted before breaking, throw close, and custom iterator close all match Node on both targets; closing a fast loop positions the array iterator at the next index.</description><file name="close.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+function line(qty: number): Line { return { qty, cents: qty * 10 }; }
+
+export function mutation(): string {
+  const rows: Line[] = [line(1), line(2)];
+  const seen: number[] = [];
+  for (const row of rows) {
+    seen.push(row.qty);
+    if (row.qty === 1) rows.push(line(3));
+    if (row.qty === 3) rows.pop();
+  }
+  return seen.join(',');
+}
+
+export function elementGetter(): string {
+  const rows: Line[] = [line(1)];
+  let reads = 0;
+  Object.defineProperty(rows, 1, { configurable: true, enumerable: true, get() { reads++; return line(2); } });
+  rows.length = 2;
+  let sum = 0;
+  for (const row of rows) sum += row.qty * row.cents;
+  return sum + ':' + reads;
+}
+
+export function returnBefore(): string {
+  const proto = Object.getPrototypeOf(([] as Line[])[Symbol.iterator]()) as any;
+  const had = Object.prototype.hasOwnProperty.call(proto, 'return');
+  const previous = proto.return;
+  const log: string[] = [];
+  Object.defineProperty(proto, 'return', {
+    configurable: true, writable: true,
+    value: function (this: unknown): unknown {
+      log.push('before:' + arguments.length);
+      return { done: true, value: undefined };
+    }
+  });
+  const seen: number[] = [];
+  try {
+    for (const item of [line(1), line(2)]) { seen.push(item.qty); break; }
+  } finally { if (had) proto.return = previous; else delete proto.return; }
+  return seen.join(',') + ':' + log.join(',');
+}
+
+export function returnDuring(): string {
+  const proto = Object.getPrototypeOf(([] as Line[])[Symbol.iterator]()) as any;
+  const had = Object.prototype.hasOwnProperty.call(proto, 'return');
+  const previous = proto.return;
+  const log: string[] = [];
+  const seen: number[] = [];
+  try {
+    for (const item of [line(1), line(2), line(3)]) {
+      seen.push(item.qty);
+      if (seen.length === 1) {
+        Object.defineProperty(proto, 'return', {
+          configurable: true, writable: true,
+          value: function (this: any): unknown {
+            log.push('during:' + arguments.length + ':' + this.next().value.qty);
+            return { done: true, value: undefined };
+          }
+        });
+      }
+      if (seen.length === 2) break;
+    }
+  } finally { if (had) proto.return = previous; else delete proto.return; }
+  return seen.join(',') + ':' + log.join(',');
+}
+
+export function returnDeleted(): string {
+  const proto = Object.getPrototypeOf(([] as Line[])[Symbol.iterator]()) as any;
+  const had = Object.prototype.hasOwnProperty.call(proto, 'return');
+  const previous = proto.return;
+  let calls = 0;
+  Object.defineProperty(proto, 'return', {
+    configurable: true, writable: true,
+    value: function (this: unknown): unknown { calls++; return { done: true, value: undefined }; }
+  });
+  const seen: number[] = [];
+  try {
+    for (const item of [line(1), line(2)]) {
+      seen.push(item.qty);
+      delete proto.return;
+      break;
+    }
+  } finally { if (had) proto.return = previous; else delete proto.return; }
+  return seen.join(',') + ':' + calls;
+}
+
+export function throwClose(): string {
+  const proto = Object.getPrototypeOf(([] as Line[])[Symbol.iterator]()) as any;
+  const had = Object.prototype.hasOwnProperty.call(proto, 'return');
+  const previous = proto.return;
+  const log: string[] = [];
+  Object.defineProperty(proto, 'return', {
+    configurable: true, writable: true,
+    value: function (this: unknown): unknown { log.push('throw-return'); return { done: true, value: undefined }; }
+  });
+  let message = '';
+  try {
+    for (const item of [line(1), line(2)]) throw new Error('boom');
+  } catch (error) {
+    message = (error as Error).message;
+  } finally { if (had) proto.return = previous; else delete proto.return; }
+  return message + ':' + log.join(',');
+}
+
+export function customClose(): number {
+  const rows: Line[] = [line(1), line(2)];
+  let closed = 0;
+  (rows as any)[Symbol.iterator] = function () {
+    let index = 0;
+    return {
+      next() { return index < 2 ? { value: rows[index++], done: false } : { value: undefined, done: true }; },
+      return() { closed++; return { done: true }; }
+    };
+  };
+  let seen = 0;
+  for (const row of rows) { seen += row.qty; break; }
+  delete (rows as any)[Symbol.iterator];
+  return seen * 10 + closed;
+}
+
+export function main() {
+  return [mutation(), elementGetter(), returnBefore(), returnDuring(), returnDeleted(), throwClose(), customClose()];
+}
+]]></file><command args="run close.ts"><stdout>["1,2,3","50:1","1:before:0","1,2:during:0:3","1:0","boom:throw-return",11]</stdout></command><command args="run --target wasm close.ts"><stdout>["1,2,3","50:1","1:before:0","1,2:during:0:3","1:0","boom:throw-return",11]</stdout></command><command args="inspect close.ts"><contains function="mutation">array_read</contains><contains function="elementGetter">array_read</contains></command></case><case id="probe-for-of-array-contract-trap"><description>Semantic probe: a violated Line[] contract traps without coercion or a catchable exception on both targets.</description><file name="trap.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+export function total(rows: Line[]): number {
+  let sum = 0;
+  for (const row of rows) sum += row.qty * row.cents;
+  return sum;
+}
+export function main() {
+  console.log('before');
+  try {
+    return total('nope' as any);
+  } catch (error) {
+    console.log('CAUGHT');
+    return -1;
+  }
+}
+]]></file><command args="run trap.ts"><exit>failure</exit><stdout>before</stdout><contains stream="output" absent="true">CAUGHT</contains><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm trap.ts"><exit>failure</exit><stdout>before</stdout><contains stream="output" absent="true">CAUGHT</contains><matches stream="output" pattern="trap|unreachable|type check|contract"/></command></case></cases>
