@@ -284,4 +284,34 @@ B
 [4,10,9,10,1,1]</stdout></command>
   <command args="inspect order.ts"><contains function="main" absent="true">shape_literal</contains></command>
   <command args="inspect --target wasm order.ts"><contains function="main" absent="true">shape_literal</contains></command>
+</case><case id="record-parameter-inferred-result">
+  <description>A record parameter target with an inferred result specializes: a private record local and an imported helper keep scalar lanes without a shape literal in the caller, and an inferred record return still builds its result record in the variant.</description>
+  <file name="helper.ts">export function total(row: { qty: number; cents: number }) {
+  let sum = 0;
+  for (let i = 0; i &lt; 2; i++) sum += row.qty * row.cents;
+  return sum;
+}
+</file>
+  <file name="main.ts">import { total } from "./helper.ts";
+export function main() {
+  let sum = 0;
+  for (let i = 0; i &lt; 1000; i++) {
+    const row = { qty: i, cents: 17 };
+    sum += total(row);
+  }
+  return sum;
+}
+</file>
+  <command args="run main.ts"><stdout>16983000</stdout></command>
+  <command args="run --target wasm main.ts"><stdout>16983000</stdout></command>
+  <command args="inspect main.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="shape_read" count="0"/><matches pattern="f64_mul" count="1"/></command>
+  <command args="inspect --target wasm main.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="f64.mul" count="1"/></command>
+  <file name="build.ts">interface Row { qty: number; cents: number }
+function build(row: Row) { return { qty: row.qty * 2, cents: row.cents + 1 }; }
+export function main() { const r = build({ qty: 3, cents: 4 }); return [r.qty, r.cents]; }
+</file>
+  <command args="run build.ts"><stdout>[6,5]</stdout></command>
+  <command args="run --target wasm build.ts"><stdout>[6,5]</stdout></command>
+  <command args="inspect build.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="inspect --target wasm build.ts"><contains function="main" absent="true">shape_literal</contains></command>
 </case></cases>
