@@ -117,9 +117,9 @@ bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
                     body->place->source_index, body->place->offset, {0}});
         return false;
     }
-    /* Each successful piece contributes its prepared symbolic facts, regardless of target.
-     * A later retry restores the program's union with the rest of the emission mark. */
-    body->program->code_needs |= ir->code_needs;
+    /* Each successful piece contributes its prepared symbolic facts to this physical owner.
+     * A later retry restores the owner's bits with the rest of the emission mark. */
+    body->function->code_needs |= ir->code_needs;
     return true;
 }
 
@@ -194,7 +194,7 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .wasm_ordinal = body->wasm_ordinal,
         .roots = body->roots, .root_bodies = program->root_bodies,
         .wasm_undefined_global = program->wasm_undefined_global,
-        .intrinsic_count = program->intrinsic_count, .code_needs = program->code_needs, .layouts = program->layouts,
+        .intrinsic_count = program->intrinsic_count, .code_needs = body->function->code_needs, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
@@ -221,7 +221,7 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->bc_positions = mark->bc_positions;
     program->value_uses = mark->value_uses;
     program->value_uses_full = mark->value_uses_full;
-    program->code_needs = mark->code_needs;
+    body->function->code_needs = mark->code_needs;
     body->function->code = mark->code;
     body->function->bc_code = mark->bc_code;
     body->frame_live = mark->frame_live;

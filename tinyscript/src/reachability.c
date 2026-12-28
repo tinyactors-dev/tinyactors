@@ -59,6 +59,20 @@ static bool ta_reach_root(ta_reach *reach, uint32_t one_based)
     return true;
 }
 
+/* The dispatch section names the property drivers and native entry together. */
+static bool ta_reach_dispatch(ta_reach *reach)
+{
+    ta_program *program = reach->program;
+    if (!ta_reach_root(reach, program->definition_driver) || !ta_reach_root(reach, program->own_value_driver) ||
+        !ta_reach_root(reach, program->iterable_driver)) return false;
+    if (program->table_count > 1 && !ta_reach_root(reach, program->table_functions[1])) return false;
+    for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot) {
+        unsigned id = program->intrinsics[slot];
+        if (program->intrinsic_slots[slot] && id < TA_ALL_INTRINSICS && !ta_reach_root(reach, program->coercions[id])) return false;
+    }
+    return true;
+}
+
 static bool ta_reach_mark_roots(ta_reach *reach)
 {
     ta_program *program = reach->program;
@@ -80,30 +94,9 @@ static bool ta_reach_mark_roots(ta_reach *reach)
         if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && resolved.function != UINT32_MAX &&
             !ta_reach_target(reach, resolved.function)) return false;
     }
-    if (program->dispatch) {
-        if (program->dispatch >= reach->old_count) return false;
-        ta_reach_mark(reach, program->dispatch);
-        if (!ta_reach_root(reach, program->definition_driver) || !ta_reach_root(reach, program->own_value_driver) ||
-            !ta_reach_root(reach, program->iterable_driver)) return false;
-    }
-    if (program->construct) {
-        if (program->construct >= reach->old_count) return false;
-        ta_reach_mark(reach, program->construct);
-    }
-    for (uint32_t count = 0; count < TA_COMPACT_ARITIES; ++count)
-        if (program->compact_dispatch[count]) {
-            if (program->compact_dispatch[count] >= reach->old_count) return false;
-            ta_reach_mark(reach, program->compact_dispatch[count]);
-        }
-    for (uint32_t count = 0; count < TA_CLOSURE_ADAPTERS; ++count)
-        if (program->closure_adapters[count] && !ta_reach_root(reach, program->closure_adapters[count])) return false;
-    for (unsigned id = 0; id < TA_ALL_INTRINSICS; ++id)
-        if (program->coercions[id] && !ta_reach_root(reach, program->coercions[id])) return false;
     for (uint32_t slot = 0; slot < TA_FIRST_GUEST_SLOT && slot < program->table_count; ++slot) {
-        uint32_t ref = program->table_functions[slot];
-        if (!ref) continue;
-        if (ref > reach->old_count) return false;
-        ta_reach_mark(reach, ref - 1);
+        if (slot == 1) continue; /* Native entry: only with a surviving dispatcher or construct. */
+        if (!ta_reach_root(reach, program->table_functions[slot])) return false;
     }
     return true;
 }
@@ -133,16 +126,30 @@ static bool ta_reach_build_edges(ta_reach *reach, ta_reach_edges *edges)
 
 static bool ta_reach_walk(ta_reach *reach, const ta_reach_edges *edges)
 {
+    ta_program *program = reach->program;
     for (uint32_t next = 0; next < reach->work_count; ++next) {
         uint32_t function = reach->work[next];
+        const ta_function *fn = &program->functions[function];
+        if ((fn->code_needs & TA_CODE_NEEDS_CONSTRUCT) && program->construct) ta_reach_mark(reach, program->construct);
+        /* Construction can invoke Proxy traps. Follow the dispatcher's own dependencies once. */
+        if (program->dispatch && ((fn->code_needs & TA_CODE_NEEDS_DISPATCH) ||
+            (program->construct && function == program->construct))) ta_reach_mark(reach, program->dispatch);
+        if (program->dispatch && function == program->dispatch && !ta_reach_dispatch(reach)) return false;
         for (const ta_call_site *call = edges[function].calls; call; call = call->previous) {
-            if (call->resolved >= reach->program->intrinsic_count)
-                ta_reach_mark(reach, call->resolved - reach->program->intrinsic_count);
-            else reach->program->intrinsic_slots[call->resolved] = 1;
+            uint32_t slot = call->resolved;
+            if (slot >= program->intrinsic_count) ta_reach_mark(reach, slot - program->intrinsic_count);
+            else if (!program->intrinsic_slots[slot]) {
+                program->intrinsic_slots[slot] = 1;
+                unsigned id = program->intrinsics[slot];
+                if (program->dispatch && reach->reachable[program->dispatch] && id < TA_ALL_INTRINSICS &&
+                    !ta_reach_root(reach, program->coercions[id])) return false;
+            }
         }
         for (const ta_value_use *use = edges[function].uses; use; use = use->previous) {
             ta_namespace_plan *plan = use->namespace_plan;
             if (!plan) {
+                /* Even a named function can be invoked implicitly, e.g. by ToPrimitive. */
+                if (program->dispatch) ta_reach_mark(reach, program->dispatch);
                 if (!ta_reach_target(reach, use->target)) return false;
                 continue;
             }
@@ -150,7 +157,9 @@ static bool ta_reach_walk(ta_reach *reach, const ta_reach_edges *edges)
             plan->reachable = true;
             for (uint32_t i = 0; i < plan->count; ++i) {
                 uint32_t target = plan->exports[i].function;
-                if (target != UINT32_MAX && !ta_reach_target(reach, target)) return false;
+                if (target == UINT32_MAX) continue;
+                if (program->dispatch) ta_reach_mark(reach, program->dispatch);
+                if (!ta_reach_target(reach, target)) return false;
             }
         }
     }
@@ -251,17 +260,23 @@ static bool ta_compact_program(ta_compact *compact)
     ta_program *program = compact->program;
     if (!ta_compact_tables(compact) || !ta_compact_calls(compact) || !ta_compact_roots(compact)) return false;
     if (!ta_remap_required(compact, &program->start_function, 1) || !ta_remap_required(compact, &program->module_body, 1)) return false;
-    if (!ta_remap_required(compact, &program->dispatch, 0) || !ta_remap_required(compact, &program->construct, 0)) return false;
-    if (!ta_remap_required(compact, &program->definition_driver, 1) || !ta_remap_required(compact, &program->own_value_driver, 1) ||
-        !ta_remap_required(compact, &program->iterable_driver, 1)) return false;
+    if (!ta_remap_optional(compact, &program->dispatch, 0) || !ta_remap_optional(compact, &program->construct, 0)) return false;
+    if (program->dispatch) {
+        if (!ta_remap_required(compact, &program->definition_driver, 1) || !ta_remap_required(compact, &program->own_value_driver, 1) ||
+            !ta_remap_required(compact, &program->iterable_driver, 1)) return false;
+    } else {
+        program->definition_driver = 0;
+        program->own_value_driver = 0;
+        program->iterable_driver = 0;
+    }
     for (uint32_t count = 0; count < TA_COMPACT_ARITIES; ++count)
-        if (!ta_remap_required(compact, &program->compact_dispatch[count], 0)) return false;
+        if (!ta_remap_optional(compact, &program->compact_dispatch[count], 0)) return false;
     for (uint32_t count = 0; count < TA_CLOSURE_ADAPTERS; ++count)
-        if (!ta_remap_required(compact, &program->closure_adapters[count], 1)) return false;
+        if (!ta_remap_optional(compact, &program->closure_adapters[count], 1)) return false;
     for (unsigned id = 0; id < TA_ALL_INTRINSICS; ++id) {
         uint32_t adapter = program->coercions[id];
         if (!adapter) continue;
-        if (!ta_remap_required(compact, &adapter, 1) || adapter > UINT16_MAX) return false;
+        if (!ta_remap_optional(compact, &adapter, 1) || adapter > UINT16_MAX) return false;
         program->coercions[id] = (uint16_t)adapter;
     }
     if (program->plans != NULL)
@@ -311,11 +326,11 @@ bool ta_prune_functions(ta_compilation *compilation, ta_program *program)
         for (uint32_t old = 0; old < old_count; ++old)
             compact.remap[old] = reach.reachable[old] ? compact.new_count++ : UINT32_MAX;
         /* These zero-based driver indices reserve zero for absence. */
-        bool collides = (program->dispatch && compact.remap[program->dispatch] == 0) ||
-            (program->construct && compact.remap[program->construct] == 0);
+        bool collides = (program->dispatch && (program->dispatch >= old_count || compact.remap[program->dispatch] == 0)) ||
+            (program->construct && (program->construct >= old_count || compact.remap[program->construct] == 0));
         for (uint32_t count = 0; count < TA_COMPACT_ARITIES; ++count) {
             uint32_t index = program->compact_dispatch[count];
-            if (index && compact.remap[index] == 0) collides = true;
+            if (index && (index >= old_count || compact.remap[index] == 0)) collides = true;
         }
         if (!collides) pruned = ta_compact_program(&compact);
     }

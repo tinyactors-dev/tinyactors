@@ -541,6 +541,7 @@ typedef struct {
     /* An explicit scalar result that also admits undefined (`number | undefined`): every return
      * checks it as result_contract would, and the result stays tagged. 0 for none. */
     uint8_t result_optional;
+    uint8_t code_needs; /* TA_CODE_NEEDS_* of this body alone, never a union over functions. */
     bool exported;
     /* Explicit dispatch policy, supplied by the protocol builder, never inferred from code. */
     bool dispatch_bypass, dispatch_native;

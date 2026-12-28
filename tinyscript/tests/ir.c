@@ -2543,13 +2543,13 @@ static bool ta_test_code_needs(ta_test_pair *pair)
                     }
                     bool prepared = ta_ir_prepare(ir, &root, optimize != 0);
                     uint8_t needed = dead && optimize ? 0 : expected[scenario];
-                    passed &= prepared && ir->code_needs == needed && program->code_needs == 0 && ta_ir_verify(ir, root);
+                    passed &= prepared && ir->code_needs == needed && pair->function.code_needs == 0 && ta_ir_verify(ir, root);
                     if (prepared) {
                         ta_emission_mark mark = ta_mark_emission(body);
                         size_t capacity = pair->tree.arena.capacity, code_capacity = program->code.capacity;
                         if (mode == 0) pair->tree.arena.capacity = pair->tree.arena.used;
                         else program->code.capacity = 1;
-                        passed &= !ta_ir_emit_code(ir, body, root) && program->code_needs == 0 && ir->code_needs == needed;
+                        passed &= !ta_ir_emit_code(ir, body, root) && pair->function.code_needs == 0 && ir->code_needs == needed;
                         pair->tree.arena.capacity = capacity;
                         program->code.capacity = code_capacity;
                         ta_restore_emission(body, &mark);
@@ -2558,16 +2558,16 @@ static bool ta_test_code_needs(ta_test_pair *pair)
                     /* Retry once with no prior facts, once preserving an independent requirement. */
                     for (uint32_t retry = 0; prepared && retry < 2; ++retry) {
                         uint8_t prior = retry == 0 ? 0 : TA_CODE_NEEDS_DISPATCH;
-                        program->code_needs = prior;
+                        pair->function.code_needs = prior;
                         ta_emission_mark mark = ta_mark_emission(body);
                         bool emitted = ta_ir_emit_code(ir, body, root);
-                        passed &= !emitted || program->code_needs == (uint8_t)(prior | needed);
+                        passed &= !emitted || pair->function.code_needs == (uint8_t)(prior | needed);
                         if (emitted && mode == 2) emitted = ta_ir_emit_code(ir, body, root);
                         emitted = emitted && ta_body_finish(body);
-                        if (!emitted || program->code_needs != (uint8_t)(prior | needed)) {
+                        if (!emitted || pair->function.code_needs != (uint8_t)(prior | needed)) {
                             fprintf(stderr, "ir-test: code requirements mode %u scenario %u optimize %u dead %u retry %u: emitted %u needs %u expected %u\n",
                                 mode, scenario, optimize, dead, retry, (unsigned)emitted,
-                                program->code_needs, (unsigned)(prior | needed));
+                                pair->function.code_needs, (unsigned)(prior | needed));
                             passed = false;
                         }
                         if (emitted && needed && scenario != 3)
@@ -2575,7 +2575,7 @@ static bool ta_test_code_needs(ta_test_pair *pair)
                         if (emitted && needed && scenario == 1 && mode != 0)
                             passed &= program->calls != NULL && program->calls->function == TA_CALL_DISPATCH + 1u;
                         ta_restore_emission(body, &mark);
-                        passed &= program->code_needs == prior && program->intrinsic_count == 0 &&
+                        passed &= pair->function.code_needs == prior && program->intrinsic_count == 0 &&
                             program->calls == NULL && !ta_function_written(&pair->function) &&
                             body->pieces == NULL && body->frame_live == NULL && program->frame_liveness == NULL;
                         /* No rolled-back compact call may leave an adapter or an import behind. */
@@ -2585,11 +2585,11 @@ static bool ta_test_code_needs(ta_test_pair *pair)
                     }
                     if (prepared && !dead) {
                         /* The independent verifier must still inspect a previously prepared tree.
-                         * A failed new preparation clears cached needs, not the program's union. */
+                         * A failed new preparation clears cached needs, not the owner's bits. */
                         ir->nodes[root].first = 0;
                         passed &= !ta_ir_verify(ir, root) && ir->code_needs == needed;
                         passed &= !ta_ir_prepare(ir, &root, false) && ir->code_needs == 0 &&
-                            program->code_needs == TA_CODE_NEEDS_DISPATCH;
+                            pair->function.code_needs == TA_CODE_NEEDS_DISPATCH;
                     }
                     ta_ir_end(ir);
                 }
@@ -2610,15 +2610,19 @@ static bool ta_test_dispatch_needs(ta_test_pair *pair)
             program->code = pair->tree.code;
             program->arity = 0;
             program->needs_descriptors = scenario == 1;
-            program->code_needs = scenario == 2 ? TA_CODE_NEEDS_DISPATCH : scenario == 3 ? TA_CODE_NEEDS_CONSTRUCT : 0;
+            if (!ta_reserve_functions(program, 1)) return false;
+            program->functions[0].code_needs = scenario == 2 ? TA_CODE_NEEDS_DISPATCH : scenario == 3 ? TA_CODE_NEEDS_CONSTRUCT : 0;
+            bool addressed[1] = {false};
+            program->addressed = addressed;
+            program->function_count = 1;
             ta_call_site call = {.function = UINT32_MAX};
             if (scenario == 0) {
                 program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] = 1;
                 program->calls = &call;
             }
             bool built = ta_build_dispatch(NULL, NULL, program);
-            passed &= built && program->function_count == (scenario == 0 ? 0u : scenario == 3 ? 2u : 1u);
-            if (scenario == 3) passed &= program->construct == 1;
+            passed &= built && program->function_count == (scenario == 0 ? 1u : scenario == 3 ? 3u : 2u);
+            if (scenario == 3) passed &= program->construct == 2;
         }
     if (!passed) fprintf(stderr, "ir-test: dispatch requirements failed\n");
     return passed;

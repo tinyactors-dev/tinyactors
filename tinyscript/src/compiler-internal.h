@@ -320,7 +320,6 @@ typedef struct {
     uint16_t intrinsics[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + TA_COMPACT_ARITIES];
     uint16_t intrinsic_slots[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + TA_COMPACT_ARITIES];
     uint32_t intrinsic_count;
-    uint8_t code_needs;
     ta_call_site *calls;
     ta_position_site *positions;
     const ta_frame_live *frame_liveness; /* Completed WebAssembly bodies only, in the scratch arena. */

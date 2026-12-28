@@ -447,12 +447,16 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
 
 /* ToPrimitive for the native intrinsics that convert their arguments: the coercion driver (in the
  * spec) and an adapter per such intrinsic the program imports. */
+static bool ta_has_coercion(const ta_program *program)
+{
+    for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot)
+        if (program->intrinsics[slot] < TA_ALL_INTRINSICS && ta_intrinsics[program->intrinsics[slot]].coerce_mask) return true;
+    return false;
+}
+
 bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program)
 {
-    bool needed = false;
-    for (uint32_t slot = 0; slot < program->intrinsic_count; ++slot)
-        if (program->intrinsics[slot] < TA_ALL_INTRINSICS && ta_intrinsics[program->intrinsics[slot]].coerce_mask) needed = true;
-    if (!needed) return true;
+    if (!ta_has_coercion(program)) return true;
     ta_place reader = {compilation, program->sources[0], 0, 0};
     ta_body strings = {.program = program};
     ta_driver_coercion_parameters coercion = {
@@ -578,6 +582,15 @@ bool ta_build_closure_adapters(ta_program *program)
     return true;
 }
 
+/* What any body needs to link and validate, including bodies later pruned: generated entries
+ * must still exist before linking, while reachability decides which ones survive. */
+static uint8_t ta_program_code_needs(const ta_program *program)
+{
+    uint8_t needs = 0;
+    for (uint32_t i = 0; i < program->function_count; ++i) needs |= program->functions[i].code_needs;
+    return needs;
+}
+
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program)
 {
     uint32_t definitions = program->function_count;
@@ -592,7 +605,8 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
         if (text == ta_host_source || text == ta_compiler_source) continue;
         program->addressed[i] = true;
     }
-    bool needs_dispatch = program->needs_descriptors || program->code_needs != 0;
+    bool needs_dispatch = program->needs_descriptors || ta_program_code_needs(program) != 0 ||
+        (program->value_uses && ta_has_coercion(program));
     for (uint32_t i = 0; i < definitions; ++i) /* A generator's generic entry is its only compiled body. */
         if (program->addressed[i] && program->functions[i].generator) needs_dispatch = true;
     if (!needs_dispatch && !program->closure_count) {
@@ -637,7 +651,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             extended = true;
         }
     } while (extended);
-    bool constructs = (program->code_needs & TA_CODE_NEEDS_CONSTRUCT) != 0;
+    bool constructs = (ta_program_code_needs(program) & TA_CODE_NEEDS_CONSTRUCT) != 0;
     if (program->table_count) {
         /* Both native imports borrow the same operand window. They interpret
          * its first lane as either an ordinary receiver or newTarget. */
