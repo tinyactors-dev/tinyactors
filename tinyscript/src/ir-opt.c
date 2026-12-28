@@ -2187,10 +2187,10 @@ static uint32_t ta_ir_scalar_loop_body(const ta_ir *ir, uint32_t node)
  * Store facts come from the shared flow graph, and one proof serves every indexed read of the
  * loop. Any unreachable access to the index local declines the proof rather than risk missing a
  * mutation outside the reachable store list. */
-static bool ta_ir_scalar_bound_proof(ta_ir_scalar *scalar, const ta_ir_flow *flow, uint32_t body,
-    uint32_t local, ta_ir_scalar_bound *bound)
+static bool ta_ir_scalar_bound_proof(ta_ir_scalar *scalar, const ta_ir_flow *flow, ta_ir_scalar_bound *bound)
 {
     const ta_ir *ir = scalar->ir;
+    uint32_t body = bound->body, local = bound->local;
     if (!ta_ir_scalar_spend(scalar->pass, 32, 1)) return false;
     if (body == 0 || ir->nodes[body].kind != TA_IR_BLOCK) return false;
     uint32_t loop = ir->nodes[body].parent;
@@ -2235,8 +2235,6 @@ static bool ta_ir_scalar_bound_proof(ta_ir_scalar *scalar, const ta_ir_flow *flo
     bool left_local = ta_ir_scalar_number_local(ir, left, local);
     bool right_local = ta_ir_scalar_number_local(ir, right, local);
     if (!((left_local && ta_ir_scalar_one(ir, right)) || (right_local && ta_ir_scalar_one(ir, left)))) return false;
-    bound->body = body;
-    bound->local = local;
     return true;
 }
 
@@ -2257,7 +2255,9 @@ static bool ta_ir_scalar_array_bounds(ta_ir_scalar *scalar, const ta_ir_flow *fl
             known = bounds[index].body == body && bounds[index].local == local;
         if (!known) {
             if (bound_count == TA_IR_SCALAR_ACCESSES) return false;
-            if (!ta_ir_scalar_bound_proof(scalar, flow, body, local, &bounds[bound_count])) return false;
+            ta_ir_scalar_bound *bound = &bounds[bound_count];
+            *bound = (ta_ir_scalar_bound){.body = body, .local = local};
+            if (!ta_ir_scalar_bound_proof(scalar, flow, bound)) return false;
             ++bound_count;
         }
         access->field = 0;
