@@ -281,13 +281,11 @@ static bool ta_regexp_section(ta_program *program)
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program)
 {
     if (!program->namespaces) return true;
-    size_t total = ta_leb_size(program->namespace_count);
     for (ta_namespace_plan *plan = program->namespaces; plan; plan = plan->next) {
         ta_place at = {compilation, program->sources[plan->module], plan->module, 0};
         ta_body literals = {.program = program};
         plan->exports = ta_allocate(program->scratch, (size_t)plan->count * sizeof *plan->exports + 1, _Alignof(ta_namespace_export));
         if (!plan->exports) return ta_limit(&at, "module namespace exceeds workspace");
-        total += ta_leb_size(plan->count);
         for (uint32_t i = 0; i < plan->count; ++i) {
             ta_bytes name = plan->names[i];
             uint8_t *quoted = ta_allocate(program->scratch, name.length + 2, 1);
@@ -305,6 +303,21 @@ bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program)
                 item->flag = resolved.binding->flag;
                 item->type = resolved.binding->type;
             } else item->function = resolved.function;
+        }
+    }
+    return true;
+}
+
+/* Preserve descriptor indices embedded in code without emitting dead table references. */
+bool ta_emit_namespaces(ta_program *program)
+{
+    if (!program->namespaces) return true;
+    size_t total = ta_leb_size(program->namespace_count);
+    for (ta_namespace_plan *plan = program->namespaces; plan; plan = plan->next) {
+        if (!plan->reachable) plan->count = 0;
+        total += ta_leb_size(plan->count);
+        for (uint32_t i = 0; i < plan->count; ++i) {
+            const ta_namespace_export *item = &plan->exports[i];
             uint32_t slot = item->function == UINT32_MAX ? 0 : TA_FIRST_GUEST_SLOT + item->function;
             total += ta_leb_size(item->key) + ta_leb_size(item->binding) + ta_leb_size(item->flag) + ta_leb_size(slot) + 1;
         }
@@ -375,4 +388,3 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
     }
     return program->linked || ta_regexp_section(program);
 }
-

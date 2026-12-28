@@ -211,17 +211,6 @@ ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tre
 
 static uint32_t ta_tree_definition_value(ta_tree_lowering *lowering, uint32_t definition, uint32_t site);
 
-/* A namespace's function exports are read from their table slots: their addresses are taken. */
-static bool ta_tree_namespace_addresses(const ta_body *body, const ta_namespace_plan *plan)
-{
-    for (uint32_t i = 0; i < plan->count; ++i) {
-        ta_resolution resolved = ta_resolve_export(body->program, plan->target, plan->names[i]);
-        if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && !ta_address_definition(body, resolved.function))
-            return false;
-    }
-    return true;
-}
-
 /* Whether only CommonJS wrappers (commonjs.c), the edges into require cycles, import the deferred
  * module: no module's own text imports it, and no import.defer() can reach it. */
 static bool ta_tree_commonjs_deferred(const ta_tree_lowering *lowering, uint32_t deferred)
@@ -262,11 +251,11 @@ static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse
     while (target < compilation->source_count && !ta_equal(compilation->sources[target].name, name)) ++target;
     if (target == compilation->source_count || !program->namespace_module[target]) return 0;
     uint32_t module = program->namespace_module[target] - 1;
-    const ta_namespace_plan *plan = program->namespaces;
+    ta_namespace_plan *plan = program->namespaces;
     while (plan && plan->module != module) plan = plan->next;
     uint32_t helper = ta_find_function(program, program->import_helper - 1, ta_text("deferredNamespace"));
     if (!plan || !program->plans[module].evaluator || helper == UINT32_MAX ||
-        !ta_tree_namespace_addresses(lowering->body, plan)) return 0;
+        !ta_address_namespace(lowering->body, plan)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, node);
     uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
@@ -292,10 +281,10 @@ uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_
     if (deferred != 0) return deferred;
     if (!program->namespace_target || !program->namespace_target[source] ||
         !ta_equal(ta_tree_text(lowering, node), ta_text("__namespace__()"))) return 0;
-    const ta_namespace_plan *plan = program->namespaces;
+    ta_namespace_plan *plan = program->namespaces;
     while (plan && plan->module != source) plan = plan->next;
     if (plan == NULL) return 0;
-    if (!ta_tree_namespace_addresses(lowering->body, plan)) return 0;
+    if (!ta_address_namespace(lowering->body, plan)) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
     return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
@@ -1223,11 +1212,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
     } else if (source->evaluator == TA_EVALUATOR_READY) {
         if ((root = ta_tree_ready(ir, program, (ta_place){reader->compilation, NULL, source->source, 0})) == 0) return false;
     } else if ((failure = ta_tree_graph_link_error(program, source->source, &load)) != NULL) {
-        /* Its graph does not link: the import() rejects before anything is evaluated. A namespace
-         * module's descriptor still names its function exports' slots. */
-        for (const ta_namespace_plan *named = program->namespaces; named; named = named->next)
-            if (named->module == source->source &&
-                !ta_tree_namespace_addresses(body, named)) return false;
+        /* The import rejects before it creates a namespace. */
         root = ta_evaluator_throw(at, ir, (ta_evaluator_error){load ? TA_ERROR_TYPEERROR : TA_ERROR_SYNTAXERROR, failure});
     } else {
         uint32_t module = source->source;

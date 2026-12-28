@@ -62,7 +62,9 @@ static bool ta_reach_mark_roots(ta_reach *reach)
 {
     ta_program *program = reach->program;
     if (!ta_reach_root(reach, program->start_function) || !ta_reach_root(reach, program->module_body)) return false;
-    const bool *surfaces = ta_export_surfaces(reach->compilation, program, program->scratch);
+    /* ta_address_namespace records each namespace's function values on the body
+     * that constructs it. Only host-visible exports are unconditional roots. */
+    const bool *surfaces = ta_export_surfaces(reach->compilation, program, false);
     if (!surfaces) return false;
     for (uint32_t i = 0; i < reach->old_count; ++i) {
         const ta_function *fn = &program->functions[i];
@@ -76,12 +78,6 @@ static bool ta_reach_mark_roots(ta_reach *reach)
         if (resolved.kind == TA_RESOLVED_LIMIT) return false;
         if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && resolved.function != UINT32_MAX &&
             !ta_reach_target(reach, resolved.function)) return false;
-    }
-    /* Namespace objects expose their function exports as values. */
-    for (const ta_namespace_plan *plan = program->namespaces; plan; plan = plan->next) {
-        if (plan->exports == NULL) continue;
-        for (uint32_t i = 0; i < plan->count; ++i)
-            if (plan->exports[i].function != UINT32_MAX && !ta_reach_target(reach, plan->exports[i].function)) return false;
     }
     if (program->dispatch) {
         if (program->dispatch >= reach->old_count) return false;
@@ -139,8 +135,19 @@ static bool ta_reach_walk(ta_reach *reach, const ta_reach_edges *edges)
         uint32_t function = reach->work[next];
         for (const ta_call_site *call = edges[function].calls; call; call = call->previous)
             ta_reach_mark(reach, call->resolved - reach->program->intrinsic_count);
-        for (const ta_value_use *use = edges[function].uses; use; use = use->previous)
-            if (!ta_reach_target(reach, use->target)) return false;
+        for (const ta_value_use *use = edges[function].uses; use; use = use->previous) {
+            ta_namespace_plan *plan = use->namespace_plan;
+            if (!plan) {
+                if (!ta_reach_target(reach, use->target)) return false;
+                continue;
+            }
+            if (plan->reachable) continue;
+            plan->reachable = true;
+            for (uint32_t i = 0; i < plan->count; ++i) {
+                uint32_t target = plan->exports[i].function;
+                if (target != UINT32_MAX && !ta_reach_target(reach, target)) return false;
+            }
+        }
     }
     return true;
 }

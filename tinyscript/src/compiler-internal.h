@@ -246,6 +246,7 @@ typedef struct ta_namespace_plan {
     uint32_t module, target, index, count;
     ta_bytes *names;
     ta_namespace_export *exports;
+    bool reachable;
 } ta_namespace_plan;
 
 /* An interned literal: its record's one-based offset in the program's data (0: empty) and hash. */
@@ -256,6 +257,7 @@ typedef struct ta_value_use {
     struct ta_value_use *previous;
     uint32_t owner; /* Physical index in program->functions. */
     uint32_t target; /* Definition or closure index (program->definitions + closure). */
+    ta_namespace_plan *namespace_plan; /* A namespace use owns all its function exports together. */
 } ta_value_use;
 
 typedef struct {
@@ -674,6 +676,7 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
 bool ta_regex_dfa_fits(ta_arena *scratch, ta_bytes text);
 const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
+bool ta_emit_namespaces(ta_program *program);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
 uint32_t ta_module_steps(const ta_program *program);
@@ -718,8 +721,9 @@ bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes n
 /* Gives the definition an entry in the function table (its generic entry); false for one with no
  * address. Records that the physical body owner took it as a value. */
 bool ta_address_definition(const ta_body *body, uint32_t definition);
-/* Per source, whether a host or namespace can observe the whole export surface. */
-bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *program, ta_arena *arena);
+bool ta_address_namespace(const ta_body *body, ta_namespace_plan *plan);
+/* Call analysis includes potential namespaces. After lowering, their creators own the value edges. */
+bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *program, bool include_namespaces);
 /* After every body is lowered and validated, keeps only the functions reachable from observable
  * roots and function-value uses, remapping the image's function indices. */
 bool ta_prune_functions(ta_compilation *compilation, ta_program *program);

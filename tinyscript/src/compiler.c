@@ -464,16 +464,20 @@ flattened:
 
 /* Only host and namespace consumers see a whole export surface. Follow star exports from
  * those surfaces. Named exports and imports resolve to individual functions below. */
-bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *program, ta_arena *arena)
+bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *program, bool include_namespaces)
 {
     uint32_t count = compilation->source_count;
-    bool *reached = ta_allocate(arena, (size_t)count + 1, 1);
+    bool *reached = ta_allocate(program->scratch, (size_t)count + 1, 1);
     if (!reached) return NULL;
-    bool every = program->computed_imports || program->eval_imports || program->computed_defers;
-    for (uint32_t s = 0; s < count; ++s)
-        reached[s] = every || s == compilation->request->entry_source || (program->namespace_module && program->namespace_module[s]);
-    for (uint32_t s = 0; s < count; ++s)
-        if (program->plans && program->plans[s].deferred && program->plans[s].deferred <= count) reached[program->plans[s].deferred - 1] = true;
+    ta_zero(reached, (size_t)count + 1);
+    reached[compilation->request->entry_source] = true;
+    if (include_namespaces) {
+        bool every = program->computed_imports || program->eval_imports || program->computed_defers;
+        for (uint32_t s = 0; s < count; ++s) {
+            if (every || (program->namespace_module && program->namespace_module[s])) reached[s] = true;
+            if (program->plans && program->plans[s].deferred && program->plans[s].deferred <= count) reached[program->plans[s].deferred - 1] = true;
+        }
+    }
     bool changed;
     do {
         changed = false;
@@ -614,7 +618,7 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
      * targets that function. An export stays open when a link reaches an importer that is not
      * summarized or that uses its binding other than by calling it (or exports it again). */
     bool *open = ta_allocate(arena, (size_t)count + 1, 1);
-    bool *reached = ta_export_surfaces(compilation, program, arena);
+    bool *reached = ta_export_surfaces(compilation, program, true);
     if (!open || !reached) goto opt_out;
     ta_zero(open, (size_t)count + 1);
     for (const ta_export_entry *e = program->exports; e; e = e->next) {
@@ -1493,6 +1497,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         if (!ta_prune_functions(compilation, program)) return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
         if (!ta_collect_bc_positions(compilation, program)) return TA_TINYSCRIPT_LIMIT;
     }
+    if (!ta_emit_namespaces(program)) return TA_TINYSCRIPT_LIMIT;
     ta_image image = {
         .bindings = program->bindings, .binding_count = program->binding_count,
         .flag_count = program->flag_count, .start_function = program->start_function, .module_body = program->module_body,
@@ -1583,19 +1588,36 @@ ta_tinyscript_status ta_compile_linked(const ta_compile_call *compile)
     return ta_compile_module(&call);
 }
 
-bool ta_address_definition(const ta_body *body, uint32_t definition)
+static bool ta_record_value_use(const ta_body *body, ta_value_use value)
 {
     ta_program *program = body->program;
-    uint32_t owner = (uint32_t)(body->function - program->functions);
-    /* Functions the compiler links after the source's (library bodies) have no address. */
-    if (definition >= program->definitions + program->closure_count) return false;
-    program->addressed[definition] = true;
     ta_value_use *use = ta_allocate(program->scratch, sizeof *use, _Alignof(ta_value_use));
     if (use == NULL) {
         program->value_uses_full = true;
         return false;
     }
-    *use = (ta_value_use){.previous = program->value_uses, .owner = owner, .target = definition};
+    value.previous = program->value_uses;
+    value.owner = (uint32_t)(body->function - program->functions);
+    *use = value;
     program->value_uses = use;
     return true;
+}
+
+bool ta_address_definition(const ta_body *body, uint32_t definition)
+{
+    ta_program *program = body->program;
+    if (definition >= program->definitions + program->closure_count) return false;
+    program->addressed[definition] = true;
+    return ta_record_value_use(body, (ta_value_use){.target = definition});
+}
+
+bool ta_address_namespace(const ta_body *body, ta_namespace_plan *plan)
+{
+    for (uint32_t i = 0; i < plan->count; ++i) {
+        uint32_t target = plan->exports[i].function;
+        if (target == UINT32_MAX) continue;
+        if (target >= body->program->definitions) return false;
+        body->program->addressed[target] = true;
+    }
+    return ta_record_value_use(body, (ta_value_use){.namespace_plan = plan});
 }
