@@ -36,14 +36,6 @@
 */
 #include "internal.h"
 
-/* ** Append one byte, or just count it during the measuring pass. */
-static void tp_parser_byte(tp_parser_cursor *cursor, char value)
-{
-    if (cursor->bytes != 0)
-        cursor->bytes[cursor->length] = value;
-    cursor->length++;
-}
-
 /* ** Append a NUL-terminated C literal (the NUL itself is not written). */
 static void tp_parser_text(tp_parser_cursor *cursor, const char *text)
 {
@@ -272,6 +264,7 @@ typedef struct tp_parser_emit {
     ** grammar with no slots emits none, keeping the common parser lean. */
     int                        uses_slots;
     int                        uses_recover;
+    int                        failed;
 } tp_parser_emit;
 
 /* ** The region-function index already assigned to this inject IR node (by pointer
@@ -298,8 +291,10 @@ static uint32_t tp_parser_register_inject(tp_parser_emit *ctx, const tp_ir *ir)
         const tp_ir **grown = (const tp_ir **)tp_alloc(
             ctx->grammar->arena, nc * sizeof *grown);
         uint32_t i;
-        if (grown == 0)
+        if (grown == 0) {
+            ctx->failed = 1;
             return TP_NO_INDEX;
+        }
         for (i = 0; i < ctx->inject_count; i++)
             grown[i] = ctx->inject_nodes[i];
         ctx->inject_nodes    = grown;
@@ -345,8 +340,10 @@ static uint32_t tp_parser_intern_byte_table(tp_parser_emit *context,
         uint32_t capacity = context->class_capacity == 0 ? 32u : context->class_capacity * 2u;
         tp_parser_class_entry *grown = (tp_parser_class_entry *)tp_alloc(
             context->grammar->arena, capacity * sizeof *grown);
-        if (grown == 0)
+        if (grown == 0) {
+            context->failed = 1;
             return TP_NO_INDEX;
+        }
         for (i = 0; i < context->class_count; i++)
             grown[i] = context->class_tables[i];
         context->class_tables   = grown;
@@ -408,8 +405,10 @@ static uint32_t tp_parser_intern_choice_mask(tp_parser_emit *context, const uint
         uint32_t capacity = context->choice_mask_capacity == 0 ? 32u : context->choice_mask_capacity * 2u;
         tp_parser_choice_mask *grown = (tp_parser_choice_mask *)tp_alloc(
             context->grammar->arena, capacity * sizeof *grown);
-        if (grown == 0)
+        if (grown == 0) {
+            context->failed = 1;
             return TP_NO_INDEX;
+        }
         for (i = 0; i < context->choice_mask_count; i++)
             grown[i] = context->choice_masks[i];
         context->choice_masks         = grown;
@@ -459,8 +458,10 @@ static uint32_t tp_parser_intern_choice_table(tp_parser_emit *context,
         uint32_t capacity = context->choice_table_capacity == 0 ? 16u : context->choice_table_capacity * 2u;
         tp_parser_choice_table *grown = (tp_parser_choice_table *)tp_alloc(
             context->grammar->arena, capacity * sizeof *grown);
-        if (grown == 0)
+        if (grown == 0) {
+            context->failed = 1;
             return 0;
+        }
         for (i = 0; i < context->choice_table_count; i++)
             grown[i] = context->choice_tables[i];
         context->choice_tables         = grown;
@@ -941,8 +942,8 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
             uint32_t my = ctx->label++;
             char done_lbl[32];
             char child1buf[256];
-            tp_parser_cursor t;
-            t.bytes = done_lbl; t.length = 0;
+            tp_parser_cursor t = {0};
+            t.bytes = done_lbl;
             tp_parser_text(&t, "inr_done_"); tp_parser_u32(&t, my); done_lbl[t.length] = '\0';
             tp_parser_emit_not_guard(ctx, site, done_lbl);
             if (ir->children[1] == 0) {
@@ -997,9 +998,9 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         } else {
             char childbuf[256];
             char fieldlit[32];
-            tp_parser_cursor tmp;
+            tp_parser_cursor tmp = {0};
             tp_parser_child_expr(childbuf, site.node, 0);
-            tmp.bytes = fieldlit; tmp.length = 0;
+            tmp.bytes = fieldlit;
             tp_parser_emit_symbol(&tmp, ir->symbol);
             fieldlit[tmp.length] = '\0';
             tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
@@ -1016,9 +1017,9 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         } else {
             char childbuf[256];
             char aliaslit[32];
-            tp_parser_cursor tmp;
+            tp_parser_cursor tmp = {0};
             tp_parser_child_expr(childbuf, site.node, 0);
-            tmp.bytes = aliaslit; tmp.length = 0;
+            tmp.bytes = aliaslit;
             tp_parser_emit_symbol(&tmp, ir->symbol);
             aliaslit[tmp.length] = '\0';
             tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
@@ -1152,8 +1153,8 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         {
         uint32_t emitted_alts = 0;
         char look_name[32];
-        tp_parser_cursor t;
-        t.bytes = look_name; t.length = 0;
+        tp_parser_cursor t = {0};
+        t.bytes = look_name;
         tp_parser_text(&t, "ich_lk_"); tp_parser_u32(&t, my); look_name[t.length] = '\0';
         tp_parser_text(c, "    {\n");
         tp_parser_text(c, "    uint32_t ich_c_"); tp_parser_u32(c, my);
@@ -1498,8 +1499,8 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
         char pos_var[32], look_var[32];
-        tp_parser_cursor t;
-        t.bytes = pos_var; t.length = 0;
+        tp_parser_cursor t = {0};
+        t.bytes = pos_var;
         tp_parser_text(&t, "idf_p_"); tp_parser_u32(&t, my); pos_var[t.length] = '\0';
         t.bytes = look_var; t.length = 0;
         tp_parser_text(&t, "idf_l_"); tp_parser_u32(&t, my); look_var[t.length] = '\0';
@@ -1560,9 +1561,9 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         } else {
             char childbuf[256];
             char fieldlit[32];
-            tp_parser_cursor tmp;
+            tp_parser_cursor tmp = {0};
             tp_parser_child_expr(childbuf, site.node, 0);
-            tmp.bytes = fieldlit; tmp.length = 0;
+            tmp.bytes = fieldlit;
             tp_parser_emit_symbol(&tmp, ir->symbol);
             fieldlit[tmp.length] = '\0';
             ctx->at_rule_root = at_root;
@@ -1580,9 +1581,9 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         } else {
             char childbuf[256];
             char aliaslit[32];
-            tp_parser_cursor tmp;
+            tp_parser_cursor tmp = {0};
             tp_parser_child_expr(childbuf, site.node, 0);
-            tmp.bytes = aliaslit; tmp.length = 0;
+            tmp.bytes = aliaslit;
             tp_parser_emit_symbol(&tmp, ir->symbol);
             aliaslit[tmp.length] = '\0';
             ctx->at_rule_root = at_root;
@@ -1834,9 +1835,9 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         for (k = 0; k < ir->child_count; k++) {
             char childbuf[256];
             char skip_lbl[48];
-            tp_parser_cursor t;
+            tp_parser_cursor t = {0};
             int guarded;
-            t.bytes = skip_lbl; t.length = 0;
+            t.bytes = skip_lbl;
             tp_parser_text(&t, "ch_sk_"); tp_parser_u32(&t, my);
             tp_parser_byte(&t, '_'); tp_parser_u32(&t, k); skip_lbl[t.length] = '\0';
             guarded = tp_parser_emit_cf_guard(ctx, (tp_parser_cf_guard){
@@ -2180,8 +2181,8 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         uint32_t my = ctx->label++;
         char done_lbl[32];
         char child1buf[256];
-        tp_parser_cursor t;
-        t.bytes = done_lbl; t.length = 0;
+        tp_parser_cursor t = {0};
+        t.bytes = done_lbl;
         tp_parser_text(&t, "nr_done_"); tp_parser_u32(&t, my); done_lbl[t.length] = '\0';
         tp_parser_emit_not_guard(ctx, site, done_lbl);
         if (ir->child_count < 2 || ir->children[1] == 0) {
@@ -2383,8 +2384,8 @@ static void tp_parser_reach_ir(tp_parser_reach *reach, const tp_ir *ir)
 ** rule table (which round-trips in order through pack.c). */
 static void tp_parser_rule_body_expr(char *buffer, uint32_t rule_index)
 {
-    tp_parser_cursor tmp;
-    tmp.bytes = buffer; tmp.length = 0;
+    tp_parser_cursor tmp = {0};
+    tmp.bytes = buffer;
     tp_parser_text(&tmp, "state->grammar->rules[");
     tp_parser_u32(&tmp, rule_index);
     tp_parser_text(&tmp, "].body");
@@ -2395,8 +2396,8 @@ static void tp_parser_rule_body_expr(char *buffer, uint32_t rule_index)
 ** `state->grammar->tokens[<i>].pattern'. */
 static void tp_parser_token_pattern_expr(char *buffer, uint32_t token_index)
 {
-    tp_parser_cursor tmp;
-    tmp.bytes = buffer; tmp.length = 0;
+    tp_parser_cursor tmp = {0};
+    tmp.bytes = buffer;
     tp_parser_text(&tmp, "state->grammar->tokens[");
     tp_parser_u32(&tmp, token_index);
     tp_parser_text(&tmp, "].pattern");
@@ -2568,8 +2569,8 @@ typedef struct tp_parser_lex {
 static void tp_parser_label(char *buffer, const char *stem, uint32_t my,
                             int two, uint32_t k)
 {
-    tp_parser_cursor t;
-    t.bytes = buffer; t.length = 0;
+    tp_parser_cursor t = {0};
+    t.bytes = buffer;
     tp_parser_text(&t, stem);
     tp_parser_u32(&t, my);
     if (two) { tp_parser_byte(&t, '_'); tp_parser_u32(&t, k); }
@@ -3864,8 +3865,10 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
     reach.token_count   = 0;
     reach.grammar       = grammar;
     if (out_reach != 0) { out_reach->rule_count = 0; out_reach->token_count = 0; }
-    if (reach.rule_symbols == 0 || reach.token_symbols == 0)
-        return; /* OOM: tp_emit_parser checks the buffer below and bails */
+    if (reach.rule_symbols == 0 || reach.token_symbols == 0) {
+        ctx->failed = 1;
+        return;
+    }
 
     /* Walk the start rule's BODY (not reach_rule(start_symbol)), so reach.rule_symbols
     ** holds only rules that are actually called by a REF or PARSE_DEFERRED -- avoiding
@@ -3883,6 +3886,8 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
         if (ri != TP_NO_INDEX && reach.rule_symbols[i] != start_symbol)
             tp_parser_register_injects_ir(ctx, grammar->rules[ri].body);
     }
+    if (ctx->failed)
+        return;
 
     /* Pre-pass: detect whether any reachable body uses TP_OP_RECOVER. */
     ctx->uses_recover = 0;
@@ -3958,6 +3963,8 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
             tp_parser_collect_choice_masks(ctx, inj->children[0]);
     }
     tp_parser_detect_ladders(ctx, &reach);
+    if (ctx->failed)
+        return;
     for (i = 0; i < ctx->class_count; i++)
         tp_parser_emit_class_table(c, ctx->prefix, i, ctx->class_tables[i].table);
     for (i = 0; i < ctx->choice_mask_count; i++)
@@ -4149,6 +4156,8 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
 
     /* The baked extras scanner, if every extras token is bakeable. */
     tp_parser_emit_extras_scanner(ctx, &reach);
+    if (ctx->failed)
+        return;
 
     /* Single-switch stackless executor containing all entry points and rules. */
     tp_parser_emit_run_entry(ctx, start_symbol, &reach);
@@ -4433,51 +4442,16 @@ static void tp_parser_emit_lib_entries(tp_parser_cursor *cursor, const char *pre
 ** scan_/parse_ functions), the outer driver, and -- depending on `lib' -- either a
 ** standalone main() that loads the grammar, parses stdin and dumps the CST (byte-
 ** identical to the VM's --dump-tree), or the two callable library entries. */
-static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
-                           const tinyparse_grammar *grammar,
-                           tinyparse_string source_name,
-                           tinyparse_string start_name,
-                           const tp_tables *tables,
-                           uint32_t start_symbol,
-                           int lib)
+static tinyparse_result tp_parser_emit_all(tp_parser_emit ctx, const tp_tables *tables, int lib)
 {
-    tp_parser_emit ctx;
+    tp_parser_cursor *cursor = ctx.cursor;
+    const char *prefix = ctx.prefix;
+    const tinyparse_grammar *grammar = ctx.grammar;
+    uint32_t start_symbol = grammar->start_symbol;
     tp_parser_reach reach;
-    ctx.cursor          = cursor;
-    ctx.prefix          = prefix;
-    ctx.grammar         = grammar;
-    ctx.label           = 0;
     ctx.next_pc         = 1u;
-    ctx.inject_nodes    = 0;
-    ctx.inject_count    = 0;
-    ctx.inject_capacity = 0;
-    ctx.class_tables          = 0;
-    ctx.class_count           = 0;
-    ctx.class_capacity        = 0;
-    ctx.choice_masks          = 0;
-    ctx.choice_mask_count     = 0;
-    ctx.choice_mask_capacity  = 0;
-    ctx.choice_tables         = 0;
-    ctx.choice_table_count    = 0;
-    ctx.choice_table_capacity = 0;
-    ctx.ladders               = 0;
-    ctx.ladder_count          = 0;
-    ctx.extras_baked          = 0;
-    ctx.extras_fast           = 0;
-    ctx.extras_plan.entries   = 0;
-    ctx.extras_plan.count     = 0;
-    ctx.extras_plan.lead_closed = 0;
-    ctx.extras_plan.fast_peek_eligible = 0;
-    ctx.extras_plan.has_space_fast = 0;
-    ctx.extras_plan.space_rest_closed = 0;
-    ctx.extras_plan.has_space_rest = 0;
     ctx.space_fast_class_id   = TP_NO_INDEX;
     ctx.space_rest_class_id   = TP_NO_INDEX;
-    ctx.at_rule_root          = 0;
-    ctx.chunk_loop      = 0;
-    ctx.chunk_has_eof   = 0;
-    ctx.chunk_min       = 0;
-    ctx.uses_recover = 0;
     {
         uint32_t ri;
         ctx.uses_slots = 0;
@@ -4517,9 +4491,10 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "**\n");
     tp_parser_text(cursor,
         "** Source grammar: ");
-    tp_parser_slice(cursor, source_name);
+    tp_parser_slice(cursor, tp_text("grammar"));
     tp_parser_text(cursor, "\n** Start rule:     ");
-    tp_parser_slice(cursor, start_name);
+    if (start_symbol != TP_NO_SYMBOL)
+        tp_parser_slice(cursor, tp_intern_name(&grammar->interner, start_symbol));
     tp_parser_text(cursor, "\n*/\n");
 
     tp_parser_text(cursor,
@@ -4539,6 +4514,10 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     /* The IR-walking body, then the outer driver. The body's pre-pass registers the
     ** inject region indices; the driver walks the start body inline and looks them up. */
     tp_parser_emit_body(&ctx, start_symbol, &reach);
+    if (ctx.failed)
+        return TINYPARSE_OUT_OF_MEMORY;
+    if (cursor->failed)
+        return TINYPARSE_INVALID;
     tp_parser_emit_driver(&ctx, start_symbol);
     (void)reach;
 
@@ -4551,7 +4530,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
 
     if (lib) {
         tp_parser_emit_lib_entries(cursor, prefix, ctx.chunk_loop);
-        return;
+        return cursor->failed ? TINYPARSE_INVALID : TINYPARSE_OK;
     }
 
     /* main(): open engine, load grammar, parse stdin via tp_execute_parser, dump. */
@@ -4776,6 +4755,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "    free(input);\n"
         "    return had_error ? 1 : 0;\n"
         "}\n");
+    return cursor->failed ? TINYPARSE_INVALID : TINYPARSE_OK;
 }
 
 /* ** Emit compiled-parser C source for a compiled grammar into the engine arena,
@@ -4787,7 +4767,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
 ** default symbol names). The grammar name is sanitized exactly like tp_parser_slug:
 ** every byte outside [A-Za-z0-9_] becomes `_', and a leading digit is prefixed with
 ** `s', so any grammar name yields a legal identifier. An empty name yields NULL. */
-static const char *tp_parser_default_prefix(const tinyparse_grammar *grammar)
+static tinyparse_result tp_parser_default_prefix(const tinyparse_grammar *grammar, const char **prefix)
 {
     tinyparse_string name;
     char              *buffer;
@@ -4796,17 +4776,17 @@ static const char *tp_parser_default_prefix(const tinyparse_grammar *grammar)
     uint32_t           extra;
 
     if (grammar->name_symbol == TP_NO_SYMBOL)
-        return 0;
+        return TINYPARSE_OK;
     name = tp_intern_name(&grammar->interner, grammar->name_symbol);
     if (name.length == 0)
-        return 0;
+        return TINYPARSE_OK;
 
     /* A leading digit needs one extra `s' byte; size the buffer for that plus the
     ** terminating NUL. */
     extra  = (name.pointer[0] >= '0' && name.pointer[0] <= '9') ? 1u : 0u;
     buffer = (char *)tp_alloc(grammar->arena, name.length + extra + 1u);
     if (buffer == 0)
-        return 0;
+        return TINYPARSE_OUT_OF_MEMORY;
 
     length = 0;
     for (i = 0; i < name.length; i++) {
@@ -4818,7 +4798,8 @@ static const char *tp_parser_default_prefix(const tinyparse_grammar *grammar)
         buffer[length++] = ok ? c : '_';
     }
     buffer[length] = '\0';
-    return buffer;
+    *prefix = buffer;
+    return TINYPARSE_OK;
 }
 
 /* ** Whether an IR subtree emits any runtime reference to `state->grammar->rules',
@@ -4863,7 +4844,8 @@ static int tp_parser_ir_needs_tables(const tinyparse_grammar *grammar, const tp_
 
 /* ** Whether the generated parser for `(grammar, start_symbol)' needs full static
 ** grammar tables (IR, rules, tokens, lex_goals, vm_program) at runtime, or only
-** minimal metadata (interner, extras, extras_lead, start_symbol, name_symbol). */
+** minimal metadata (interner, extras, extras_lead, start_symbol, name_symbol).
+** A negative result means the reachability walk ran out of memory. */
 static int tp_parser_needs_full_tables(const tinyparse_grammar *grammar,
                                        uint32_t start_symbol)
 {
@@ -4886,7 +4868,7 @@ static int tp_parser_needs_full_tables(const tinyparse_grammar *grammar,
     reach.token_count   = 0;
     reach.grammar       = grammar;
     if (reach.rule_symbols == 0 || reach.token_symbols == 0)
-        return 1;
+        return -1;
 
     if (start_index != TP_NO_INDEX)
         tp_parser_reach_ir(&reach, grammar->rules[start_index].body);
@@ -4923,18 +4905,14 @@ static int tp_parser_needs_full_tables(const tinyparse_grammar *grammar,
     return 0;
 }
 
-tinyparse_result tp_emit_parser(tinyparse_engine *engine,
-                              const tinyparse_grammar *grammar,
-                              int lib,
-                              tinyparse_string *out_source)
+tinyparse_result tp_emit_parser(tinyparse_engine *engine, tp_parser_request request,
+                                tinyparse_string *out_source)
 {
-    tp_parser_cursor   measure;
-    tp_parser_cursor   emit;
+    const tinyparse_grammar *grammar = request.grammar;
+    tp_parser_cursor measure = {0};
     tinyparse_string packed;
     tinyparse_grammar *loaded = 0;
     tp_tables         *tables = 0;
-    tinyparse_string source_name;
-    tinyparse_string start_name;
     tinyparse_result result;
     char              *buffer;
     const char        *prefix;
@@ -4953,8 +4931,8 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
     prefix = engine->emit_parser_prefix;
     if (prefix != 0 && prefix[0] == '\0')
         prefix = 0;
-    if (prefix == 0)
-        prefix = tp_parser_default_prefix(grammar);
+    if (prefix == 0 && tp_parser_default_prefix(grammar, &prefix) != TINYPARSE_OK)
+        return TINYPARSE_OUT_OF_MEMORY;
 
     /* Round-trip the compiled grammar through its packed image and freeze caches
     ** (choice_first, extras_lead, etc.) so emission sees the exact runtime layout.
@@ -4971,29 +4949,33 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
     }
     if (result == TINYPARSE_OK)
         result = tp_grammar_freeze(engine, loaded);
-    if (result == TINYPARSE_OK &&
-        tp_parser_needs_full_tables(loaded, loaded->start_symbol))
-        result = tp_tables_build(engine, loaded, &tables);
     if (result != TINYPARSE_OK)
         return result;
+    int full = tp_parser_needs_full_tables(loaded, loaded->start_symbol);
+    if (full < 0)
+        return TINYPARSE_OUT_OF_MEMORY;
+    if (full) {
+        result = tp_tables_build(engine, loaded, &tables);
+        if (result != TINYPARSE_OK)
+            return result;
+    }
 
-    source_name = tp_text("grammar");
-    if (loaded->start_symbol == TP_NO_SYMBOL)
-        start_name = tp_text("");
-    else
-        start_name = tp_intern_name(&loaded->interner, loaded->start_symbol);
-
-    measure.bytes = 0; measure.length = 0;
-    tp_parser_emit_all(&measure, prefix, loaded, source_name, start_name, tables,
-                       loaded->start_symbol, lib);
+    tp_parser_emit plan = {.cursor = &measure, .prefix = prefix, .grammar = loaded};
+    result = tp_parser_emit_all(plan, tables, request.lib);
+    if (result != TINYPARSE_OK)
+        return result;
 
     buffer = (char *)tp_alloc(grammar->arena, measure.length);
     if (buffer == 0)
         return TINYPARSE_OUT_OF_MEMORY;
 
-    emit.bytes = buffer; emit.length = 0;
-    tp_parser_emit_all(&emit, prefix, loaded, source_name, start_name, tables,
-                       loaded->start_symbol, lib);
+    tp_parser_cursor emit = {.bytes = buffer, .capacity = measure.length};
+    plan.cursor = &emit;
+    result = tp_parser_emit_all(plan, tables, request.lib);
+    if (result != TINYPARSE_OK)
+        return result;
+    if (emit.length != measure.length)
+        return TINYPARSE_INVALID;
 
     out_source->pointer = (const uint8_t *)buffer;
     out_source->length  = emit.length;

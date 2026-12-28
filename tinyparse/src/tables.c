@@ -404,17 +404,10 @@ tinyparse_result tp_grammar_freeze(tinyparse_engine *engine, tinyparse_grammar *
 /* Emitting: the frozen graph as C initializers.                          */
 /* ====================================================================== */
 
-static void tp_tables_byte(tp_parser_cursor *cursor, char value)
-{
-    if (cursor->bytes != 0)
-        cursor->bytes[cursor->length] = value;
-    cursor->length++;
-}
-
 static void tp_tables_text(tp_parser_cursor *cursor, const char *text)
 {
     while (*text != '\0')
-        tp_tables_byte(cursor, *text++);
+        tp_parser_byte(cursor, *text++);
 }
 
 static void tp_tables_u32(tp_parser_cursor *cursor, uint32_t value)
@@ -426,7 +419,7 @@ static void tp_tables_u32(tp_parser_cursor *cursor, uint32_t value)
         value /= 10u;
     } while (value > 0);
     while (count > 0)
-        tp_tables_byte(cursor, digits[--count]);
+        tp_parser_byte(cursor, digits[--count]);
 }
 
 /* ** What every emitted name starts with: the parser's prefix, or tp_parser. */
@@ -488,7 +481,7 @@ static void tp_tables_context_flags(tp_parser_cursor *cursor, const tp_context_f
     tp_tables_text(cursor, ",\n    .context_flags = {.names = {");
     for (i = 0; i < flags->count; i++) {
         if (i > 0)
-            tp_tables_byte(cursor, ',');
+            tp_parser_byte(cursor, ',');
         tp_tables_u32(cursor, flags->names[i]);
         tp_tables_text(cursor, "u");
     }
@@ -510,10 +503,10 @@ static void tp_tables_set(tp_parser_cursor *cursor, const char *name, const uint
     tp_tables_text(cursor, " = {");
     for (i = 0; i < 32; i++) {
         if (i > 0)
-            tp_tables_byte(cursor, ',');
+            tp_parser_byte(cursor, ',');
         tp_tables_u32(cursor, set[i]);
     }
-    tp_tables_byte(cursor, '}');
+    tp_parser_byte(cursor, '}');
 }
 
 /* ** Where the emission of grammar `grammar''s nodes stands: the text pool's
@@ -553,9 +546,9 @@ static void tp_tables_pool(tp_parser_cursor *cursor, tinyparse_string value, uin
     for (i = 0; i < value.length; i++) {
         if (*written % 24u == 0u)
             tp_tables_text(cursor, "\n   ");
-        tp_tables_byte(cursor, ' ');
+        tp_parser_byte(cursor, ' ');
         tp_tables_u32(cursor, value.pointer[i]);
-        tp_tables_byte(cursor, ',');
+        tp_parser_byte(cursor, ',');
         (*written)++;
     }
 }
@@ -683,7 +676,7 @@ static void tp_tables_emit_children(const tp_tables_out *out, uint32_t which)
             tp_tables_slot slot = tp_tables_lookup(out->tables, ir->children[k]);
             tp_tables_text(out->cursor, total % 4u == 0u ? "\n    " : " ");
             tp_tables_address_of(out, (tp_tables_address){"tp_ir", slot.grammar, "_ir", slot.index});
-            tp_tables_byte(out->cursor, ',');
+            tp_parser_byte(out->cursor, ',');
             total++;
         }
     }
@@ -765,7 +758,7 @@ static void tp_tables_u64(tp_parser_cursor *cursor, uint64_t value)
         value /= 10u;
     }
     while (count > 0)
-        tp_tables_byte(cursor, digits[--count]);
+        tp_parser_byte(cursor, digits[--count]);
     tp_tables_text(cursor, "ULL");
 }
 
@@ -812,7 +805,7 @@ static void tp_tables_emit_nodes(const tp_tables_out *out, uint32_t which, uint3
                     continue;
                 tp_tables_text(cursor, "    ");
                 for (b = 0; b < 32u; b++) {
-                    if (b > 0) tp_tables_byte(cursor, ',');
+                    if (b > 0) tp_parser_byte(cursor, ',');
                     tp_tables_u32(cursor, in->data.bitmap[b]);
                 }
                 tp_tables_text(cursor, ",\n");
@@ -836,7 +829,7 @@ static void tp_tables_emit_nodes(const tp_tables_out *out, uint32_t which, uint3
                 cap = in->data.keywords->table_mask + 1u;
                 tp_tables_text(cursor, "    ");
                 for (s = 0; s < cap; s++) {
-                    if (s > 0) tp_tables_byte(cursor, ',');
+                    if (s > 0) tp_parser_byte(cursor, ',');
                     tp_tables_u32(cursor, in->data.keywords->slots[s]);
                 }
                 tp_tables_text(cursor, ",\n");
@@ -862,7 +855,7 @@ static void tp_tables_emit_nodes(const tp_tables_out *out, uint32_t which, uint3
                 tp_tables_field(cursor, "table_mask", kw->table_mask);
                 tp_tables_text(cursor, ", .first_bits = {");
                 for (b = 0; b < 32u; b++) {
-                    if (b > 0) tp_tables_byte(cursor, ',');
+                    if (b > 0) tp_parser_byte(cursor, ',');
                     tp_tables_u32(cursor, kw->first_bits[b]);
                 }
                 tp_tables_text(cursor, "}");
@@ -1004,7 +997,7 @@ static void tp_tables_emit_definitions(const tp_tables_out *out, uint32_t which)
             else
                 tp_tables_address_of(out, (tp_tables_address){"tp_token_def", which, "_tokens",
                                                               (uint32_t)(grammar->token_index[i] - grammar->tokens)});
-            tp_tables_byte(cursor, ',');
+            tp_parser_byte(cursor, ',');
         }
         tp_tables_text(cursor, "\n};\n");
     }
@@ -1014,7 +1007,7 @@ static void tp_tables_emit_definitions(const tp_tables_out *out, uint32_t which)
         for (i = 0; i < grammar->hidden_index_size; i++) {
             tp_tables_text(cursor, i % 24u == 0u ? "\n    " : " ");
             tp_tables_u32(cursor, grammar->hidden_index[i]);
-            tp_tables_byte(cursor, ',');
+            tp_parser_byte(cursor, ',');
         }
         tp_tables_text(cursor, "\n};\n");
     }
@@ -1072,7 +1065,7 @@ static void tp_tables_emit_program(const tp_tables_out *out, uint32_t which)
             else {
                 tp_tables_slot slot = tp_tables_lookup(out->tables, src);
                 tp_tables_address_of(out, (tp_tables_address){"tp_ir", slot.grammar, "_ir", slot.index});
-                tp_tables_byte(cursor, ',');
+                tp_parser_byte(cursor, ',');
             }
         }
         tp_tables_text(cursor, "\n};\n");
@@ -1226,7 +1219,7 @@ void tp_tables_emit(tp_parser_cursor *cursor, const char *prefix, const tp_table
         tp_tables_emit_program(&out, which - 1);
         tp_tables_emit_grammar(&out, which - 1);
     }
-    tp_tables_byte(cursor, '\n');
+    tp_parser_byte(cursor, '\n');
 }
 
 /* ** Emit minimal static const metadata for a self-contained stackless parser

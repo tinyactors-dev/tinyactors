@@ -2832,17 +2832,33 @@ tinyparse_result tp_parser_chunk_loop(
 ** When `lib' is non-zero the standalone main()/dump helpers are omitted and the
 ** callable entries tp_compiled_parser_load/_run are emitted instead, so a host
 ** can drive the compiled parser in-process (TINYPARSE_EMIT_PARSER_LIB). */
-tinyparse_result tp_emit_parser(tinyparse_engine *engine,
-                                  const tinyparse_grammar *grammar,
-                                  int lib,
-                                  tinyparse_string *out_source);
+typedef struct tp_parser_request {
+    const tinyparse_grammar *grammar;
+    int lib;
+} tp_parser_request;
+tinyparse_result tp_emit_parser(tinyparse_engine *engine, tp_parser_request request,
+                                tinyparse_string *out_source);
 
 /* ** A text cursor for the C emitters: when `bytes' is NULL the writer only counts
-** (the measuring pass); when it points at a buffer the writer fills it. */
+** (the measuring pass); when it points at a buffer the writer fills it. A
+** non-zero `capacity' bounds that buffer. */
 typedef struct tp_parser_cursor {
     char    *bytes;
     uint32_t length;
+    uint32_t capacity;
+    int      failed;
 } tp_parser_cursor;
+
+static inline void tp_parser_byte(tp_parser_cursor *cursor, char value)
+{
+    if (cursor->length == UINT32_MAX || (cursor->capacity && cursor->length >= cursor->capacity)) {
+        cursor->failed = 1;
+        return;
+    }
+    if (cursor->bytes)
+        cursor->bytes[cursor->length] = value;
+    cursor->length++;
+}
 
 /* ** A grammar as static tables (tables.c): what a generated parser carries its
 ** grammar in. tp_grammar_freeze fills every cache the engine builds lazily while

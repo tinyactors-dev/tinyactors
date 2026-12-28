@@ -195,26 +195,49 @@ static char *read_file(const char *path, size_t *length)
     return bytes;
 }
 
-/* ** Open an engine over a fixed grant (no grow) and compile the grammar. */
-static tinyparse_engine *open_engine(void *block, size_t size,
-                                       tinyparse_grammar **grammar,
-                                       const char *source, size_t length)
+/* ** Open an engine over the given grant and compile the grammar. */
+static tinyparse_engine *open_engine(tinyparse_memory memory, tinyparse_string source,
+                                     tinyparse_grammar **grammar)
 {
     tinyparse_configuration configuration;
     tinyparse_engine       *engine;
     tinyparse_source        grammar_source;
     memset(&configuration, 0, sizeof configuration);
-    configuration.memory.base = block;
-    configuration.memory.size = size;
+    configuration.memory = memory;
     engine = tinyparse_open(configuration);
     if (engine == NULL)
         return NULL;
     grammar_source.name          = text("sexpr.scm");
-    grammar_source.bytes.pointer = (const uint8_t *)source;
-    grammar_source.bytes.length  = (uint32_t)length;
+    grammar_source.bytes = source;
     if (tinyparse_compile_scheme(engine, grammar_source, grammar) != TINYPARSE_OK)
         return NULL;
     return engine;
+}
+
+/* ** Refuse the last growth of a successful emission. The emitter must not
+** publish the prefix it has already written as a complete C parser. */
+static void emission_checks(void *block, tinyparse_string source)
+{
+    int budget = 64;
+    for (int pass = 0; pass < 2; ++pass) {
+        grow_state grow = {.budget = budget};
+        tinyparse_memory memory = memory_over(block, 64u * 1024u, &grow);
+        memory.chunk_minimum = 64;
+        tinyparse_grammar *grammar = NULL;
+        tinyparse_engine *engine = open_engine(memory, source, &grammar);
+        tinyparse_string output = {0};
+        int before = grow.calls;
+        tinyparse_result result = tinyparse_emit_c(engine, grammar, TINYPARSE_EMIT_PARSER, &output);
+        if (pass == 0) {
+            check(result == TINYPARSE_OK && output.length && grow.calls > before, "emit-grown-parser");
+            budget = grow.calls - 1;
+        } else {
+            check(engine && result == TINYPARSE_OUT_OF_MEMORY && !output.pointer && !output.length,
+                  "emit-no-partial-parser");
+        }
+        for (size_t i = 0; i < sizeof grow.blocks / sizeof grow.blocks[0]; ++i)
+            free(grow.blocks[i]);
+    }
 }
 
 /* ** The parser lifecycle: accepting, dropped, finished, failed. */
@@ -236,7 +259,9 @@ static void lifecycle_checks(const char *grammar_path)
     check(source != NULL && block != NULL, "grammar-read");
     if (source == NULL || block == NULL)
         return;
-    engine = open_engine(block, size, &grammar, source, length);
+    tinyparse_string bytes = {(const uint8_t *)source, (uint32_t)length};
+    emission_checks(block, bytes);
+    engine = open_engine(memory_over(block, size, NULL), bytes, &grammar);
     check(engine != NULL, "engine-open-and-compile");
     if (engine == NULL)
         return;

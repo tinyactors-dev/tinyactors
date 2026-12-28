@@ -336,8 +336,7 @@ tinyparse_result tinyparse_emit_c(
     /* W14-3: compiled-parser mode is a distinct backend (emitparser.c) -- an
     ** explicit-stack parser with the grammar baked in, byte-identical to the VM. */
     if ((flags & TINYPARSE_EMIT_PARSER) != 0)
-        return tp_emit_parser(engine, grammar,
-                              (flags & TINYPARSE_EMIT_PARSER_LIB) != 0,
+        return tp_emit_parser(engine, (tp_parser_request){grammar, (flags & TINYPARSE_EMIT_PARSER_LIB) != 0},
                               out_source);
 
     bundle = (flags & TINYPARSE_EMIT_BUNDLE) != 0;
