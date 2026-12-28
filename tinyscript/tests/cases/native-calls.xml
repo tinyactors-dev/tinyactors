@@ -627,4 +627,120 @@ export function main() {
     <command args="build --target wasm --no-link -o leaf-intrinsics.wasm leaf-intrinsics.js"/>
     <command args="leaf-intrinsics.wasm"><stdout>"TypeError,TypeError,TypeError,TypeError,TypeError,RangeError,7,7,4294967295,-1,0,true,-0.19999999999999998,9007199254740991,1,-1,0.5,NaN,Infinity,-Infinity,NaN,TypeError,TypeError,TypeError,1,TypeError | 5,2,7,16,11,12,0,16,0,NaN,1,5,NaN,5,1,3,2,abcdefgnumber | own,own/inherited,a/b,x/y/z,x/y/z,a/b,desc:a desc:b keys proto,2/b,2/b,2/b/hidden,0/2,0/1,0/1/2,t | ,,2,0,proto,1/2/1,TypeError,x,0,extra,159600,400,399 | 27000,180000 | a:1 a b:2 b c:3 c done | 1,,2,-1,0,true,1,TypeError,TypeError,2,patched:a,own:a,1,undefined,undefined,TypeError,1/2/3,undefined,0,TypeError,20"</stdout></command>
   </case>
+  <case id="native-calls-typed-push">
+    <description>push on a local, aliased and parameter Line[] keeps the known array receiver through argument evaluation, guards the method against the original native push before the fast call and dispatches the captured method otherwise, on both targets: repeated loop pushes, one and two argument calls, three argument fallback, a patched Array.prototype.push, an own push, a push getter, argument and receiver mutations, an inherited index setter, a frozen array and push's return value.</description>
+    <file name="push.ts"><![CDATA[interface Line { sku: string; quantity: number; cents: number; }
+
+export function pushOne(lines: Line[], line: Line): number { return lines.push(line); }
+export function pushTwo(lines: Line[], a: Line, b: Line): number { return lines.push(a, b); }
+export function pushThree(lines: Line[], a: Line, b: Line, c: Line): number { return lines.push(a, b, c); }
+
+function basic(): string {
+  const lines: Line[] = [];
+  const returned: number[] = [];
+  for (let i = 0; i < 3; i++) returned.push(lines.push({ sku: 'tea', quantity: i + 1, cents: 100 }));
+  return returned.join(',') + ':' + lines.length + ':' + lines[2].quantity;
+}
+
+function aliases(): string {
+  const lines: Line[] = [];
+  const rows = lines;
+  rows.push({ sku: 'a', quantity: 1, cents: 2 });
+  pushOne(rows, { sku: 'b', quantity: 3, cents: 4 });
+  const returned = pushTwo(lines, { sku: 'c', quantity: 5, cents: 6 }, { sku: 'd', quantity: 7, cents: 8 });
+  return rows.length + ':' + lines.length + ':' + returned + ':' + lines[3].sku;
+}
+
+function patched(): string {
+  const lines: Line[] = [];
+  pushOne(lines, { sku: 'base', quantity: 1, cents: 1 });
+  const original = Array.prototype.push;
+  let calls = 0;
+  (Array.prototype as any).push = function (this: any, ...items: any[]) {
+    calls++;
+    return original.apply(this, items) + 100;
+  };
+  let returned = 0;
+  try { returned = pushOne(lines, { sku: 'patched', quantity: 2, cents: 2 }); }
+  finally { (Array.prototype as any).push = original; }
+  return returned + ':' + calls + ':' + lines.length + ':' + lines[1].sku;
+}
+
+function own(): string {
+  const lines: Line[] = [];
+  let calls = 0;
+  (lines as any).push = function (item: Line) { calls++; return 77; };
+  const returned = pushOne(lines, { sku: 'own', quantity: 1, cents: 1 });
+  return returned + ':' + calls + ':' + lines.length;
+}
+
+function getterAndOrder(): string {
+  const lines: Line[] = [];
+  const original = Array.prototype.push;
+  let reads = 0;
+  Object.defineProperty(Array.prototype, 'push', { get() { reads++; return original; }, configurable: true });
+  let first = 0;
+  try { first = pushOne(lines, { sku: 'get', quantity: 1, cents: 1 }); }
+  finally { Object.defineProperty(Array.prototype, 'push', { value: original, writable: true, configurable: true }); }
+  const second = lines.push((Array.prototype.push = function () { return 99; }, { sku: 'arg', quantity: 2, cents: 2 }) as any);
+  (Array.prototype as any).push = original;
+  return reads + ':' + first + ':' + second + ':' + lines.length;
+}
+
+function receiverOrder(): string {
+  let lines: Line[] = [];
+  const returned = lines.push((lines = [{ sku: 'new', quantity: 9, cents: 9 }], { sku: 'old', quantity: 1, cents: 1 }) as any);
+  return returned + ':' + lines.length + ':' + lines[0].sku;
+}
+
+function inheritedSetter(): string {
+  const lines: Line[] = [];
+  let seen = '';
+  Object.defineProperty(Array.prototype, '0', { set(v) { seen += 's'; }, get() { return undefined; }, configurable: true });
+  let returned = 0, error = '';
+  try { returned = pushOne(lines, { sku: 'inh', quantity: 1, cents: 1 }); }
+  catch (e) { error = e.constructor.name; }
+  delete (Array.prototype as any)['0'];
+  return returned + ':' + seen + ':' + lines.length + ':' + error;
+}
+
+function frozen(): string {
+  const lines: Line[] = [];
+  Object.freeze(lines);
+  try { pushOne(lines, { sku: 'f', quantity: 1, cents: 1 }); return 'no'; }
+  catch (e) { return e.constructor.name + ':' + lines.length; }
+}
+
+function twoAndThree(): string {
+  const lines: Line[] = [];
+  const a = pushTwo(lines, { sku: 'a', quantity: 1, cents: 1 }, { sku: 'b', quantity: 2, cents: 2 });
+  const b = pushThree(lines, { sku: 'c', quantity: 3, cents: 3 }, { sku: 'd', quantity: 4, cents: 4 }, { sku: 'e', quantity: 5, cents: 5 });
+  return a + ':' + b + ':' + lines.length;
+}
+
+export function main() {
+  return [basic(), aliases(), patched(), own(), getterAndOrder(), receiverOrder(), inheritedSetter(), frozen(), twoAndThree()].join(' | ');
+}
+]]></file>
+    <command args="run push.ts"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5"</stdout></command>
+    <command args="build --target wasm --no-link -o push.wasm push.ts"/>
+    <command args="push.wasm"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5"</stdout></command>
+    <command args="inspect push.ts">
+      <matches pattern="^func [0-9]+ call_native$"/>
+      <matches pattern="^func [0-9]+ call_native_pair$"/>
+      <contains function="pushOne">call_intrinsic</contains>
+      <contains function="pushOne">jmp_i64_cmp</contains>
+      <contains function="pushOne">dispatch_call</contains>
+      <contains function="pushTwo">call_intrinsic</contains>
+      <contains function="pushTwo">dispatch_call</contains>
+      <contains function="pushThree">dispatch_call</contains>
+      <matches function="pushThree" pattern="call_intrinsic" absent="true"/>
+    </command>
+    <command args="inspect --target wasm push.ts">
+      <calls in="pushOne" to="call_native" count="1"/>
+      <calls in="pushTwo" to="call_native_pair" count="1"/>
+      <calls in="pushThree" to="call_native" count="0"/>
+      <contains function="pushOne">i64.eq</contains>
+    </command>
+  </case>
 </cases>
