@@ -185,4 +185,39 @@ export function main() { return [total(), changed()]; }
     <command args="run rows.ts"><stdout>[415,35]</stdout></command>
     <command args="run --target wasm rows.ts"><stdout>[415,35]</stdout></command>
   </case>
+  <case id="scalar-array-bounded-index">
+    <description>Only an in-bounds index selects a private row. An overwritten index cannot change an earlier selection, and an out-of-range read can see an inherited value.</description>
+    <file name="lines.ts">
+export function total(qty: number, cents: number): number {
+  const lines = [{qty, cents}, {qty: 2, cents: 13}];
+  let sum = 0;
+  for (let i = 0; i &lt; lines.length; i++) {
+    const line = lines[i];
+    sum += line.qty * line.cents;
+  }
+  return sum;
+}
+export function changed() {
+  const rows = [{qty:3}, {qty:8}];
+  for (let i = 0; i &lt; rows.length; i++) {
+    const row = rows[i];
+    i = 1;
+    return row.qty;
+  }
+}
+export function inherited() {
+  const values = [3, 5];
+  let sum = 0;
+  for (let i = 0; i &lt;= values.length; i++) sum += values[i];
+  return sum;
+}
+export function main() {
+  Array.prototype[2] = 42;
+  try { return [total(3, 17), changed(), inherited()]; }
+  finally { delete Array.prototype[2]; }
+}
+</file>
+    <command args="run lines.ts"><stdout>[77,3,50]</stdout></command>
+    <command args="run --target wasm lines.ts"><stdout>[77,3,50]</stdout></command>
+  </case>
 </cases>

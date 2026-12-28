@@ -180,14 +180,15 @@ scratch and reclaims it when each analysis finishes:
   those constants directly. Types and shape predictions supplied by lowering
   also enable local rewrite rules; this is not a general interprocedural
   type-and-shape dataflow solver.
-- **Private literals:** records the field for each read and write of a
-  private object literal and each constant own-index read of a private
-  dense array literal through a proven alias. If the object or array cannot
-  escape and every access is a known own field or in-bounds index, the
-  compiler can replace the fields or elements with locals. Initializers
-  still run once in source order. Object assignments yield the value they
-  store. Array holes, writes, unknown indices, length, iteration and other
-  escapes keep the array ordinary.
+- **Private literals:** replaces own fields and dense array elements with
+  locals when every use is known. If lowering reused a slot, the compiler
+  checks which stores reach each read. Initializers still run once in source
+  order. Object assignments yield the value they store. A private array's
+  length is constant. A loop that starts at zero, tests against that length
+  and increments by one after the body can select elements from locals.
+  If all rows share a literal layout and only their own fields are read,
+  `rows[i].price` selects among the price locals directly. Holes, array
+  writes, unproven bounds and escaping references keep the array ordinary.
 - **Flow-sensitive scalar refinement:** tracks the current scalar types of
   source locals, parameters and field temporaries across branches, loops,
   assignments and exception paths. A proven scalar can pass an explicit
