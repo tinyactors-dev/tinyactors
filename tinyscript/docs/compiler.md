@@ -591,6 +591,38 @@ uses of a fresh record are private field reads, the optimizer can replace
 the record with its fields. Returning the record to an unknown caller or
 passing it to an unknown function preserves its identity and allocation.
 
+### A private calling convention for a known call
+
+Consider a checkout that calls a helper in another module:
+
+```ts
+const { count, sum } = settle(lines, { fee: fee(), factor: rate() },
+                              value => value > threshold);
+```
+
+After linking and before scheduling bodies, `ta_specialization_plan` in
+`src/specialize.c` decides which calls can use a private version of their
+callee. The original function keeps its ordinary calling convention. The
+private version can combine three changes without inlining `settle`:
+
+- If `settle` only needs the fields of the options record, the caller
+  evaluates `fee()` before `rate()` and passes the saved values in the
+  order the callee expects.
+- If `settle` only calls the predicate or forwards it to another known
+  consumer, the caller can pass `threshold` instead of a closure. The
+  predicate still runs only where `settle` calls it.
+- If `settle` returns a fresh `{ sum, count }` and the caller only reads
+  its fields, the callee can return two values. The caller binds `count`
+  to the second value. Objects in the fields retain their identities.
+  Storing the entire result in a cache requires the ordinary object.
+
+The planner charges its budget for distinct bodies, including the helpers
+they need. Another call with the same requirements can reuse those bodies
+without spending the budget again. The scheduler and lowering follow the
+same resolved call IDs and forwarding links. Bytecode places multiple
+results in consecutive caller registers. WebAssembly uses a function
+signature with several results.
+
 ### Relations across calls
 
 A shape also reaches a receiver that has no annotation and no literal of
