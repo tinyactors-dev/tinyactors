@@ -312,9 +312,10 @@ typedef struct {
     ta_wrapped_function wrapped;
 } ta_compilation;
 
-/* A TypeScript interface's fields, or an alias to a named type, in source-owned bytes: the summary
- * is made while the declaring tree is alive, so an importer never retains a tree node. */
-enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS, TA_TS_SUMMARY_SCALAR };
+/* A TypeScript interface's fields, or an alias to a named type or named array, in source-owned
+ * bytes: the summary is made while the declaring tree is alive, so an importer never retains a
+ * tree node. */
+enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS, TA_TS_SUMMARY_SCALAR, TA_TS_SUMMARY_ARRAY };
 typedef struct {
     ta_bytes name;
     ta_bytes alias; /* A scalar alias name retained until loaded modules are linked. */
@@ -325,6 +326,7 @@ typedef struct {
 typedef struct ta_ts_summary {
     ta_ts_field *fields;
     ta_bytes alias;
+    const struct ta_ts_summary *element; /* TA_TS_SUMMARY_ARRAY: the resolved element summary. */
     uint8_t count, kind;
     uint8_t type; /* TA_TS_SUMMARY_SCALAR: TA_NUMBER, TA_BOOLEAN or TA_STRING. */
     uint8_t parameter; /* One past the type parameter ordinal, or 0 when the alias is not one. */
@@ -345,7 +347,7 @@ typedef struct ta_ts_declaration {
     ta_bytes name;
     uint32_t scope_begin, scope_end;
     uint32_t source; /* The source whose facts own this declaration. */
-    const ta_ts_summary *summary;
+    ta_ts_summary *summary;
     ta_type_import *import; /* TA_TYPE_NAME_IMPORT only. */
     uint8_t kind;
 } ta_ts_declaration;

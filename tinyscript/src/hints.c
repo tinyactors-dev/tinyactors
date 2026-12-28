@@ -794,11 +794,13 @@ enum {
     TA_HINT_NODE = 1,
     TA_HINT_HOST = 2,
     TA_HINT_STATIC = 3, /* A class declaration's constructor: node is the class, its members the static fields. */
+    TA_HINT_SUMMARY = 4, /* A linked imported summary, e.g. an array's resolved element. */
 };
 
 typedef struct {
     ta_syntax_node node;
     const ta_tinyscript_record_layout *host;
+    const ta_ts_summary *summary;
     uint8_t kind;
     uint8_t peeled; /* Array dimensions already peeled from a primary_type's [] suffixes. */
     bool prediction_only; /* Source values predict layouts, never downstream scalar contracts. */
@@ -1947,6 +1949,13 @@ static void ta_hint_search_node(const ta_hint_context *context, const ta_syntax_
 
 static void ta_hint_lookup_member(const ta_hint_context *context, const ta_hint_shape *shape, ta_hint_search *search)
 {
+    if (shape->kind == TA_HINT_SUMMARY) {
+        if (shape->summary == NULL || shape->summary->kind != TA_TS_SUMMARY_FIELDS) return;
+        ta_hint_listing listing = {.context = context, .search = search};
+        (void)ta_hint_summary_fields_bound(&listing, shape->summary, NULL);
+        search->prediction_only = search->prediction_only || shape->prediction_only;
+        return;
+    }
     if (shape->kind == TA_HINT_HOST && shape->host != NULL) {
         if (search->want_method) return;
         for (uint32_t index = 0; index < shape->host->field_count && index < TA_LITERAL_FIELDS; ++index) {
@@ -2190,12 +2199,60 @@ static ta_hint_shape ta_hint_element_type(ta_hint_context *context, const ta_hin
                                           const ta_syntax_node *index_node);
 static ta_hint_shape ta_hint_element_type_domain(ta_hint_context *context, const ta_hint_element_query *query);
 
+/* A primary type's head and its [] suffix count. */
+static bool ta_hint_primary_type_parts(ta_syntax_node node, ta_syntax_node *head, uint32_t *dimensions)
+{
+    ta_syntax_node child = node;
+    bool has_head = false;
+    *dimensions = 0;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child.storage;
+    if (!ta_hint_cursor_first(child.syntax, cursor)) return false;
+    do {
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        if (symbol == TA_GRAMMAR_primary_type_head) {
+            if (has_head) return false;
+            *head = child;
+            has_head = true;
+        } else if (symbol == TA_GRAMMAR_TOKEN_LEFT_BRACKET) {
+            if (!ta_hint_cursor_next(child.syntax, cursor) || ta_node_symbol(&child) != TA_GRAMMAR_TOKEN_RIGHT_BRACKET)
+                return false;
+            ++*dimensions;
+        } else return false;
+    } while (ta_hint_cursor_next(child.syntax, cursor));
+    return has_head;
+}
+
+/* The element type of a built-in Array<T> or ReadonlyArray<T>, unless the name is shadowed. */
+static bool ta_hint_builtin_array(const ta_hint_context *context, ta_syntax_node generic, ta_syntax_node *element)
+{
+    ta_syntax_node name = generic;
+    if (!ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name)) return false;
+    ta_bytes text = ta_hint_text(context, &name);
+    if (!ta_equal(text, ta_text("Array")) && !ta_equal(text, ta_text("ReadonlyArray"))) return false;
+    if (ta_hint_lexical_type_name(context, &name).kind != TA_HINT_TYPE_NONE) return false;
+    /* Imports shadow built-ins even before their summaries have been linked. */
+    if (context->facts)
+        for (const ta_ts_declaration *decl = context->facts->type_names; decl; decl = decl->next)
+            if (decl->kind == TA_TYPE_NAME_IMPORT && ta_resolve_same_name(decl->name, text)) return false;
+    ta_syntax_node arguments[2];
+    if (ta_hint_type_arguments(&generic, arguments) != 1) return false;
+    *element = arguments[0];
+    return true;
+}
+
 static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hint_element_query *query)
 {
     const ta_hint_shape *shape = query->shape;
     const ta_syntax_node *index_node = query->index_node;
     ta_hint_index_key wanted = query->wanted;
-    if (shape->kind != TA_HINT_NODE || context->depth >= TA_HINT_MAX_DEPTH) return (ta_hint_shape){0};
+    if (context->depth >= TA_HINT_MAX_DEPTH) return (ta_hint_shape){0};
+    if (shape->kind == TA_HINT_SUMMARY) {
+        if (shape->summary == NULL || shape->summary->kind != TA_TS_SUMMARY_ARRAY || shape->summary->element == NULL)
+            return (ta_hint_shape){0};
+        return (ta_hint_shape){.kind = TA_HINT_SUMMARY, .summary = shape->summary->element,
+            .optional = shape->optional || shape->summary->optional};
+    }
+    if (shape->kind != TA_HINT_NODE) return (ta_hint_shape){0};
     ta_syntax_node node = shape->node;
     uint8_t peeled = shape->peeled;
     for (uint32_t step = 0; step < TA_HINT_SHAPE_STEPS; ++step) {
@@ -2253,24 +2310,9 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
             continue;
         }
         if (symbol == TA_GRAMMAR_primary_type) {
-            ta_syntax_node child = node, head = node;
-            bool has_head = false;
-            uint32_t dimensions = 0;
-            tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child.storage;
-            if (!ta_hint_cursor_first(child.syntax, cursor)) return (ta_hint_shape){0};
-            do {
-                ta_grammar_symbol child_symbol = ta_node_symbol(&child);
-                if (child_symbol == TA_GRAMMAR_primary_type_head) {
-                    head = child;
-                    has_head = true;
-                } else if (child_symbol == TA_GRAMMAR_TOKEN_LEFT_BRACKET) {
-                    if (!ta_hint_cursor_next(child.syntax, cursor) ||
-                        ta_node_symbol(&child) != TA_GRAMMAR_TOKEN_RIGHT_BRACKET)
-                        return (ta_hint_shape){0};
-                    ++dimensions;
-                }
-            } while (ta_hint_cursor_next(child.syntax, cursor));
-            if (!has_head) return (ta_hint_shape){0};
+            ta_syntax_node head;
+            uint32_t dimensions;
+            if (!ta_hint_primary_type_parts(node, &head, &dimensions)) return (ta_hint_shape){0};
             if (dimensions > peeled) {
                 if (dimensions - peeled > 1)
                     return (ta_hint_shape){.node = node, .kind = TA_HINT_NODE, .peeled = (uint8_t)(peeled + 1)};
@@ -2295,11 +2337,13 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
                     return ta_hint_index_lookup(context, &declaration, wanted);
                 return (ta_hint_shape){0};
             }
+            ta_syntax_node element;
+            if (ta_hint_builtin_array(context, node, &element))
+                return (ta_hint_shape){.node = element, .kind = TA_HINT_NODE};
             ta_bytes text = ta_hint_text(context, &name);
             ta_syntax_node arguments[2];
             uint32_t count = ta_hint_type_arguments(&node, arguments);
-            if (count == 1 && (ta_equal(text, ta_text("Array")) || ta_equal(text, ta_text("ReadonlyArray")) ||
-                               ta_equal(text, ta_text("Set"))))
+            if (count == 1 && ta_equal(text, ta_text("Set")))
                 return (ta_hint_shape){.node = arguments[0], .kind = TA_HINT_NODE};
             if (count == 2 && ta_equal(text, ta_text("Record"))) {
                 ta_hint_index_key keys = ta_hint_index_domains(context, &arguments[0]);
@@ -2332,6 +2376,9 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
                 node = constraint;
                 continue;
             }
+            const ta_ts_summary *summary = ta_hint_imported_summary(context, &node);
+            if (summary != NULL && summary->kind == TA_TS_SUMMARY_ARRAY && summary->element != NULL)
+                return (ta_hint_shape){.kind = TA_HINT_SUMMARY, .summary = summary->element, .optional = summary->optional};
             return (ta_hint_shape){0};
         }
         if (symbol == TA_GRAMMAR_array) {
@@ -2458,8 +2505,16 @@ static bool ta_hint_pattern_property_key(const ta_syntax_node *property, ta_synt
     ta_syntax_node found = holder;
     if (ta_hint_cursor_field(&found, TA_GRAMMAR_FIELD_shorthand)) { *key = found; return true; }
     found = holder;
-    if (ta_hint_cursor_field(&found, TA_GRAMMAR_FIELD_key)) { *key = found; return true; }
-    return false;
+    if (!ta_hint_cursor_field(&found, TA_GRAMMAR_FIELD_key)) return false;
+    if (ta_node_symbol(&found) == TA_GRAMMAR_property_key && !ta_hint_only_child(&found)) return false;
+    if (ta_node_symbol(&found) == TA_GRAMMAR_computed_property_name) {
+        ta_syntax_node expression = found;
+        if (!ta_hint_cursor_field(&expression, TA_GRAMMAR_FIELD_expression) ||
+            !ta_hint_unwrap_paren(&expression) || ta_node_symbol(&expression) != TA_GRAMMAR_string) return false;
+        found = expression;
+    }
+    *key = found;
+    return true;
 }
 
 static bool ta_hint_pattern_property_node(ta_grammar_symbol symbol)
@@ -3333,6 +3388,55 @@ static bool ta_hint_summary_unwrap(ta_syntax_node *node)
     }
 }
 
+/* A simple named element type, through the type wrappers an array alias may use. */
+static bool ta_hint_summary_array_name(const ta_hint_context *context, ta_syntax_node node, ta_bytes *name)
+{
+    if (!ta_hint_summary_unwrap(&node) || ta_node_symbol(&node) != TA_GRAMMAR_type_identifier) return false;
+    if (ta_hint_lexical_type_name(context, &node).kind == TA_HINT_TYPE_SHADOW) return false;
+    *name = ta_hint_text(context, &node);
+    return name->length != 0;
+}
+
+/* A non-generic array alias: T[], Array<T>, ReadonlyArray<T> or readonly T[]. */
+static bool ta_hint_summary_array(const ta_hint_context *context, const ta_syntax_node *declaration, ta_ts_summary *summary)
+{
+    ta_syntax_node params = *declaration;
+    if (ta_hint_cursor_field(&params, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&params)) return false;
+    ta_syntax_node body = *declaration;
+    if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_value)) return false;
+    for (uint32_t steps = 0; steps < TA_HINT_SHAPE_STEPS; ++steps) {
+        ta_grammar_symbol symbol = ta_node_symbol(&body);
+        if (symbol == TA_GRAMMAR_type || symbol == TA_GRAMMAR_conditional_or_type ||
+            symbol == TA_GRAMMAR_union_type || symbol == TA_GRAMMAR_intersection_type ||
+            symbol == TA_GRAMMAR_parenthesized_type || symbol == TA_GRAMMAR_primary_type_head) {
+            if (!ta_hint_only_child(&body)) return false;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_readonly_type) {
+            if (!ta_unwrap_readonly(&body)) return false;
+            continue;
+        }
+        ta_syntax_node element;
+        if (symbol == TA_GRAMMAR_primary_type) {
+            ta_syntax_node head;
+            uint32_t dimensions;
+            if (!ta_hint_primary_type_parts(body, &head, &dimensions)) return false;
+            if (dimensions == 0) {
+                body = head;
+                continue;
+            }
+            if (dimensions != 1) return false;
+            element = head;
+        } else if (symbol == TA_GRAMMAR_generic_type) {
+            if (!ta_hint_builtin_array(context, body, &element)) return false;
+        } else return false;
+        if (!ta_hint_summary_array_name(context, element, &summary->alias)) return false;
+        summary->kind = TA_TS_SUMMARY_ARRAY;
+        return true;
+    }
+    return false;
+}
+
 /* An interface or object alias's named fields, in slot order. Any open or unsupported member makes
  * the whole summary unavailable rather than guessing an ordinal or a missing member. */
 static bool ta_hint_summary_object(const ta_hint_context *context, const ta_syntax_node *object, ta_hint_fields *built)
@@ -3400,6 +3504,8 @@ static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_su
     } else if (ta_node_symbol(&body) == TA_GRAMMAR_object_type && ta_hint_summary_object(&context, &body, built)) {
         summary->kind = TA_TS_SUMMARY_FIELDS;
         summary->count = (uint8_t)built->count;
+    } else {
+        (void)ta_hint_summary_array(&context, &node, summary);
     }
     return true;
 }
@@ -3472,6 +3578,12 @@ static ta_hint_field ta_hint_search_field(const ta_hint_context *context, const 
  * The caller still performs ordinary lookup (including holes and prototypes) before checking. */
 static ta_hint_field ta_hint_element_contract(ta_hint_context *context, const ta_hint_shape *element)
 {
+    if (element->kind == TA_HINT_SUMMARY) {
+        if (element->summary == NULL || element->summary->kind != TA_TS_SUMMARY_SCALAR)
+            return (ta_hint_field){.slot = UINT32_MAX};
+        return (ta_hint_field){.slot = UINT32_MAX, .value_type = element->summary->type,
+            .optional = element->optional || element->summary->optional};
+    }
     if (element->kind != TA_HINT_NODE || element->peeled != 0) return (ta_hint_field){.slot = UINT32_MAX};
     ta_hint_search search = {.ordinal = TA_RESOLVE_NONE, .value = element->node, .has_value = true,
         .prediction_only = element->prediction_only, .optional = element->optional, .alternate_count = element->alternate_count};

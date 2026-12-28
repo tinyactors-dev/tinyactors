@@ -875,4 +875,58 @@ export function main() { try { return amount({price: 2} as any as Line); } catch
     <command args="run --target bytecode unknown.ts"><stdout>"357"</stdout></command>
     <command args="run --target wasm --runtime full unknown.ts"><stdout>"357"</stdout></command>
   </case>
+  <case id="imported-array-record-contracts">
+    <description>A re-exported array alias carries the original field contracts through a local row binding.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number }
+export function source(): Line[] { return [{qty:2, cents:3}, {qty:4, cents:5}]; }
+</file>
+    <file name="lines.ts">import {source, type Line} from "./line.ts";
+export type Lines = Line[];
+export function orders(): Lines { return source(); }
+</file>
+    <file name="mid.ts">export {orders, type Lines as Rows} from "./lines.ts";</file>
+    <file name="price.ts">import {orders, type Rows} from "./mid.ts";
+export function total(rows: Rows): number {
+  let sum = 0;
+  for (let i = 0; i &lt; rows.length; i++) {
+    const row = rows[i];
+    sum += row.qty * row.cents;
+  }
+  return sum;
+}
+export function main() { return total(orders()); }
+</file>
+    <file name="bad.ts">import {total} from "./price.ts";
+export function main() { return total([{qty:"2", cents:3}] as any); }
+</file>
+    <command args="run price.ts"><stdout>26</stdout></command>
+    <command args="run --target wasm price.ts"><stdout>26</stdout></command>
+    <command args="inspect price.ts"><contains function="total">f64_mul</contains></command>
+    <command args="inspect --target wasm price.ts"><contains function="total">f64.mul</contains></command>
+    <command args="run bad.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+    <command args="run --target wasm bad.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  </case>
+  <case id="imported-array-record-shadow">
+    <description>A local Array declaration does not promise the fields of its type argument.</description>
+    <file name="rows.ts">interface Line { qty: number }
+type Array&lt;T&gt; = { 0: { qty: string } };
+export type Rows = Array&lt;Line&gt;;
+export function source(): Rows { return {0: {qty:"5"}}; }
+</file>
+    <file name="main.ts">import {source, type Rows} from "./rows.ts";
+export function read(rows: Rows) { return rows[0].qty + 1; }
+export function main() { return read(source()); }
+</file>
+    <command args="run main.ts"><stdout>"51"</stdout></command>
+    <command args="run --target wasm main.ts"><stdout>"51"</stdout></command>
+  </case><case id="imported-array-name-shadow"><description>An imported Array declaration shadows the built-in before summaries link.</description><file name="box.ts">export type Array&lt;T&gt; = {0:{qty:string}};
+export const marker=1;
+</file><file name="rows.ts">import {marker,type Array} from './box.ts';
+interface Line { qty:number }
+export type Rows=Array&lt;Line&gt;;
+export function get():Rows{return {0:{qty:String(marker)}};}
+</file><file name="main.ts">import {get,type Rows} from './rows.ts';
+export function read(rows:Rows){return rows[0].qty+1}
+export function main(){return read(get())}
+</file><command args="run main.ts"><stdout>"11"</stdout></command><command args="run --target wasm main.ts"><stdout>"11"</stdout></command></case>
 </cases>

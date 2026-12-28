@@ -2852,6 +2852,8 @@ static const ta_ts_summary *ta_type_summary_for(const ta_program *program, const
         if (summary == NULL) return NULL;
         if (optional) *optional |= summary->optional;
         if (summary->kind == TA_TS_SUMMARY_FIELDS || summary->kind == TA_TS_SUMMARY_SCALAR) return summary;
+        /* Importers retain the summary itself. Its element may link later in this pass. */
+        if (summary->kind == TA_TS_SUMMARY_ARRAY) return summary;
         if (summary->kind != TA_TS_SUMMARY_ALIAS || summary->parameter != 0) return NULL;
         decl = ta_resolve_local_type(program, (ta_export_request){.source = decl->source, .name = summary->alias}).type;
     }
@@ -2868,8 +2870,17 @@ void ta_link_type_summaries(ta_program *program)
                 decl->import->summary = ta_type_summary_for(program, decl, NULL);
                 continue;
             }
-            const ta_ts_summary *summary = decl->summary;
-            if (!summary || summary->kind != TA_TS_SUMMARY_FIELDS) continue;
+            if (decl->kind != TA_TYPE_NAME_DECLARATION || decl->summary == NULL) continue;
+            ta_ts_summary *summary = decl->summary;
+            if (summary->kind == TA_TS_SUMMARY_ARRAY) {
+                ta_resolution element = ta_resolve_local_type(program, (ta_export_request){.source = source, .name = summary->alias});
+                if (element.kind != TA_RESOLVED_TYPE) continue;
+                const ta_ts_summary *resolved = ta_type_summary_for(program, element.type, &summary->optional);
+                if (resolved && (resolved->kind == TA_TS_SUMMARY_FIELDS || resolved->kind == TA_TS_SUMMARY_SCALAR))
+                    summary->element = resolved;
+                continue;
+            }
+            if (summary->kind != TA_TS_SUMMARY_FIELDS) continue;
             for (uint32_t index = 0; index < summary->count; ++index) {
                 ta_ts_field *field = &summary->fields[index];
                 if (!field->alias.length || field->parameter) continue;

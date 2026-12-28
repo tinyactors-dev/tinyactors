@@ -978,4 +978,34 @@ export function main() { return read({0: 'bad'} as any); }
     <command args="run --target bytecode bad.ts"><exit>failure</exit></command>
     <command args="run --target wasm bad.ts"><exit>failure</exit></command>
   </case>
+  <case id="field-contract-pattern-projection-indexed">
+    <description>Destructuring declarations, assignments and for-of patterns from indexed elements retain scalar field contracts, including computed string-literal keys.</description>
+    <file name="patterns.ts">interface Line { qty: number; cents: number; }
+function declaration(lines: Line[]) { let s = 0; for (let i = 0; i &lt; lines.length; i++) { const {qty, cents} = lines[i]; s += qty * cents; } return s; }
+function assignment(lines: Line[]) { let s = 0; for (let i = 0; i &lt; lines.length; i++) { let qty: any = 0, cents: any = 0; ({qty, cents} = lines[i]); s += qty * cents; } return s; }
+function forof(lines: Line[]) { let s = 0; for (const {qty, cents} of lines) s += qty * cents; return s; }
+function computed(lines: Line[]) { let s = 0; for (let i = 0; i &lt; lines.length; i++) { const {["qty"]: q, ["cents"]: c} = lines[i]; s += q * c; } return s; }
+export function main() { const lines = [{qty: 2, cents: 3}, {qty: 4, cents: 5}]; return [declaration(lines), assignment(lines), forof(lines), computed(lines)]; }
+</file>
+    <command args="run --target bytecode patterns.ts"><stdout>[26,26,26,26]</stdout></command>
+    <command args="run --target wasm patterns.ts"><stdout>[26,26,26,26]</stdout></command>
+    <file name="bad-declaration.ts">interface Line { qty: number; } function read(lines: Line[]) { const {qty} = lines[0]; return qty + 1; } export function main() { return read([{qty: 'bad'}] as any); }</file>
+    <command args="run --target bytecode bad-declaration.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-declaration.ts"><exit>failure</exit></command>
+    <file name="bad-assignment.ts">interface Line { qty: number; } function read(line: Line) { let qty: any = 0; ({qty} = line); return qty + 1; } export function main() { return read({qty: 'bad'} as any); }</file>
+    <command args="run --target bytecode bad-assignment.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-assignment.ts"><exit>failure</exit></command>
+    <file name="bad-forof.ts">interface Line { qty: number; } function read(lines: Line[]) { let s = 0; for (const {qty} of lines) s += qty; return s; } export function main() { return read([{qty: 'bad'}] as any); }</file>
+    <command args="run --target bytecode bad-forof.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-forof.ts"><exit>failure</exit></command>
+    <file name="bad-computed-declaration.ts">interface Line { qty: number; } function read(lines: Line[]) { const {["qty"]: q} = lines[0]; return q + 1; } export function main() { return read([{qty: 'bad'}] as any); }</file>
+    <command args="run --target bytecode bad-computed-declaration.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-computed-declaration.ts"><exit>failure</exit></command>
+    <file name="bad-computed-assignment.ts">interface Line { qty: number; } function read(line: Line) { let q: any = 0; ({["qty"]: q} = line); return q + 1; } export function main() { return read({qty: 'bad'} as any); }</file>
+    <command args="run --target bytecode bad-computed-assignment.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-computed-assignment.ts"><exit>failure</exit></command>
+    <file name="bad-computed-forof.ts">interface Line { qty: number; } function read(lines: Line[]) { let s = 0; for (const {["qty"]: q} of lines) s += q; return s; } export function main() { return read([{qty: 'bad'}] as any); }</file>
+    <command args="run --target bytecode bad-computed-forof.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-computed-forof.ts"><exit>failure</exit></command>
+  </case>
 </cases>

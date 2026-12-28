@@ -1414,7 +1414,7 @@ static bool ta_declared_type(ta_closure_walk *walk, const ta_syntax_node *node)
     ta_place place = ta_walk_place(walk, ta_node_start(node));
     if (!declared) return ta_limit(&place, "type names exceed workspace");
     ta_ts_summary made = {0};
-    const ta_ts_summary *summary = NULL;
+    ta_ts_summary *summary = NULL;
     if (!ta_hint_type_summary(&(ta_hint_summary_request){walk->tree, &node->storage, &compilation->arena}, &made))
         return ta_limit(&place, "type summaries exceed workspace");
     if (made.kind != TA_TS_SUMMARY_NONE) {
