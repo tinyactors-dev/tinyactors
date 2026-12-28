@@ -85,6 +85,7 @@ typedef struct {
     bool called : 1; /* Used as a callee, directly or through a stable alias. */
     bool receiver : 1; /* Head of a member or call chain. */
     bool forwarded : 1; /* Passed whole as an argument, including through parentheses. */
+    bool exported : 1; /* A value export of this module names this local binding. */
     bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
     bool assigned; /* Written by name: an assignment's left side, an update's operand, a for-in or for-of head. */
     bool redeclared; /* Another declaration has the same decoded name in this scope. */

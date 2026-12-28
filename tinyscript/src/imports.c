@@ -1842,6 +1842,7 @@ static bool ta_value_used(const ta_module_reader *reader, ta_bytes name)
         const ta_resolved_binding *binding = &resolved->bindings[b];
         if (binding->kind != TA_BIND_IMPORT || resolved->scopes[binding->scope].kind != TA_SCOPE_MODULE ||
             !ta_equal(binding->name, name)) continue;
+        if (binding->exported) return true;
         for (uint32_t r = 0; r < resolved->reference_count; ++r)
             if (resolved->references[r].binding == b) return true;
         return false;

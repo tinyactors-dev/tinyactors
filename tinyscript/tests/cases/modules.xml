@@ -1656,4 +1656,4 @@ export function main() {
     <command args="build --target wasm -o checkout.wasm checkout.ts"/>
     <command args="run checkout.wasm"><stdout>"settled:6495:1"</stdout></command>
   </case>
-</cases>
+<case id="ts-reexport-import-use"><description>Re-exporting an imported value keeps its dependency. Exporting only its type must not evaluate a module.</description><file name="price.ts">export function price() {return 42}</file><file name="types.ts">throw 1; export interface Line {price:number}</file><file name="api.ts">import {price} from "./price.ts"; import {Line} from "./types.ts"; export {price as quote, type Line};</file><file name="main.ts">import {quote} from "./api.ts"; export function main() {return quote()}</file><command args="run --target bytecode main.ts"><stdout>42</stdout></command><command args="run --target wasm main.ts"><stdout>42</stdout></command></case></cases>

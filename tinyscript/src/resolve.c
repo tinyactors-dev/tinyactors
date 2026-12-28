@@ -4146,11 +4146,11 @@ static void ta_flow_export_name(ta_resolved_source *out, ta_bytes name)
 {
     for (uint32_t binding = 0; binding < out->binding_count; ++binding)
         if (out->scopes[out->bindings[binding].scope].kind == TA_SCOPE_MODULE && ta_resolve_same_name(out->bindings[binding].name, name))
-            out->flow.binding_escape[binding] |= TA_ESCAPE_EXPORTED;
+            out->bindings[binding].exported = true;
 }
 
 /* Marks the bindings a top-level export statement exports: a function declaration's name, each
- * declarator's name, and, by name, each specifier's local name (a re-export's too). */
+ * declarator's name, and each local value specifier. A forwarder names another module's binding. */
 static void ta_flow_exports(const ta_resolve_request *request, ta_resolved_source *out)
 {
     const ta_syntax *syntax = request->syntax;
@@ -4164,15 +4164,18 @@ static void ta_flow_exports(const ta_resolve_request *request, ta_resolved_sourc
         if (ta_symbol(syntax, statement) != TA_GRAMMAR_export_statement) continue;
         tinyparse_tree_cursor_storage part_storage = storage;
         tinyparse_tree_cursor *part = (tinyparse_tree_cursor *)&part_storage;
+        if (ta_goto_field(syntax, part, TA_GRAMMAR_FIELD_source)) continue;
+        part_storage = storage;
         if (!tinyparse_tree_cursor_goto_first_child(part)) continue;
         do {
             ta_grammar_symbol symbol = ta_symbol(syntax, part);
+            if (symbol == TA_GRAMMAR_kw_type) break;
             tinyparse_tree_cursor_storage name_storage = part_storage;
             tinyparse_tree_cursor *name = (tinyparse_tree_cursor *)&name_storage;
             if (symbol == TA_GRAMMAR_function_declaration) {
                 uint32_t binding = ta_goto_field(syntax, name, TA_GRAMMAR_FIELD_name) ?
                     ta_resolve_find(bindings, tinyparse_tree_cursor_start_byte(name)) : TA_RESOLVE_NONE;
-                if (binding != TA_RESOLVE_NONE) out->flow.binding_escape[binding] |= TA_ESCAPE_EXPORTED;
+                if (binding != TA_RESOLVE_NONE) out->bindings[binding].exported = true;
                 continue;
             }
             bool declaration = symbol == TA_GRAMMAR_lexical_declaration || symbol == TA_GRAMMAR_variable_declaration;
@@ -4186,11 +4189,14 @@ static void ta_flow_exports(const ta_resolve_request *request, ta_resolved_sourc
                     !ta_goto_field(syntax, field, TA_GRAMMAR_FIELD_name)) continue;
                 uint32_t start = tinyparse_tree_cursor_start_byte(field);
                 if (!declaration) {
+                    tinyparse_tree_cursor_storage first = name_storage;
+                    if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) &&
+                        ta_symbol(syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_kw_type) continue;
                     ta_flow_export_name(out, (ta_bytes){text.data + start, tinyparse_tree_cursor_end_byte(field) - start});
                     continue;
                 }
                 uint32_t binding = ta_resolve_find(bindings, start);
-                if (binding != TA_RESOLVE_NONE) out->flow.binding_escape[binding] |= TA_ESCAPE_EXPORTED;
+                if (binding != TA_RESOLVE_NONE) out->bindings[binding].exported = true;
             } while (tinyparse_tree_cursor_goto_next_sibling(name));
         } while (tinyparse_tree_cursor_goto_next_sibling(part));
     } while (tinyparse_tree_cursor_goto_next_sibling(statement));
@@ -4233,8 +4239,8 @@ static void ta_resolve_flow(const ta_resolve_request *request, ta_resolved_sourc
     ta_zero(callee, (size_t)out->reference_count);
     /* Copying into a stable alias does not itself expose the function. Charge the alias's
      * calls and other uses to the original binding, including escapes through another alias. */
-    ta_flow_exports(request, out);
     for (uint32_t b = 0; b < out->binding_count; ++b) {
+        if (out->bindings[b].exported) flow->binding_escape[b] |= TA_ESCAPE_EXPORTED;
         if (out->bindings[b].alias == TA_RESOLVE_NONE) continue;
         callee[out->bindings[b].alias] = true;
         if (flow->binding_escape[b] & TA_ESCAPE_EXPORTED) {
@@ -4306,6 +4312,7 @@ static void ta_resolve_flow(const ta_resolve_request *request, ta_resolved_sourc
 bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *out)
 {
     ta_compilation *compilation = request->compilation;
+    ta_flow_exports(request, out);
     /* Discovery scans a source for its specifiers only: nothing it scans is lowered. */
     if (compilation->lookup != NULL && compilation->lookup->recording) return true;
     ta_resolve_flow(request, out);
