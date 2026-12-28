@@ -2036,6 +2036,8 @@ typedef struct {
 
 static uint8_t ta_bc_remap_register(const ta_bc_layout *layout, uint16_t raw, bool *overflow)
 {
+    /* A value that never completes: the instruction that reads it never runs (ta_bc_push_args). */
+    if (raw == TA_BC_NO_REG) return 0;
     uint32_t resolved = raw;
     if (raw & TA_BC_CONST_TAG) resolved = layout->constants + (raw & ~TA_BC_CONST_TAG);
     else if (raw >= TA_BC_TEMP_BASE) resolved = layout->locals + (raw - TA_BC_TEMP_BASE);
