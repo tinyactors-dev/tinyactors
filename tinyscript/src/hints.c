@@ -72,6 +72,10 @@ typedef struct {
 static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_summary *summary, ta_hint_fields *built);
 static bool ta_hint_summary_inner(ta_syntax_node *node);
 static bool ta_hint_summary_collection_node(const ta_hint_summary_target *target, ta_syntax_node node, bool *built);
+static bool ta_hint_summary_element(const ta_hint_summary_target *target, ta_syntax_node node);
+static uint32_t ta_hint_type_arguments(const ta_syntax_node *generic, ta_syntax_node arguments[2]);
+static ta_bytes ta_hint_text(const ta_hint_context *context, const ta_syntax_node *node);
+static bool ta_hint_cursor_field(ta_syntax_node *node, ta_grammar_field field);
 static ta_hint_shape ta_hint_function_return(ta_hint_context *context, const ta_syntax_node *func);
 
 /* A type name's nearest lexical binding: a type parameter or mapped binder shadows outer
@@ -902,12 +906,90 @@ static bool ta_result_summary_same(const ta_ts_summary *left, const ta_ts_summar
     return ta_result_summary_same(left->element, right->element, depth + 1);
 }
 
-/* The retained summary of a function's collection return shape, read through the local return
- * shape while its tree is alive so importing sources can read it after the tree is gone. Every
- * return arm must build the same summary; a differing union keeps no contract. */
-static bool ta_result_summary(const ta_signature_request *request, ta_ts_summary **summary)
+typedef struct {
+    ta_ts_summary *summary; /* A built collection summary, or NULL when name is deferred. */
+    ta_bytes name; /* The imported alias name whose summary waits for module linking. */
+    ta_ts_summary *arguments[2];
+    uint8_t argument_count;
+} ta_result_shape;
+
+static bool ta_result_imported_name(const ta_hint_context *context, ta_bytes name)
+{
+    if (context->facts != NULL)
+        for (const ta_ts_declaration *decl = context->facts->type_names; decl; decl = decl->next)
+            if (decl->kind == TA_TYPE_NAME_IMPORT && ta_resolve_same_name(decl->name, name)) return true;
+    return ta_hint_imported_name(context, name);
+}
+
+static bool ta_result_argument_summary(const ta_hint_summary_target *outer, ta_syntax_node node,
+                                       ta_ts_summary **summary)
 {
     *summary = NULL;
+    ta_ts_summary wrapper = {.kind = TA_TS_SUMMARY_COLLECTION, .collection = TA_ARRAY};
+    ta_hint_summary_target target = {.context = outer->context, .arena = outer->arena, .summary = &wrapper};
+    if (!ta_hint_summary_element(&target, node)) return false;
+    if (wrapper.parameter != 0) {
+        ta_ts_summary *parameter = ta_allocate(outer->arena, sizeof *parameter, _Alignof(ta_ts_summary));
+        if (parameter == NULL) return false;
+        *parameter = (ta_ts_summary){.kind = TA_TS_SUMMARY_PARAMETER, .parameter = wrapper.parameter};
+        *summary = parameter;
+        return true;
+    }
+    if (wrapper.element != NULL) {
+        *summary = wrapper.element;
+        return true;
+    }
+    if (wrapper.alias.length == 0) return true;
+    ta_ts_summary *alias = ta_allocate(outer->arena, sizeof *alias, _Alignof(ta_ts_summary));
+    if (alias == NULL) return false;
+    *alias = (ta_ts_summary){.kind = TA_TS_SUMMARY_ALIAS, .alias = wrapper.alias};
+    *summary = alias;
+    return true;
+}
+
+/* Retains an imported alias application and its type arguments while the tree is alive; the
+ * linked alias summary substitutes them once loaded-module summaries are linked. */
+static bool ta_result_deferred(const ta_hint_summary_target *target, ta_syntax_node node, ta_result_shape *result)
+{
+    ta_syntax_node inner = node;
+    if (!ta_hint_summary_inner(&inner)) return true;
+    ta_grammar_symbol symbol = ta_node_symbol(&inner);
+    if (symbol == TA_GRAMMAR_type_identifier) {
+        ta_hint_type_name found = ta_hint_lexical_type_name(target->context, &inner);
+        if (found.kind != TA_HINT_TYPE_NONE && found.kind != TA_HINT_TYPE_ALIAS) return true;
+        ta_bytes name = ta_hint_text(target->context, &inner);
+        if (name.length == 0 || (found.kind == TA_HINT_TYPE_NONE && !ta_result_imported_name(target->context, name)))
+            return true;
+        result->name = name;
+        return true;
+    }
+    if (symbol != TA_GRAMMAR_generic_type) return true;
+    ta_syntax_node name_node = inner;
+    if (!ta_hint_cursor_field(&name_node, TA_GRAMMAR_FIELD_name)) return true;
+    ta_hint_type_name found = ta_hint_lexical_type_name(target->context, &name_node);
+    if (found.kind != TA_HINT_TYPE_NONE && found.kind != TA_HINT_TYPE_ALIAS) return true;
+    ta_bytes name = ta_hint_text(target->context, &name_node);
+    if (name.length == 0 || (found.kind == TA_HINT_TYPE_NONE && !ta_result_imported_name(target->context, name)))
+        return true;
+    ta_syntax_node arguments[2];
+    uint32_t count = ta_hint_type_arguments(&inner, arguments);
+    if (count == 0 || count > 2) return true;
+    for (uint32_t index = 0; index < count; ++index) {
+        if (!ta_result_argument_summary(target, arguments[index], &result->arguments[index])) return false;
+        if (result->arguments[index] == NULL) return true;
+    }
+    result->name = name;
+    result->argument_count = (uint8_t)count;
+    return true;
+}
+
+/* The retained summary of a function's collection return shape, read through the local return
+ * shape while its tree is alive so importing sources can read it after the tree is gone. Every
+ * return arm must build the same summary; a differing union keeps no contract. An imported
+ * alias application is deferred until loaded-module summaries link. */
+static bool ta_result_summary(const ta_signature_request *request, ta_result_shape *result)
+{
+    *result = (ta_result_shape){0};
     const ta_resolved_source *resolved = ta_tree_resolved(request->tree->facts ? request->tree->facts->tree_facts : NULL);
     if (resolved == NULL) return true;
     ta_hint_context context = {.syntax = request->tree->syntax, .resolved = resolved,
@@ -918,7 +1000,11 @@ static bool ta_result_summary(const ta_signature_request *request, ta_ts_summary
     ta_hint_summary_target target = {.context = &context, .arena = &request->compilation->arena, .summary = &made};
     bool built = false;
     if (!ta_result_collection_summary(&target, shape.node, &built)) return false;
-    if (!built || made.kind != TA_TS_SUMMARY_COLLECTION) return true;
+    if (!built) {
+        if (shape.alternate_count != 0) return true;
+        return ta_result_deferred(&target, shape.node, result);
+    }
+    if (made.kind != TA_TS_SUMMARY_COLLECTION) return true;
     for (uint32_t index = 0; index < shape.alternate_count; ++index) {
         ta_ts_summary other = {0};
         ta_hint_summary_target arm = {.context = &context, .arena = &request->compilation->arena, .summary = &other};
@@ -929,7 +1015,7 @@ static bool ta_result_summary(const ta_signature_request *request, ta_ts_summary
     ta_ts_summary *stored = ta_allocate(&request->compilation->arena, sizeof *stored, _Alignof(ta_ts_summary));
     if (stored == NULL) return false;
     *stored = made;
-    *summary = stored;
+    result->summary = stored;
     return true;
 }
 
@@ -967,13 +1053,17 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
         !ta_annotate_signature(request, result_annotation.deferred, TA_TS_ANNOTATION_RESULT))
         return ta_limit(&place, "result annotations exceed workspace");
     if (request->tree->facts != NULL) {
-        ta_ts_summary *summary = NULL;
-        if (!ta_result_summary(request, &summary)) return ta_limit(&place, "result summaries exceed workspace");
-        if (summary != NULL) {
+        ta_result_shape retained = {0};
+        if (!ta_result_summary(request, &retained)) return ta_limit(&place, "result summaries exceed workspace");
+        if (retained.summary != NULL || retained.name.length != 0) {
             ta_ts_annotation *entry = ta_allocate(&request->compilation->arena, sizeof *entry, _Alignof(ta_ts_annotation));
             if (entry == NULL) return ta_limit(&place, "result summaries exceed workspace");
             *entry = (ta_ts_annotation){.next = request->tree->facts->annotations, .owner = request->owner,
-                .parameter = TA_TS_ANNOTATION_RESULT, .summary = summary};
+                .parameter = TA_TS_ANNOTATION_RESULT, .summary = retained.summary,
+                .name = retained.name, .deferred_result = retained.name.length != 0,
+                .argument_count = retained.argument_count};
+            entry->arguments[0] = retained.arguments[0];
+            entry->arguments[1] = retained.arguments[1];
             request->tree->facts->annotations = entry;
         }
     }
@@ -4079,6 +4169,42 @@ static bool ta_hint_summary_collection(const ta_hint_summary_target *target, con
     return true;
 }
 
+/* An alias declaration whose body applies another alias, local or imported, retains that
+ * application and its argument summaries until module summaries link. */
+static bool ta_hint_summary_application(const ta_hint_summary_target *target, const ta_syntax_node *declaration)
+{
+    ta_syntax_node body = *declaration;
+    if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_value)) return true;
+    ta_syntax_node inner = body;
+    if (!ta_hint_summary_inner(&inner)) return true;
+    ta_grammar_symbol symbol = ta_node_symbol(&inner);
+    ta_syntax_node arguments[2];
+    ta_syntax_node reference = inner;
+    uint32_t count = 0;
+    ta_bytes name;
+    if (symbol == TA_GRAMMAR_generic_type) {
+        if (!ta_hint_cursor_field(&reference, TA_GRAMMAR_FIELD_name)) return true;
+        name = ta_hint_text(target->context, &reference);
+        count = ta_hint_type_arguments(&inner, arguments);
+        if (count == 0 || count > 2) return true;
+    } else if (symbol == TA_GRAMMAR_type_identifier) {
+        name = ta_hint_text(target->context, &inner);
+        if (name.length == 0) return true;
+    } else return true;
+    ta_hint_type_name found = ta_hint_lexical_type_name(target->context, &reference);
+    if (found.kind != TA_HINT_TYPE_NONE && found.kind != TA_HINT_TYPE_ALIAS) return true;
+    if (found.kind == TA_HINT_TYPE_ALIAS && target->context->summary_owner &&
+        ta_node_start(&found.declaration) == ta_node_start(target->context->summary_owner)) return true;
+    if (found.kind == TA_HINT_TYPE_NONE && !ta_result_imported_name(target->context, name)) return true;
+    ta_ts_summary made = {.kind = TA_TS_SUMMARY_APPLICATION, .alias = name, .argument_count = (uint8_t)count};
+    for (uint32_t index = 0; index < count; ++index) {
+        if (!ta_result_argument_summary(target, arguments[index], &made.arguments[index])) return false;
+        if (made.arguments[index] == NULL) return true;
+    }
+    *target->summary = made;
+    return true;
+}
+
 /* An interface or object alias's named fields, in slot order. Any open or unsupported member makes
  * the whole summary unavailable rather than guessing an ordinal or a missing member. */
 static bool ta_hint_summary_object(const ta_hint_context *context, const ta_syntax_node *object, ta_hint_fields *built)
@@ -4150,6 +4276,7 @@ static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_su
     } else {
         ta_hint_summary_target target = {.context = &context, .arena = source->arena, .summary = summary};
         if (!ta_hint_summary_collection(&target, &node)) return false;
+        if (summary->kind == TA_TS_SUMMARY_NONE && !ta_hint_summary_application(&target, &node)) return false;
     }
     return true;
 }

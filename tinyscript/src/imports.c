@@ -2906,7 +2906,7 @@ static void ta_link_annotations(ta_program *program)
         const ta_source_facts *facts = program->sources[source];
         if (facts == NULL) continue;
         for (const ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
-            if (entry->summary != NULL || entry->imported) continue;
+            if (entry->summary != NULL || entry->imported || entry->deferred_result) continue;
             ta_function *function;
             if (entry->closure) {
                 if (entry->owner == 0 || entry->owner > program->closure_count) continue;
@@ -2930,16 +2930,154 @@ static void ta_link_annotations(ta_program *program)
     }
 }
 
-bool ta_link_type_summaries(ta_program *program)
+typedef struct {
+    ta_arena *arena;
+    ta_ts_summary *arguments[2];
+    uint8_t count;
+} ta_summary_link;
+
+static bool ta_summary_copy(const ta_summary_link *link, const ta_ts_summary *source, ta_ts_summary *out)
+{
+    *out = *source;
+    out->element = NULL;
+    if (source->count == 0 || source->fields == NULL) return true;
+    out->fields = ta_allocate(link->arena, (size_t)source->count * sizeof *out->fields, _Alignof(ta_ts_field));
+    if (out->fields == NULL) return false;
+    ta_copy(out->fields, source->fields, (size_t)source->count * sizeof *out->fields);
+    return true;
+}
+
+/* Substitutes a linked generic alias summary's parameter ordinals with the retained argument
+ * summaries, so the result links in the declaring source like any other collection summary. */
+static bool ta_summary_substitute(const ta_summary_link *link, const ta_ts_summary *source, ta_ts_summary **out)
+{
+    *out = NULL;
+    if (source == NULL) return true;
+    if (source->kind == TA_TS_SUMMARY_PARAMETER) {
+        ta_ts_summary *result = ta_allocate(link->arena, sizeof *result, _Alignof(ta_ts_summary));
+        if (result == NULL) return false;
+        *result = *source;
+        *out = result;
+        return true;
+    }
+    if (source->parameter != 0) {
+        uint32_t ordinal = (uint32_t)source->parameter - 1u;
+        if (ordinal >= link->count || link->arguments[ordinal] == NULL) return true;
+        const ta_ts_summary *argument = link->arguments[ordinal];
+        if (source->kind == TA_TS_SUMMARY_ALIAS) return ta_summary_substitute(link, argument, out);
+        if (source->kind != TA_TS_SUMMARY_COLLECTION) return true;
+        ta_ts_summary *result = ta_allocate(link->arena, sizeof *result, _Alignof(ta_ts_summary));
+        if (result == NULL) return false;
+        if (argument->kind == TA_TS_SUMMARY_PARAMETER ||
+            (argument->kind == TA_TS_SUMMARY_ALIAS && argument->parameter != 0)) {
+            *result = (ta_ts_summary){.kind = TA_TS_SUMMARY_COLLECTION, .collection = source->collection,
+                .optional = source->optional || argument->optional, .parameter = argument->parameter};
+            *out = result;
+            return true;
+        }
+        if (argument->kind == TA_TS_SUMMARY_ALIAS) {
+            *result = (ta_ts_summary){.kind = TA_TS_SUMMARY_COLLECTION, .collection = source->collection,
+                .optional = source->optional || argument->optional, .alias = argument->alias};
+            *out = result;
+            return true;
+        }
+        *result = (ta_ts_summary){.kind = TA_TS_SUMMARY_COLLECTION, .collection = source->collection,
+            .optional = source->optional};
+        if (!ta_summary_substitute(link, argument, &result->element)) return false;
+        if (result->element == NULL) return true;
+        *out = result;
+        return true;
+    }
+    if (source->kind == TA_TS_SUMMARY_APPLICATION) return true;
+    ta_ts_summary *result = ta_allocate(link->arena, sizeof *result, _Alignof(ta_ts_summary));
+    if (result == NULL) return false;
+    if (!ta_summary_copy(link, source, result)) return false;
+    if (source->kind == TA_TS_SUMMARY_COLLECTION) {
+        if (source->element != NULL) {
+            if (!ta_summary_substitute(link, source->element, &result->element)) return false;
+            if (result->element == NULL) return true;
+        } else if (source->alias.length != 0) {
+            /* The imported declaration's element name must link in its own source, never here. */
+            return true;
+        }
+    }
+    *out = result;
+    return true;
+}
+
+static const ta_ts_summary *ta_type_summary_at(const ta_program *program, uint32_t source, ta_bytes name)
+{
+    ta_resolution local = ta_resolve_local_type(program, (ta_export_request){.source = source, .name = name});
+    if (local.kind != TA_RESOLVED_TYPE || local.type == NULL) return NULL;
+    return ta_type_summary_for(program, local.type, NULL);
+}
+
+static bool ta_link_summary_application(const ta_program *program, uint32_t source, ta_ts_summary *summary)
+{
+    const ta_ts_summary *target = ta_type_summary_at(program, source, summary->alias);
+    if (target == NULL || target == summary || target->kind == TA_TS_SUMMARY_APPLICATION ||
+        target->kind == TA_TS_SUMMARY_PARAMETER || target->kind == TA_TS_SUMMARY_NONE) return true;
+    ta_summary_link link = {.arena = program->scratch, .count = summary->argument_count};
+    link.arguments[0] = summary->arguments[0];
+    link.arguments[1] = summary->arguments[1];
+    ta_ts_summary *made = NULL;
+    if (!ta_summary_substitute(&link, target, &made)) return false;
+    if (made != NULL) *summary = *made;
+    return true;
+}
+
+static bool ta_link_declared_summaries(ta_program *program)
+{
+    bool changed;
+    do {
+        changed = false;
+        for (uint32_t source = 0; source < program->source_capacity; ++source) {
+            ta_source_facts *facts = program->sources[source];
+            if (facts == NULL) continue;
+            for (ta_ts_declaration *decl = facts->type_names; decl; decl = decl->next) {
+                if (decl->kind == TA_TYPE_NAME_IMPORT && decl->import && decl->import->summary == NULL) {
+                    const ta_ts_summary *summary = ta_type_summary_for(program, decl, NULL);
+                    if (summary != NULL) {
+                        decl->import->summary = summary;
+                        changed = true;
+                    }
+                    continue;
+                }
+                if (decl->kind != TA_TYPE_NAME_DECLARATION || decl->summary == NULL ||
+                    decl->summary->kind != TA_TS_SUMMARY_APPLICATION) continue;
+                if (!ta_link_summary_application(program, source, decl->summary)) return false;
+                if (decl->summary->kind != TA_TS_SUMMARY_APPLICATION) changed = true;
+            }
+        }
+    } while (changed);
+    return true;
+}
+
+static bool ta_link_result_shapes(ta_program *program)
 {
     for (uint32_t source = 0; source < program->source_capacity; ++source) {
         ta_source_facts *facts = program->sources[source];
         if (facts == NULL) continue;
+        for (ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
+            if (!entry->deferred_result || entry->summary != NULL) continue;
+            const ta_ts_summary *alias = ta_type_summary_at(program, source, entry->name);
+            if (alias == NULL || alias->kind != TA_TS_SUMMARY_COLLECTION) continue;
+            ta_summary_link link = {.arena = program->scratch, .count = entry->argument_count};
+            link.arguments[0] = entry->arguments[0];
+            link.arguments[1] = entry->arguments[1];
+            if (!ta_summary_substitute(&link, alias, &entry->summary)) return false;
+        }
+    }
+    return true;
+}
+
+bool ta_link_type_summaries(ta_program *program)
+{
+    if (!ta_link_declared_summaries(program)) return false;
+    for (uint32_t source = 0; source < program->source_capacity; ++source) {
+        ta_source_facts *facts = program->sources[source];
+        if (facts == NULL) continue;
         for (ta_ts_declaration *decl = facts->type_names; decl; decl = decl->next) {
-            if (decl->kind == TA_TYPE_NAME_IMPORT && decl->import) {
-                decl->import->summary = ta_type_summary_for(program, decl, NULL);
-                continue;
-            }
             if (decl->kind != TA_TYPE_NAME_DECLARATION || decl->summary == NULL) continue;
             ta_ts_summary *summary = decl->summary;
             if (summary->kind == TA_TS_SUMMARY_COLLECTION) {
@@ -2958,6 +3096,8 @@ bool ta_link_type_summaries(ta_program *program)
             }
         }
     }
+    if (!ta_link_declared_summaries(program)) return false;
+    if (!ta_link_result_shapes(program)) return false;
     /* Result collection summaries link in the source that declares them, after every type name's
      * summary is linked, then reach each importer whose export is a stable function definition. */
     for (uint32_t source = 0; source < program->source_capacity; ++source) {

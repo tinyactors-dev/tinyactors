@@ -313,4 +313,225 @@ export function main() { return source(true)[0].qty * source(false)[0].cents; }
       <matches stream="output" pattern="trap|unreachable|type check|contract"/>
     </command>
   </case>
+  <case id="imported-generic-signature-field-read">
+    <description>An imported generic alias in a value-loaded module keeps its substituted element contract for a direct field read on both targets.</description>
+    <file name="types.ts">export type Rows&lt;T&gt; = T[];
+export const n = 3;
+</file>
+    <file name="source.ts">import { n, type Rows } from "./types.ts";
+interface Line { qty: number }
+export function getRows(): Rows&lt;Line&gt; { return [{ qty: String(n) as any }] }
+</file>
+    <file name="main.ts">import { getRows } from "./source.ts";
+export function main() { return getRows()[0].qty * 2; }
+</file>
+    <command args="run --target bytecode main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-generic-signature-for-of">
+    <description>An imported generic alias in a value-loaded module keeps its substituted element contract for for-of on both targets.</description>
+    <file name="types.ts">export type Rows&lt;T&gt; = T[];
+export const n = 3;
+</file>
+    <file name="source.ts">import { n, type Rows } from "./types.ts";
+interface Line { qty: number }
+export function getRows(): Rows&lt;Line&gt; { return [{ qty: String(n) as any }] }
+</file>
+    <file name="main.ts">import { getRows } from "./source.ts";
+export function main() { let total = 0; for (const r of getRows()) total += r.qty; return total; }
+</file>
+    <command args="run --target bytecode main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-generic-signature-valid">
+    <description>An imported generic alias in a value-loaded module accepts a valid element on both targets.</description>
+    <file name="types.ts">export type Rows&lt;T&gt; = T[];
+export const n = 3;
+</file>
+    <file name="source.ts">import { n, type Rows } from "./types.ts";
+interface Line { qty: number }
+export function getRows(): Rows&lt;Line&gt; { return [{ qty: n }] }
+</file>
+    <file name="main.ts">import { getRows } from "./source.ts";
+export function main() { return getRows()[0].qty * 2; }
+</file>
+    <command args="run --target bytecode main.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm --runtime full main.ts">
+      <stdout>6</stdout>
+    </command>
+  </case>
+  <case id="local-alias-over-imported-contract-controls">
+    <description>Local aliases over imported aliases keep substituted contracts, valid values pass, and conflicting same-name types do not contaminate on both targets.</description>
+    <file name="a.ts">export interface Line { qty: number; cents: number; }
+export type Rows&lt;T&gt; = T[];
+export type Flip&lt;A, B&gt; = B[];
+export type Nested&lt;T&gt; = Rows&lt;T&gt;;
+export function touchA() { return 1; }
+</file>
+    <file name="b.ts">import { touchA, type Line as ALine, type Rows as ARows, type Flip as AFlip, type Nested as ANested } from "./a.ts";
+export type { Line as ALine, Rows as ARows, Flip as AFlip, Nested as ANested } from "./a.ts";
+export interface Line { qty: string; cents: string; }
+export type Rows&lt;T&gt; = T[];
+export type LocalRows&lt;T&gt; = ARows&lt;T&gt;;
+export type LocalFlip&lt;A, B&gt; = AFlip&lt;B, A&gt;;
+export type LocalNested&lt;T&gt; = ANested&lt;T&gt;;
+export function touchB() { return touchA(); }
+export function getARows(): ARows&lt;ALine&gt; { return [{ qty: "2", cents: 3 }] as any; }
+export function getLocalRows(): LocalRows&lt;ALine&gt; { return [{ qty: "2", cents: 3 }] as any; }
+export function getLocalFlip(): LocalFlip&lt;ALine, string&gt; { return [{ qty: "2", cents: 3 }] as any; }
+export function getLocalNested(): LocalNested&lt;ALine&gt; { return [{ qty: "2", cents: 3 }] as any; }
+export function getBRowsBad(): Rows&lt;Line&gt; { return [{ qty: 2, cents: 3 }] as any; }
+export function getBRowsGood(): Rows&lt;Line&gt; { return [{ qty: "2", cents: "3" }]; }
+export function getLocalRowsGood(): LocalRows&lt;ALine&gt; { return [{ qty: 2, cents: 3 }]; }
+export function inferredARows() { const rows: ARows&lt;ALine&gt; = [{ qty: "2", cents: 3 }] as any; return rows; }
+</file>
+    <file name="c.ts">import { touchB, getARows, getLocalRows, getLocalFlip, getLocalNested, getBRowsBad, getBRowsGood, inferredARows, type ALine, type LocalRows, type LocalFlip, type LocalNested } from "./b.ts";
+export function callARows(): number { touchB(); return getARows()[0].qty * getARows()[0].cents; }
+export function callLocalRows(): number { touchB(); return getLocalRows()[0].qty * getLocalRows()[0].cents; }
+export function callLocalFlip(): number { touchB(); return getLocalFlip()[0].qty * getLocalFlip()[0].cents; }
+export function callLocalNested(): number { touchB(); return getLocalNested()[0].qty * getLocalNested()[0].cents; }
+export function callBRowsBad(): string { touchB(); return getBRowsBad()[0].qty + getBRowsBad()[0].cents; }
+export function callBRowsGood(): string { touchB(); return getBRowsGood()[0].qty + getBRowsGood()[0].cents; }
+export function callInferred(): number { touchB(); return inferredARows()[0].qty * inferredARows()[0].cents; }
+export function readLocalRows(rows: LocalRows&lt;ALine&gt;): number { return rows[0].qty * rows[0].cents; }
+export function readLocalFlip(rows: LocalFlip&lt;ALine, string&gt;): number { return rows[0].qty * rows[0].cents; }
+export function readLocalNested(rows: LocalNested&lt;ALine&gt;): number { return rows[0].qty * rows[0].cents; }
+</file>
+    <file name="bad-rows.ts">import { callLocalRows } from "./c.ts";
+export function main() { return callLocalRows(); }
+</file>
+    <file name="bad-flip.ts">import { callLocalFlip } from "./c.ts";
+export function main() { return callLocalFlip(); }
+</file>
+    <file name="bad-nested.ts">import { callLocalNested } from "./c.ts";
+export function main() { return callLocalNested(); }
+</file>
+    <file name="bad-inferred.ts">import { callInferred } from "./c.ts";
+export function main() { return callInferred(); }
+</file>
+    <file name="bad-param.ts">import { readLocalRows } from "./c.ts";
+export function main() { return readLocalRows([{ qty: "2", cents: 3 }] as any); }
+</file>
+    <file name="bad-b-rows.ts">import { callBRowsBad } from "./c.ts";
+export function main() { return callBRowsBad(); }
+</file>
+    <file name="bad-a-rows.ts">import { callARows } from "./c.ts";
+export function main() { return callARows(); }
+</file>
+    <file name="good-rows.ts">import { getLocalRowsGood } from "./b.ts";
+export function main() { return getLocalRowsGood()[0].qty * getLocalRowsGood()[0].cents; }
+</file>
+    <file name="good-param.ts">import { readLocalRows } from "./c.ts";
+export function main() { return readLocalRows([{ qty: 2, cents: 3 }] as any); }
+</file>
+    <file name="good-b-rows.ts">import { callBRowsGood } from "./c.ts";
+export function main() { return callBRowsGood(); }
+</file>
+    <command args="run --target bytecode bad-rows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad-rows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode bad-flip.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad-flip.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode bad-nested.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad-nested.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode bad-inferred.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad-inferred.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode bad-param.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad-param.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode bad-b-rows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad-b-rows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode bad-a-rows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad-a-rows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode good-rows.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm --runtime full good-rows.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target bytecode good-param.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm --runtime full good-param.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target bytecode good-b-rows.ts">
+      <stdout>"23"</stdout>
+    </command>
+    <command args="run --target wasm --runtime full good-b-rows.ts">
+      <stdout>"23"</stdout>
+    </command>
+  </case>
 </cases>
