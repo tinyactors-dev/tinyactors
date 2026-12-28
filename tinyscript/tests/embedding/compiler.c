@@ -2011,4 +2011,110 @@ static int array_iterator_at_index(regions memory)
     return check(ok, "array_iterator_at keeps indices past 2^30 and traps out-of-range, fractional and non-array sources");
 }
 
+/* Calls array_pristine with a clean value stack, checking that it allocates no object and grows no
+ * arena; -1 when the call itself failed. */
+static double array_pristine_result(ta_tinyscript_engine *state)
+{
+    uint32_t objects = state->hot.object_count;
+    size_t managed = state->hot.managed.used;
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_PRISTINE) || state->hot.value_count != 1) return -1;
+    double result = ta_pop(state);
+    return state->hot.value_count == 0 && state->hot.object_count == objects && state->hot.managed.used == managed ? result : -1;
+}
+
+/* array_pristine reports the running realm's pristine array iteration and push built-ins from own
+ * storage only: it fails on replaced @@iterator/next/push, own numeric properties, a return hook
+ * and a changed prototype link, never runs getters or setters, allocates nothing, and reflects
+ * mutations without caching. */
+static int array_pristine_realm(regions memory)
+{
+    static const char source[] =
+        "const proto: any = Array.prototype;\n"
+        "const root: any = Object.prototype;\n"
+        "const arrayIterator: any = Object.getPrototypeOf([].values());\n"
+        "const iterator: any = Object.getPrototypeOf(arrayIterator);\n"
+        "const nativePush = proto.push;\n"
+        "const nativeIterator = proto[Symbol.iterator];\n"
+        "let probes = 0;\n"
+        "export function replaceIterator(): number { proto[Symbol.iterator] = function () { return { next: function () { return { done: true }; } }; }; return 0; }\n"
+        "export function replacePush(): number { proto.push = function () { return 0; }; return 0; }\n"
+        "export function restorePush(): number { proto.push = nativePush; return 0; }\n"
+        "export function deletePush(): number { delete proto.push; return 0; }\n"
+        "export function arrayIndexData(): number { proto[3] = 4; return 0; }\n"
+        "export function arrayIndexGetter(): number { Object.defineProperty(proto, '2', { get: function () { probes++; return 5; }, configurable: true }); return 0; }\n"
+        "export function objectIndexSetter(): number { Object.defineProperty(root, '2', { set: function (v: any) { probes++; }, configurable: true }); return 0; }\n"
+        "export function objectIndexData(): number { root[4] = 6; return 0; }\n"
+        "export function objectReturn(): number { root['return'] = function () { return {}; }; return 0; }\n"
+        "export function objectReturnGetter(): number { Object.defineProperty(root, 'return', { get: function () { probes++; return undefined; }, configurable: true }); return 0; }\n"
+        "export function iteratorReturn(): number { iterator['return'] = function () { return {}; }; return 0; }\n"
+        "export function arrayIteratorReturn(): number { arrayIterator['return'] = function () { return {}; }; return 0; }\n"
+        "export function arrayIteratorNext(): number { arrayIterator.next = function () { return { done: true }; }; return 0; }\n"
+        "export function deleteNext(): number { delete arrayIterator.next; return 0; }\n"
+        "export function arrayProtoLink(): number { Object.setPrototypeOf(proto, null); return 0; }\n"
+        "export function iteratorProtoLink(): number { Object.setPrototypeOf(iterator, null); return 0; }\n"
+        "export function arrayIteratorProtoLink(): number { Object.setPrototypeOf(arrayIterator, null); return 0; }\n"
+        "export function accessorIterator(): number { Object.defineProperty(proto, Symbol.iterator, { get: function () { probes++; return nativeIterator; }, configurable: true }); return 0; }\n"
+        "export function accessorPush(): number { Object.defineProperty(proto, 'push', { get: function () { probes++; return nativePush; }, configurable: true }); return 0; }\n"
+        "export function accessorNext(): number { Object.defineProperty(arrayIterator, 'next', { get: function () { probes++; return function () { return { done: true }; }; }, configurable: true }); return 0; }\n"
+        "export function probesRun(): number { return probes; }\n";
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("array-pristine.ts"),
+        {(const uint8_t *)source, sizeof source - 1}});
+    if (!module) return 0;
+    static const struct { const char *mutation, *restore; double expected, restored; bool quiet; } cases[] = {
+        {NULL, NULL, 1, 1, false},
+        {"replaceIterator", NULL, 0, 0, false},
+        {"replacePush", "restorePush", 0, 1, false},
+        {"deletePush", NULL, 0, 0, false},
+        {"arrayIndexData", NULL, 0, 0, false},
+        {"arrayIndexGetter", NULL, 0, 0, true},
+        {"objectIndexSetter", NULL, 0, 0, true},
+        {"objectIndexData", NULL, 0, 0, false},
+        {"objectReturn", NULL, 0, 0, false},
+        {"objectReturnGetter", NULL, 0, 0, true},
+        {"iteratorReturn", NULL, 0, 0, false},
+        {"arrayIteratorReturn", NULL, 0, 0, false},
+        {"arrayIteratorNext", NULL, 0, 0, false},
+        {"deleteNext", NULL, 0, 0, false},
+        {"arrayProtoLink", NULL, 0, 0, false},
+        {"iteratorProtoLink", NULL, 0, 0, false},
+        {"arrayIteratorProtoLink", NULL, 0, 0, false},
+        {"accessorIterator", NULL, 0, 0, true},
+        {"accessorPush", NULL, 0, 0, true},
+        {"accessorNext", NULL, 0, 0, true},
+    };
+    int ok = 1;
+    for (uint32_t i = 0; ok && i < sizeof cases / sizeof cases[0]; ++i) {
+        ta_tinyscript_session *realm = NULL;
+        if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
+                .program = module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK,
+                "open a session for array_pristine")) return 0;
+        ta_tinyscript_step out;
+        if (cases[i].mutation)
+            ok = run_whole(realm, cases[i].mutation, &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+        double result = -1;
+        if (ok) {
+            ta_tinyscript_engine *state = ta_enter(realm);
+            ok = state && !state->session.frame_count && !state->hot.value_count;
+            if (ok) result = array_pristine_result(state);
+        }
+        ok = ok && check(result == cases[i].expected, cases[i].mutation ? cases[i].mutation : "pristine realm");
+        if (ok && cases[i].quiet) {
+            ok = run_whole(realm, "probesRun", &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+            check(ok, "array_pristine reads own storage without invoking getters or setters");
+        }
+        if (ok && cases[i].restore) {
+            ok = run_whole(realm, cases[i].restore, &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+            double restored = -1;
+            if (ok) {
+                ta_tinyscript_engine *state = ta_enter(realm);
+                ok = state && !state->session.frame_count && !state->hot.value_count;
+                if (ok) restored = array_pristine_result(state);
+            }
+            ok = ok && check(restored == cases[i].restored, "array_pristine reflects a restored push without caching");
+        }
+        if (realm) ta_tinyscript_session_close(realm);
+    }
+    return ok;
+}
+
 #include "embedding/compiler.inc"

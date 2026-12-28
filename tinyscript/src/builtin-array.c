@@ -22,8 +22,102 @@ bool ta_array_number_span(ta_tinyscript_executor *state)
     return ta_push(state, n);
 }
 
+/* Whether a record has an own numeric property, data or accessor: a named index on a prototype
+ * intercepts array reads and writes. Reads the record's own storage; no lookup runs guest code. */
+static bool ta_record_has_numeric_key(const ta_record *record)
+{
+    if (record->indices != TA_INDICES_NONE) return true;
+    if (record->field_count == TA_RECORD_SHAPED) {
+        const ta_record_shape *shape = record->compact.shape;
+        for (uint32_t i = 0; i < shape->count; ++i)
+            if (ta_numeric_key(&shape->keys[i])) return true;
+        return false;
+    }
+    if (record->field_count == TA_RECORD_TABLE) {
+        const ta_ordered_table *table = record->table;
+        if (table->dense) return table->size != 0;
+        for (uint32_t i = 0; i < table->used; ++i)
+            if (table->entries[i].key.type && ta_numeric_key(&table->entries[i].key)) return true;
+        return false;
+    }
+    for (uint32_t i = 0; i < record->field_count; ++i)
+        if (ta_numeric_key(&ta_record_pairs(record)[i].key)) return true;
+    return false;
+}
+
+/* Whether an array has an own numeric property: its dense elements, or a sparse table's indices. */
+static bool ta_array_has_numeric_key(const ta_array *array)
+{
+    if (!array->sparse) return array->count != 0;
+    const ta_ordered_table *table = array->sparse;
+    if (table->dense) return table->size != 0;
+    for (uint32_t i = 0; i < table->used; ++i)
+        if (table->entries[i].key.type && ta_numeric_key(&table->entries[i].key)) return true;
+    return false;
+}
+
+/* The key of the iterator protocol's return method, which has no fixed field slot. */
+static ta_key ta_return_key(void)
+{
+    static const uint8_t units[] = {'r', 0, 'e', 0, 't', 0, 'u', 0, 'r', 0, 'n', 0};
+    ta_key key = {.type = TA_STRING, .tail = {units, sizeof units}};
+    key.hash = ta_key_hash_compute(&key);
+    return key;
+}
+
+/* Whether the running realm's array iteration and native push are pristine, without running guest
+ * code, allocating the candidate array or iterator, or performing an observable lookup. The
+ * intrinsic Array.prototype, %IteratorPrototype% and %ArrayIteratorPrototype% must still be the
+ * realm's own objects over Object.prototype, with no own numeric properties (indexed getters,
+ * setters or data), no own return on the iterator chain, and the native @@iterator, next and push
+ * data values. A prototype not materialized is pristine: its future creation is intrinsic. This is
+ * a snapshot of the realm only; callers prove the candidate is a fresh private dense array with
+ * implicit prototype and no own hooks, and reject user effects before the last dependent operation. */
+static bool ta_array_pristine(ta_tinyscript_executor *state)
+{
+    const ta_hot_state *hot = ta_hot_view(state);
+    const ta_record *root = hot->root;
+    uint32_t array_handle = ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE);
+    uint32_t base_handle = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE);
+    uint32_t array_iterator_handle = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
+    if (!root) return !array_handle && !base_handle && !array_iterator_handle && !hot->program_array_prototype;
+    if (root->prototype.bits != ta_record_ref(NULL).bits || ta_record_has_numeric_key(root)) return false;
+    ta_key return_key = ta_return_key();
+    uint64_t raw = 0;
+    if (ta_record_own(root, &return_key, &raw)) return false;
+    if (!array_handle && hot->program_array_prototype) return false;
+    if (array_handle) {
+        const ta_array *array_prototype = ta_array_at(state, array_handle);
+        if (!array_prototype || array_prototype->prototype.bits != ta_record_ref(root).bits ||
+            ta_array_has_numeric_key(array_prototype)) return false;
+        ta_key iterator_key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+        ta_key push_key = ta_native_key(TA_NATIVE_ARRAY_APPEND);
+        if (!ta_array_own(array_prototype, &iterator_key, &raw) ||
+            raw != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits ||
+            !ta_array_own(array_prototype, &push_key, &raw) ||
+            raw != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_APPEND).bits) return false;
+    }
+    const ta_record *base = NULL;
+    if (base_handle) {
+        base = ta_record_at(state, base_handle);
+        if (!base || base->prototype.bits != ta_record_ref(root).bits ||
+            base->indices != TA_INDICES_NONE || ta_record_own(base, &return_key, &raw)) return false;
+    }
+    if (array_iterator_handle) {
+        const ta_record *array_iterator = ta_record_at(state, array_iterator_handle);
+        if (!base || !array_iterator || array_iterator->prototype.bits != ta_record_ref(base).bits ||
+            array_iterator->indices != TA_INDICES_NONE) return false;
+        ta_key next_key = ta_fixed_key(TA_FIELD_NEXT);
+        if (!ta_record_own(array_iterator, &next_key, &raw) ||
+            raw != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits ||
+            ta_record_own(array_iterator, &return_key, &raw)) return false;
+    }
+    return true;
+}
+
 bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
+    if (intrinsic == TA_INTRINSIC_ARRAY_PRISTINE) return ta_push(state, ta_array_pristine(state) ? 1 : 0);
     if (intrinsic == TA_INTRINSIC_ARRAY_NEW) {
         ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
         if (array == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
