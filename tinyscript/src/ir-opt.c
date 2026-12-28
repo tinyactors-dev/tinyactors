@@ -1661,6 +1661,9 @@ static uint32_t ta_ir_take_value(ta_ir *ir, uint32_t store)
  * function budget pays for failed candidates too, including layout searches. Whole-tree scans,
  * dominance walks and commit work reserve conservative node-visit bounds before starting. */
 enum { TA_IR_SCALAR_ALIASES = 16, TA_IR_SCALAR_ACCESSES = 64, TA_IR_SCALAR_WORK_LIMIT = 65536 };
+/* A selection adds a comparison per alternative on every iteration. Keep larger tables
+ * indexed rather than turning a linear traversal into a quadratic chain of tests. */
+enum { TA_IR_SCALAR_SELECTION_ROWS = 4 };
 
 typedef struct {
     ta_ir *ir;
@@ -1719,6 +1722,9 @@ static uint8_t ta_ir_scalar_value(const ta_ir *ir, uint32_t node, uint32_t *valu
     *value = node;
     if (entry->type != TA_DYNAMIC)
         return entry->type == TA_VOID || entry->type == TA_IR_NEVER ? TA_DYNAMIC : entry->type;
+    /* Constant folding has already canonicalized and boxed numeric literals. The tagged
+     * constant still proves the lane, just like a value_number around a variable. */
+    if (entry->kind == TA_IR_I64_CONST && ta_tag_kind(entry->bits) == TA_NUMBER) return TA_NUMBER;
     uint32_t first = entry->first, second = first ? ir->nodes[first].next : 0;
     if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_NUMBER &&
         first != 0 && second == 0 && ir->nodes[first].type == TA_NUMBER) {
@@ -2276,7 +2282,8 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
         for (uint32_t at = 0; at < scalar->access_count; ++at) {
             ta_ir_scalar_pair *access = &scalar->accesses[at];
             if (access->key == UINT32_MAX) continue;
-            if (access->receiver || !ta_ir_scalar_array_bound(scalar, access->node, access->key)) return false;
+            if (access->receiver || scalar->count > TA_IR_SCALAR_SELECTION_ROWS ||
+                !ta_ir_scalar_array_bound(scalar, access->node, access->key)) return false;
             access->field = 0;
         }
         ta_ir_scalar_project(scalar);
@@ -2366,6 +2373,11 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
         if (scalar->temporaries[field] < base) continue;
         uint32_t store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = scalar->temporaries[field],
             .variable = scalar->types[field], .site = ir->nodes[literal].site});
+        ta_ir_node *initial = &ir->nodes[scalar->values[field]];
+        if (scalar->types[field] == TA_NUMBER && initial->kind == TA_IR_I64_CONST) {
+            initial->kind = TA_IR_F64_CONST;
+            initial->type = TA_NUMBER;
+        }
         if (scalar->kind == TA_ARRAY) ta_ir_scalar_detach(ir, scalar->values[field]);
         else ir->nodes[scalar->values[field]].parent = ir->nodes[scalar->values[field]].next = 0;
         ta_ir_attach(ir, store, scalar->values[field]);
