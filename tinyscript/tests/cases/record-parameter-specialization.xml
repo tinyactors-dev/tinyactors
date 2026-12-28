@@ -1,0 +1,239 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Record parameter specialization">
+  <case id="record-parameter-scalar-lanes">
+    <description>Direct record literals pass annotated number fields in scalar lanes: the variant uses f64 arithmetic without record allocation or shape reads, while a non-literal caller keeps the generic path.</description>
+    <file name="literal.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number {
+  let sum = 0;
+  for (let i = 0; i &lt; 3; i++) sum += row.qty * row.cents;
+  return sum;
+}
+export function main() {
+  const n = 2;
+  return [total({ qty: n + 1, cents: 3 }), total({ qty: 2, cents: 4 })];
+}
+</file>
+    <command args="run literal.ts"><stdout>[27,24]</stdout></command>
+    <command args="run --target wasm literal.ts"><stdout>[27,24]</stdout></command>
+    <command args="inspect literal.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">pack_word</contains><matches pattern="shape_read" count="0"/><matches pattern="f64_mul" count="1"/></command>
+    <command args="inspect --target wasm literal.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="f64.mul" count="1"/><matches pattern="shape_read" count="0"/></command>
+    <file name="mixed.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { return row.qty * row.cents; }
+export function main() {
+  const row = { qty: 3, cents: 4 };
+  return [total(row), total({ qty: 2, cents: 5 })];
+}
+</file>
+    <command args="run mixed.ts"><stdout>[12,10]</stdout></command>
+    <command args="run --target wasm mixed.ts"><stdout>[12,10]</stdout></command>
+  </case>
+  <case id="record-parameter-options-mixed-callers">
+    <description>Optional record options with plain and optional field reads lift a proven boolean field to a boolean lane; omitted options and partial option literals keep the generic path and preserve results.</description>
+    <file name="lanes.ts">interface Operation { run(): void }
+interface SelectionResult { reusable: boolean; operations: Operation[]; result: any }
+interface Options { resolveActions?: boolean; selectionResult?: SelectionResult }
+function getTransitionResult(options?: Options): number {
+  let score = 0;
+  if (options?.selectionResult?.reusable &amp;&amp; (options.resolveActions === false || options.selectionResult.operations.length === 0)) {
+    score += 1;
+  }
+  const resolve = options?.resolveActions ?? true;
+  return score + (resolve ? 10 : 20) + (options?.selectionResult?.reusable ? 100 : 0);
+}
+export function main() {
+  const flag = false;
+  return getTransitionResult({ resolveActions: flag, selectionResult: undefined });
+}
+</file>
+    <command args="run lanes.ts"><stdout>20</stdout></command>
+    <command args="run --target wasm lanes.ts"><stdout>20</stdout></command>
+    <command args="inspect lanes.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="shape_literal" count="0"/><matches pattern="jmp_i32_cmp d=\d+ a=1 b=\d+" count="1"/></command>
+    <command args="inspect --target wasm lanes.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="shape_literal" count="0"/></command>
+    <file name="mixed.ts">interface Operation { run(): void }
+interface SelectionResult { reusable: boolean; operations: Operation[]; result: any }
+interface Options { resolveActions?: boolean; selectionResult?: SelectionResult }
+function getTransitionResult(options?: Options): number {
+  let score = 0;
+  if (options?.selectionResult?.reusable &amp;&amp; (options.resolveActions === false || options.selectionResult.operations.length === 0)) {
+    score += 1;
+  }
+  const resolve = options?.resolveActions ?? true;
+  return score + (resolve ? 10 : 20) + (options?.selectionResult?.reusable ? 100 : 0);
+}
+export function main() {
+  const sel: SelectionResult = { reusable: true, operations: [], result: 7 };
+  const map = new Map&lt;number, SelectionResult&gt;();
+  map.set(1, sel);
+  const direct = (resolveActions: boolean, selectionResults: Map&lt;number, SelectionResult&gt; | undefined) =&gt;
+    getTransitionResult({ resolveActions, selectionResult: selectionResults?.get(1) });
+  return [direct(false, map), getTransitionResult({ resolveActions: false, selectionResult: sel }),
+    getTransitionResult({ selectionResult: sel }), getTransitionResult(), getTransitionResult({ resolveActions: true })];
+}
+</file>
+    <command args="run mixed.ts"><stdout>[121,121,111,10,10]</stdout></command>
+    <command args="run --target wasm mixed.ts"><stdout>[121,121,111,10,10]</stdout></command>
+  </case>
+  <case id="record-parameter-escapes-and-contracts">
+    <description>Escapes, identity, prototype-visible omissions and field contract traps stay on the generic path; mixed inferred numeric parameters fall back only when the lane is not proven, and evaluation order is preserved.</description>
+    <file name="protect.ts">interface Opt { qty?: number; label?: string }
+function opt(o?: Opt): number { return o?.qty ?? 100; }
+function plain(o: Opt): number { return o.qty ?? 100; }
+function total(row: { qty: number; cents: number }): number { return row.qty * row.cents; }
+function ident(row: { qty: number; cents: number }) { return row; }
+function escape(row: { qty: number; cents: number }, out: any[]): void { out.push(row); }
+export function main() {
+  (Object.prototype as any).qty = 5;
+  const a = opt({});
+  const b = plain({});
+  const c = opt();
+  const d = opt({ qty: 2 });
+  const e = plain({ qty: 3 });
+  const o = { qty: 4, cents: 5 };
+  const id = ident(o);
+  const out: any[] = [];
+  escape(o, out);
+  const f = total({ qty: 6, cents: 7 });
+  delete (Object.prototype as any).qty;
+  return [a, b, c, d, e, id.qty, out.length, f];
+}
+</file>
+    <command args="run protect.ts"><stdout>[5,5,100,2,3,4,1,42]</stdout></command>
+    <command args="run --target wasm protect.ts"><stdout>[5,5,100,2,3,4,1,42]</stdout></command>
+    <file name="trap.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { return row.qty * row.cents; }
+export function main() { return total({ qty: "x" as any, cents: 3 }); }
+</file>
+    <command args="run trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+    <command args="run --target wasm trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+    <file name="order.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { return row.qty * row.cents; }
+function note(x: string, v: number): number { console.log(x); return v; }
+export function main() {
+  return [
+    total({ qty: note("q1", 2), cents: note("c1", 3) }),
+    total({ cents: note("c2", 4), qty: note("q2", 5) })
+  ];
+}
+</file>
+    <command args="run order.ts"><stdout>q1
+c1
+c2
+q2
+[6,20]</stdout></command>
+    <command args="run --target wasm order.ts"><stdout>q1
+c1
+c2
+q2
+[6,20]</stdout></command>
+    <file name="inferred.ts">interface Row { qty: number; cents: number }
+function m(x: number, row: Row): number { return x + row.qty; }
+function n(x, row: Row) { return x + row.qty; }
+export function main() {
+  const dyn: any = 4;
+  return [m(1, { qty: 2, cents: 3 }), m(dyn, { qty: 2, cents: 3 }), n(1, { qty: 2, cents: 3 }), n(dyn, { qty: 2, cents: 3 })];
+}
+</file>
+    <command args="run inferred.ts"><stdout>[3,6,3,6]</stdout></command>
+    <command args="run --target wasm inferred.ts"><stdout>[3,6,3,6]</stdout></command>
+  </case>
+  <case id="record-parameter-imports">
+    <description>An imported helper's record parameter is specialized at literal call sites; a record passed through a variable keeps the generic path and the original function stays intact.</description>
+    <file name="helper.ts">export interface Row { qty: number; cents: number }
+export function total(row: Row): number {
+  let sum = 0;
+  for (let i = 0; i &lt; 3; i++) sum += row.qty * row.cents;
+  return sum;
+}
+</file>
+    <file name="main.ts">import { total, type Row } from "./helper.ts";
+export function main() {
+  const row: Row = { qty: 2, cents: 5 };
+  return [total({ qty: 2, cents: 4 }), total(row)];
+}
+</file>
+    <command args="run main.ts"><stdout>[24,30]</stdout></command>
+    <command args="run --target wasm main.ts"><stdout>[24,30]</stdout></command>
+    <file name="literal.ts">import { total } from "./helper.ts";
+export function main() { return total({ qty: 2, cents: 4 }); }
+</file>
+    <command args="run literal.ts"><stdout>24</stdout></command>
+    <command args="run --target wasm literal.ts"><stdout>24</stdout></command>
+    <command args="inspect literal.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">pack_word</contains></command>
+    <command args="inspect --target wasm literal.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  </case>
+  <case id="record-parameter-private-locals">
+    <description>Stable private record locals passed only to specialized calls keep their fields in scalar locals, preserving evaluation order and leaving escapes, other calls and reused block slots on the generic record path.</description>
+    <file name="baseline.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number {
+  let s = 0;
+  for (let i = 0; i &lt; 2; i++) s += row.qty * row.cents;
+  return s;
+}
+export function main() {
+  let sum = 0;
+  for (let i = 0; i &lt; 3; i++) {
+    const row = { qty: i, cents: 17 };
+    sum += total(row);
+  }
+  return sum;
+}
+</file>
+    <command args="run baseline.ts"><stdout>102</stdout></command>
+    <command args="run --target wasm baseline.ts"><stdout>102</stdout></command>
+    <command args="inspect baseline.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">pack_word</contains><matches pattern="shape_read" count="0"/><matches pattern="f64_mul" count="1"/></command>
+    <command args="inspect --target wasm baseline.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="f64.mul" count="1"/><matches pattern="shape_read" count="0"/></command>
+    <file name="order.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { return row.qty * row.cents; }
+function note(x: string, v: number): number { console.log(x); return v; }
+export function main() {
+  let sum = 0;
+  for (let i = 0; i &lt; 2; i++) {
+    const row = { qty: note("q" + i, i + 1), cents: note("c" + i, 10) };
+    sum += total(row) + total(row);
+  }
+  return sum;
+}
+</file>
+    <command args="run order.ts"><stdout>q0
+c0
+q1
+c1
+60</stdout></command>
+    <command args="run --target wasm order.ts"><stdout>q0
+c0
+q1
+c1
+60</stdout></command>
+    <file name="protect.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { return row.qty * row.cents; }
+function other(row: Row): number { return row.qty + row.cents; }
+function mixed(x: number, row: Row): number { return x + row.qty; }
+export function escapeLocal(): any {
+  const row = { qty: 2, cents: 3 };
+  const n = total(row);
+  return [n, row];
+}
+export function twoCalls(): number {
+  const row = { qty: 2, cents: 3 };
+  return total(row) + other(row);
+}
+export function twoParams(): number {
+  const row = { qty: 2, cents: 3 };
+  return mixed(1, row);
+}
+export function main() { return [escapeLocal(), twoCalls(), twoParams()]; }
+</file>
+    <command args="run protect.ts"><stdout>[[6,{"qty":2,"cents":3}],11,3]</stdout></command>
+    <command args="run --target wasm protect.ts"><stdout>[[6,{"qty":2,"cents":3}],11,3]</stdout></command>
+    <file name="branch.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { return row.qty * row.cents; }
+export function pick(x: number): number {
+  if (x &gt; 0) { const row = { qty: 4, cents: 5 }; return total(row); }
+  const row = { qty: 6, cents: 7 };
+  return total(row);
+}
+export function main() { return [pick(1), pick(0)]; }
+</file>
+    <command args="run branch.ts"><stdout>[20,42]</stdout></command>
+    <command args="run --target wasm branch.ts"><stdout>[20,42]</stdout></command>
+  </case>
+</cases>

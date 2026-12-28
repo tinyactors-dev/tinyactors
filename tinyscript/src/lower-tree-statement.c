@@ -983,9 +983,28 @@ static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *
         .kind = symbol == TA_GRAMMAR_kw_let ? TA_TREE_BIND_LET : symbol == TA_GRAMMAR_kw_var ? TA_TREE_BIND_VAR : TA_TREE_BIND_CONST};
     request.target = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &request.target)) return false;
+    uint32_t private_binding = TA_RESOLVE_NONE;
+    if (values.count == 1) {
+        tinyparse_tree_cursor_storage name = request.target;
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_binding_target) {
+            if (!ta_tree_first_statement_child(lowering->syntax, (tinyparse_tree_cursor *)&name))
+                return false;
+        }
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_identifier) {
+            uint32_t binding = ta_tree_declared(lowering, &name);
+            uint32_t replacement = ta_tree_private_record_begin((ta_tree_private_record_request){lowering, binding,
+                values.nodes[0], &frame->node});
+            if (replacement != 0) {
+                request.value = replacement;
+                private_binding = binding;
+            }
+        }
+    }
     if (values.count == 0 && symbol == TA_GRAMMAR_kw_let)
         request.value = ta_tree_uninitialized_typed_let(lowering, &request.target);
-    return ta_tree_bind(lowering, &request);
+    bool bound = ta_tree_bind(lowering, &request);
+    if (bound && private_binding != TA_RESOLVE_NONE) ta_tree_private_record_attach(lowering, private_binding);
+    return bound;
 }
 
 /* ---- if. */

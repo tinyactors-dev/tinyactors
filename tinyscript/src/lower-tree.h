@@ -144,6 +144,17 @@ typedef struct {
     uint8_t cell_contract;
 } ta_tree_local;
 
+/* A stable private record local whose record literal is held in scalar field locals instead of a
+ * record allocation: every reference of the binding is a direct specialized call argument. */
+typedef struct {
+    uint32_t binding;
+    uint32_t slot; /* The bound local's slot, filled after its declaration is bound. */
+    uint32_t count;
+    const ta_image_layout *layout;
+    uint32_t fields[TA_LITERAL_FIELDS]; /* Hidden local slot per literal field ordinal. */
+    uint8_t types[TA_LITERAL_FIELDS];
+} ta_tree_private_record;
+
 /* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
 
@@ -186,6 +197,8 @@ struct ta_tree_lowering {
     size_t grown_low;
     ta_tree_local *locals; /* From the arena's top while an attempt runs, growing (ta_tree_add_entry). */
     uint32_t local_count, local_capacity;
+    ta_tree_private_record *private_records; /* Stable private record locals of this attempt. */
+    uint32_t private_record_count, private_record_capacity;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
     /* The arguments object is made when first read (ta_tree_arguments_value): its slot holds undefined
      * until then. arguments_read is the last such read, whose .length reads the call's count instead. */
@@ -303,6 +316,17 @@ ta_tree_field_contract ta_tree_element_contract(const ta_tree_lowering *lowering
 /* A specialized variant's source parameter count and type, or the function's own. */
 uint32_t ta_function_source_parameters(const ta_function *function);
 uint8_t ta_function_source_type(const ta_function *function, uint32_t index);
+/* A private record local's declaration: when every reference of binding is a specialized call
+ * argument, replace the record literal with field locals and return the declaration's value (0
+ * leaves the literal as it is). attach records the bound local's slot. */
+typedef struct {
+    ta_tree_lowering *lowering;
+    uint32_t binding;
+    uint32_t literal;
+    const tinyparse_tree_cursor_storage *declarator;
+} ta_tree_private_record_request;
+uint32_t ta_tree_private_record_begin(ta_tree_private_record_request request);
+void ta_tree_private_record_attach(ta_tree_lowering *lowering, uint32_t binding);
 
 /* The program, source and resolved tables a callable binding lookup reads. */
 typedef struct {

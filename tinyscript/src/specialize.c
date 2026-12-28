@@ -15,6 +15,7 @@ enum {
 
 typedef struct {
     uint32_t definition; /* UINT32_MAX before analysis. */
+    uint32_t cost; /* Resolved work cost of the source body. */
     uint8_t parameter_count;
     const ta_ts_summary *shapes[TA_MAX_PARAMETERS];
     bool split[TA_MAX_PARAMETERS];
@@ -103,6 +104,9 @@ static uint64_t ta_spec_variant_key(const ta_specialization_variant *variant)
     hash = ta_spec_hash_value(hash, variant->source);
     hash = ta_spec_hash_value(hash, variant->source_parameter_count);
     hash = ta_spec_hash_value(hash, variant->parameter_count);
+    for (uint32_t p = 0; p < variant->parameter_count; ++p) hash = ta_spec_hash_value(hash, variant->parameter_types[p]);
+    for (uint32_t p = 0; p < variant->source_parameter_count; ++p)
+        hash = ta_spec_hash_value(hash, variant->source_parameter_types[p]);
     for (uint32_t p = 0; p < variant->source_parameter_count; ++p) {
         const ta_ts_summary *shape = variant->record_shapes[p];
         hash = ta_spec_hash_value(hash, shape != NULL ? p + 1u : 0u);
@@ -122,6 +126,11 @@ static uint64_t ta_spec_variant_key(const ta_specialization_variant *variant)
     hash = ta_spec_hash_value(hash, variant->result.count);
     for (uint32_t f = 0; f < variant->result.count; ++f) hash = ta_spec_hash_value(hash, variant->result.types[f]);
     hash = ta_spec_hash_value(hash, variant->result.layout != NULL ? variant->result.layout->index + 1u : 0u);
+    hash = ta_spec_hash_value(hash, variant->result.consumer);
+    hash = ta_spec_hash_value(hash, variant->result.consumed);
+    for (uint32_t f = 0; f < variant->result.consumed; ++f)
+        hash = ta_spec_hash_value(hash, variant->result.fields[f]);
+    hash = ta_spec_hash_value(hash, variant->result.member);
     hash = ta_spec_hash_value(hash, variant->callback_count);
     for (uint32_t c = 0; c < variant->callback_count; ++c) {
         const ta_callback_specialization *callback = &variant->callbacks[c];
@@ -131,6 +140,8 @@ static uint64_t ta_spec_variant_key(const ta_specialization_variant *variant)
         hash = ta_spec_hash_value(hash, callback->callback_closure);
         hash = ta_spec_hash_value(hash, callback->callback_entry);
         hash = ta_spec_hash_value(hash, callback->callback_parameters);
+        hash = ta_spec_hash_value(hash, callback->environment_base);
+        hash = ta_spec_hash_value(hash, callback->environment_count);
         hash = ta_spec_hash_value(hash, callback->capture_count);
         for (uint32_t k = 0; k < callback->capture_count; ++k) {
             hash = ta_spec_hash_value(hash, callback->captures[k].binding);
@@ -138,6 +149,57 @@ static uint64_t ta_spec_variant_key(const ta_specialization_variant *variant)
         }
     }
     return hash;
+}
+
+static bool ta_spec_shape_equal(const ta_ts_summary *left, const ta_ts_summary *right)
+{
+    if (left == right) return true;
+    if (left == NULL || right == NULL || left->kind != right->kind || left->count != right->count) return false;
+    for (uint32_t f = 0; f < left->count; ++f) {
+        const ta_ts_field *a = &left->fields[f], *b = &right->fields[f];
+        if (!ta_equal(a->name, b->name) || a->type != b->type || a->optional != b->optional ||
+            a->parameter != b->parameter) return false;
+    }
+    return true;
+}
+
+/* Full descriptor equality after a matching key: hash collisions must never share a body. */
+bool ta_specialization_variant_equal(const ta_specialization_variant *left, const ta_specialization_variant *right)
+{
+    if (left == right) return true;
+    if (left == NULL || right == NULL || left->source != right->source ||
+        left->source_parameter_count != right->source_parameter_count ||
+        left->parameter_count != right->parameter_count) return false;
+    for (uint32_t p = 0; p < left->parameter_count; ++p)
+        if (left->parameter_types[p] != right->parameter_types[p]) return false;
+    for (uint32_t p = 0; p < left->source_parameter_count; ++p) {
+        if (left->source_parameter_types[p] != right->source_parameter_types[p]) return false;
+        if (left->record_bases[p] != right->record_bases[p] || left->record_optional[p] != right->record_optional[p] ||
+            left->record_needs_present[p] != right->record_needs_present[p] ||
+            left->record_presence[p] != right->record_presence[p] || left->record_used[p] != right->record_used[p] ||
+            !ta_spec_shape_equal(left->record_shapes[p], right->record_shapes[p])) return false;
+    }
+    if (left->result.count != right->result.count || left->result.consumer != right->result.consumer ||
+        left->result.consumed != right->result.consumed || left->result.member != right->result.member) return false;
+    for (uint32_t f = 0; f < left->result.count; ++f)
+        if (left->result.types[f] != right->result.types[f]) return false;
+    for (uint32_t f = 0; f < left->result.consumed; ++f)
+        if (left->result.fields[f] != right->result.fields[f]) return false;
+    if ((left->result.layout == NULL) != (right->result.layout == NULL)) return false;
+    if (left->result.layout != NULL && left->result.layout->index != right->result.layout->index) return false;
+    if (left->callback_count != right->callback_count) return false;
+    for (uint32_t c = 0; c < left->callback_count; ++c) {
+        const ta_callback_specialization *a = &left->callbacks[c], *b = &right->callbacks[c];
+        if (a->parameter != b->parameter || a->formal_binding != b->formal_binding ||
+            a->callback_source != b->callback_source || a->callback_closure != b->callback_closure ||
+            a->callback_entry != b->callback_entry || a->callback_parameters != b->callback_parameters ||
+            a->environment_base != b->environment_base || a->environment_count != b->environment_count ||
+            a->capture_count != b->capture_count) return false;
+        for (uint32_t k = 0; k < a->capture_count; ++k)
+            if (a->captures[k].binding != b->captures[k].binding ||
+                a->captures[k].source != b->captures[k].source) return false;
+    }
+    return true;
 }
 
 static bool ta_spec_ast_parameters(ta_spec_function_ast *ast)
@@ -236,21 +298,15 @@ static bool ta_spec_use_field_read(const ta_spec_use_query *query, bool *needs_p
     return false;
 }
 
-static bool ta_spec_binding_named(const ta_resolved_source *resolved, const ta_resolved_function *function, ta_bytes name,
-                                  uint32_t *binding)
+/* Resolved work of one function body: its references and calls, not source text length. */
+static uint32_t ta_spec_body_cost(const ta_resolved_source *resolved, uint32_t own)
 {
-    uint32_t found = TA_RESOLVE_NONE;
-    for (uint32_t b = resolved->scopes[function->scope].first_binding; b != TA_RESOLVE_NONE; b = resolved->bindings[b].next) {
-        const ta_resolved_binding *entry = &resolved->bindings[b];
-        if (entry->kind != TA_BIND_PARAMETER || !ta_resolve_same_name(entry->name, name)) continue;
-        if (found != TA_RESOLVE_NONE) return false;
-        found = b;
-    }
-    if (found == TA_RESOLVE_NONE) return false;
-    const ta_resolved_binding *entry = &resolved->bindings[found];
-    if (entry->captured || entry->assigned || entry->redeclared) return false;
-    *binding = found;
-    return true;
+    uint32_t cost = 1;
+    for (uint32_t r = 0; r < resolved->reference_count; ++r)
+        if (resolved->references[r].function == own && cost <= TA_SPEC_VARIANT_COST_MAX) ++cost;
+    for (uint32_t c = 0; c < resolved->call_count; ++c)
+        if (resolved->calls[c].function == own && cost <= TA_SPEC_VARIANT_COST_MAX) ++cost;
+    return cost;
 }
 
 static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta_spec_record_summary *summary)
@@ -270,6 +326,10 @@ static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta
     uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
         sizeof *resolved->functions}, function->text_start);
     if (own == TA_RESOLVE_NONE || resolved->functions[own].sees_eval) return true;
+    summary->cost = ta_spec_body_cost(resolved, own);
+    const ta_resolved_relations *relations = &resolved->relations;
+    if (relations->parameter_first == NULL || relations->parameter_count == NULL || relations->parameters == NULL ||
+        own >= resolved->function_count || relations->parameter_count[own] != function->parameter_count) return true;
     if (!ta_tree_hold(context->unit, function->source)) return false;
     const ta_tree_source *held = ta_tree_held(context->unit);
     ta_spec_function_ast ast = {0};
@@ -280,9 +340,10 @@ static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta
     summary->parameter_count = (uint8_t)function->parameter_count;
     bool any = false;
     for (uint32_t p = 0; p < function->parameter_count; ++p) {
-        if (function->parameters[p].length == 0) continue;
-        uint32_t binding = TA_RESOLVE_NONE;
-        if (!ta_spec_binding_named(resolved, &resolved->functions[own], function->parameters[p], &binding)) continue;
+        uint32_t binding = relations->parameters[relations->parameter_first[own] + p];
+        if (binding == TA_RESOLVE_NONE || binding >= resolved->binding_count) continue;
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        if (entry->kind != TA_BIND_PARAMETER || entry->captured || entry->assigned || entry->redeclared) continue;
         ta_hint_node_query query = {&held->syntax, resolved, facts, held->text, &ast.parameters[p].storage};
         bool optional = false;
         const ta_ts_summary *shape = ta_hint_parameter_record_summary(&query, program->scratch, &optional);
@@ -311,13 +372,6 @@ static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta
     }
     if (!any) for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p) summary->shapes[p] = NULL;
     return true;
-}
-
-static uint32_t ta_spec_body_cost(const ta_function *function)
-{
-    uint32_t cost = function->end > function->body ? function->end - function->body :
-        function->text_end > function->text_start ? function->text_end - function->text_start : 1;
-    return cost == 0 ? 1 : cost;
 }
 
 static bool ta_spec_candidate_less(const ta_spec_candidate *left, const ta_spec_candidate *right)
@@ -361,12 +415,16 @@ static bool ta_spec_build_record_variant(const ta_spec_record_summary *summary, 
         /* The source slot carries undefined: the variant reads only hidden field slots. */
         variant->parameter_types[p] = TA_DYNAMIC;
         for (uint32_t f = 0; f < shape->count; ++f) {
-            variant->parameter_types[hidden] = TA_DYNAMIC;
+            uint8_t lane = TA_DYNAMIC;
+            if ((summary->used[p] & (1u << f)) != 0 &&
+                (shape->fields[f].type == TA_NUMBER || shape->fields[f].type == TA_BOOLEAN) &&
+                (!summary->optional[p] || summary->needs_present[p])) lane = shape->fields[f].type;
+            variant->parameter_types[hidden] = lane;
             ++hidden;
         }
     }
     for (uint32_t p = 0; p < source_count; ++p) {
-        if (variant->record_shapes[p] == NULL || !variant->record_optional[p]) continue;
+        if (variant->record_shapes[p] == NULL || !variant->record_optional[p] || variant->record_needs_present[p]) continue;
         if (hidden >= TA_MAX_PARAMETERS) return false;
         variant->record_presence[p] = (uint8_t)hidden;
         variant->parameter_types[hidden] = TA_BOOLEAN;
@@ -464,8 +522,8 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
             const ta_spec_record_summary *summary = &summaries[target];
             bool split = false;
             for (uint32_t p = 0; p < TA_MAX_PARAMETERS && !split; ++p) split = summary->shapes[p] != NULL;
-            if (!split) continue;
-            candidates[candidate_count++] = (ta_spec_candidate){s, c, edge->function, target, ta_spec_body_cost(&program->functions[target])};
+            if (!split || summary->cost == 0 || summary->cost > TA_SPEC_VARIANT_COST_MAX) continue;
+            candidates[candidate_count++] = (ta_spec_candidate){s, c, edge->function, target, summary->cost};
         }
     }
     if (candidate_count == 0) return true;
@@ -489,12 +547,14 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
         wanted.key = ta_spec_variant_key(&wanted);
         ta_specialization_variant *variant = NULL;
         for (ta_specialization_variant *existing = program->specialization_variants; existing != NULL; existing = existing->next)
-            if (existing->source == wanted.source && existing->key == wanted.key) {
+            if (existing->source == wanted.source && existing->key == wanted.key &&
+                ta_specialization_variant_equal(existing, &wanted)) {
                 variant = existing;
                 break;
             }
         if (variant == NULL) {
             if (program->specialization_variant_count >= TA_SPEC_VARIANTS_MAX ||
+                candidate->cost > TA_SPEC_VARIANT_COST_MAX ||
                 total_cost > TA_SPEC_VARIANT_COST_MAX - candidate->cost) continue;
             variant = ta_specialization_variant_create(program, wanted.source, candidate->cost);
             if (variant == NULL) continue;
@@ -531,14 +591,4 @@ const ta_call_specialization *ta_call_specialization_for(const ta_call_specializ
         if (plan->source == request->source && plan->call == request->call && plan->target == request->target)
             return plan;
     return NULL;
-}
-
-/* Record parameter reads are replaced during lowering, where the chain's first member tail is
- * still visible. Other components rewrite their own private parameter/result forms; this hook
- * remains for an IR-level rewrite if a component needs one. */
-bool ta_specialization_rewrite(ta_ir *ir, uint32_t *root)
-{
-    (void)ir;
-    (void)root;
-    return true;
 }

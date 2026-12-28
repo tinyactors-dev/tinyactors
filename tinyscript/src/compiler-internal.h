@@ -304,7 +304,7 @@ typedef struct ta_specialization_variant {
     struct ta_specialization_variant *next;
     uint32_t source;                  /* Original source definition index. */
     uint32_t definition;              /* Private ta_function index in program->functions. */
-    uint32_t cost;                    /* Estimated source body cost (bytes). */
+    uint32_t cost;                    /* Resolved work cost of the source body. */
     uint64_t key;                     /* Component signature; equal keys share this body. */
     uint8_t source_parameter_count;   /* Source parameters in slots 0..source_parameter_count-1. */
     uint8_t parameter_count;          /* Full variant ABI parameter count. */
@@ -349,6 +349,7 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
 const ta_call_specialization *ta_call_specialization_for(const ta_call_specialization_request *request);
 ta_specialization_variant *ta_specialization_variant_create(ta_program *program, uint32_t source, uint32_t cost);
 bool ta_specialization_variant_ready(ta_program *program, ta_specialization_variant *variant);
+bool ta_specialization_variant_equal(const ta_specialization_variant *left, const ta_specialization_variant *right);
 bool ta_specialization_layout_field(const ta_specialization_field_query *query, uint32_t *field);
 
 typedef struct ta_program {
