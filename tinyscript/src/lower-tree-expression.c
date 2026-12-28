@@ -3437,16 +3437,15 @@ static uint32_t ta_tree_joint_decline(ta_tree_lowering *lowering, const ta_tree_
         bool joint = false;
         for (uint32_t p = 0; p < spec->source_parameter_count && !joint; ++p)
             joint = spec->record_shapes[p] != NULL;
-        if (joint) {
-            const ta_specialization_variant *callback_only = ta_specialization_callback_only(
-                &(ta_specialization_callback_request){lowering->program, call->definition,
-                    spec->callbacks, spec->callback_count});
-            if (callback_only != NULL && callback_only->definition < lowering->program->function_count &&
-                lowering->program->functions[callback_only->definition].result_shape == NULL) {
+        if (joint && spec->callback_only < lowering->program->function_count &&
+            lowering->program->functions[spec->callback_only].result_shape == NULL) {
+            const ta_function *callback_only = &lowering->program->functions[spec->callback_only];
+            const ta_specialization_variant *callback_spec = callback_only->specialization;
+            if (callback_spec != NULL) {
                 if (!ta_tree_materialize_record_arguments(lowering, call)) return 0;
-                ta_call_specialization retry = {.callbacks = callback_only->callbacks,
-                    .callback_count = callback_only->callback_count, .target = call->definition,
-                    .variant = callback_only->definition, .flags = TA_SPECIALIZATION_CALLBACK};
+                ta_call_specialization retry = {.callbacks = callback_spec->callbacks,
+                    .callback_count = callback_spec->callback_count, .target = call->definition,
+                    .variant = spec->callback_only, .flags = TA_SPECIALIZATION_CALLBACK};
                 return ta_tree_specialized_call_plan(lowering, call, &retry);
             }
         }
@@ -3467,8 +3466,6 @@ static const ta_call_specialization *ta_tree_forwarded_plan(ta_tree_lowering *lo
         &(ta_specialization_forward_request){lowering->program, lowering->body->function, call->call, call->definition});
     if (variant == NULL || variant->definition >= lowering->program->function_count) return NULL;
     if (lowering->program->functions[variant->definition].result_shape != NULL) return NULL;
-    for (uint32_t index = 0; index < variant->callback_count; ++index)
-        if (ta_callback_forwarded_formal(lowering, call->frame, &variant->callbacks[index]) == NULL) return NULL;
     uint8_t flags = 0;
     if (variant->callback_count != 0) flags |= TA_SPECIALIZATION_CALLBACK;
     for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p)
@@ -3608,7 +3605,7 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
                 base + specialization->capture_count > TA_MAX_OPERANDS)
                 return ta_tree_joint_decline(lowering, call, spec);
             if (environment == NULL) {
-                forwarded[index] = ta_callback_forwarded_formal(lowering, call->frame, specialization);
+                forwarded[index] = ta_callback_parent_formal(lowering, specialization);
                 if (forwarded[index] == NULL ||
                     forwarded[index]->environment_base + specialization->capture_count >
                         lowering->body->function->parameter_count)

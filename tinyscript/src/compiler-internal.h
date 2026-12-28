@@ -336,6 +336,12 @@ typedef struct {
     uint32_t member;                  /* Layout ordinal for consumer==MEMBER_READ. */
 } ta_result_consumer;
 
+typedef struct {
+    uint32_t call;                    /* Resolved call index in the variant's source function. */
+    uint32_t target;                  /* Callee source definition. */
+    uint32_t definition;              /* Callee variant definition in program->functions. */
+} ta_specialization_forward;
+
 typedef struct ta_specialization_variant {
     uint32_t source;                  /* Original source definition index. */
     uint32_t definition;              /* Private ta_function index in program->functions. */
@@ -353,6 +359,9 @@ typedef struct ta_specialization_variant {
     uint32_t record_used[TA_MAX_PARAMETERS]; /* Summary fields the target reads (bits by field ordinal). */
     ta_callback_specialization *callbacks; /* Callback component (cc54), count in callback_count. */
     uint8_t callback_count;
+    ta_specialization_forward *forwarding; /* Outgoing callback forwarding calls, by source call. */
+    uint32_t forwarding_count;
+    uint32_t callback_only;           /* Callback-only variant definition for a joint variant, or UINT32_MAX. */
     uint32_t closure;                 /* One-based closure id for a callback entry variant, else 0. */
     const ta_callback_specialization *callback_entry; /* Callback entry variant's specialization. */
     ta_result_specialization result;  /* Result component (21ef): shape/types for the variant. */
@@ -404,21 +413,14 @@ typedef struct {
 } ta_specialization_field_query;
 
 bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, const struct ta_tree_unit *unit);
-/* The callee variant a specialized helper variant's call forwards its callback formal to, if any. */
+/* The callee variant a specialized helper variant's call forwards its callback formal to, from the
+ * forwarding links recorded when the variant was planned. */
 typedef struct {
     const ta_program *program;
     const ta_function *caller;
     uint32_t call, target;
 } ta_specialization_forward_request;
 const ta_specialization_variant *ta_specialization_forwarded(const ta_specialization_forward_request *request);
-/* The callback-only callee variant for a joint record+callback plan, if selected. */
-typedef struct {
-    const ta_program *program;
-    uint32_t target;
-    const ta_callback_specialization *callbacks;
-    uint32_t callback_count;
-} ta_specialization_callback_request;
-const ta_specialization_variant *ta_specialization_callback_only(const ta_specialization_callback_request *request);
 const ta_call_specialization *ta_call_specialization_at(const ta_program *program, uint32_t source, uint32_t call);
 const ta_call_specialization *ta_call_specialization_for(const ta_call_specialization_request *request);
 ta_specialization_variant *ta_specialization_variant_create(ta_program *program, uint32_t source, uint32_t cost);

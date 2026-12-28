@@ -969,18 +969,10 @@ static uint32_t ta_next_callee(const ta_program *program, const ta_function *fun
                 if (forwarded != NULL && forwarded->definition < program->function_count) {
                     if (ta_callee_dependency(&program->functions[forwarded->definition], forwarded->definition, search))
                         return forwarded->definition;
-                    bool joint = false;
-                    for (uint32_t p = 0; p < TA_MAX_PARAMETERS && !joint; ++p)
-                        joint = forwarded->record_shapes[p] != NULL;
-                    if (joint && forwarded->callback_count != 0) {
-                        const ta_specialization_variant *callback_only = ta_specialization_callback_only(
-                            &(ta_specialization_callback_request){program, target, forwarded->callbacks,
-                                forwarded->callback_count});
-                        if (callback_only != NULL && callback_only->definition < program->function_count &&
-                            ta_callee_dependency(&program->functions[callback_only->definition],
-                                callback_only->definition, search))
-                            return callback_only->definition;
-                    }
+                    if (forwarded->callback_only < program->function_count &&
+                        ta_callee_dependency(&program->functions[forwarded->callback_only],
+                            forwarded->callback_only, search))
+                        return forwarded->callback_only;
                 }
             }
             const ta_call_specialization *plan = ta_call_specialization_for(&(ta_call_specialization_request){
@@ -988,15 +980,10 @@ static uint32_t ta_next_callee(const ta_program *program, const ta_function *fun
             if (plan != NULL && plan->variant < program->function_count) {
                 if (ta_callee_dependency(&program->functions[plan->variant], plan->variant, search))
                     return plan->variant;
-                if ((plan->flags & (TA_SPECIALIZATION_CALLBACK | TA_SPECIALIZATION_RECORD)) ==
-                        (TA_SPECIALIZATION_CALLBACK | TA_SPECIALIZATION_RECORD) && plan->callbacks != NULL) {
-                    const ta_specialization_variant *callback_only = ta_specialization_callback_only(
-                        &(ta_specialization_callback_request){program, target, plan->callbacks, plan->callback_count});
-                    if (callback_only != NULL && callback_only->definition < program->function_count &&
-                        ta_callee_dependency(&program->functions[callback_only->definition],
-                            callback_only->definition, search))
-                        return callback_only->definition;
-                }
+                const ta_specialization_variant *spec = program->functions[plan->variant].specialization;
+                if (spec != NULL && spec->callback_only < program->function_count &&
+                    ta_callee_dependency(&program->functions[spec->callback_only], spec->callback_only, search))
+                    return spec->callback_only;
             }
         }
         const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
