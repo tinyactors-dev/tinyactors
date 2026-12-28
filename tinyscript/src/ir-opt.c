@@ -2883,6 +2883,60 @@ bool ta_ir_scalar_plan_project(ta_ir *ir, const ta_ir_deferred *loop, const ta_i
     return ta_ir_scalar_plan_scan((ta_ir_scalar_plan_scan_fields){ir, loop, plan, true});
 }
 
+/* No call, store to memory, property operation or branch in a statement between the guard and
+ * the loop can change the realm's hooks the fast bounded iteration assumes are still pristine. */
+static bool ta_ir_scalar_pure_statement(const ta_ir *ir, uint32_t root)
+{
+    for (uint32_t at = root; at != 0;) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        switch (entry->kind) {
+        case TA_IR_SEQUENCE: case TA_IR_BLOCK: case TA_IR_LOCAL_GET: case TA_IR_LOCAL_SET:
+        case TA_IR_LOCAL_TEE: case TA_IR_DROP: case TA_IR_I32_CONST: case TA_IR_I64_CONST:
+        case TA_IR_F64_CONST: case TA_IR_UNARY: case TA_IR_BINARY:
+            break;
+        default:
+            return false;
+        }
+        if (entry->first != 0) {
+            at = entry->first;
+            continue;
+        }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    return true;
+}
+
+/* A shared-guard push keeps its array_pristine result from construction to every for-of consumer.
+ * No user statement between them may change Array.prototype's iterator hooks, and a loop that
+ * can run again would reuse a guard from another iteration. */
+static bool ta_ir_scalar_push_loops_fresh(ta_ir_scalar *scalar)
+{
+    const ta_ir *ir = scalar->ir;
+    if (scalar->kind != TA_ARRAY || scalar->push_count == 0 || scalar->loop_count == 0) return true;
+    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 4)) return false;
+    uint32_t first = ta_ir_scalar_unit(ir, scalar->pushes[scalar->push_count - 1].call);
+    if (first == 0) return false;
+    uint32_t parent = ir->nodes[first].parent;
+    if (parent == 0) return false;
+    for (uint32_t l = 0; l < scalar->loop_count; ++l) {
+        ta_ir_deferred *loop = scalar->loops[l];
+        if (loop->loop == 0 || loop->loop >= ir->count) return false;
+        for (uint32_t at = ir->nodes[loop->loop].parent; at != 0; at = ir->nodes[at].parent)
+            if (ir->nodes[at].kind == TA_IR_LOOP) return false;
+        uint32_t unit = loop->loop;
+        while (unit != 0 && ir->nodes[unit].parent != parent) unit = ir->nodes[unit].parent;
+        if (unit == 0) return false;
+        uint32_t at = ir->nodes[first].next;
+        while (at != 0 && at != unit) {
+            if (!ta_ir_scalar_pure_statement(ir, at)) return false;
+            at = ir->nodes[at].next;
+        }
+        if (at != unit) return false;
+    }
+    return true;
+}
+
 /* Validate the guarded push construction before any mutation: its statements are consecutive
  * siblings in source order, no stored append follows a push, and every pushed field's value is
  * a small pure tree that the fallback arm can evaluate again in its original order. */
@@ -3236,7 +3290,7 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
             if (!valid) return false;
         }
         ta_ir_scalar_project(scalar);
-        if (!ta_ir_scalar_push_plan(scalar)) return false;
+        if (!ta_ir_scalar_push_plan(scalar) || !ta_ir_scalar_push_loops_fresh(scalar)) return false;
         /* A literal array has one rebuilt fallback per loop source and no other consumer. With
          * more than one loop, a direct access or a loop that can run again, the fallback array
          * would be rebuilt or replaced where the original kept one identity and its mutations. */
@@ -3247,9 +3301,6 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
             for (uint32_t at = ir->nodes[loop].parent; at != 0; at = ir->nodes[at].parent)
                 if (ir->nodes[at].kind == TA_IR_LOOP) return false;
         }
-        /* Shared-guard push loops are enabled by the loop consumer that expands the private
-         * plan; without it the ordinary protocol keeps the real array source. */
-        if (scalar->kind == TA_ARRAY && scalar->push_count != 0 && scalar->loop_count != 0) return false;
         /* The field's type is final now; unwrap each write's scalar value once, before any
          * mutation, so the commit cannot fail halfway through. */
         for (uint32_t at = 0; at < scalar->access_count; ++at) {
