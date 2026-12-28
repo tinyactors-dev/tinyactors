@@ -3512,10 +3512,12 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
     bool member = call->member;
     bool optional = call->optional;
     bool by_list = ta_tree_by_list(lowering, &call->frame->node);
-    if (!member && call->call != TA_RESOLVE_NONE && !optional && !by_list) {
+    bool specialize = call->call != TA_RESOLVE_NONE && !optional && !by_list &&
+        (!member || ta_call_receiver_independent(program, call->definition));
+    if (specialize) {
         uint32_t specialized = ta_tree_specialized_call(lowering, call);
         if (ir->failed) return 0;
-        if (specialized != 0) return specialized;
+        if (specialized != 0) return member ? ta_tree_member_effects(lowering, call, specialized) : specialized;
         if (ta_tree_private_argument(lowering, values)) {
             ir->failed = true;
             return 0;
@@ -5145,6 +5147,16 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
         target.closure = ta_tree_stable_call(lowering, chain, frame);
     }
     if (member_definition != 0) {
+        uint32_t call_index = TA_RESOLVE_NONE;
+        tinyparse_tree_cursor_storage head = chain->node;
+        if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) &&
+            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_identifier) {
+            uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head);
+            uint32_t found = ta_resolve_find((ta_resolve_table){lowering->resolved->calls, lowering->resolved->call_count,
+                sizeof *lowering->resolved->calls}, start);
+            if (found != TA_RESOLVE_NONE && found < lowering->resolved->call_count &&
+                lowering->resolved->calls[found].start == start) call_index = found;
+        }
         ta_tree_call_selection call = {
             .frame = frame,
             .definition = member_definition - 1,
@@ -5154,6 +5166,7 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
             .site = site,
             .dispatch_site = target.site,
             .closure = target.closure,
+            .call = call_index,
             .member = true,
             .optional = chain->state[2] != 0,
         };
