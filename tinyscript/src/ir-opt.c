@@ -3383,6 +3383,9 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
             ta_ir_flow_end(&flow);
             if (!valid) return false;
         }
+        /* Alias discovery is complete here. Record projection may append row aliases, and its
+         * early refusals leave every alias an array alias, so set the boundary before it runs. */
+        scalar->array_alias_count = scalar->alias_count;
         ta_ir_scalar_project(scalar);
         if (!ta_ir_scalar_push_plan(scalar) || !ta_ir_scalar_push_loops_fresh(scalar)) return false;
         /* A literal array has one rebuilt fallback per loop source and no other consumer. With
@@ -3507,7 +3510,7 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
     if (scalar->kind == TA_ARRAY && scalar->push_count != 0)
         room += 128 + 16 * count + 8 * scalar->push_arg_count + 8 * scalar->push_copy_nodes +
             16 * scalar->push_count + 8 * scalar->alias_count + 16 * scalar->access_count;
-    if (guarded) room += 16 + 4 * count;
+    if (guarded) room += 16 + 4 * count + 5 * scalar->alias_count;
     for (uint32_t at = 0; at < scalar->access_count; ++at) {
         const ta_ir_scalar_pair *access = &scalar->accesses[at];
         if (access->key == UINT32_MAX) continue;

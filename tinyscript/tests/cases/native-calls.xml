@@ -893,4 +893,66 @@ export function pushed(x: number): number {
   }
   return s;
 }
-export function main(): number { return pushed(4); }]]></file><command args="run pushed.ts"><stdout>94</stdout></command><command args="build --target wasm --no-link -o pushed.wasm pushed.ts"/><command args="pushed.wasm"><stdout>94</stdout></command><command args="inspect pushed.ts"><matches pattern="^func [0-9]+ array_pristine$"/><matches function="pushed" pattern="value_rel" absent="true"/><matches function="pushed" pattern="property_read" absent="true"/></command></case></cases>
+export function main(): number { return pushed(4); }]]></file><command args="run pushed.ts"><stdout>94</stdout></command><command args="build --target wasm --no-link -o pushed.wasm pushed.ts"/><command args="pushed.wasm"><stdout>94</stdout></command><command args="inspect pushed.ts"><matches pattern="^func [0-9]+ array_pristine$"/><matches function="pushed" pattern="value_rel" absent="true"/><matches function="pushed" pattern="property_read" absent="true"/></command></case><case id="native-calls-typed-push-indexed-row-getter"><description>A patched Array.prototype.push that installs an index-0 getter returning a different record per read is called once when the indexed read is stored in a row local and twice when the row is read directly; the pristine fast arm does not read an unset array local, and both targets keep the typed scalarized form.</description><file name="getter.ts"><![CDATA[interface Line { qty: number; cents: number; }
+
+let getterCalls = 0;
+let pushCalls = 0;
+
+export function rowAlias(): string {
+  const lines: Line[] = [];
+  lines.push({ qty: 1, cents: 10 });
+  lines.push({ qty: 2, cents: 20 });
+  const i = 0;
+  const row = lines[i];
+  return row.qty * row.cents + ':' + getterCalls;
+}
+
+export function direct(): string {
+  const lines: Line[] = [];
+  lines.push({ qty: 1, cents: 10 });
+  lines.push({ qty: 2, cents: 20 });
+  const i = 0;
+  return lines[i].qty * lines[i].cents + ':' + getterCalls;
+}
+
+export function pristine(): string {
+  const lines: Line[] = [];
+  lines.push({ qty: 1, cents: 10 });
+  lines.push({ qty: 2, cents: 20 });
+  const i = 0;
+  const row = lines[i];
+  return row.qty * row.cents + '';
+}
+
+export function main() {
+  getterCalls = 0;
+  pushCalls = 0;
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, 'push');
+  const nativePush = original ? original.value : undefined;
+  Object.defineProperty(Array.prototype, 'push', {
+    configurable: true, writable: true,
+    value: function (this: Line[], ...items: Line[]): number {
+      pushCalls++;
+      if (pushCalls === 1) {
+        Object.defineProperty(this, '0', {
+          configurable: true, enumerable: true,
+          get() { getterCalls++; return { qty: getterCalls * 10, cents: getterCalls }; }
+        });
+        return 1;
+      }
+      nativePush.call(this, ...items);
+      return this.length;
+    }
+  });
+  let first = '', second = '';
+  try {
+    getterCalls = 0; pushCalls = 0;
+    first = rowAlias();
+    getterCalls = 0; pushCalls = 0;
+    second = direct();
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(Array.prototype, 'push');
+    else Object.defineProperty(Array.prototype, 'push', original);
+  }
+  return [first, second, pristine()].join('|');
+}]]></file><command args="run getter.ts"><stdout>"10:1|20:2|10"</stdout></command><command args="build --target wasm --no-link -o getter.wasm getter.ts"/><command args="getter.wasm"><stdout>"10:1|20:2|10"</stdout></command><command args="inspect getter.ts"><matches pattern="^func [0-9]+ array_pristine$"/><matches function="rowAlias" pattern="value_rel" absent="true"/><matches function="rowAlias" pattern="property_read" absent="true"/><matches function="direct" pattern="value_rel" absent="true"/><matches function="direct" pattern="property_read" absent="true"/><matches function="pristine" pattern="value_rel" absent="true"/><matches function="pristine" pattern="property_read" absent="true"/></command><command args="disassemble getter.wasm"><calls in="rowAlias" to="array_pristine" min="1"/><calls in="direct" to="array_pristine" min="1"/><calls in="pristine" to="array_pristine" min="1"/></command></case></cases>

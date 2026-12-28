@@ -385,4 +385,97 @@ export function main() {
       <calls in="nested" to="array_new" min="1"/><calls in="nested" to="property_read" min="1"/>
     </command>
   </case>
+  <case id="scalar-array-push-construction-forms">
+    <description>A typed number[] built by pushes keeps its guarded scalarization on both targets for construction, a literal followed by a push, array aliases, push with for-of, and a patched Array.prototype.push: the fast arm reads temporaries, and the fallback arm rebuilds the array and assigns every array alias before replaying the pushes.</description>
+    <file name="forms.ts">
+export function construction(n: number): number {
+  const p: number[] = [];
+  p.push(n);
+  p.push(n + 1);
+  return p[0] * 10 + p[1];
+}
+export function mixed(n: number): number {
+  const p: number[] = [n];
+  p.push(n + 1);
+  return p[0] * 10 + p[1];
+}
+export function aliased(n: number): string {
+  const a: number[] = [];
+  const b = a;
+  a.push(n);
+  b.push(n + 1);
+  return a[0] + b[1] + ':' + a.length + ':' + b.length;
+}
+export function nums(x: number): number {
+  const a: number[] = [];
+  a.push(x);
+  a.push(x + 1);
+  let s = 0;
+  for (const v of a) s += v;
+  return s;
+}
+export function main() {
+  return [construction(7), mixed(7), aliased(4), nums(4)];
+}
+</file>
+    <file name="patched.ts">
+export function build(): string {
+  const a: number[] = [];
+  const b = a;
+  a.push(1);
+  b.push(2);
+  return a[0] + b[1] + ':' + a.length + ':' + b.length;
+}
+
+export function main(): string {
+  let calls = 0;
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, 'push');
+  const nativePush = original ? original.value : undefined;
+  Object.defineProperty(Array.prototype, 'push', {
+    configurable: true, writable: true,
+    value: function (this: number[], ...items: number[]): number {
+      calls++;
+      return nativePush.call(this, ...items);
+    }
+  });
+  let result = '';
+  try {
+    result = build() + ':' + calls;
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(Array.prototype, 'push');
+    else Object.defineProperty(Array.prototype, 'push', original);
+  }
+  return result;
+}
+</file>
+    <command args="run forms.ts"><stdout>[78,78,"9:2:2",9]</stdout></command>
+    <command args="compile --out bc/ forms.ts"/>
+    <command args="run bc/forms.tsb"><stdout>[78,78,"9:2:2",9]</stdout></command>
+    <command args="inspect forms.ts">
+      <matches pattern="^func [0-9]+ array_pristine$"/>
+      <matches function="construction" pattern="property_read" absent="true"/>
+      <matches function="mixed" pattern="property_read" absent="true"/>
+      <matches function="aliased" pattern="property_read" absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o forms.wasm forms.ts"/>
+    <command args="forms.wasm"><stdout>[78,78,"9:2:2",9]</stdout></command>
+    <command args="disassemble forms.wasm">
+      <calls in="construction" to="array_pristine" min="1"/>
+      <calls in="mixed" to="array_pristine" min="1"/>
+      <calls in="aliased" to="array_pristine" min="1"/>
+      <calls in="nums" to="array_pristine" min="1"/>
+    </command>
+    <command args="run patched.ts"><stdout>"3:2:2:2"</stdout></command>
+    <command args="compile --out bc/ patched.ts"/>
+    <command args="run bc/patched.tsb"><stdout>"3:2:2:2"</stdout></command>
+    <command args="inspect patched.ts">
+      <matches pattern="^func [0-9]+ array_pristine$"/>
+      <matches function="build" pattern="property_read" absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o patched.wasm patched.ts"/>
+    <command args="patched.wasm"><stdout>"3:2:2:2"</stdout></command>
+    <command args="disassemble patched.wasm">
+      <calls in="build" to="array_pristine" min="1"/>
+    </command>
+  </case>
 </cases>
