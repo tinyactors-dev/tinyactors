@@ -179,4 +179,50 @@
       <stdout>6</stdout>
     </command>
   </case>
+  <case id="inferred-return-reassigned-binding">
+    <description>A reassigned variable binding uses its explicit function annotation for calls rather than the stale return contract of its initializer function, on direct, indexed and for-of reads, while a narrow binding annotation and a non-reassigned initializer's own return annotation still trap.</description>
+    <file name="direct.ts">let getRows: () =&gt; number[] | string[] = (): number[] =&gt; [2]; getRows = (): string[] =&gt; ["2"]; export function main() { return getRows()[0] + ""; }</file>
+    <file name="indexed.ts">let getRows: () =&gt; number[] | string[] = (): number[] =&gt; [2]; getRows = (): string[] =&gt; ["2"]; export function main() { const rows = getRows(); return rows[0] + ""; }</file>
+    <file name="forof.ts">let getRows: () =&gt; number[] | string[] = (): number[] =&gt; [2]; getRows = (): string[] =&gt; ["2"]; export function main() { let out = ""; for (const row of getRows()) out += row + ","; return out; }</file>
+    <file name="narrow.ts">let getRows: () =&gt; number[] = (): number[] =&gt; [2]; getRows = (): string[] =&gt; ["2"]; export function main() { return getRows()[0] + ""; }</file>
+    <file name="initializer-contract.ts">const getRows: () =&gt; number[] | string[] = (): number[] =&gt; ["2" as any]; export function main() { return getRows()[0] + ""; }</file>
+    <command args="run --target bytecode direct.ts">
+      <stdout>"2"</stdout>
+    </command>
+    <command args="run --target wasm direct.ts">
+      <stdout>"2"</stdout>
+    </command>
+    <command args="run --target bytecode indexed.ts">
+      <stdout>"2"</stdout>
+    </command>
+    <command args="run --target wasm indexed.ts">
+      <stdout>"2"</stdout>
+    </command>
+    <command args="run --target bytecode forof.ts">
+      <stdout>"2,"</stdout>
+    </command>
+    <command args="run --target wasm forof.ts">
+      <stdout>"2,"</stdout>
+    </command>
+    <command args="run --target bytecode narrow.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm narrow.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode initializer-contract.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm initializer-contract.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
 </cases>

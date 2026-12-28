@@ -3254,6 +3254,21 @@ static ta_hint_shape ta_hint_callee_result(ta_hint_context *context, const ta_sy
     return shape;
 }
 
+/* A type node's return shape when it is a function type, after transparent wrappers. */
+static ta_hint_shape ta_hint_function_type_return(ta_hint_context *context, ta_syntax_node node)
+{
+    while (ta_node_symbol(&node) == TA_GRAMMAR_type ||
+           ta_node_symbol(&node) == TA_GRAMMAR_conditional_or_type ||
+           ta_node_symbol(&node) == TA_GRAMMAR_union_type ||
+           ta_node_symbol(&node) == TA_GRAMMAR_intersection_type ||
+           ta_node_symbol(&node) == TA_GRAMMAR_primary_type ||
+           ta_node_symbol(&node) == TA_GRAMMAR_primary_type_head) {
+        if (!ta_hint_only_child(&node)) break;
+    }
+    if (ta_node_symbol(&node) != TA_GRAMMAR_function_type) return (ta_hint_shape){0};
+    return ta_hint_function_return(context, &node);
+}
+
 static ta_hint_shape ta_hint_callee_return(ta_hint_context *context, const ta_syntax_node *head)
 {
     if (ta_node_symbol(head) != TA_GRAMMAR_identifier) {
@@ -3288,42 +3303,30 @@ static ta_hint_shape ta_hint_callee_return(ta_hint_context *context, const ta_sy
         bound = path.count == 0 && !path.defaulted;
     }
     if (symbol == TA_GRAMMAR_variable_declarator && bound) {
+        ta_syntax_node type = parent;
+        bool typed = ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type);
+        if (typed) typed = ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type);
+        ta_hint_shape declared = typed ? ta_hint_function_type_return(context, type) : (ta_hint_shape){0};
         ta_syntax_node value = parent;
         if (ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) {
             ta_grammar_symbol vsym = ta_node_symbol(&value);
-            if (vsym == TA_GRAMMAR_arrow_function || vsym == TA_GRAMMAR_function_expression)
+            if (vsym == TA_GRAMMAR_arrow_function || vsym == TA_GRAMMAR_function_expression) {
+                if (entry->assigned || entry->redeclared) {
+                    if (declared.kind != TA_HINT_NONE) return declared;
+                    if (typed) {
+                        ta_hint_shape stale = ta_hint_function_return(context, &value);
+                        stale.prediction_only = true;
+                        return stale;
+                    }
+                }
                 return ta_hint_callee_result(context, &value, entry);
-        }
-        ta_syntax_node type = parent;
-        if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type)) {
-            ta_hint_shape fshape = {.node = type, .kind = TA_HINT_NODE};
-            /* Unwrap to function_type if present. */
-            ta_syntax_node inner = fshape.node;
-            while (ta_node_symbol(&inner) == TA_GRAMMAR_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_conditional_or_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_union_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_intersection_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_primary_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_primary_type_head) {
-                if (!ta_hint_only_child(&inner)) break;
             }
-            if (ta_node_symbol(&inner) == TA_GRAMMAR_function_type) return ta_hint_function_return(context, &inner);
         }
+        if (declared.kind != TA_HINT_NONE) return declared;
     }
     if (entry->kind == TA_BIND_PARAMETER) {
         ta_hint_shape pshape = ta_hint_binding_shape(context, binding);
-        if (pshape.kind == TA_HINT_NODE) {
-            ta_syntax_node inner = pshape.node;
-            while (ta_node_symbol(&inner) == TA_GRAMMAR_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_conditional_or_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_union_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_intersection_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_primary_type ||
-                   ta_node_symbol(&inner) == TA_GRAMMAR_primary_type_head) {
-                if (!ta_hint_only_child(&inner)) break;
-            }
-            if (ta_node_symbol(&inner) == TA_GRAMMAR_function_type) return ta_hint_function_return(context, &inner);
-        }
+        if (pshape.kind == TA_HINT_NODE) return ta_hint_function_type_return(context, pshape.node);
     }
     return (ta_hint_shape){0};
 }
