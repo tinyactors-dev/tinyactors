@@ -2202,4 +2202,24 @@ export function breakContinue(): number {
 export function main() {
   return [literal(), replaced(), closeOnBreak(), breakContinue()];
 }
-]]></file><command args="run --target bytecode fallback.ts"><stdout>[377,"1002:1","1000:1:1",257]</stdout></command><command args="run --target wasm fallback.ts"><stdout>[377,"1002:1","1000:1:1",257]</stdout></command><command args="inspect --target bytecode fallback.ts"><contains function="literal">f64_mul</contains><contains function="replaced">f64_mul</contains></command><command args="inspect --target wasm fallback.ts"><contains function="literal">f64.mul</contains><contains function="replaced">f64.mul</contains></command></case></cases>
+]]></file><command args="run --target bytecode fallback.ts"><stdout>[377,"1002:1","1000:1:1",257]</stdout></command><command args="run --target wasm fallback.ts"><stdout>[377,"1002:1","1000:1:1",257]</stdout></command><command args="inspect --target bytecode fallback.ts"><contains function="literal">f64_mul</contains><contains function="replaced">f64_mul</contains></command><command args="inspect --target wasm fallback.ts"><contains function="literal">f64.mul</contains><contains function="replaced">f64.mul</contains></command></case><case id="probe-private-result-consumers"><description>Semantic probe: a helper returning a plain record result is specialized for a direct member read, reverse-order destructuring, a local alias read and a namespace member call, including a closure argument; a bound record argument and a whole-result use keep ordinary semantics. Catches private result lowering that drops member-call effects, misses a closure argument, or breaks the ordinary fallback.</description><file name="helper.ts"><![CDATA[export function settle(n: number, options: {fee: number; factor: number}, accept: (value: number) => boolean) {
+  let sum = 0, count = 0;
+  for (let i = 0; i < n; ++i) {
+    const value = options.factor * i + options.fee;
+    if (accept(value)) { sum += value; count++; }
+  }
+  return {sum, count};
+}
+]]></file><file name="barrel.ts"><![CDATA[export { settle as price } from "./helper.ts";
+]]></file><file name="main.ts"><![CDATA[import { settle } from "./helper.ts";
+import * as pricing from "./barrel.ts";
+export function main() {
+  const bare = settle(5, {fee: 2, factor: 3}, x => x > 4).sum;
+  const {count, sum} = pricing.price(4, {fee: 1, factor: 2}, x => x > 3);
+  const r = pricing.price(3, {fee: 0, factor: 5}, x => x > 4);
+  const o = {fee: 1, factor: 4};
+  const f = pricing.price(3, o, x => x > 5);
+  const whole = pricing.price(2, {fee: 2, factor: 1}, x => x > 1);
+  return [bare, sum, count, r.sum, r.count, f.sum, f.count, whole.sum + whole.count];
+}
+]]></file><command args="run --target bytecode main.ts"><stdout>[38,12,2,15,2,9,1,7]</stdout></command><command args="run --target wasm main.ts"><stdout>[38,12,2,15,2,9,1,7]</stdout></command><command args="inspect --target bytecode main.ts"><contains function="main">call_guest_multi</contains><matches pattern="return_multi"/></command></case></cases>

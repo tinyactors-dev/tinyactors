@@ -22,6 +22,8 @@ typedef struct {
     bool array, has_child, filled; /* filled: an array slot since the last comma. */
     bool rest_keys; /* An object pattern with a rest keeps its keys. */
     uint32_t cleanup; /* An array pattern's cleanup entry (ta_tree_open_cleanup) once an expression in it yields, or 0. */
+    const ta_tree_multi_result *multi; /* A multi-result call's lanes for the root object pattern. */
+    uint32_t multi_index; /* Next consumed lane of multi. */
 } ta_pattern_frame;
 
 typedef struct {
@@ -1087,6 +1089,17 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
         ta_ir_attach(ir, frame->list, ta_pattern_step(walk, frame, slot));
     } else if (element.rest) {
         if (!ta_pattern_object_rest(walk, frame, slot)) return false;
+    } else if (frame->multi != NULL) {
+        if (frame->multi_index >= frame->multi->consumed) return false;
+        uint32_t ordinal = frame->multi->fields[frame->multi_index++];
+        if (ordinal >= frame->multi->count) return false;
+        uint32_t value = ta_tree_multi_result_lane(walk->lowering, frame->multi, ordinal);
+        if (value == 0) return false;
+        if (ir->nodes[value].type != TA_DYNAMIC) {
+            value = ta_ir_box(ir, value, walk->site);
+            if (value == 0) return false;
+        }
+        ta_ir_attach(ir, frame->list, ta_pattern_set(walk, (ta_pattern_store){slot, TA_DYNAMIC, value}));
     } else {
         uint32_t read[] = {ta_pattern_get(walk, frame->source, TA_DYNAMIC), key, ta_pattern_boolean(walk, (int32_t)field.slot)};
         uint32_t value = ta_pattern_intrinsic(walk, (ta_pattern_call_fields){
@@ -1114,6 +1127,13 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
     return true;
 }
 
+static ta_tree_multi_result *ta_tree_multi_result_edit(ta_tree_lowering *lowering, uint32_t value)
+{
+    for (uint32_t at = lowering->multi_result_count; at-- > 0;)
+        if (lowering->multi_results[at].value == value) return &lowering->multi_results[at];
+    return NULL;
+}
+
 bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *binding)
 {
     /* Not cleared: every declaration binds through here, and its arrays are written below depth,
@@ -1139,6 +1159,42 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
     if (value == 0) return false;
     bool nested = ta_pattern_is_pattern(&walk, &element.target);
     ta_grammar_symbol target = ta_pattern_symbol(&walk, &element.target);
+    const ta_tree_multi_result *multi = ta_tree_multi_result_at(lowering, value);
+    if (multi != NULL) {
+        if (multi->consumer == TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ && !nested &&
+            !element.has_initializer && target == TA_GRAMMAR_identifier) {
+            uint32_t declared = ta_pattern_binding(&walk, &element.target, true);
+            if (declared == TA_RESOLVE_NONE || declared >= lowering->resolved->binding_count) return false;
+            const ta_resolved_binding *entry = &lowering->resolved->bindings[declared];
+            if (entry->captured || entry->assigned || entry->redeclared || entry->exported) return false;
+            uint32_t statement = ta_pattern_bind_name(&walk, &(ta_pattern_name_binding){
+                .name = element.target, .value = ta_pattern_undefined(&walk),
+                .typed = entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CONST});
+            if (statement == 0) return false;
+            const ta_tree_local *local = ta_pattern_find_local(&walk, declared);
+            ta_tree_multi_result *pending = ta_tree_multi_result_edit(lowering, value);
+            if (local == NULL || pending == NULL) return false;
+            pending->local = local->slot;
+            uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+            if (root == 0) return false;
+            ta_ir_attach(ir, root, multi->value);
+            ta_ir_attach(ir, root, statement);
+            return ta_tree_push(lowering, root);
+        }
+        if (multi->consumer != TA_SPECIALIZATION_CONSUMER_DESTRUCTURE || !nested ||
+            target != TA_GRAMMAR_object_pattern || element.has_initializer) return false;
+        walk.non_nullish = true;
+        walk.frames[0] = (ta_pattern_frame){.list = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID})};
+        walk.depth = 1;
+        uint32_t root = walk.frames[0].list;
+        ta_ir_attach(ir, root, multi->value);
+        if (!ta_pattern_push(&walk, &element.target, 0)) return false;
+        walk.frames[1].multi = multi;
+        walk.frames[1].multi_index = 0;
+        while (walk.depth > 1)
+            if (!ta_pattern_advance(&walk) || ir->failed) return false;
+        return ta_pattern_done(&walk, ta_tree_push(lowering, root));
+    }
     /* A name with no default: bound to the value as it is, a declaration's local of its type. */
     if (!nested && !element.has_initializer && target == TA_GRAMMAR_identifier)
         return ta_tree_push(lowering, ta_pattern_bind_name(&walk, &(ta_pattern_name_binding){.name = element.target,

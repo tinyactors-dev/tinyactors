@@ -184,11 +184,15 @@ static bool ta_ir_private_result_entry_ok(const ta_ir *ir, const ta_function *fu
         function->result_shape->count < 2 || function->result_shape->count > TA_LITERAL_FIELDS) return false;
     if (function->exported || function->rebound || function->closure_entry || function->wrapper ||
         function->generator || function->async) return false;
-    if (ir->program != NULL && ir->program->functions != NULL && ir->program->addressed != NULL) {
+    /* Specialization variants live past the definitions and closures the addressed table covers;
+     * a variant is never addressable itself and its own flags above keep it private. */
+    if (function->specialization == NULL && ir->program != NULL && ir->program->functions != NULL &&
+        ir->program->addressed != NULL) {
         uintptr_t base = (uintptr_t)ir->program->functions, address = (uintptr_t)function;
         if (address >= base && (address - base) % sizeof *function == 0) {
             uint32_t index = (uint32_t)((address - base) / sizeof *function);
-            if (index < ir->program->function_count && ir->program->addressed[index]) return false;
+            uint32_t definitions = ir->program->definitions + ir->program->closure_count;
+            if (index < definitions && ir->program->addressed[index]) return false;
         }
     }
     return true;

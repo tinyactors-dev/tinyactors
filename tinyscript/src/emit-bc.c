@@ -651,7 +651,8 @@ static void ta_bc_coalesce_locals(const ta_bc_liveness *live)
     }
     for (uint32_t at = live->root; at != 0;) {
         const ta_ir_node *entry = &live->ir->nodes[at];
-        bool local = entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE;
+        bool local = entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE ||
+            entry->kind == TA_IR_LOCAL_TARGET;
         if (local && entry->index < live->locals) referenced[entry->index] = 1;
         if ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) && entry->index < live->locals &&
             entry->first != 0) {

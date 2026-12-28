@@ -859,6 +859,127 @@ uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
     return slot;
 }
 
+/* Whether a planned call's result component matches its private variant and a consumer the
+ * lowering supports. Non-result plans are compatible when the variant has no result shape. */
+bool ta_tree_result_compatible(const ta_tree_lowering *lowering, const ta_call_specialization *plan,
+                               const ta_function *variant)
+{
+    if (lowering == NULL || lowering->program == NULL || plan == NULL || variant == NULL) return false;
+    const ta_program *program = lowering->program;
+    if (plan->variant >= program->function_count || &program->functions[plan->variant] != variant) return false;
+    const ta_specialization_variant *spec = variant->specialization;
+    if (spec == NULL) return false;
+    bool result = (plan->flags & TA_SPECIALIZATION_RESULT) != 0;
+    if ((variant->result_shape != NULL) != result) return false;
+    if (!result) return true;
+    const ta_ir_result_shape *shape = variant->result_shape;
+    if (shape->count < 2 || shape->count > TA_LITERAL_FIELDS || spec->result.count != shape->count) return false;
+    for (uint32_t at = 0; at < shape->count; ++at)
+        if (spec->result.types[at] != shape->types[at]) return false;
+    if (plan->result.consumer != TA_SPECIALIZATION_CONSUMER_DESTRUCTURE &&
+        plan->result.consumer != TA_SPECIALIZATION_CONSUMER_MEMBER_READ &&
+        plan->result.consumer != TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ) return false;
+    if (plan->result.consumed == 0 || plan->result.consumed > shape->count) return false;
+    if (plan->result.consumer == TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ && spec->result.layout == NULL)
+        return false;
+    for (uint32_t at = 0; at < plan->result.consumed; ++at)
+        if (plan->result.fields[at] >= shape->count) return false;
+    if (plan->result.member >= shape->count) return false;
+    return true;
+}
+
+/* Emits a private multi-result call, wraps it in any argument snapshot steps, and registers its
+ * lane locals for the planned member-read or destructuring consumer. The arguments are only
+ * read; on a decline the caller's ordinary call path still owns them unchanged. */
+uint32_t ta_tree_result_call(const ta_tree_result_call_request *request)
+{
+    if (request == NULL || request->lowering == NULL || request->plan == NULL || request->variant == NULL) return 0;
+    ta_tree_lowering *lowering = request->lowering;
+    ta_program *program = lowering->program;
+    const ta_call_specialization *plan = request->plan;
+    const ta_specialization_variant *variant = request->variant;
+    if (plan->variant >= program->function_count) return 0;
+    const ta_function *callee = &program->functions[plan->variant];
+    if (!ta_tree_result_compatible(lowering, plan, callee)) return 0;
+    const ta_ir_result_shape *shape = callee->result_shape;
+    if (request->arguments.count != variant->parameter_count) return 0;
+    if (request->arguments.count + shape->count > TA_MAX_PARAMETERS + TA_LITERAL_FIELDS) return 0;
+    uint32_t slots[TA_LITERAL_FIELDS];
+    for (uint32_t at = 0; at < shape->count; ++at) {
+        uint32_t slot = ta_tree_slot(lowering, shape->types[at]);
+        if (slot == UINT32_MAX ||
+            !ta_tree_add_entry(lowering, (ta_tree_local){.binding = TA_RESOLVE_NONE, .slot = slot,
+                .type = shape->types[at]})) return 0;
+        slots[at] = slot;
+    }
+    if (lowering->ir.failed) return 0;
+    uint32_t items[TA_MAX_PARAMETERS + TA_LITERAL_FIELDS];
+    uint32_t count = request->arguments.count;
+    for (uint32_t at = 0; at < count; ++at) {
+        items[at] = request->arguments.nodes[at];
+        if (items[at] == 0) return 0;
+    }
+    for (uint32_t at = 0; at < shape->count; ++at) {
+        items[count + at] = ta_ir_local_target(&lowering->ir, (ta_ir_local_target_fields){
+            .local = slots[at], .variable = shape->types[at], .site = request->site});
+        if (items[count + at] == 0) return 0;
+    }
+    uint32_t call = ta_ir_call_multi(&lowering->ir, (ta_ir_call_multi_fields){
+        .definition = plan->variant, .site = request->site, .items = {items, count + shape->count}});
+    if (call == 0) return 0;
+    uint32_t value = call;
+    if (request->snapshot != NULL && request->snapshot->step_count != 0) {
+        value = ta_argument_snapshot_wrap(&(ta_argument_snapshot_wrap_request){
+            lowering, request->snapshot, call, request->site});
+        if (value == 0) return 0;
+    }
+    if (lowering->multi_result_count == lowering->multi_result_capacity) {
+        ta_tree_multi_result *grown = ta_tree_grow_table(lowering,
+            (ta_tree_growth){lowering->multi_results, lowering->multi_result_count,
+                &lowering->multi_result_capacity, sizeof *grown});
+        if (grown == NULL) return 0;
+        lowering->multi_results = grown;
+    }
+    ta_tree_multi_result *entry = &lowering->multi_results[lowering->multi_result_count++];
+    *entry = (ta_tree_multi_result){.value = value, .site = request->site, .count = shape->count,
+        .layout = variant->result.layout, .local = UINT32_MAX, .consumer = plan->result.consumer,
+        .consumed = plan->result.consumed, .member = plan->result.member};
+    for (uint32_t at = 0; at < shape->count; ++at) {
+        entry->types[at] = shape->types[at];
+        entry->slots[at] = slots[at];
+    }
+    for (uint32_t at = 0; at < plan->result.consumed && at < TA_LITERAL_FIELDS; ++at)
+        entry->fields[at] = plan->result.fields[at];
+    return value;
+}
+
+const ta_tree_multi_result *ta_tree_multi_result_at(const ta_tree_lowering *lowering, uint32_t value)
+{
+    if (lowering == NULL || value == 0) return NULL;
+    for (uint32_t at = lowering->multi_result_count; at-- > 0;)
+        if (lowering->multi_results[at].value == value) return &lowering->multi_results[at];
+    return NULL;
+}
+
+/* A member call's effect sequence wraps the call; the pending result now names the wrapper so
+ * the planned consumer finds it. */
+void ta_tree_multi_result_revalue(ta_tree_lowering *lowering, uint32_t value, uint32_t wrapped)
+{
+    if (lowering == NULL || value == 0 || wrapped == 0) return;
+    for (uint32_t at = lowering->multi_result_count; at-- > 0;)
+        if (lowering->multi_results[at].value == value) {
+            lowering->multi_results[at].value = wrapped;
+            return;
+        }
+}
+
+uint32_t ta_tree_multi_result_lane(ta_tree_lowering *lowering, const ta_tree_multi_result *result, uint32_t ordinal)
+{
+    if (lowering == NULL || result == NULL || ordinal >= result->count) return 0;
+    return ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){
+        .local = result->slots[ordinal], .type = result->types[ordinal]});
+}
+
 /* Whether a declaration keeps what it holds past its end: a using or await using declaration, whose
  * resources are disposed of when its block ends. */
 bool ta_tree_keeps_resources(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)

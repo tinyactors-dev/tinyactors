@@ -156,6 +156,23 @@ typedef struct {
     uint8_t types[TA_LITERAL_FIELDS];
 } ta_tree_private_record;
 
+/* A pending private multi-result call: its IR node (CALL_MULTI or the snapshot sequence around
+ * it), the caller lane locals, the planned consumer, and the result field keys for a local
+ * alias's member reads. */
+typedef struct {
+    uint32_t value;
+    uint32_t site;
+    uint8_t count;
+    uint8_t types[TA_LITERAL_FIELDS];
+    uint32_t slots[TA_LITERAL_FIELDS];
+    const ta_image_layout *layout;
+    uint32_t local; /* The alias local slot, or UINT32_MAX for a direct consumer. */
+    uint8_t consumer;
+    uint8_t consumed;
+    uint8_t fields[TA_LITERAL_FIELDS];
+    uint32_t member;
+} ta_tree_multi_result;
+
 /* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
 /* Known callbacks evaluated while lowering one function: their capture cell handles wait in
@@ -207,6 +224,8 @@ struct ta_tree_lowering {
     uint32_t local_count, local_capacity;
     ta_tree_private_record *private_records; /* Stable private record locals of this attempt. */
     uint32_t private_record_count, private_record_capacity;
+    ta_tree_multi_result *multi_results; /* Pending private multi-result calls of this attempt. */
+    uint32_t multi_result_count, multi_result_capacity;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
     /* The arguments object is made when first read (ta_tree_arguments_value): its slot holds undefined
      * until then. arguments_read is the last such read, whose .length reads the call's count instead. */
@@ -971,6 +990,25 @@ uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_
 uint32_t ta_tree_callback_closure(ta_tree_lowering *lowering, const ta_callback_specialization *specialization);
 bool ta_tree_callback_fallback(ta_tree_lowering *lowering, const ta_tree_frame *frame,
                                const ta_callback_specialization *specialization);
+
+/* lower-tree.c: private multi-result calls and their lane consumers. */
+typedef struct {
+    ta_tree_lowering *lowering;
+    const ta_call_specialization *plan;
+    const ta_specialization_variant *variant;
+    ta_ir_children arguments;
+    const ta_argument_snapshot *snapshot;
+    uint32_t site;
+} ta_tree_result_call_request;
+uint32_t ta_tree_result_call(const ta_tree_result_call_request *request);
+/* Whether a planned call's result component matches its private variant and a consumer the
+ * lowering supports; callers use it to keep eligibility before transforming arguments. */
+bool ta_tree_result_compatible(const ta_tree_lowering *lowering, const ta_call_specialization *plan,
+                               const ta_function *variant);
+const ta_tree_multi_result *ta_tree_multi_result_at(const ta_tree_lowering *lowering, uint32_t value);
+void ta_tree_multi_result_revalue(ta_tree_lowering *lowering, uint32_t value, uint32_t wrapped);
+uint32_t ta_tree_multi_result_lane(ta_tree_lowering *lowering, const ta_tree_multi_result *result,
+                                   uint32_t ordinal);
 
 /* Leaf inlining (lower-tree-inline.c, d-inline-leaves). */
 /* Keeps a copy of the function's body when it is a leaf small enough to inline; clears it otherwise. */

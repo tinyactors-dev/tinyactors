@@ -38,11 +38,47 @@ typedef struct {
     const ta_spec_record_summary *summary;
 } ta_spec_summary_query;
 
+typedef struct ta_spec_result_cache ta_spec_result_cache;
+
 typedef struct {
     ta_compilation *compilation;
     ta_program *program;
     const ta_tree_unit *unit;
+    ta_spec_result_cache *results;
 } ta_spec_context;
+
+/* A target whose every return is the same plain record literal of fixed keys, in order. */
+typedef struct {
+    uint32_t definition; /* UINT32_MAX before analysis. */
+    uint8_t count;
+    uint8_t types[TA_LITERAL_FIELDS];
+    ta_bytes names[TA_LITERAL_FIELDS];
+    const ta_image_layout *layout;
+} ta_spec_result_summary;
+
+typedef struct {
+    uint32_t definition;
+    ta_spec_result_summary *summary; /* NULL when the target has no multi-result literal. */
+} ta_spec_result_entry;
+
+struct ta_spec_result_cache {
+    ta_spec_result_entry *entries;
+    uint32_t count, capacity;
+};
+
+typedef struct {
+    ta_spec_context *context;
+    uint32_t source;
+    const ta_resolved_source *resolved;
+    const ta_resolved_call *edge;
+    const ta_spec_result_summary *summary;
+    ta_result_consumer *consumer;
+} ta_spec_consumer_request;
+
+typedef struct {
+    ta_syntax_node parent;
+    ta_grammar_field field;
+} ta_spec_parent;
 
 typedef struct {
     ta_source_tree view;
@@ -70,6 +106,7 @@ typedef struct {
     uint32_t target;
     const ta_spec_record_summary *summary;
     const ta_callback_edge *callbacks;
+    const ta_spec_result_summary *result;
 } ta_spec_variant_request;
 
 typedef struct {
@@ -114,6 +151,8 @@ typedef struct {
     ta_spec_call_edge edge;
     ta_specialization_variant wanted;
     const ta_callback_edge *callbacks;
+    ta_result_consumer result;
+    bool has_result;
 } ta_spec_candidate;
 
 typedef struct {
@@ -372,6 +411,458 @@ static bool ta_spec_use_field_read(const ta_spec_use_query *query, bool *needs_p
             return true;
         }
     return false;
+}
+
+/* The value expression of a return statement, after `return` and before the semicolon. */
+static bool ta_spec_return_argument(ta_syntax_node statement, ta_syntax_node *argument)
+{
+    ta_syntax_node child = statement;
+    if (!ta_node_first(&child)) return false;
+    do {
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        if (symbol == TA_GRAMMAR_kw_return || symbol == TA_GRAMMAR_semi || symbol == TA_GRAMMAR_TOKEN_SEMICOLON) continue;
+        *argument = child;
+        return true;
+    } while (ta_node_next(&child));
+    return false;
+}
+
+static bool ta_spec_function_boundary(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_arrow_function || symbol == TA_GRAMMAR_function_expression ||
+        symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_method_definition ||
+        symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_class_expression;
+}
+
+static bool ta_spec_skip_object_symbol(ta_grammar_symbol symbol)
+{
+    return ta_trivia_symbol(symbol) || symbol == TA_GRAMMAR_TOKEN_LEFT_BRACE ||
+        symbol == TA_GRAMMAR_TOKEN_RIGHT_BRACE || symbol == TA_GRAMMAR_TOKEN_COMMA;
+}
+
+/* A plain data member's fixed key: shorthand identifier or pair with an identifier key. */
+static bool ta_spec_object_member_key(const ta_source_tree *view, ta_syntax_node member, ta_bytes *name)
+{
+    ta_syntax_node child = member;
+    if (!ta_node_first(&child)) return false;
+    ta_grammar_symbol symbol = ta_node_symbol(&child);
+    if (symbol == TA_GRAMMAR_identifier) {
+        *name = ta_node_text(view, &child);
+        return name->length != 0;
+    }
+    if (symbol != TA_GRAMMAR_pair) return false;
+    ta_syntax_node key = child;
+    if (!ta_node_field(&key, TA_GRAMMAR_FIELD_key)) return false;
+    if (ta_node_symbol(&key) == TA_GRAMMAR_property_key && !ta_node_first(&key)) return false;
+    if (ta_node_symbol(&key) != TA_GRAMMAR_identifier_name) return false;
+    *name = ta_node_text(view, &key);
+    return name->length != 0;
+}
+
+typedef struct {
+    const ta_source_tree *view;
+    ta_syntax_node object;
+    ta_bytes *names;
+    uint32_t *count;
+} ta_spec_object_keys_query;
+
+/* The keys of a return literal in field order: distinct, fixed identifier keys, 1..TA_LITERAL_FIELDS. */
+static bool ta_spec_object_keys(const ta_spec_object_keys_query *query)
+{
+    uint32_t count = 0;
+    ta_syntax_node child = query->object;
+    if (!ta_node_first(&child)) return false;
+    do {
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        if (ta_spec_skip_object_symbol(symbol)) continue;
+        if (symbol != TA_GRAMMAR_object_member || count == TA_LITERAL_FIELDS) return false;
+        ta_bytes name = {0};
+        if (!ta_spec_object_member_key(query->view, child, &name)) return false;
+        for (uint32_t at = 0; at < count; ++at)
+            if (ta_resolve_same_name(query->names[at], name)) return false;
+        query->names[count++] = name;
+    } while (ta_node_next(&child));
+    *query->count = count;
+    return count != 0;
+}
+
+static bool ta_spec_last_statement(ta_syntax_node body, ta_syntax_node *last)
+{
+    bool found = false;
+    ta_syntax_node child = body;
+    if (!ta_node_first(&child)) return false;
+    do {
+        ta_grammar_symbol symbol = ta_node_symbol(&child);
+        if (ta_trivia_symbol(symbol) || symbol == TA_GRAMMAR_TOKEN_LEFT_BRACE ||
+            symbol == TA_GRAMMAR_TOKEN_RIGHT_BRACE || symbol == TA_GRAMMAR_TOKEN_SEMICOLON ||
+            symbol == TA_GRAMMAR_semi) continue;
+        *last = child;
+        found = true;
+    } while (ta_node_next(&child));
+    return found;
+}
+
+/* The member or call chain whose bare head identifier starts at offset, or false. */
+static bool ta_spec_chain_at(const ta_syntax *syntax, uint32_t offset, ta_syntax_node *out)
+{
+    ta_syntax_node identifier;
+    if (!ta_node_at(syntax, (ta_node_sought){offset, TA_GRAMMAR_identifier, NULL}, &identifier)) return false;
+    ta_syntax_node at = identifier;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&at.storage)) return false;
+    if (ta_node_symbol(&at) != TA_GRAMMAR_member_or_call) return false;
+    ta_syntax_node head = at;
+    if (!ta_node_field(&head, TA_GRAMMAR_FIELD_head) || ta_node_symbol(&head) != TA_GRAMMAR_identifier ||
+        ta_node_start(&head) != offset) return false;
+    *out = at;
+    return true;
+}
+
+/* The chain's call tail that applies arguments, not a method member or property read. */
+static bool ta_spec_call_tail(ta_syntax_node chain, ta_syntax_node *out)
+{
+    ta_syntax_node child = chain;
+    if (!ta_node_first(&child)) return false;
+    do {
+        if (ta_node_symbol(&child) != TA_GRAMMAR_call_tail) continue;
+        ta_syntax_node opening = child;
+        if (ta_node_first(&opening) && ta_node_symbol(&opening) == TA_GRAMMAR_arguments) {
+            *out = child;
+            return true;
+        }
+    } while (ta_node_next(&child));
+    return false;
+}
+
+static bool ta_spec_result_name(const ta_spec_result_summary *summary, ta_bytes name, uint32_t *ordinal)
+{
+    for (uint32_t at = 0; at < summary->count; ++at)
+        if (ta_resolve_same_name(summary->names[at], name)) {
+            *ordinal = at;
+            return true;
+        }
+    return false;
+}
+
+typedef struct {
+    const ta_syntax *syntax;
+    const ta_source_tree *view;
+    uint32_t offset;
+    const ta_spec_result_summary *summary;
+    uint32_t *ordinal;
+} ta_spec_member_query;
+
+/* A plain read of one field of the result through a local alias: the identifier starts the chain,
+ * the chain has one plain member tail, no call tail, and the field names a result field. */
+static bool ta_spec_member_read(const ta_spec_member_query *query)
+{
+    ta_syntax_node chain;
+    if (!ta_spec_chain_at(query->syntax, query->offset, &chain)) return false;
+    if (!ta_spec_chain_context_read(query->syntax, chain)) return false;
+    ta_syntax_node child = chain;
+    if (!ta_node_first(&child)) return false;
+    uint32_t tails = 0;
+    do {
+        if (ta_node_symbol(&child) != TA_GRAMMAR_call_tail) continue;
+        if (++tails > 1) return false;
+        ta_syntax_node opening = child;
+        if (!ta_node_first(&opening) || ta_node_symbol(&opening) != TA_GRAMMAR_TOKEN_DOT) return false;
+        ta_syntax_node property = child;
+        if (!ta_node_field(&property, TA_GRAMMAR_FIELD_property) ||
+            ta_node_symbol(&property) != TA_GRAMMAR_identifier_name) return false;
+        if (!ta_spec_result_name(query->summary, ta_node_text(query->view, &property), query->ordinal)) return false;
+    } while (ta_node_next(&child));
+    return tails == 1;
+}
+
+static bool ta_spec_parent_node(const ta_syntax *syntax, ta_syntax_node node, ta_spec_parent *out)
+{
+    out->parent = node;
+    out->field = ta_field(syntax, (const tinyparse_tree_cursor *)&node.storage);
+    return tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&out->parent.storage) != 0;
+}
+
+/* Whether every return of the target is the same plain record literal of fixed keys, in order,
+ * with the body ending in such a return and no try in between. Nested functions are skipped. */
+static bool ta_spec_analyze_result(ta_spec_context *context, uint32_t target, ta_spec_result_summary *summary)
+{
+    ta_program *program = context->program;
+    ta_compilation *compilation = context->compilation;
+    summary->definition = target;
+    summary->count = 0;
+    summary->layout = NULL;
+    if (target >= program->definitions) return true;
+    const ta_function *function = &program->functions[target];
+    if (function->specialization != NULL || function->generator || function->async || function->async_generator ||
+        function->names_arguments || function->arguments_main || function->script || function->wrapper ||
+        function->rebound || function->closure_entry || function->evaluator != 0 || function->declarations_only ||
+        !ta_plain_parameters(function) || function->parameter_count > TA_MAX_PARAMETERS ||
+        function->text_end <= function->text_start || function->source >= compilation->source_count ||
+        function->source >= program->source_capacity) return true;
+    ta_source_facts *facts = program->sources[function->source];
+    if (facts == NULL || facts->tree_facts == NULL) return true;
+    const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+    uint32_t own = ta_resolve_function_of(resolved, function->text_start, function->text_end);
+    if (own == TA_RESOLVE_NONE || resolved->functions[own].sees_eval) return true;
+    if (!ta_tree_hold(context->unit, function->source)) return compilation->status == TA_TINYSCRIPT_OK;
+    const ta_tree_source *held = ta_tree_held(context->unit);
+    ta_source_tree view = {&held->syntax, held->text, held->source, facts};
+    ta_syntax_node node;
+    if (!ta_node_at(&held->syntax, (ta_node_sought){function->text_start,
+            (ta_grammar_symbol)resolved->functions[own].symbol, NULL}, &node)) return true;
+    ta_syntax_node body = node;
+    if (!ta_node_field(&body, TA_GRAMMAR_FIELD_body) || ta_node_symbol(&body) != TA_GRAMMAR_statement_block) return true;
+    ta_syntax_node last;
+    if (!ta_spec_last_statement(body, &last) || ta_node_symbol(&last) != TA_GRAMMAR_return_statement) return true;
+    ta_bytes names[TA_LITERAL_FIELDS];
+    uint32_t count = 0;
+    bool found = false;
+    ta_node_walk walk;
+    ta_walk_begin(&walk, &body);
+    for (bool skip = false; ta_walk_next(&walk, skip);) {
+        skip = false;
+        ta_grammar_symbol symbol = ta_node_symbol(&walk.node);
+        if (symbol == TA_GRAMMAR_try_statement) return true;
+        if (ta_spec_function_boundary(symbol)) {
+            skip = true;
+            continue;
+        }
+        if (symbol != TA_GRAMMAR_return_statement) continue;
+        ta_syntax_node argument;
+        if (!ta_spec_return_argument(walk.node, &argument) || ta_node_symbol(&argument) != TA_GRAMMAR_object) return true;
+        uint32_t keys = 0;
+        if (!ta_spec_object_keys(&(ta_spec_object_keys_query){&view, argument, names, &keys}) ||
+            keys < 2 || keys > TA_LITERAL_FIELDS) return true;
+        if (!found) {
+            count = keys;
+            for (uint32_t at = 0; at < count; ++at) summary->names[at] = names[at];
+            found = true;
+        } else {
+            if (keys != count) return true;
+            for (uint32_t at = 0; at < count; ++at)
+                if (!ta_resolve_same_name(summary->names[at], names[at])) return true;
+        }
+        skip = true;
+    }
+    if (!found) return true;
+    summary->count = (uint8_t)count;
+    for (uint32_t at = 0; at < count; ++at) summary->types[at] = TA_DYNAMIC;
+    return true;
+}
+
+/* Sparse per-target result summaries: only targets reached by a direct call are analyzed. */
+static bool ta_spec_result_cache_grow(ta_spec_context *context, ta_spec_result_cache *cache)
+{
+    uint32_t capacity = cache->capacity ? cache->capacity * 2 : 8;
+    ta_spec_result_entry *entries = ta_allocate(context->program->scratch,
+        (size_t)capacity * sizeof *entries, _Alignof(ta_spec_result_entry));
+    if (entries == NULL) return false;
+    if (cache->count != 0) ta_copy(entries, cache->entries, (size_t)cache->count * sizeof *entries);
+    cache->entries = entries;
+    cache->capacity = capacity;
+    return true;
+}
+
+static bool ta_spec_result_get(ta_spec_context *context, uint32_t target, ta_spec_result_summary **out)
+{
+    ta_spec_result_cache *cache = context->results;
+    if (cache == NULL) return false;
+    uint32_t low = 0, high = cache->count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (cache->entries[middle].definition < target) low = middle + 1;
+        else high = middle;
+    }
+    if (low < cache->count && cache->entries[low].definition == target) {
+        *out = cache->entries[low].summary;
+        return true;
+    }
+    ta_spec_result_summary local = {0};
+    if (!ta_spec_analyze_result(context, target, &local)) return false;
+    ta_spec_result_summary *stored = NULL;
+    if (local.count >= 2) {
+        stored = ta_allocate(context->program->scratch, sizeof *stored, _Alignof(ta_spec_result_summary));
+        if (stored == NULL) return false;
+        *stored = local;
+    }
+    if (cache->count == cache->capacity && !ta_spec_result_cache_grow(context, cache)) return false;
+    if (low < cache->count)
+        ta_copy(cache->entries + low + 1, cache->entries + low, (size_t)(cache->count - low) * sizeof *cache->entries);
+    cache->entries[low] = (ta_spec_result_entry){.definition = target, .summary = stored};
+    ++cache->count;
+    *out = stored;
+    return true;
+}
+
+/* Interns the result keys into the image's string table and one shared field layout. */
+static bool ta_spec_result_layout(ta_spec_context *context, ta_spec_result_summary *summary, uint32_t target)
+{
+    if (summary == NULL || summary->count < 2) return false;
+    if (summary->layout != NULL) return true;
+    ta_program *program = context->program;
+    if (target >= program->definitions) return false;
+    const ta_function *function = &program->functions[target];
+    if (function->source >= program->source_capacity) return false;
+    const ta_source_facts *facts = program->sources[function->source];
+    if (facts == NULL) return false;
+    ta_place place = {context->compilation, facts, function->source, 0};
+    ta_body literals = {.program = program};
+    uint32_t references[TA_LITERAL_FIELDS];
+    for (uint32_t at = 0; at < summary->count; ++at)
+        if (!ta_intern_string((ta_emitter){&place, &literals},
+                (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = summary->names[at]}},
+                &references[at])) return false;
+    uint32_t hash = 2166136261u;
+    for (uint32_t at = 0; at < summary->count; ++at) {
+        hash = (hash ^ (uint32_t)summary->names[at].length) * 16777619u;
+        for (size_t unit = 0; unit < summary->names[at].length; ++unit)
+            hash = (hash ^ summary->names[at].data[unit]) * 16777619u;
+    }
+    const ta_image_layout **bucket = &program->layout_buckets[hash % 64];
+    ta_bytes data = {program->data.data, program->data.length};
+    for (const ta_image_layout *layout = *bucket; layout != NULL; layout = layout->bucket_next) {
+        if (layout->hash != hash || layout->count != summary->count) continue;
+        uint32_t field = 0;
+        for (; field < summary->count; ++field) {
+            if (layout->names[field] == references[field]) continue;
+            uint8_t storage[256];
+            ta_buffer decoded = {storage, sizeof storage, 0};
+            ta_bytes previous;
+            if (!ta_identifier_string(summary->names[field], &decoded) ||
+                !ta_literal_utf16_at(data, layout->names[field], &previous) ||
+                !ta_equal(previous, (ta_bytes){decoded.data, decoded.length})) break;
+        }
+        if (field == summary->count) {
+            summary->layout = layout;
+            return true;
+        }
+    }
+    size_t bytes = summary->count * sizeof *references;
+    ta_image_layout *layout = ta_allocate(program->scratch, sizeof *layout + bytes, _Alignof(ta_image_layout));
+    if (layout == NULL) return false;
+    layout->previous = program->layouts;
+    layout->index = layout->previous ? layout->previous->index + 1 : 0;
+    layout->hash = hash;
+    layout->bucket_next = *bucket;
+    layout->count = summary->count;
+    ta_copy(layout->names, references, bytes);
+    *bucket = layout;
+    program->layouts = layout;
+    summary->layout = layout;
+    return true;
+}
+
+/* The consumer of a multi-result call: a plain member read after the call, a local variable
+ * holding the call whose every use is a plain member read of a result field, or a variable
+ * declaration's object pattern whose fixed keys all name result fields. */
+static bool ta_spec_result_consumer(const ta_spec_consumer_request *request)
+{
+    ta_spec_context *context = request->context;
+    if (!ta_tree_hold(context->unit, request->source)) return false;
+    const ta_tree_source *held = ta_tree_held(context->unit);
+    ta_source_tree view = {&held->syntax, held->text, held->source, NULL};
+    uint32_t offset = request->resolved->references[request->edge->reference].start;
+    ta_syntax_node chain;
+    if (!ta_spec_chain_at(&held->syntax, offset, &chain)) return false;
+    ta_syntax_node tail;
+    if (!ta_spec_call_tail(chain, &tail)) return false;
+    ta_syntax_node after = tail;
+    bool has_after = false;
+    while (ta_node_next(&after)) {
+        if (ta_trivia_symbol(ta_node_symbol(&after))) continue;
+        has_after = true;
+        break;
+    }
+    if (has_after) {
+        if (ta_node_symbol(&after) != TA_GRAMMAR_call_tail) return false;
+        ta_syntax_node opening = after;
+        if (!ta_node_first(&opening) || ta_node_symbol(&opening) != TA_GRAMMAR_TOKEN_DOT) return false;
+        ta_syntax_node property = after;
+        if (!ta_node_field(&property, TA_GRAMMAR_FIELD_property) ||
+            ta_node_symbol(&property) != TA_GRAMMAR_identifier_name) return false;
+        ta_syntax_node more = after;
+        while (ta_node_next(&more)) {
+            if (ta_trivia_symbol(ta_node_symbol(&more))) continue;
+            if (ta_node_symbol(&more) == TA_GRAMMAR_call_tail) return false;
+        }
+        uint32_t ordinal = 0;
+        if (!ta_spec_result_name(request->summary, ta_node_text(&view, &property), &ordinal)) return false;
+        request->consumer->consumer = TA_SPECIALIZATION_CONSUMER_MEMBER_READ;
+        request->consumer->consumed = 1;
+        request->consumer->fields[0] = (uint8_t)ordinal;
+        request->consumer->member = ordinal;
+        return true;
+    }
+    ta_spec_parent parent;
+    if (!ta_spec_parent_node(&held->syntax, chain, &parent) ||
+        ta_node_symbol(&parent.parent) != TA_GRAMMAR_variable_declarator ||
+        parent.field != TA_GRAMMAR_FIELD_value) return false;
+    ta_syntax_node name = parent.parent;
+    if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return false;
+    if (ta_node_symbol(&name) == TA_GRAMMAR_binding_target) {
+        if (!ta_node_first(&name)) return false;
+    }
+    if (ta_node_symbol(&name) == TA_GRAMMAR_object_pattern) {
+        uint32_t consumed = 0;
+        ta_syntax_node member = name;
+        if (!ta_node_first(&member)) return false;
+        do {
+            ta_grammar_symbol symbol = ta_node_symbol(&member);
+            if (ta_spec_skip_object_symbol(symbol)) continue;
+            if (symbol != TA_GRAMMAR_pattern_property && symbol != TA_GRAMMAR_object_member) return false;
+            ta_syntax_node key = member;
+            ta_syntax_node first = member;
+            ta_bytes key_name = {0};
+            if (!ta_node_first(&first)) return false;
+            if (ta_node_symbol(&first) == TA_GRAMMAR_identifier) {
+                key_name = ta_node_text(&view, &first);
+            } else {
+                if (!ta_node_field(&key, TA_GRAMMAR_FIELD_key)) return false;
+                if (ta_node_symbol(&key) == TA_GRAMMAR_property_key && !ta_node_first(&key)) return false;
+                if (ta_node_symbol(&key) != TA_GRAMMAR_identifier_name) return false;
+                key_name = ta_node_text(&view, &key);
+            }
+            uint32_t ordinal = 0;
+            if (consumed == TA_LITERAL_FIELDS || !ta_spec_result_name(request->summary, key_name, &ordinal)) return false;
+            request->consumer->fields[consumed++] = (uint8_t)ordinal;
+        } while (ta_node_next(&member));
+        if (consumed == 0) return false;
+        request->consumer->consumer = TA_SPECIALIZATION_CONSUMER_DESTRUCTURE;
+        request->consumer->consumed = (uint8_t)consumed;
+        return true;
+    }
+    if (ta_node_symbol(&name) != TA_GRAMMAR_identifier) return false;
+    uint32_t binding = ta_resolve_find((ta_resolve_table){request->resolved->bindings,
+        request->resolved->binding_count, sizeof *request->resolved->bindings}, ta_node_start(&name));
+    if (binding == TA_RESOLVE_NONE || binding >= request->resolved->binding_count) return false;
+    const ta_resolved_binding *entry = &request->resolved->bindings[binding];
+    if ((entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_LET && entry->kind != TA_BIND_VAR) ||
+        entry->pattern || entry->for_head || entry->captured || entry->assigned || entry->redeclared ||
+        entry->exported || entry->enumeration) return false;
+    if (request->edge->function == TA_RESOLVE_NONE ||
+        ta_resolve_function_before(request->resolved, entry->start) != request->edge->function) return false;
+    uint32_t consumed = 0;
+    bool used = false;
+    for (uint32_t r = 0; r < request->resolved->reference_count; ++r) {
+        const ta_resolved_reference *reference = &request->resolved->references[r];
+        if (reference->binding != binding) continue;
+        if (reference->function != request->edge->function || !reference->after_initializer) return false;
+        uint32_t ordinal = 0;
+        if (!ta_spec_member_read(&(ta_spec_member_query){&held->syntax, &view, reference->start,
+                request->summary, &ordinal})) return false;
+        bool seen = false;
+        for (uint32_t at = 0; at < consumed; ++at)
+            if (request->consumer->fields[at] == ordinal) seen = true;
+        if (!seen) {
+            if (consumed == TA_LITERAL_FIELDS) return false;
+            request->consumer->fields[consumed++] = (uint8_t)ordinal;
+        }
+        used = true;
+    }
+    if (!used) return false;
+    request->consumer->consumer = TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ;
+    request->consumer->consumed = (uint8_t)consumed;
+    request->consumer->member = request->consumer->fields[0];
+    return true;
 }
 
 /* Resolved work of one function body: its references and calls, not source text length. */
@@ -1058,40 +1549,80 @@ static bool ta_spec_selection_add(ta_arena *arena, ta_spec_selection *selection,
     return true;
 }
 
-static bool ta_spec_build_record_variant(const ta_spec_record_summary *summary, ta_specialization_variant *variant)
+/* One private body for a target and its combined components: source parameters, hidden record
+ * field lanes and presence booleans, callback environment handles, and result lanes. */
+static bool ta_spec_build_variant(const ta_spec_variant_request *request, ta_specialization_variant *variant)
 {
-    uint32_t source_count = summary->parameter_count;
-    if (source_count == 0) return false;
+    const ta_function *target = &request->program->functions[request->target];
+    uint32_t source_count = target->parameter_count;
+    if (source_count > TA_MAX_PARAMETERS) return false;
+    const ta_spec_record_summary *summary = request->summary;
+    if (summary != NULL && summary->parameter_count != source_count) summary = NULL;
+    const ta_callback_edge *callbacks = request->callbacks;
+    if (callbacks != NULL && callbacks->callback_count == 0) callbacks = NULL;
+    if (callbacks != NULL && (source_count == 0 || source_count > TA_SOURCE_PARAMETERS)) return false;
+    const ta_spec_result_summary *result = request->result;
+    if (result != NULL && result->count < 2) result = NULL;
+    bool split = false;
+    for (uint32_t p = 0; p < source_count; ++p) split = split || (summary != NULL && summary->shapes[p] != NULL);
+    if (!split && callbacks == NULL && result == NULL) return false;
     variant->source_parameter_count = (uint8_t)source_count;
-    uint32_t hidden = source_count;
     for (uint32_t p = 0; p < source_count; ++p) {
-        variant->record_bases[p] = TA_SPECIALIZATION_NO_SLOT;
-        variant->record_presence[p] = TA_SPECIALIZATION_NO_SLOT;
-        if (summary->shapes[p] == NULL) continue;
-        const ta_ts_summary *shape = summary->shapes[p];
-        if (hidden + shape->count > TA_MAX_PARAMETERS) return false;
-        variant->record_shapes[p] = shape;
-        variant->record_bases[p] = (uint8_t)hidden;
-        variant->record_optional[p] = summary->optional[p] ? 1 : 0;
-        variant->record_needs_present[p] = summary->needs_present[p] ? 1 : 0;
-        variant->record_used[p] = summary->used[p];
-        /* The source slot carries undefined: the variant reads only hidden field slots. */
-        variant->parameter_types[p] = TA_DYNAMIC;
-        for (uint32_t f = 0; f < shape->count; ++f) {
-            uint8_t lane = TA_DYNAMIC;
-            if ((summary->used[p] & (1u << f)) != 0 &&
-                (shape->fields[f].type == TA_NUMBER || shape->fields[f].type == TA_BOOLEAN) &&
-                (!summary->optional[p] || summary->needs_present[p])) lane = shape->fields[f].type;
-            variant->parameter_types[hidden] = lane;
+        variant->source_parameter_types[p] = target->parameter_types[p];
+        variant->parameter_types[p] = target->parameter_types[p];
+    }
+    uint32_t hidden = source_count;
+    if (summary != NULL) {
+        for (uint32_t p = 0; p < source_count; ++p) {
+            if (summary->shapes[p] == NULL) continue;
+            const ta_ts_summary *shape = summary->shapes[p];
+            if (hidden + shape->count > TA_MAX_PARAMETERS) return false;
+            variant->record_shapes[p] = shape;
+            variant->record_bases[p] = (uint8_t)hidden;
+            variant->record_optional[p] = summary->optional[p] ? 1 : 0;
+            variant->record_needs_present[p] = summary->needs_present[p] ? 1 : 0;
+            variant->record_used[p] = summary->used[p];
+            /* The source slot carries undefined: the variant reads only hidden field slots. */
+            variant->parameter_types[p] = TA_DYNAMIC;
+            for (uint32_t f = 0; f < shape->count; ++f) {
+                uint8_t lane = TA_DYNAMIC;
+                if ((summary->used[p] & (1u << f)) != 0 &&
+                    (shape->fields[f].type == TA_NUMBER || shape->fields[f].type == TA_BOOLEAN) &&
+                    (!summary->optional[p] || summary->needs_present[p])) lane = shape->fields[f].type;
+                variant->parameter_types[hidden] = lane;
+                ++hidden;
+            }
+        }
+        for (uint32_t p = 0; p < source_count; ++p) {
+            if (variant->record_shapes[p] == NULL || !variant->record_optional[p] || variant->record_needs_present[p]) continue;
+            if (hidden >= TA_MAX_PARAMETERS) return false;
+            variant->record_presence[p] = (uint8_t)hidden;
+            variant->parameter_types[hidden] = TA_BOOLEAN;
             ++hidden;
         }
     }
-    for (uint32_t p = 0; p < source_count; ++p) {
-        if (variant->record_shapes[p] == NULL || !variant->record_optional[p] || variant->record_needs_present[p]) continue;
-        if (hidden >= TA_MAX_PARAMETERS) return false;
-        variant->record_presence[p] = (uint8_t)hidden;
-        variant->parameter_types[hidden] = TA_BOOLEAN;
-        ++hidden;
+    if (callbacks != NULL) {
+        uint32_t count = callbacks->callback_count;
+        if (count == 0) return false;
+        ta_callback_specialization *copied = ta_allocate(request->program->scratch,
+            (size_t)count * sizeof *copied, _Alignof(ta_callback_specialization));
+        if (copied == NULL) return false;
+        ta_copy(copied, callbacks->callbacks, (size_t)count * sizeof *copied);
+        variant->callbacks = copied;
+        variant->callback_count = (uint8_t)count;
+        for (uint32_t c = 0; c < variant->callback_count; ++c) {
+            ta_callback_specialization *callback = &variant->callbacks[c];
+            if (callback->callback_closure == 0 || callback->capture_count > TA_SOURCE_PARAMETERS) return false;
+            if (hidden + callback->capture_count > TA_MAX_PARAMETERS) return false;
+            callback->environment_base = (uint8_t)hidden;
+            callback->environment_count = callback->capture_count;
+            for (uint32_t k = 0; k < callback->capture_count; ++k) variant->parameter_types[hidden++] = TA_BOOLEAN;
+        }
+    }
+    if (result != NULL) {
+        variant->result.count = result->count;
+        for (uint32_t f = 0; f < result->count; ++f) variant->result.types[f] = result->types[f];
+        variant->result.layout = result->layout;
     }
     variant->parameter_count = (uint8_t)hidden;
     return true;
@@ -1207,41 +1738,6 @@ bool ta_specialization_variant_ready(ta_program *program, ta_specialization_vari
     return true;
 }
 
-/* A helper variant with known callbacks: the callback capture handles follow the source slots,
- * and any split record fields and presence slots, in that order. When the record component was
- * already built, its source parameter types and hidden lanes stay intact. */
-static bool ta_spec_build_callback_variant(const ta_callback_edge *edge, const ta_function *target,
-                                           ta_specialization_variant *variant)
-{
-    uint32_t source_count = target->parameter_count;
-    if (source_count == 0 || source_count > TA_SOURCE_PARAMETERS || edge == NULL || edge->callback_count == 0) return false;
-    if (variant->source_parameter_count == 0) {
-        variant->source_parameter_count = (uint8_t)source_count;
-        for (uint32_t p = 0; p < source_count; ++p) {
-            variant->source_parameter_types[p] = target->parameter_types[p];
-            variant->parameter_types[p] = target->parameter_types[p];
-            variant->record_bases[p] = TA_SPECIALIZATION_NO_SLOT;
-            variant->record_presence[p] = TA_SPECIALIZATION_NO_SLOT;
-        }
-        variant->parameter_count = (uint8_t)source_count;
-    } else if (variant->source_parameter_count != source_count) {
-        return false;
-    }
-    uint32_t hidden = variant->parameter_count;
-    variant->callbacks = edge->callbacks;
-    variant->callback_count = edge->callback_count;
-    for (uint32_t c = 0; c < variant->callback_count; ++c) {
-        ta_callback_specialization *callback = &variant->callbacks[c];
-        if (callback->callback_closure == 0 || callback->capture_count > TA_SOURCE_PARAMETERS) return false;
-        if (hidden + callback->capture_count > TA_MAX_PARAMETERS) return false;
-        callback->environment_base = (uint8_t)hidden;
-        callback->environment_count = callback->capture_count;
-        for (uint32_t k = 0; k < callback->capture_count; ++k) variant->parameter_types[hidden++] = TA_BOOLEAN;
-    }
-    variant->parameter_count = (uint8_t)hidden;
-    return true;
-}
-
 /* Sparse callback-target cache: each target reached by a call edge is analyzed once. */
 static bool ta_callback_target_cache_grow(ta_callback_target_cache *cache)
 {
@@ -1332,25 +1828,7 @@ static bool ta_spec_build_wanted(const ta_spec_variant_request *request, ta_spec
         wanted->record_presence[p] = TA_SPECIALIZATION_NO_SLOT;
     }
     if (request->target >= request->program->definitions) return false;
-    const ta_function *target = &request->program->functions[request->target];
-    if (target->parameter_count > TA_MAX_PARAMETERS) return false;
-    for (uint32_t p = 0; p < target->parameter_count; ++p) {
-        wanted->source_parameter_types[p] = target->parameter_types[p];
-        wanted->parameter_types[p] = target->parameter_types[p];
-    }
-    if (request->summary == NULL && request->callbacks == NULL) return false;
-    if (request->summary != NULL && !ta_spec_build_record_variant(request->summary, wanted)) return false;
-    if (request->callbacks != NULL) {
-        uint32_t count = request->callbacks->callback_count;
-        if (count == 0) return false;
-        ta_callback_specialization *callbacks = ta_allocate(request->program->scratch,
-            (size_t)count * sizeof *callbacks, _Alignof(ta_callback_specialization));
-        if (callbacks == NULL) return false;
-        ta_copy(callbacks, request->callbacks->callbacks, (size_t)count * sizeof *callbacks);
-        ta_callback_edge edge = *request->callbacks;
-        edge.callbacks = callbacks;
-        if (!ta_spec_build_callback_variant(&edge, target, wanted)) return false;
-    }
+    if (!ta_spec_build_variant(request, wanted)) return false;
     wanted->cost = request->summary != NULL && request->summary->cost != 0 ? request->summary->cost :
         ta_spec_target_cost(request->program, request->target);
     if (wanted->cost == 0 || wanted->cost > TA_SPEC_VARIANT_COST_MAX) return false;
@@ -1512,8 +1990,8 @@ static bool ta_spec_edge_read(const ta_spec_edge_request *request, ta_spec_call_
     return edge->reference < resolved->reference_count;
 }
 
-/* Resolves one call edge's specialization components. Result-only consumers extend the component
- * condition once result analysis supplies their facts. */
+/* Resolves one call edge's specialization components: record splits, callback specialization,
+ * and a private multi-result return when the call's consumer is usable. */
 static ta_spec_edge_outcome ta_spec_edge_wanted(const ta_spec_edge_query *query, ta_spec_candidate *out)
 {
     if (!ta_spec_edge_read(&(ta_spec_edge_request){query->context->program, query->resolved,
@@ -1523,10 +2001,23 @@ static ta_spec_edge_outcome ta_spec_edge_wanted(const ta_spec_edge_query *query,
     if (!ta_spec_summary_get(query->context, query->summaries, &summary)) return TA_SPEC_EDGE_FAILED;
     const ta_callback_edge *callbacks = ta_callback_edge_for(query->callback_index, query->source, query->call);
     if (callbacks != NULL && callbacks->target != edge->definition) callbacks = NULL;
-    if (summary.summary == NULL && callbacks == NULL) return TA_SPEC_EDGE_SKIP;
+    ta_spec_result_summary *result_summary = NULL;
+    if (!ta_spec_result_get(query->context, edge->definition, &result_summary))
+        return TA_SPEC_EDGE_FAILED;
+    ta_result_consumer consumer = {0};
+    bool has_result = false;
+    if (result_summary != NULL && result_summary->count >= 2 &&
+        ta_spec_result_consumer(&(ta_spec_consumer_request){query->context, query->source, query->resolved, edge,
+            result_summary, &consumer})) {
+        if (!ta_spec_result_layout(query->context, result_summary, edge->definition)) return TA_SPEC_EDGE_FAILED;
+        has_result = true;
+    }
+    if (summary.summary == NULL && callbacks == NULL && !has_result) return TA_SPEC_EDGE_SKIP;
     if (!ta_spec_build_wanted(&(ta_spec_variant_request){query->context->program, edge->definition,
-            summary.summary, callbacks}, &out->wanted)) return TA_SPEC_EDGE_SKIP;
+            summary.summary, callbacks, has_result ? result_summary : NULL}, &out->wanted)) return TA_SPEC_EDGE_SKIP;
     out->callbacks = callbacks;
+    out->result = consumer;
+    out->has_result = has_result;
     return TA_SPEC_EDGE_WANTED;
 }
 
@@ -1729,8 +2220,8 @@ static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specializatio
             ta_callback_edge edge = {.target = current->source, .callback_count = current->callback_count,
                 .callbacks = current->callbacks};
             ta_specialization_variant callback_only;
-            if (!ta_spec_build_wanted(&(ta_spec_variant_request){closure->program, current->source, NULL, &edge},
-                    &callback_only)) {
+            if (!ta_spec_build_wanted(&(ta_spec_variant_request){.program = closure->program,
+                    .target = current->source, .callbacks = &edge}, &callback_only)) {
                 closure->failed = true;
                 return;
             }
@@ -1826,8 +2317,8 @@ static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specializatio
             if (!split_ok) query.summary = NULL;
         }
         ta_specialization_variant consumer;
-        if (!ta_spec_build_wanted(&(ta_spec_variant_request){closure->program, target, query.summary, &callback_edge},
-                &consumer)) continue;
+        if (!ta_spec_build_wanted(&(ta_spec_variant_request){.program = closure->program, .target = target,
+                .summary = query.summary, .callbacks = &callback_edge}, &consumer)) continue;
         if (!ta_spec_closure_append(closure, &consumer)) {
             if (closure->overflow) return;
             continue;
@@ -1890,7 +2381,7 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
     if (compilation == NULL || program == NULL || unit == NULL || program->linked || program->script_entries) return true;
     uint32_t definitions = program->definitions;
     if (definitions == 0 || compilation->source_count == 0) return true;
-    ta_spec_context context = {compilation, program, unit};
+    ta_spec_context context = {.compilation = compilation, .program = program, .unit = unit};
     ta_callback_target_cache callback_targets = {.unit = unit, .program = program};
     ta_callback_edge *callback_edges = NULL;
     if (!ta_callback_plan_edges(&(ta_callback_plan_request){&callback_targets, &callback_edges})) return false;
@@ -1898,6 +2389,8 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
     if (!ta_callback_edge_index_build(&context, callback_edges, &callback_index)) return false;
     ta_spec_summary_cache summaries = {0};
     if (!ta_spec_analyze_summaries(&context, &summaries)) return false;
+    ta_spec_result_cache results = {0};
+    context.results = &results;
     ta_spec_selection selection = {0};
     for (uint32_t s = 0; s < compilation->source_count; ++s) {
         ta_source_facts *facts = s < program->source_capacity ? program->sources[s] : NULL;
@@ -1959,7 +2452,10 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
                     plan.flags |= TA_SPECIALIZATION_RECORD;
                     break;
                 }
-            if (variant->result.count > 1) plan.flags |= TA_SPECIALIZATION_RESULT;
+            if (variant->result.count > 1) {
+                plan.flags |= TA_SPECIALIZATION_RESULT;
+                plan.result = candidate.result;
+            }
             plan.callbacks = variant->callbacks;
             plan.callback_count = variant->callback_count;
             uint32_t plan_id = ta_spec_plan_for(program, &plan);

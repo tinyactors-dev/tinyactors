@@ -3348,16 +3348,16 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
     if (plan == NULL || plan->variant >= program->function_count) return 0;
     bool callback = (plan->flags & TA_SPECIALIZATION_CALLBACK) != 0;
     bool record = (plan->flags & TA_SPECIALIZATION_RECORD) != 0;
-    if (!callback && !record) return 0;
+    bool result = (plan->flags & TA_SPECIALIZATION_RESULT) != 0 &&
+        plan->result.consumer != TA_SPECIALIZATION_CONSUMER_NONE;
+    if (!callback && !record && !result) return 0;
     const ta_function *variant = &program->functions[plan->variant];
     const ta_specialization_variant *spec = variant->specialization;
     if (spec == NULL || spec->source_parameter_count > TA_MAX_PARAMETERS) return 0;
     if (callback && (spec->callbacks == NULL || spec->callback_count == 0))
         return ta_tree_joint_decline(lowering, call, spec);
-    if (variant->result_shape != NULL) {
-        if (callback) return ta_tree_joint_decline(lowering, call, spec);
-        return 0;
-    }
+    if (!ta_tree_result_compatible(lowering, plan, variant))
+        return result ? ta_tree_joint_decline(lowering, call, spec) : 0;
     if (!callback && call->arguments.count > spec->source_parameter_count) return 0;
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = call->arguments;
@@ -3381,7 +3381,7 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
             if (ta_tree_spec_literal_read(lowering, values.nodes[p], &records[p].literal)) {
                 inline_literal[p] = true;
             } else {
-                const ta_tree_private_record *private_record = callback ? NULL : ta_tree_private_record_at(lowering, values.nodes[p]);
+                const ta_tree_private_record *private_record = ta_tree_private_record_at(lowering, values.nodes[p]);
                 if (private_record != NULL) {
                     records[p].literal.count = private_record->count;
                     records[p].literal.layout = private_record->layout;
@@ -3495,8 +3495,9 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
     for (uint32_t p = 0; p < spec->parameter_count; ++p)
         if (!covered[p]) return ta_tree_joint_decline(lowering, call, spec);
     const ta_function *frame_function = lowering->body->function;
+    uint32_t result_count = result ? variant->result_shape->count : 0;
     uint32_t available = TA_MAX_LOCALS - (uint32_t)frame_function->parameter_count - frame_function->local_count;
-    if (available < snapshot_count + (uint32_t)spec->parameter_count + 1u)
+    if (available < snapshot_count + (uint32_t)spec->parameter_count + 1u + result_count)
         return ta_tree_joint_decline(lowering, call, spec);
     uint32_t preallocated[TA_ARGUMENT_SNAPSHOT_MAX], preallocated_count = 0;
     for (uint32_t p = 0; p < values.count; ++p) {
@@ -3617,18 +3618,26 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
             }
         }
     }
-    uint32_t made = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->variant,
-        .type = variant->result_type, .site = call->site, .arguments = {arguments, spec->parameter_count}});
-    if (made == 0) return 0;
-    uint8_t contract = variant->result_contract;
-    if (contract == TA_NUMBER || contract == TA_BOOLEAN || contract == TA_STRING) {
-        made = ta_tree_assert_scalar(lowering, made, contract);
+    uint32_t made;
+    if (result) {
+        made = ta_tree_result_call(&(ta_tree_result_call_request){lowering, plan, spec,
+            {arguments, spec->parameter_count}, &snapshot, call->site});
+    } else {
+        made = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->variant,
+            .type = variant->result_type, .site = call->site, .arguments = {arguments, spec->parameter_count}});
         if (made == 0) return 0;
+        uint8_t contract = variant->result_contract;
+        if (contract == TA_NUMBER || contract == TA_BOOLEAN || contract == TA_STRING) {
+            made = ta_tree_assert_scalar(lowering, made, contract);
+            if (made == 0) return 0;
+        }
+        made = ta_argument_snapshot_wrap(&(ta_argument_snapshot_wrap_request){lowering, &snapshot, made, call->site});
     }
+    if (made == 0) return 0;
     if (callback)
         for (uint32_t index = 0; index < spec->callback_count; ++index)
             ta_callback_env_release(lowering, &spec->callbacks[index]);
-    return ta_argument_snapshot_wrap(&(ta_argument_snapshot_wrap_request){lowering, &snapshot, made, call->site});
+    return made;
 }
 
 static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tree_call_selection *call)
@@ -3681,7 +3690,12 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
     if (specialize) {
         uint32_t specialized = ta_tree_specialized_call(lowering, call);
         if (ir->failed) return 0;
-        if (specialized != 0) return member ? ta_tree_member_effects(lowering, call, specialized) : specialized;
+        if (specialized != 0) {
+            if (!member) return specialized;
+            uint32_t wrapped = ta_tree_member_effects(lowering, call, specialized);
+            if (wrapped != 0) ta_tree_multi_result_revalue(lowering, specialized, wrapped);
+            return wrapped;
+        }
         if (ta_tree_private_argument(lowering, values) || ta_tree_specialized_source_argument(lowering, values)) {
             ir->failed = true;
             return 0;
@@ -4652,6 +4666,73 @@ static bool ta_tree_specialization_field(ta_tree_lowering *lowering, ta_tree_fra
     return true;
 }
 
+/* The pending multi-result of a direct call or of a local holding one. */
+static const ta_tree_multi_result *ta_tree_result_base(const ta_tree_lowering *lowering, uint32_t value)
+{
+    const ta_tree_multi_result *result = ta_tree_multi_result_at(lowering, value);
+    if (result != NULL) return result;
+    const ta_ir *ir = &lowering->ir;
+    if (value == 0 || value >= ir->count || ir->nodes[value].kind != TA_IR_LOCAL_GET) return NULL;
+    uint32_t slot = ir->nodes[value].index;
+    for (uint32_t at = lowering->multi_result_count; at-- > 0;)
+        if (lowering->multi_results[at].local == slot) return &lowering->multi_results[at];
+    return NULL;
+}
+
+/* A member read on a pending private multi-result call or a local holding it: the planned lane,
+ * boxed as a property read would be and checked by the member's explicit field contract at the
+ * read point. */
+static bool ta_tree_result_member(ta_tree_lowering *lowering, ta_tree_frame *chain, ta_tree_frame *tail)
+{
+    if (chain == NULL || tail == NULL) return false;
+    const ta_tree_multi_result *result = ta_tree_result_base(lowering, lowering->values[chain->values]);
+    if (result == NULL) return false;
+    bool direct = result->consumer == TA_SPECIALIZATION_CONSUMER_MEMBER_READ;
+    bool local = result->consumer == TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ;
+    if (!direct && !local) return false;
+    tinyparse_tree_cursor_storage first = tail->node;
+    if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_DOT) return false;
+    tinyparse_tree_cursor_storage arguments = tail->node;
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) return false;
+    tinyparse_tree_cursor_storage property = tail->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return false;
+    uint32_t ordinal = result->member;
+    if (local) {
+        if (result->local == UINT32_MAX || result->layout == NULL) return false;
+        ta_bytes name = ta_tree_text(lowering, &property);
+        if (!ta_specialization_layout_field(&(ta_specialization_field_query){lowering->program, result->layout, name},
+                &ordinal)) return false;
+    }
+    if (ordinal >= result->count) return false;
+    uint32_t value = ta_tree_multi_result_lane(lowering, result, ordinal);
+    if (value == 0) return false;
+    ta_ir *ir = &lowering->ir;
+    if (ir->nodes[value].type != TA_DYNAMIC) {
+        value = ta_ir_box(ir, value, ta_tree_site(lowering, &property));
+        if (value == 0) return false;
+    }
+    ta_hint_field field = ta_hint_member_field(&(ta_hint_member_query){.syntax = lowering->syntax,
+        .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text,
+        .chain = &chain->node, .tail = &tail->node, .property = &property});
+    if (field.value_type != 0) {
+        value = ta_tree_check_field(lowering, value, (ta_tree_field_contract){.slot = field.slot,
+            .value_type = field.value_type, .optional = field.optional, .uninitialized = field.uninitialized});
+        if (value == 0) return false;
+    }
+    if (direct) {
+        uint32_t steps[] = {result->value, value};
+        value = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[value].type, .body = {steps, 2}});
+        if (value == 0) return false;
+    }
+    lowering->values[chain->values] = value;
+    chain->state[0] = 0;
+    chain->member_slot = 0;
+    chain->member_definition = 0;
+    return true;
+}
+
 static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     if (ta_tree_optional_tag(lowering, frame) || ta_tree_optional_new(lowering, frame)) return false;
@@ -4673,6 +4754,11 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (ta_tree_math_chain(lowering)) return ta_tree_math_tail(lowering, frame);
     ta_tree_frame *member_chain = ta_tree_chain(lowering);
     if (member_chain == NULL) return false;
+    if (ta_tree_result_member(lowering, member_chain, frame)) {
+        frame->visit = TA_TREE_NONE;
+        frame->state[0] = 0;
+        return true;
+    }
     if (ta_tree_specialization_field(lowering, member_chain, frame)) {
         frame->visit = TA_TREE_NONE;
         frame->state[0] = 0;
