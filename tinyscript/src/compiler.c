@@ -853,30 +853,46 @@ static void ta_widen_parameters(const ta_program *program, ta_function *function
  * that the reference calls the function or that the function does not escape. */
 typedef struct { const bool *active; uint32_t *position; } ta_callee_search;
 
+/* A callee whose representation must settle before its caller is lowered: an inferred result or
+ * parameter, or any typed result. Written bodies and the active stack stop cycles. */
+static bool ta_callee_dependency(const ta_function *callee, uint32_t index, ta_callee_search search)
+{
+    return callee != NULL && !ta_function_written(callee) && !search.active[index] &&
+        (callee->infer_result || callee->inferred_parameters ||
+         (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID));
+}
+
 static uint32_t ta_next_callee(const ta_program *program, const ta_function *function, ta_callee_search search)
 {
-    if (function->specialization != NULL) return UINT32_MAX;
     const ta_resolved_source *resolved;
     uint32_t own = ta_definition_function(program, function, &resolved);
     if (own == TA_RESOLVE_NONE) return UINT32_MAX;
     const ta_callable_source at = {program, function->source, resolved};
     if (!*search.position) *search.position = ta_tree_first_reference(resolved, function->body);
     while (*search.position < resolved->reference_count) {
-        const ta_resolved_reference *reference = &resolved->references[(*search.position)++];
+        const ta_resolved_reference *reference = &resolved->references[*search.position];
         if (reference->start >= resolved->functions[own].end) break;
-        if (reference->function != own || reference->binding == TA_RESOLVE_NONE) continue;
+        if (reference->function != own || reference->binding == TA_RESOLVE_NONE) {
+            ++*search.position;
+            continue;
+        }
+        uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
+            sizeof *resolved->calls}, reference->start);
         uint32_t target = ta_callable_definition(at, reference->binding);
-        if (target == UINT32_MAX && resolved->step_count) {
-            uint32_t index = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
-                sizeof *resolved->calls}, reference->start);
-            if (index == TA_RESOLVE_NONE) continue;
-            const ta_resolved_call *call = &resolved->calls[index];
-            if (call->first != call->end) target = resolved->steps[call->end - 1].definition;
+        if (target == UINT32_MAX && call != TA_RESOLVE_NONE && resolved->step_count) {
+            const ta_resolved_call *edge = &resolved->calls[call];
+            if (edge->first != edge->end) target = resolved->steps[edge->end - 1].definition;
+        }
+        if (call != TA_RESOLVE_NONE && target != UINT32_MAX) {
+            const ta_call_specialization *plan = ta_call_specialization_for(&(ta_call_specialization_request){
+                program, function->source, call, target});
+            if (plan != NULL && plan->variant < program->function_count &&
+                ta_callee_dependency(&program->functions[plan->variant], plan->variant, search))
+                return plan->variant;
         }
         const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
-        if (callee && (callee->infer_result || callee->inferred_parameters ||
-                       (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID)) &&
-            !ta_function_written(callee) && !search.active[target]) return target;
+        if (target != UINT32_MAX && ta_callee_dependency(callee, target, search)) return target;
+        ++*search.position;
     }
     return UINT32_MAX;
 }

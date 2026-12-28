@@ -354,7 +354,7 @@ static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta
     if (target >= program->definitions) return true;
     const ta_function *function = &program->functions[target];
     if (function->specialization != NULL || function->generator || function->async || function->names_arguments ||
-        function->infer_result || !ta_plain_parameters(function) || function->parameter_count == 0 ||
+        !ta_plain_parameters(function) || function->parameter_count == 0 ||
         function->parameter_count > TA_MAX_PARAMETERS || function->source >= compilation->source_count ||
         function->source >= program->source_capacity) return true;
     ta_source_facts *facts = program->sources[function->source];
@@ -594,13 +594,6 @@ bool ta_specialization_variant_ready(ta_program *program, ta_specialization_vari
     if (!ta_reserve_functions(program, program->function_count + 1)) return false;
     ta_function copy = *template;
     copy.specialization = variant;
-    if (variant->closure == 0 && template->infer_result) {
-        /* The source's optimistic scalar result is settled when its own body is lowered; a
-         * private variant lowers its own body, so its result starts dynamic. */
-        copy.result_type = TA_DYNAMIC;
-        copy.result_contract = 0;
-        copy.result_optional = 0;
-    }
     copy.summary = NULL;
     copy.inline_body = NULL;
     copy.code = (ta_bytes){0};
@@ -613,7 +606,7 @@ bool ta_specialization_variant_ready(ta_program *program, ta_specialization_vari
     copy.rebound = false;
     copy.closure_entry = false;
     copy.wrapper = false;
-    copy.infer_result = false;
+    copy.infer_result = variant->closure == 0 && variant->result.count <= 1 && template->infer_result;
     copy.inferred_parameters = 0;
     copy.arguments_main = false;
     copy.script = false;
