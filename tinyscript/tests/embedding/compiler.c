@@ -1331,7 +1331,7 @@ static int native_scalar_case(regions memory, ta_tinyscript_module *module, cons
 }
 
 typedef struct {
-    uint32_t def_index, root_count, const_count, op_count, arg_count;
+    uint32_t def_index, root_count, const_count, op_count, arg_count, dropped;
     const double *constants;
     const ta_bc_op *ops;
     const uint8_t *args;
@@ -1340,7 +1340,7 @@ typedef struct {
 static void multi_write_entry(ta_writer *writer, const multi_entry_spec *entry)
 {
     const uint32_t header[] = {entry->def_index, entry->root_count, entry->const_count, entry->op_count,
-        entry->arg_count, 0, 0, entry->root_count, 0};
+        entry->arg_count, 0, 0, entry->root_count, entry->dropped};
     for (size_t k = 0; k < sizeof header / sizeof *header; ++k) ta_write_unsigned(writer, header[k]);
     for (uint32_t k = 0; k < entry->const_count; ++k) ta_write_double(writer, entry->constants[k]);
     for (uint32_t k = 0; k < entry->op_count; ++k) {
@@ -1452,6 +1452,36 @@ static int native_multi_return(regions memory)
     bad_main[0].aux = (uint16_t)callee_index;
     bad_main[0].a = 2;
     if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a multi call whose operand list overruns is refused")) return 0;
+    {
+        /* A private multi-result entry may not trim generic lanes: its frame keeps fewer parameters
+         * than its type declares, which the fast multi call would copy past the frame. */
+        ta_bc_op dropped_callee[3];
+        memcpy(dropped_callee, callee_ops, sizeof dropped_callee);
+        dropped_callee[2].dst = 0;
+        const ta_bc_op dropped_main_ops[] = {
+            {.opcode = TA_BC_CALL_GUEST_MULTI, .cost = 6, .dst = 2, .a = 0, .b = 0, .c = 31, .aux = (uint16_t)callee_index},
+            {.opcode = TA_BC_RETURN, .cost = 1, .dst = 0, .a = 1, .b = 0, .c = 0, .aux = 0},
+        };
+        uint8_t dropped_args[33];
+        for (uint32_t k = 0; k < 33; ++k) dropped_args[k] = (uint8_t)k;
+        multi_entry_spec dropped_entries[2] = {
+            {.def_index = callee_def, .root_count = 4, .const_count = 0, .op_count = 3, .arg_count = 0,
+             .dropped = 27, .constants = NULL, .ops = dropped_callee, .args = NULL},
+            {.def_index = main_def, .root_count = 4092, .const_count = 0, .op_count = 2, .arg_count = 33,
+             .dropped = 0, .constants = NULL, .ops = dropped_main_ops, .args = dropped_args},
+        };
+        ta_type dropped_type = {.arguments = NULL, .count = 31, .result = TA_VOID};
+        const ta_type *saved_type = callee->type;
+        uint32_t saved_locals = callee->local_count;
+        uint8_t saved_dropped = callee->dropped_lanes;
+        callee->type = &dropped_type;
+        callee->local_count = 31;
+        ta_tinyscript_status loaded = multi_load(&state, dropped_entries, 2);
+        callee->type = saved_type;
+        callee->local_count = saved_locals;
+        callee->dropped_lanes = saved_dropped;
+        if (!check(loaded == TA_TINYSCRIPT_INVALID, "a private multi-result entry with dropped generic lanes is refused")) return 0;
+    }
     entries[1].ops = main_ops;
     callee->name = ta_text("leak");
     int exported = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "an exported multi-result entry is refused");

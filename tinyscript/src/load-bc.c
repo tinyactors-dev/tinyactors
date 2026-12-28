@@ -532,7 +532,7 @@ static bool ta_bc_private_target(const ta_tinyscript_module *module, uint32_t in
     if (arity < 2u || arity > TA_LITERAL_FIELDS || index < module->import_count || index >= module->function_count)
         return false;
     const ta_prepared_function *fn = &module->functions[index];
-    if (fn->type == NULL || fn->type->result != TA_VOID || fn->name.length != 0 ||
+    if (fn->type == NULL || fn->type->result != TA_VOID || fn->dropped_lanes != 0 || fn->name.length != 0 ||
         fn->continuation != TA_CONTINUATION_NONE || fn->callable_kind != 0 || fn->source_signature != NULL)
         return false;
     if (module->start_function == index + 1u || module->dispatch == index + 1u ||
@@ -716,7 +716,8 @@ ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_arena *
                 }
                 uint32_t arity = arities[op->aux - module->import_count];
                 const ta_prepared_function *callee = &module->functions[op->aux];
-                if (arity < 2u || arity != op->dst || callee->type->count != op->c) {
+                if (arity < 2u || arity != op->dst || callee->type->count != op->c || callee->dropped_lanes != 0 ||
+                    callee->type->count > callee->root_count || callee->type->count > callee->frame_width) {
                     arena->used = mark;
                     return TA_TINYSCRIPT_INVALID;
                 }
