@@ -1062,6 +1062,60 @@ static bool ta_ir_native_hooked(const ta_ir *ir, uint32_t id)
         (id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TEST);
 }
 
+/* A member call's captured shape before selection: a typed local_tee receiver with one value
+ * child and the one property read of a constant key from that same local, with the native method
+ * metadata the key names. Call selection and private aggregate analysis share this recognition;
+ * it is pure and allocates nothing. */
+typedef struct {
+    uint32_t call, receiver, value, local, method, key;
+    uint32_t arguments[TA_MAX_OPERANDS];
+    uint32_t count;
+    uint8_t type;
+    uint16_t owner, id;
+} ta_ir_native_member_call;
+
+static bool ta_ir_native_member_call_match(const ta_ir *ir, uint32_t call, ta_ir_native_member_call *out)
+{
+    if (ir == NULL || ir->nodes == NULL || call == 0 || call >= ir->count || out == NULL) return false;
+    const ta_ir_node *node = &ir->nodes[call];
+    if (node->kind != TA_IR_CALL_DEFINITION || node->index != TA_CALL_DISPATCH ||
+        node->bits != TA_IR_CALL_ARGUMENTS) return false;
+    uint32_t receiver = node->first;
+    if (receiver == 0 || ir->nodes[receiver].kind != TA_IR_LOCAL_TEE) return false;
+    uint32_t value = ir->nodes[receiver].first;
+    if (value == 0 || ir->nodes[value].next != 0) return false;
+    uint8_t type = ir->nodes[receiver].variable;
+    if (type == TA_DYNAMIC || type == TA_VOID || type == TA_IR_NEVER) return false;
+    uint32_t method = ir->nodes[receiver].next;
+    if (method == 0 || ir->nodes[method].kind != TA_IR_CALL_INTRINSIC) return false;
+    uint32_t intrinsic = ir->nodes[method].index;
+    if (intrinsic != TA_INTRINSIC_VALUE_READ_FIELD && intrinsic != TA_INTRINSIC_SHAPE_READ) return false;
+    uint32_t local = ir->nodes[receiver].index;
+    uint32_t read_receiver = ir->nodes[method].first;
+    if (read_receiver == 0 || ir->nodes[read_receiver].kind != TA_IR_LOCAL_GET ||
+        ir->nodes[read_receiver].index != local || ir->nodes[read_receiver].type != type) return false;
+    uint32_t key = ir->nodes[read_receiver].next;
+    uint32_t id = ta_ir_native_method(ir, type, key);
+    if (id == UINT32_MAX) return false;
+    uint32_t count = 0;
+    for (uint32_t child = ir->nodes[method].next; child != 0; child = ir->nodes[child].next) {
+        if (count == TA_MAX_OPERANDS) return false;
+        out->arguments[count++] = child;
+    }
+    const ta_native_method *native = ta_native_method_at(id);
+    out->call = call;
+    out->receiver = receiver;
+    out->value = value;
+    out->local = local;
+    out->method = method;
+    out->key = key;
+    out->count = count;
+    out->type = type;
+    out->owner = native->owner;
+    out->id = (uint16_t)id;
+    return true;
+}
+
 /* A member call whose receiver is a captured typed local and whose method is the one property read
  * of a constant key: keep the receiver, method and arguments in temporaries, guard the captured
  * method against the original native's tag, and call that native directly with a dispatch fallback
@@ -1069,26 +1123,11 @@ static bool ta_ir_native_hooked(const ta_ir *ir, uint32_t id)
 static bool ta_ir_select_native_member(ta_ir *ir, uint32_t node)
 {
     if (ir->function == NULL || ir->arena == NULL || ir->program == NULL) return false;
-    uint32_t receiver = ir->nodes[node].first;
-    if (receiver == 0 || ir->nodes[receiver].kind != TA_IR_LOCAL_TEE) return false;
-    uint32_t method = ir->nodes[receiver].next;
-    if (method == 0 || ir->nodes[method].kind != TA_IR_CALL_INTRINSIC) return false;
-    uint32_t intrinsic = ir->nodes[method].index;
-    if (intrinsic != TA_INTRINSIC_VALUE_READ_FIELD && intrinsic != TA_INTRINSIC_SHAPE_READ) return false;
+    ta_ir_native_member_call found;
+    if (!ta_ir_native_member_call_match(ir, node, &found) || ta_ir_native_hooked(ir, found.id)) return false;
+    uint32_t receiver = found.receiver, method = found.method, id = found.id;
+    uint32_t *arguments = found.arguments, count = found.count;
     uint32_t read_receiver = ir->nodes[method].first;
-    uint8_t receiver_type = ir->nodes[receiver].variable;
-    uint32_t receiver_local = ir->nodes[receiver].index;
-    if (read_receiver == 0 || ir->nodes[read_receiver].kind != TA_IR_LOCAL_GET ||
-        ir->nodes[read_receiver].index != receiver_local || ir->nodes[read_receiver].type != receiver_type) return false;
-    if (receiver_type == TA_DYNAMIC || receiver_type == TA_VOID || receiver_type == TA_IR_NEVER) return false;
-    uint32_t key = ir->nodes[read_receiver].next;
-    uint32_t id = ta_ir_native_method(ir, receiver_type, key);
-    if (id == UINT32_MAX || ta_ir_native_hooked(ir, id)) return false;
-    uint32_t arguments[TA_MAX_OPERANDS], count = 0;
-    for (uint32_t child = ir->nodes[method].next; child != 0; child = ir->nodes[child].next) {
-        if (count == TA_MAX_OPERANDS) return false;
-        arguments[count++] = child;
-    }
     if (count != 1 && count != 2) return false;
     ta_function *function = ir->function;
     if (function->parameter_count + function->local_count + 2 + count > TA_MAX_LOCALS) return false;
