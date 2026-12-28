@@ -2347,6 +2347,76 @@ static uint32_t ta_ir_scalar_unit(const ta_ir *ir, uint32_t node)
     }
 }
 
+/* A construction or push site runs once per construction only in straight-line code: no branch,
+ * loop, labelled block or try path may enclose it. The function body root is exempt. */
+static bool ta_ir_scalar_once(const ta_ir *ir, uint32_t root, uint32_t node)
+{
+    if (node == 0 || node >= ir->count || root == 0 || root >= ir->count) return false;
+    for (uint32_t at = node; at != root;) {
+        uint32_t parent = ir->nodes[at].parent;
+        if (parent == 0 || parent >= ir->count) return false;
+        at = parent;
+        if (at == root) break;
+        uint8_t kind = ir->nodes[at].kind;
+        if (kind == TA_IR_IF || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_LOOP ||
+            kind == TA_IR_TRY_TABLE || kind == TA_IR_BLOCK || kind == TA_IR_BR_TABLE || kind == TA_IR_CASE)
+            return false;
+    }
+    return true;
+}
+
+/* A read may run inside a loop after the pushes, but not conditionally or in a try path. A loop
+ * body's block is allowed; catch, switch and labelled blocks are not. */
+static bool ta_ir_scalar_read_site(const ta_ir *ir, uint32_t root, uint32_t node)
+{
+    if (node == 0 || node >= ir->count || root == 0 || root >= ir->count) return false;
+    bool in_loop = false;
+    for (uint32_t at = node; at != root;) {
+        uint32_t parent = ir->nodes[at].parent;
+        if (parent == 0 || parent >= ir->count) return false;
+        at = parent;
+        if (at == root) break;
+        uint8_t kind = ir->nodes[at].kind;
+        if (kind == TA_IR_LOOP) in_loop = true;
+        if (kind == TA_IR_IF || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_TRY_TABLE ||
+            kind == TA_IR_BR_TABLE || kind == TA_IR_CASE ||
+            (kind == TA_IR_BLOCK && !in_loop && ir->nodes[ir->nodes[at].parent].kind != TA_IR_LOOP))
+            return false;
+    }
+    return true;
+}
+
+/* True when a sibling subtree has no branch, loop, exception path or early exit that could skip a
+ * later site. */
+static bool ta_ir_scalar_straight(const ta_ir *ir, uint32_t node)
+{
+    for (uint32_t at = node; at != 0; at = ta_ir_scalar_next(ir, node, at)) {
+        uint8_t kind = ir->nodes[at].kind;
+        if (kind == TA_IR_IF || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_LOOP ||
+            kind == TA_IR_TRY_TABLE || kind == TA_IR_BLOCK || kind == TA_IR_BR_TABLE ||
+            kind == TA_IR_BR || kind == TA_IR_BR_IF || kind == TA_IR_RETURN || kind == TA_IR_THROW ||
+            kind == TA_IR_UNREACHABLE)
+            return false;
+    }
+    return true;
+}
+
+/* Prove that `to` follows `from` on every straight-line path with no control transfer between. */
+static bool ta_ir_scalar_order(ta_ir_scalar *scalar, uint32_t from, uint32_t to)
+{
+    const ta_ir *ir = scalar->ir;
+    if (!ta_ir_scalar_dominates(scalar, from, to)) return false;
+    uint32_t common = ta_ir_common_parent(ir, from, to);
+    if (common == 0) return false;
+    uint32_t start = from, target = to;
+    while (ir->nodes[start].parent != common) start = ir->nodes[start].parent;
+    while (ir->nodes[target].parent != common) target = ir->nodes[target].parent;
+    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 2)) return false;
+    for (uint32_t at = ir->nodes[start].next; at != 0 && at != target; at = ir->nodes[at].next)
+        if (!ta_ir_scalar_straight(ir, at)) return false;
+    return true;
+}
+
 /* Count a pure value tree, or refuse it when it is not pure or too large to copy. */
 static bool ta_ir_scalar_pure_count(const ta_ir *ir, uint32_t root, uint32_t *count)
 {
@@ -2947,6 +3017,18 @@ static bool ta_ir_scalar_push_plan(ta_ir_scalar *scalar)
     const ta_ir *ir = scalar->ir;
     if (scalar->push_count == 0) return true;
     if (scalar->alias_count == 0) return false;
+    uint32_t construction = ta_ir_scalar_unit(ir, scalar->stores[0]);
+    if (construction == 0) return false;
+    if (!ta_ir_scalar_once(ir, scalar->root, scalar->stores[0])) return false;
+    if (!ta_ir_scalar_once(ir, scalar->root, scalar->literal)) return false;
+    /* Projection appends row aliases inside the loop after the array aliases; only the array
+     * aliases themselves must be once-only stores ordered after the construction. */
+    uint32_t array_aliases = scalar->array_alias_count != 0 ? scalar->array_alias_count : scalar->alias_count;
+    for (uint32_t at = 1; at < array_aliases; ++at) {
+        uint32_t store = scalar->stores[at];
+        if (!ta_ir_scalar_once(ir, scalar->root, store)) return false;
+        if (!ta_ir_scalar_order(scalar, construction, store)) return false;
+    }
     uint32_t stride = scalar->layout ? scalar->layout->count : 1;
     if (stride == 0 || scalar->count != scalar->element_count * stride) return false;
     for (uint32_t e = 0; e < scalar->element_count; ++e) {
@@ -2995,6 +3077,16 @@ static bool ta_ir_scalar_push_plan(ta_ir_scalar *scalar)
         }
     for (uint32_t at = 0; at + 1 < scalar->push_count; ++at)
         if (ir->nodes[units[order[at]]].next != units[order[at + 1]]) return false;
+    for (uint32_t at = 0; at < scalar->push_count; ++at) {
+        if (!ta_ir_scalar_once(ir, scalar->root, units[at])) return false;
+        if (!ta_ir_scalar_order(scalar, construction, units[at])) return false;
+    }
+    uint32_t last_push = units[order[scalar->push_count - 1]];
+    for (uint32_t at = 0; at < scalar->access_count; ++at) {
+        uint32_t node = scalar->accesses[at].node;
+        if (!ta_ir_scalar_read_site(ir, scalar->root, node)) return false;
+        if (!ta_ir_scalar_order(scalar, last_push, node)) return false;
+    }
     uint32_t reordered = 0;
     for (uint32_t at = 0; at < scalar->push_count; ++at)
         if (order[at] != at) reordered = 1;
