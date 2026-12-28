@@ -3276,6 +3276,18 @@ static uint32_t ta_tree_joint_decline(ta_tree_lowering *lowering, const ta_tree_
     return 0;
 }
 
+/* Whether a specialized plan may convert a source value of IR type got to the variant lane want:
+ * a static type that already matches or a dynamic lane needs nothing; a dynamically sourced value
+ * converts through the explicit annotation's runtime guard, while a static mismatch or an
+ * inferred parameter declines to the ordinary call instead of asserting. */
+static bool ta_tree_spec_convertible(uint8_t got, uint32_t want, bool inferred)
+{
+    if (got == TA_IR_NEVER || got == TA_F32 || got == TA_I64) return false;
+    if (got == TA_VOID) got = TA_DYNAMIC;
+    if (got == want || want == TA_DYNAMIC) return true;
+    return got == TA_DYNAMIC && !inferred;
+}
+
 /* A direct call to a known helper whose call-site plan specializes callbacks, split record
  * parameters, or both. Every argument value is snapshotted once in source order (a plain
  * argument, or each field of a split record literal in literal order), so evaluation order,
@@ -3391,21 +3403,14 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
             continue;
         }
         uint32_t want = spec->parameter_types[p];
-        if (!present[p]) {
-            if (want == TA_DYNAMIC) continue;
-            if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING)
-                return ta_tree_joint_decline(lowering, call, spec);
-            if (p < 32u && (inferred & (1u << p)) != 0) return ta_tree_joint_decline(lowering, call, spec);
-            continue;
+        bool param_inferred = p < 32u && (inferred & (1u << p)) != 0;
+        uint8_t got = TA_DYNAMIC;
+        if (present[p]) {
+            uint32_t value = values.nodes[p];
+            if (value == 0 || value >= ir->count) return ta_tree_joint_decline(lowering, call, spec);
+            got = (uint8_t)ir->nodes[value].type;
         }
-        uint32_t value = values.nodes[p];
-        if (value == 0 || value >= ir->count) return ta_tree_joint_decline(lowering, call, spec);
-        uint8_t got = ir->nodes[value].type;
-        if (got == TA_IR_NEVER) return ta_tree_joint_decline(lowering, call, spec);
-        if (got == want || want == TA_DYNAMIC) continue;
-        if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING)
-            return ta_tree_joint_decline(lowering, call, spec);
-        if (got != TA_DYNAMIC || (p < 32u && (inferred & (1u << p)) != 0))
+        if (!ta_tree_spec_convertible(got, want, param_inferred))
             return ta_tree_joint_decline(lowering, call, spec);
     }
     uint32_t snapshot_count = 0;

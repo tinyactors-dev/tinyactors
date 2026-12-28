@@ -82,4 +82,94 @@ export function main() {
   <command args="run fallback.ts"><stdout>714503</stdout></command>
   <command args="run --target wasm fallback.ts"><stdout>714503</stdout></command>
   <command args="inspect fallback.ts"><contains function="main">closure_new</contains></command>
+</case><case id="dynamic-handle-conversion">
+  <description>Explicit annotated collection parameters convert dynamically sourced arguments through a tag-guarded handle conversion in ordinary, record, and callback specialization paths, while a wrong type traps on both targets. Inferred parameters keep their static type and decline instead of asserting.</description>
+  <file name="ordinary.ts">function sum(items: number[]): number {
+  let total = 0;
+  for (const x of items) total += x;
+  return total;
+}
+export function main() {
+  const dynamic: any = [1, 2];
+  return sum(dynamic);
+}</file>
+  <file name="ordinary-trap.ts">function sum(items: number[]): number {
+  let total = 0;
+  for (const x of items) total += x;
+  return total;
+}
+export function main() {
+  const dynamic: any = "no";
+  return sum(dynamic);
+}</file>
+  <file name="record.ts">interface Row { qty: number; cents: number }
+function total(items: number[], row: Row): number {
+  let sum = 0;
+  for (const x of items) sum += x;
+  return sum + row.qty * row.cents;
+}
+export function main() {
+  const dynamic: any = [1, 2];
+  return total(dynamic, { qty: 2, cents: 3 });
+}</file>
+  <file name="record-trap.ts">interface Row { qty: number; cents: number }
+function total(items: number[], row: Row): number {
+  let sum = 0;
+  for (const x of items) sum += x;
+  return sum + row.qty * row.cents;
+}
+export function main() {
+  const dynamic: any = "no";
+  return total(dynamic, { qty: 2, cents: 3 });
+}</file>
+  <file name="callback.ts">function select(items: number[], pred: (x: number) =&gt; boolean): number {
+  let sum = 0;
+  for (const x of items) if (pred(x)) sum += x;
+  return sum;
+}
+export function main() {
+  const flag = true;
+  const maybe: number[] = [1, 2, 3];
+  const dynamic: any = flag ? maybe : [];
+  return select(dynamic, (x) =&gt; x &gt; 1);
+}</file>
+  <file name="callback-trap.ts">function select(items: number[], pred: (x: number) =&gt; boolean): number {
+  let sum = 0;
+  for (const x of items) if (pred(x)) sum += x;
+  return sum;
+}
+export function main() {
+  const dynamic: any = "no";
+  return select(dynamic, (x) =&gt; x &gt; 1);
+}</file>
+  <file name="inferred.ts">interface Row { qty: number; cents: number }
+function inferred(x, row: Row) { return x + row.qty; }
+export function main() {
+  const dynamic: any = "s";
+  return inferred(dynamic, { qty: 2, cents: 3 });
+}</file>
+  <file name="explicit-trap.ts">interface Row { qty: number; cents: number }
+function explicit(x: number, row: Row) { return x + row.qty; }
+export function main() {
+  const dynamic: any = "s";
+  return explicit(dynamic, { qty: 2, cents: 3 });
+}</file>
+  <command args="run ordinary.ts"><stdout>3</stdout></command>
+  <command args="run --target wasm ordinary.ts"><stdout>3</stdout></command>
+  <command args="run ordinary-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  <command args="run --target wasm ordinary-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  <command args="run record.ts"><stdout>9</stdout></command>
+  <command args="run --target wasm record.ts"><stdout>9</stdout></command>
+  <command args="inspect record.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="run record-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  <command args="run --target wasm record-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  <command args="run callback.ts"><stdout>5</stdout></command>
+  <command args="run --target wasm callback.ts"><stdout>5</stdout></command>
+  <command args="inspect callback.ts"><contains function="main" absent="true">closure_new</contains></command>
+  <command args="run callback-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  <command args="run --target wasm callback-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  <command args="run inferred.ts"><stdout>"s2"</stdout></command>
+  <command args="run --target wasm inferred.ts"><stdout>"s2"</stdout></command>
+  <command args="run explicit-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
+  <command args="run --target wasm explicit-trap.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command>
 </case></cases>
