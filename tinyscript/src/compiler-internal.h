@@ -24,7 +24,10 @@ typedef struct {
 enum { TA_RESOLVED_NONE, TA_RESOLVED_VALUE, TA_RESOLVED_TYPE, TA_RESOLVED_AMBIGUOUS,
        TA_RESOLVED_LIMIT /* The compilation's arena ran out following re-exports. */ };
 typedef struct {
-    const ta_module_binding *binding;
+    union {
+        const ta_module_binding *binding;
+        const ta_ts_declaration *type; /* For TA_RESOLVED_TYPE: the declaring record, when unique. */
+    };
     uint32_t function;
     uint8_t kind;
 } ta_resolution;
@@ -50,6 +53,7 @@ typedef struct ta_export_entry {
     ta_bytes name, local;
     uint32_t offset; /* Its specifier's or statement's start, where a resolution error is reported. */
     bool type;
+    const ta_ts_declaration *forward; /* An erased type re-export has no local binding. */
 } ta_export_entry;
 
 typedef struct ta_call_site {
@@ -135,6 +139,7 @@ typedef struct ta_module_step {
 typedef struct ta_dependency {
     struct ta_dependency *next;
     uint32_t source;
+    ta_bytes specifier; /* A type-only edge can share this loaded module without requesting it. */
 } ta_dependency;
 
 typedef struct {
@@ -513,6 +518,8 @@ bool ta_walk_next(ta_node_walk *walk, bool skip);
 /* A name a binding may not take in strict code (ECMA-262 13.1.1). */
 bool ta_reserved_binding(ta_bytes name);
 const ta_ts_declaration *ta_type_name_lookup(const ta_source_facts *source, ta_bytes name, uint32_t offset);
+/* A source's imported field summary for a type-only binding name. */
+const ta_ts_summary *ta_imported_type_summary(const ta_source_facts *source, ta_bytes name);
 /* The representation an annotation naming a TypeScript enum takes (lower-tree-enum.c): TA_NUMBER
  * when every member of the enum declared around offset is a number constant, TA_STRING when every
  * one is a string constant; 0 when the name is no such enum. */
@@ -581,6 +588,8 @@ ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_b
 ta_resolution ta_resolve_import(const ta_program *program, const ta_import *item);
 void ta_link_member_calls(const ta_compilation *compilation, const ta_program *program);
 bool ta_link_exports(ta_place *place, ta_program *program);
+/* Attach imported interface summaries to importing sources through the existing import edges. */
+void ta_link_type_summaries(ta_program *program);
 bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_t module);
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name);
 const ta_module_binding *ta_own_binding(const ta_program *p, uint32_t source, ta_bytes name);

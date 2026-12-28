@@ -16,6 +16,7 @@ typedef struct {
 typedef struct {
     const ta_syntax *syntax;
     const ta_resolved_source *resolved;
+    const ta_source_facts *facts;
     ta_bytes text;
     uint8_t depth;
 } ta_hint_context;
@@ -107,7 +108,7 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
         {"Array", TA_ARRAY}, {"ReadonlyArray", TA_ARRAY}, {"Set", TA_SET}, {"WeakRef", TA_WEAK_REF},
         {"WeakMap", TA_WEAK_MAP}, {"WeakSet", TA_WEAK_SET}, {"Map", TA_MAP},
     };
-    ta_hint_context context = {.syntax = reading->tree->syntax, .text = reading->tree->text};
+    ta_hint_context context = {.syntax = reading->tree->syntax, .facts = reading->tree->facts, .text = reading->tree->text};
     ta_hint_type_name found = ta_hint_lexical_type_name(&context, head);
     if (found.kind == TA_HINT_TYPE_SHADOW) return TA_DYNAMIC;
     if (arguments == NULL && found.kind == TA_HINT_TYPE_ALIAS) {
@@ -816,6 +817,7 @@ typedef struct {
     uint32_t count;
     uint32_t ordinal;
     ta_syntax_node value;
+    uint8_t value_type; /* A summary field's scalar type, when no syntax node exists here. */
     bool has_value;
     bool want_method;
     bool optional;
@@ -1015,13 +1017,44 @@ static bool ta_hint_type_param_constraint(const ta_hint_context *context, const 
     return true;
 }
 
+/* A summary field list answers the same member query as an object type, without a syntax node. */
+static bool ta_hint_summary_fields(const ta_hint_listing *listing, const ta_ts_summary *summary)
+{
+    if (summary == NULL || summary->kind != TA_TS_SUMMARY_FIELDS) return false;
+    listing->search->known_members = true;
+    listing->search->ordinal = TA_RESOLVE_NONE;
+    listing->search->value_type = 0;
+    listing->search->has_value = false;
+    listing->search->prediction_only = false;
+    for (uint32_t index = 0; index < summary->count; ++index) {
+        const ta_ts_field *field = &summary->fields[index];
+        if (!ta_resolve_same_name(field->name, listing->search->wanted)) continue;
+        listing->search->ordinal = index;
+        listing->search->value_type = field->type;
+        listing->search->optional = field->optional;
+        return true;
+    }
+    return true;
+}
+
+/* A type name no lexical declaration owns: a type-only import's summary, if one was linked. */
+static const ta_ts_summary *ta_hint_imported_summary(const ta_hint_context *context, const ta_syntax_node *name_node)
+{
+    if (context->facts == NULL) return NULL;
+    ta_hint_type_name found = ta_hint_lexical_type_name(context, name_node);
+    if (found.kind != TA_HINT_TYPE_NONE) return NULL;
+    return ta_imported_type_summary(context->facts, ta_hint_text(context, name_node));
+}
+
 static bool ta_hint_push_type_name(const ta_hint_listing *listing, const ta_syntax_node *name_node)
 {
     ta_syntax_node decl = *name_node;
     if (!ta_hint_find_type_decl(listing->context, name_node, &decl)) {
         ta_syntax_node constraint = *name_node;
-        return ta_hint_type_param_constraint(listing->context, name_node, &constraint) &&
-               ta_hint_push(listing->stack, &constraint);
+        if (ta_hint_type_param_constraint(listing->context, name_node, &constraint))
+            return ta_hint_push(listing->stack, &constraint);
+        const ta_ts_summary *summary = ta_hint_imported_summary(listing->context, name_node);
+        return summary != NULL && ta_hint_summary_fields(listing, summary);
     }
     if (ta_node_symbol(&decl) == TA_GRAMMAR_type_alias_declaration) {
         ta_syntax_node value = decl;
@@ -3091,6 +3124,99 @@ static ta_hint_field ta_hint_scalar_contract(const ta_hint_context *context, con
     return result;
 }
 
+/* Unwraps the single-child type wrappers around an interface's or alias's object type. */
+static bool ta_hint_summary_unwrap(ta_syntax_node *node)
+{
+    for (;;) {
+        ta_grammar_symbol symbol = ta_node_symbol(node);
+        if (symbol != TA_GRAMMAR_type && symbol != TA_GRAMMAR_conditional_or_type &&
+            symbol != TA_GRAMMAR_union_type && symbol != TA_GRAMMAR_intersection_type &&
+            symbol != TA_GRAMMAR_primary_type && symbol != TA_GRAMMAR_primary_type_head &&
+            symbol != TA_GRAMMAR_parenthesized_type) return true;
+        ta_syntax_node inner = *node;
+        if (!ta_hint_only_child(&inner)) return false;
+        *node = inner;
+    }
+}
+
+/* An interface or object alias's named fields, in slot order. Any open or unsupported member makes
+ * the whole summary unavailable rather than guessing an ordinal or a missing member. */
+typedef struct {
+    ta_ts_field fields[TA_LITERAL_FIELDS];
+    uint32_t count;
+} ta_hint_fields;
+
+static bool ta_hint_summary_object(const ta_hint_context *context, const ta_syntax_node *object, ta_hint_fields *built)
+{
+    ta_syntax_node item = *object;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&item.storage;
+    built->count = 0;
+    if (!ta_hint_cursor_first(object->syntax, cursor)) return true;
+    do {
+        if (ta_node_symbol(&item) != TA_GRAMMAR_object_type_member) continue;
+        ta_syntax_node entry = item;
+        if (!ta_hint_only_child(&entry) || ta_node_symbol(&entry) != TA_GRAMMAR_property_signature) return false;
+        ta_syntax_node key = entry;
+        if (!ta_hint_cursor_field(&key, TA_GRAMMAR_FIELD_name)) return false;
+        ta_bytes name;
+        if (!ta_hint_shape_key(context, &key, &name) || built->count >= TA_LITERAL_FIELDS) return false;
+        for (uint32_t index = 0; index < built->count; ++index)
+            if (ta_resolve_same_name(built->fields[index].name, name)) return false;
+        ta_ts_field field = {.name = name};
+        ta_syntax_node type = entry;
+        if (ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type)) {
+            ta_hint_field contract = ta_hint_scalar_contract(context, &type);
+            field.type = contract.value_type;
+            field.optional = contract.optional;
+        }
+        ta_syntax_node token = entry;
+        for (bool more = ta_node_first(&token); more; more = ta_node_next(&token))
+            if (ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION ||
+                ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION_COLON) field.optional = true;
+        built->fields[built->count++] = field;
+    } while (ta_hint_cursor_next(object->syntax, cursor));
+    return true;
+}
+
+bool ta_hint_type_summary(const ta_hint_summary_request *request, ta_ts_summary *summary)
+{
+    if (request == NULL || request->tree == NULL || request->node == NULL || request->arena == NULL || summary == NULL) return false;
+    const ta_source_tree *tree = request->tree;
+    ta_hint_context context = {.syntax = tree->syntax, .text = tree->text, .facts = tree->facts};
+    ta_syntax_node node = {tree->syntax, *request->node};
+    *summary = (ta_ts_summary){0};
+    ta_syntax_node params = node;
+    if (ta_hint_cursor_field(&params, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&params)) return true;
+    ta_hint_fields built = {0};
+    ta_syntax_node body = node;
+    if (ta_node_symbol(&node) == TA_GRAMMAR_interface_declaration) {
+        ta_syntax_node child = node;
+        if (ta_hint_cursor_first(child.syntax, (tinyparse_tree_cursor *)&child.storage)) {
+            do {
+                if (ta_node_symbol(&child) == TA_GRAMMAR_extends_type_clause) return true;
+            } while (ta_hint_cursor_next(child.syntax, (tinyparse_tree_cursor *)&child.storage));
+        }
+        if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body)) return true;
+    } else if (ta_node_symbol(&node) == TA_GRAMMAR_type_alias_declaration) {
+        if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_value)) return true;
+    } else return true;
+    if (!ta_hint_summary_unwrap(&body)) return true;
+    if (ta_node_symbol(&body) == TA_GRAMMAR_type_identifier) {
+        summary->alias = ta_hint_text(&context, &body);
+        summary->kind = TA_TS_SUMMARY_ALIAS;
+        return true;
+    }
+    if (ta_node_symbol(&body) != TA_GRAMMAR_object_type || !ta_hint_summary_object(&context, &body, &built)) return true;
+    ta_ts_field *stored = NULL;
+    if (built.count != 0) {
+        stored = ta_allocate(request->arena, (size_t)built.count * sizeof *stored, _Alignof(ta_ts_field));
+        if (stored == NULL) return false;
+        ta_copy(stored, built.fields, (size_t)built.count * sizeof *stored);
+    }
+    *summary = (ta_ts_summary){.fields = stored, .count = (uint8_t)built.count, .kind = TA_TS_SUMMARY_FIELDS};
+    return true;
+}
+
 ta_hint_field ta_hint_annotation_scalar(const ta_hint_node_query *query)
 {
     ta_hint_field none = {.slot = UINT32_MAX};
@@ -3099,7 +3225,7 @@ ta_hint_field ta_hint_annotation_scalar(const ta_hint_node_query *query)
     if (!ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) && !ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_return_type))
         return none;
     if (!ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type)) return none;
-    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .text = query->text};
+    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .facts = query->facts, .text = query->text};
     return ta_hint_scalar_contract(&context, &type);
 }
 
@@ -3120,8 +3246,8 @@ ta_hint_field ta_hint_field_annotation(const ta_hint_node_query *query)
 
 static ta_hint_field ta_hint_search_field(const ta_hint_context *context, const ta_hint_search *search)
 {
-    ta_hint_field contract = search->has_value && !search->prediction_only ?
-        ta_hint_scalar_contract(context, &search->value) : (ta_hint_field){0};
+    ta_hint_field contract = search->value_type != 0 ? (ta_hint_field){.value_type = search->value_type, .optional = search->optional} :
+        search->has_value && !search->prediction_only ? ta_hint_scalar_contract(context, &search->value) : (ta_hint_field){0};
     for (uint32_t index = 0; contract.value_type != 0 && index < search->alternate_count; ++index) {
         ta_hint_field arm = ta_hint_scalar_contract(context, &search->alternates[index]);
         if (arm.value_type != contract.value_type) contract.value_type = 0;
@@ -3191,7 +3317,7 @@ ta_hint_field ta_hint_pattern_field(const ta_hint_node_query *query)
 {
     ta_hint_field none = {.slot = UINT32_MAX};
     if (query == NULL || query->syntax == NULL || query->resolved == NULL || query->node == NULL) return none;
-    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .text = query->text};
+    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .facts = query->facts, .text = query->text};
     ta_syntax_node node = {query->syntax, *query->node}, child = node;
     ta_hint_binding_path path = {0};
     bool declared = false;
@@ -3365,7 +3491,7 @@ ta_hint_field ta_hint_member_field(const ta_hint_member_query *query)
         property_start);
     if (member != TA_RESOLVE_NONE) none.slot = query->resolved->members[member].ordinal;
     if (query->chain == NULL || query->tail == NULL) return none;
-    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .text = query->text};
+    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .facts = query->facts, .text = query->text};
     ta_syntax_node chain = {query->syntax, *query->chain};
     ta_syntax_node tail = {query->syntax, *query->tail};
     ta_syntax_node head = chain;

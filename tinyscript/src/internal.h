@@ -312,12 +312,37 @@ typedef struct {
     ta_wrapped_function wrapped;
 } ta_compilation;
 
-/* A TypeScript type name a source declares: a type alias or an interface (scope_end zero: the
- * whole source), or a type parameter, in scope over its owner's bytes. */
+/* A TypeScript interface's fields, or an alias to a named type, in source-owned bytes: the summary
+ * is made while the declaring tree is alive, so an importer never retains a tree node. */
+enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS };
+typedef struct {
+    ta_bytes name;
+    uint8_t type; /* TA_NUMBER, TA_BOOLEAN, TA_STRING or 0 when the field is not a scalar. */
+    bool optional;
+} ta_ts_field;
+typedef struct ta_ts_summary {
+    const ta_ts_field *fields;
+    ta_bytes alias;
+    uint8_t count, kind;
+} ta_ts_summary;
+
+/* A type-only import binding, and the value-import edge it follows when one exists. */
+typedef struct ta_type_import {
+    ta_bytes original, specifier;
+    uint32_t target;
+    const ta_ts_summary *summary;
+} ta_type_import;
+
+enum { TA_TYPE_NAME_DECLARATION, TA_TYPE_NAME_IMPORT };
+/* A TypeScript type name a source declares or imports: scope_end zero means the whole source. */
 typedef struct ta_ts_declaration {
     struct ta_ts_declaration *next;
     ta_bytes name;
     uint32_t scope_begin, scope_end;
+    uint32_t source; /* The source whose facts own this declaration. */
+    const ta_ts_summary *summary;
+    ta_type_import *import; /* TA_TYPE_NAME_IMPORT only. */
+    uint8_t kind;
 } ta_ts_declaration;
 
 /* A literal as written, and which: TA_WORD (a name, interned as its text), TA_LITERAL_STRING

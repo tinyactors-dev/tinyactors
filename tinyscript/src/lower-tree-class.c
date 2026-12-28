@@ -338,7 +338,7 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
             if (!ta_class_initializer_at(lowering->syntax, start, &declaration) ||
                 !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declaration)) return false;
             ta_hint_field contract = ta_hint_field_annotation(&(ta_hint_node_query){.syntax = lowering->syntax,
-                .resolved = lowering->resolved, .text = lowering->text, .node = &declaration});
+                .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .node = &declaration});
             if (contract.value_type != 0) {
                 value = ta_tree_check_field(lowering, value,
                     (ta_tree_field_contract){.slot = contract.slot, .value_type = contract.value_type, .optional = contract.optional});

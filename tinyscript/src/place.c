@@ -145,10 +145,22 @@ const ta_ts_declaration *ta_type_name_lookup(const ta_source_facts *source, ta_b
 {
     const ta_ts_declaration *best = NULL;
     for (const ta_ts_declaration *decl = source->type_names; decl; decl = decl->next) {
-        if (!ta_equal(decl->name, name) || (decl->scope_end && (offset < decl->scope_begin || offset >= decl->scope_end))) continue;
+        if (decl->kind != TA_TYPE_NAME_DECLARATION || !ta_equal(decl->name, name) ||
+            (decl->scope_end && (offset < decl->scope_begin || offset >= decl->scope_end))) continue;
         if (!best || (decl->scope_end && (!best->scope_end || decl->scope_begin > best->scope_begin))) best = decl;
     }
     return best;
+}
+
+const ta_ts_summary *ta_imported_type_summary(const ta_source_facts *source, ta_bytes name)
+{
+    const ta_ts_summary *found = NULL;
+    for (const ta_ts_declaration *decl = source->type_names; decl; decl = decl->next) {
+        if (decl->kind != TA_TYPE_NAME_IMPORT || !ta_equal(decl->name, name) || decl->import == NULL) continue;
+        if (found != NULL && found != decl->import->summary) return NULL;
+        found = decl->import->summary;
+    }
+    return found;
 }
 
 void ta_walk_begin(ta_node_walk *walk, const ta_syntax_node *root)

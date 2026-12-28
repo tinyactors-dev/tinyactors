@@ -1944,7 +1944,7 @@ static bool ta_tree_logical_name(ta_tree_lowering *lowering, const ta_tree_logic
 ta_tree_field_contract ta_tree_pattern_field(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_hint_field field = ta_hint_pattern_field(&(ta_hint_node_query){.syntax = lowering->syntax,
-        .resolved = lowering->resolved, .text = lowering->text, .node = node});
+        .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .node = node});
     return (ta_tree_field_contract){.slot = field.slot, .value_type = field.value_type,
         .optional = field.optional, .uninitialized = field.uninitialized};
 }
@@ -1986,7 +1986,7 @@ ta_tree_field_contract ta_tree_target_field(const ta_tree_lowering *lowering, co
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &last)) return none;
     }
     ta_hint_field field = ta_hint_member_field(&(ta_hint_member_query){.syntax = lowering->syntax,
-        .resolved = lowering->resolved, .text = lowering->text, .chain = left,
+        .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .chain = left,
         .tail = &last_tail, .property = &last, .written = true});
     return (ta_tree_field_contract){.slot = field.slot, .value_type = field.value_type, .optional = field.optional,
         .uninitialized = field.uninitialized};
@@ -3903,7 +3903,7 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         return ta_tree_member(lowering, frame, (ta_tree_member_key){
             .key = ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}),
             .field = ta_hint_member_field(&(ta_hint_member_query){.syntax = lowering->syntax,
-                .resolved = lowering->resolved, .text = lowering->text, .chain = &chain->node,
+                .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .chain = &chain->node,
                 .tail = &frame->node, .property = &property})});
     }
     case TA_GRAMMAR_TOKEN_LEFT_BRACKET:
@@ -4561,7 +4561,7 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &index)) return false;
         return ta_tree_scalar(lowering->ir.nodes[key].type) && ta_tree_member(lowering, frame, (ta_tree_member_key){
             .key = key, .field = ta_hint_member_field(&(ta_hint_member_query){.syntax = lowering->syntax,
-                .resolved = lowering->resolved, .text = lowering->text, .chain = &chain->node,
+                .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .chain = &chain->node,
                 .tail = &frame->node, .property = &index, .numeric_index = lowering->ir.nodes[key].type == TA_NUMBER})});
     }
     uint32_t call = (chain->state[0] & TA_TREE_COLLECTION_METHOD) != 0 ? ta_tree_collection_call(lowering, chain, frame) :

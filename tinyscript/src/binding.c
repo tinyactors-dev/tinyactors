@@ -1,6 +1,7 @@
 /* Scope and binding analysis: the program's inventory read from each source's tree, its classes and
  * closures with their owners, and the facts the lowering asks of them. */
 #include "compiler-internal.h"
+#include "hints.h"
 #include "lower-tree.h"
 
 /* A closure's owner while the inventory runs: a definition's index, the module steps' body (known
@@ -1412,7 +1413,18 @@ static bool ta_declared_type(ta_closure_walk *walk, const ta_syntax_node *node)
     ta_ts_declaration *declared = ta_allocate(&compilation->arena, sizeof *declared, _Alignof(ta_ts_declaration));
     ta_place place = ta_walk_place(walk, ta_node_start(node));
     if (!declared) return ta_limit(&place, "type names exceed workspace");
-    *declared = (ta_ts_declaration){.next = walk->tree->facts->type_names, .name = ta_node_text(walk->tree, &name)};
+    ta_ts_summary made = {0};
+    const ta_ts_summary *summary = NULL;
+    if (!ta_hint_type_summary(&(ta_hint_summary_request){walk->tree, &node->storage, &compilation->arena}, &made))
+        return ta_limit(&place, "type summaries exceed workspace");
+    if (made.kind != TA_TS_SUMMARY_NONE) {
+        ta_ts_summary *stored = ta_allocate(&compilation->arena, sizeof *stored, _Alignof(ta_ts_summary));
+        if (!stored) return ta_limit(&place, "type summaries exceed workspace");
+        *stored = made;
+        summary = stored;
+    }
+    *declared = (ta_ts_declaration){.next = walk->tree->facts->type_names, .name = ta_node_text(walk->tree, &name),
+        .source = walk->tree->source, .summary = summary, .kind = TA_TYPE_NAME_DECLARATION};
     walk->tree->facts->type_names = declared;
     return true;
 }
@@ -2223,6 +2235,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     if (!ta_settle_early_errors(compilation, program)) return false;
     ta_place linking = {compilation, program->sources[request->entry_source], request->entry_source, 0};
     if (!ta_link_exports(&linking, program)) return false;
+    ta_link_type_summaries(program);
     for (uint32_t index = 0; index < program->import_count; ++index) {
         ta_import item = program->imports[index];
         ta_place place = {compilation, program->sources[item.source], item.source, item.offset};

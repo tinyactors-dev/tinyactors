@@ -524,4 +524,85 @@ export function main() { try { return amount({price: 2} as any as Line); } catch
       <matches stream="output" pattern="trap|unreachable|type check|contract"/>
     </command>
   </case>
+  <case id="imported-interface-field-contract">
+    <description>An imported interface's field summary gives a guarded shape slot and scalar contract on both targets, rejecting a mismatched value.</description>
+    <file name="data.ts">export interface Line { price: number } export function source() { return { price: 35 }; }</file>
+    <file name="main.ts">import { source, type Line } from './data.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="bad.ts">export interface Line { price: number } export function source() { return { price: "35" }; }</file>
+    <file name="badmain.ts">import { source, type Line } from './bad.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <command args="run --target bytecode main.ts"><stdout>42</stdout></command>
+    <command args="run --target wasm --runtime full main.ts"><stdout>42</stdout></command>
+    <command args="inspect main.ts">
+      <matches function="total" pattern=" shape_read "/>
+      <matches function="total" pattern=" scalar "/>
+    </command>
+    <command args="run --target bytecode badmain.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full badmain.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-interface-alias-and-shadow">
+    <description>An import alias keeps the imported summary, while a local interface or type parameter of the same name shadows it.</description>
+    <file name="data.ts">export interface Line { price: number } export function source() { return { price: 35 }; }</file>
+    <file name="data-alias.ts">export type Line = { price: number }; export function source() { return { price: 35 }; }</file>
+    <file name="data-shadow.ts">export interface Line { price: number } export function source() { return { price: "35" }; }</file>
+    <file name="alias.ts">import { source, type Line as Row } from './data.ts'; export function total(x: Row) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="typealias.ts">import { source, type Line } from './data-alias.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="shadow.ts">import { source, type Line } from './data-shadow.ts'; interface Line { price: string } export function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="parameter.ts">import { source, type Line } from './data-shadow.ts'; export function total&lt;Line&gt;(x: Line) { return (x as any).price + 7; } export function main() { return total(source()); }</file>
+    <command args="run --target bytecode alias.ts"><stdout>42</stdout></command>
+    <command args="run --target wasm --runtime full alias.ts"><stdout>42</stdout></command>
+    <command args="inspect alias.ts"><matches function="total" pattern=" shape_read "/></command>
+    <command args="run --target bytecode typealias.ts"><stdout>42</stdout></command>
+    <command args="run --target wasm --runtime full typealias.ts"><stdout>42</stdout></command>
+    <command args="inspect typealias.ts"><matches function="total" pattern=" shape_read "/></command>
+    <command args="run --target bytecode shadow.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full shadow.ts"><stdout>"357"</stdout></command>
+    <command args="run --target bytecode parameter.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full parameter.ts"><stdout>"357"</stdout></command>
+  </case>
+  <case id="imported-interface-missing-type-only-module">
+    <description>A type-only import of a missing module is not read and supplies no contract, so the field read stays dynamic.</description>
+    <file name="main.ts">import type { Line } from './missing.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total({ price: "35" }); }</file>
+    <command args="run --target bytecode main.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full main.ts"><stdout>"357"</stdout></command>
+    <command args="inspect main.ts"><matches function="total" pattern=" value_read_field "/></command>
+  </case>
+  <case id="imported-interface-partial-or-ambiguous">
+    <description>A partial or duplicate imported interface gives no summary and no scalar contract.</description>
+    <file name="partial.ts">export interface Line { price: number; [key: string]: unknown } export function source() { return { price: "35" }; }</file>
+    <file name="partialmain.ts">import { source, type Line } from './partial.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="duplicate.ts">export interface Line { price: number } export interface Line { price: number } export function source() { return { price: "35" }; }</file>
+    <file name="duplicatemain.ts">import { source, type Line } from './duplicate.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <command args="run --target bytecode partialmain.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full partialmain.ts"><stdout>"357"</stdout></command>
+    <command args="run --target bytecode duplicatemain.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full duplicatemain.ts"><stdout>"357"</stdout></command>
+  </case>
+  <case id="imported-interface-renamed-reexport-alias">
+    <description>A renamed re-export and type-only re-export resolve through the exporter, not a private type whose name matches the exported name.</description>
+    <file name="inner.ts">interface Secret { price: number } interface Public { price: string } export { Secret as Public }; export function source() { return { price: 35 }; }</file>
+    <file name="middle.ts">import { source } from './inner.ts'; import type { Public } from './inner.ts'; export function value() { return source(); } export type { Public as Line };</file>
+    <file name="main.ts">import { value, type Line } from './middle.ts'; type Row = Line; export function total(x: Row) { return x.price + 7; } export function main() { return total(value()); }</file>
+    <file name="outer.ts">interface Public {price:string} export {source as value} from "./inner.ts"; export type {Public as Line} from "./inner.ts";</file>
+    <file name="direct.ts">import { value, type Line } from './outer.ts'; type Row = Line; export function total(x: Row) { return x.price + 7; } export function main() { return total(value()); }</file>
+    <command args="run --target bytecode main.ts"><stdout>42</stdout></command>
+    <command args="run --target wasm --runtime full main.ts"><stdout>42</stdout></command>
+    <command args="inspect main.ts">
+      <matches function="total" pattern=" shape_read "/>
+      <matches function="total" pattern=" scalar "/>
+    </command>
+    <command args="run --target bytecode direct.ts"><stdout>42</stdout></command>
+    <command args="run --target wasm --runtime full direct.ts"><stdout>42</stdout></command>
+    <command args="inspect direct.ts">
+      <matches function="total" pattern=" shape_read "/>
+      <matches function="total" pattern=" scalar "/>
+    </command>
+  </case>
 </cases>

@@ -20,6 +20,7 @@ typedef struct {
 typedef struct {
     const ta_syntax *syntax;
     const ta_resolved_source *resolved;
+    const ta_source_facts *facts;
     ta_bytes text;
     const tinyparse_tree_cursor_storage *chain;
     const tinyparse_tree_cursor_storage *tail;
@@ -32,9 +33,19 @@ typedef struct {
 typedef struct {
     const ta_syntax *syntax;
     const ta_resolved_source *resolved;
+    const ta_source_facts *facts;
     ta_bytes text;
     const tinyparse_tree_cursor_storage *node;
 } ta_hint_node_query;
+
+/* A declaration read while its tree is alive: its interface fields or alias target, copied into
+ * source-owned bytes; no syntax node or other live tree pointer survives. */
+typedef struct {
+    const ta_source_tree *tree;
+    const tinyparse_tree_cursor_storage *node;
+    ta_arena *arena;
+} ta_hint_summary_request;
+bool ta_hint_type_summary(const ta_hint_summary_request *request, ta_ts_summary *summary);
 
 /* Predicts the shaped record slot of a member access, propagating object shapes across function
  * return types, local/const initializers, typed array/tuple/Record indexing, for-of iterables,

@@ -241,6 +241,14 @@ The scan also runs the resolve pass on the same tree, described next. Then
 the tree is freed: a function's tree is parsed again when the function
 compiles ("Memory while compiling").
 
+For `import { source, type Line } from './data.ts'`, the linker follows
+`Line` through named exports and aliases to its declaration. The scan
+keeps field names, order, optionality and scalar contracts for simple
+interfaces and object types. The importer can use those facts after the
+declaring tree is gone. A separate `import type` can use the same module
+when a value dependency already names it. A type never causes a module
+to load or run. Missing, ambiguous or cyclic summaries give no field facts.
+
 ## Values and their representations
 
 JavaScript has one kind of value, and any variable can hold any of them.
