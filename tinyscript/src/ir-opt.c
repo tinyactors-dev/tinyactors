@@ -1924,11 +1924,6 @@ static bool ta_ir_scalar_alias(ta_ir_scalar *scalar, uint32_t store)
         if (scalar->locals[at] == local) return scalar->stores[at] == store;
     if (ir->nodes[store].kind != TA_IR_LOCAL_SET) return false;
     if (scalar->alias_count == TA_IR_SCALAR_ALIASES || local < ir->function->parameter_count) return false;
-    /* A preorder scan and all its upward steps visit at most twice the node count. */
-    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 2)) return false;
-    for (uint32_t at = scalar->root; at != 0; at = ta_ir_scalar_next(ir, scalar->root, at))
-        if (at != store && ir->nodes[at].index == local &&
-            (ir->nodes[at].kind == TA_IR_LOCAL_SET || ir->nodes[at].kind == TA_IR_LOCAL_TEE)) return false;
     scalar->locals[scalar->alias_count] = local;
     scalar->stores[scalar->alias_count++] = store;
     return true;
@@ -2018,6 +2013,60 @@ static void ta_ir_scalar_detach(ta_ir *ir, uint32_t child)
     ir->nodes[child].parent = ir->nodes[child].next = 0;
 }
 
+enum { TA_IR_CANDIDATE = 1, TA_IR_OTHER = 2 };
+
+/* A slot can hold unrelated values in disjoint parts of a function. Propagate the candidate
+ * and all other definitions (including entry) separately, stopping at each overwrite. A read
+ * reached by both cannot be replaced. Each traversal queues each execution point once. */
+static void ta_ir_scalar_reach(ta_ir_flow *flow, uint32_t store, uint32_t bit)
+{
+    const ta_ir *ir = flow->ir;
+    uint32_t local = ir->nodes[store].index, count = 0;
+    if (bit == TA_IR_OTHER) flow->work[count++] = 3 * flow->order[0];
+    for (uint32_t at = flow->stores[local]; at; at = flow->points[at].next_use)
+        if ((at / 3 == store) == (bit == TA_IR_CANDIDATE)) flow->work[count++] = at;
+    while (count) {
+        uint32_t point = flow->work[--count];
+        for (uint32_t edge = flow->points[point].outgoing; edge; edge = flow->edges[edge].outgoing) {
+            uint32_t target = flow->edges[edge].target;
+            const ta_ir_node *entry = &ir->nodes[target / 3];
+            if (target % 3 == 1 && entry->index == local &&
+                (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE)) continue;
+            if (flow->points[target].live & bit) continue;
+            flow->points[target].live |= bit;
+            flow->work[count++] = target;
+        }
+    }
+}
+
+static bool ta_ir_scalar_uses(ta_ir_scalar *scalar, uint32_t store)
+{
+    ta_ir *ir = scalar->ir;
+    uint32_t local = ir->nodes[store].index;
+    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 4)) return false;
+    bool reused = false;
+    for (uint32_t at = scalar->root; at; at = ta_ir_scalar_next(ir, scalar->root, at))
+        if (at != store && ir->nodes[at].index == local &&
+            (ir->nodes[at].kind == TA_IR_LOCAL_SET || ir->nodes[at].kind == TA_IR_LOCAL_TEE)) reused = true;
+    if (!reused) {
+        for (uint32_t at = scalar->root; at; at = ta_ir_scalar_next(ir, scalar->root, at))
+            if (ir->nodes[at].kind == TA_IR_LOCAL_GET && ir->nodes[at].index == local &&
+                (!ta_ir_scalar_dominates(scalar, store, at) || !ta_ir_scalar_use(scalar, at))) return false;
+        return true;
+    }
+    ta_ir_flow flow;
+    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 24) || !ta_ir_flow_begin(&flow, ir, scalar->root)) return false;
+    bool valid = !flow.unreachable[local];
+    ta_ir_scalar_reach(&flow, store, TA_IR_CANDIDATE);
+    ta_ir_scalar_reach(&flow, store, TA_IR_OTHER);
+    for (uint32_t at = flow.reads[local]; valid && at; at = flow.points[at].next_use)
+        if (flow.points[at].live & TA_IR_CANDIDATE)
+            valid = flow.points[at].live == TA_IR_CANDIDATE && ta_ir_scalar_dominates(scalar, store, at / 3) &&
+                ta_ir_scalar_use(scalar, at / 3);
+    ta_ir_flow_end(&flow);
+    return valid;
+}
+
 /* Proves every use of a literal's aliases and commits the shared replacement. The caller has
  * already validated the literal and its initializers. */
 static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
@@ -2028,13 +2077,8 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
     /* Discover aliases to a fixed point before rewriting anything. Every get, including a get
      * before its definition or inside an initializer, is checked against its own definition. */
     uint32_t checked = 0;
-    while (checked < scalar->alias_count) {
-        uint32_t alias = checked++;
-        if (!ta_ir_scalar_spend(pass, ir->count, 2)) return false;
-        for (uint32_t at = *root; at != 0; at = ta_ir_scalar_next(ir, *root, at))
-            if (ir->nodes[at].kind == TA_IR_LOCAL_GET && ir->nodes[at].index == scalar->locals[alias] &&
-                (!ta_ir_scalar_dominates(scalar, scalar->stores[alias], at) || !ta_ir_scalar_use(scalar, at))) return false;
-    }
+    while (checked < scalar->alias_count)
+        if (!ta_ir_scalar_uses(scalar, scalar->stores[checked++])) return false;
     for (uint32_t at = 0; at < scalar->access_count; ++at) {
         const ta_ir_scalar_pair *access = &scalar->accesses[at];
         if (!access->receiver) continue;

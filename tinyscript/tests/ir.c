@@ -441,7 +441,7 @@ static uint32_t ta_test_scalar_read(ta_ir *ir, uint32_t receiver, uint32_t key)
 
 static bool ta_test_scalar_objects(ta_test_pair *pair)
 {
-    enum { IMMEDIATE, LOCAL, ALIAS, ESCAPE, MISSING, BEFORE, CONDITIONAL, OVERWRITTEN,
+    enum { IMMEDIATE, LOCAL, ALIAS, REUSED, ESCAPE, MISSING, BEFORE, CONDITIONAL, OVERWRITTEN,
         BUDGET, AGGREGATE, LAYOUTS, SCENARIOS };
     bool passed = true;
     for (uint32_t scenario = 0; scenario < SCENARIOS; ++scenario) {
@@ -512,7 +512,11 @@ static bool ta_test_scalar_objects(ta_test_pair *pair)
                     .intrinsic = TA_INTRINSIC_VALUE_TO_STRING, .type = TA_STRING, .arguments = {&input, 1}});
                 ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = observe}));
             }
-            if (scenario == OVERWRITTEN)
+            if (scenario == REUSED) {
+                uint32_t first = ta_test_scalar_read(ir, ta_test_local(ir, 2, TA_RECORD), 16);
+                ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = first}));
+            }
+            if (scenario == OVERWRITTEN || scenario == REUSED)
                 ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_RECORD,
                     .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 17, .type = TA_RECORD})}));
             /* The proof exhausts its budget among uses: no scalar temporary or detached
@@ -536,8 +540,9 @@ static bool ta_test_scalar_objects(ta_test_pair *pair)
         ta_ir_attach(ir, root, read);
         /* Keep later box sharing from obscuring the optimizer's temporary count on refusal. */
         bool checked = ta_ir_optimize(ir, &root) && ta_ir_prepare(ir, &root, false) && ta_ir_verify(ir, root);
-        bool replaced = scenario == IMMEDIATE || scenario == LOCAL || scenario == ALIAS ||
+        bool replaced = scenario == IMMEDIATE || scenario == LOCAL || scenario == ALIAS || scenario == REUSED ||
             scenario == AGGREGATE || scenario == LAYOUTS;
+        if (scenario == REUSED) checked = checked && ir->nodes[read].kind == TA_IR_CALL_INTRINSIC;
         checked = checked && (ir->nodes[literal].parent == 0) == replaced && ir->nodes[effect].parent != 0 &&
             ir->nodes[effect].site == TA_TEST_SITE;
         if (scenario == BUDGET) checked = checked && pair->function.local_count == 2;
