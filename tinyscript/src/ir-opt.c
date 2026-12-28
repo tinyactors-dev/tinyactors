@@ -1814,7 +1814,7 @@ typedef struct {
     uint32_t root, consumer, descriptor, count, literal;
     uint32_t element_count, literal_elements, push_start;
     uint8_t kind;
-    uint32_t locals[TA_IR_SCALAR_ALIASES], stores[TA_IR_SCALAR_ALIASES], alias_count;
+    uint32_t locals[TA_IR_SCALAR_ALIASES], stores[TA_IR_SCALAR_ALIASES], alias_count, array_alias_count;
     uint32_t values[TA_LITERAL_FIELDS], temporaries[TA_LITERAL_FIELDS];
     uint8_t types[TA_LITERAL_FIELDS], written[TA_LITERAL_FIELDS];
     uint32_t elements[TA_LITERAL_FIELDS];
@@ -2555,6 +2555,7 @@ static void ta_ir_scalar_project(ta_ir_scalar *array)
     if (!array->alias_count || !array->element_count || array->element_types[0] != TA_RECORD) return;
     ta_ir_scalar flat = *array, row;
     flat.count = flat.access_count = 0;
+    flat.array_alias_count = array->alias_count;
     for (uint32_t i = 0; i < array->element_count; ++i) {
         if (array->element_types[i] != TA_RECORD || array->written[i] ||
             !ta_ir_scalar_object(&row, array->pass, array->elements[i]) ||
@@ -2575,6 +2576,7 @@ static void ta_ir_scalar_project(ta_ir_scalar *array)
         if (access->receiver || !ta_ir_scalar_use(&row, access->node)) return;
         for (uint32_t alias = 0; alias < row.alias_count; ++alias) {
             if (flat.alias_count == TA_IR_SCALAR_ALIASES || !ta_ir_scalar_uses(&row, row.stores[alias])) return;
+            flat.locals[flat.alias_count] = row.locals[alias];
             flat.stores[flat.alias_count++] = row.stores[alias];
         }
         for (uint32_t use = 0; use < row.access_count; ++use) {
@@ -3155,7 +3157,7 @@ static bool ta_ir_scalar_push_commit(ta_ir_scalar *scalar, uint32_t *root, uint3
         if (array == 0 || value == 0 || append == 0 || store == 0) return false;
         ta_ir_attach(ir, slow, store);
     }
-    for (uint32_t alias = 1; alias < scalar->alias_count; ++alias) {
+    for (uint32_t alias = 1; alias < scalar->array_alias_count; ++alias) {
         uint32_t get = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = home, .type = TA_ARRAY});
         uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = scalar->locals[alias],
             .variable = TA_ARRAY, .site = site, .value = get});
@@ -3599,6 +3601,15 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
     } else {
         for (uint32_t alias = scalar->alias_count; alias-- > 0;) {
             uint32_t store = scalar->stores[alias];
+            if (guarded && alias >= scalar->array_alias_count) {
+                if (ir->nodes[store].kind != TA_IR_LOCAL_SET) return false;
+                uint32_t value = ir->nodes[store].first;
+                uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+                if (value == 0 || ir->nodes[value].next != 0 || undefined == 0 ||
+                    ta_ir_scalar_guard_value((ta_ir_scalar_guard_value_fields){.ir = ir, .root = root,
+                        .node = value, .fast = undefined, .guard_local = scalar->guard_local}) == 0) return false;
+                continue;
+            }
             if (ir->nodes[store].parent == 0 && *root != store) continue;
             uint32_t replacement = alias == 0 ? sequence : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
             ta_ir_replace_link(ir, store, replacement);

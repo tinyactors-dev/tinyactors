@@ -881,4 +881,16 @@ export function main(): string {
   delete (Array.prototype as any)['0'];
   const inherited = setterResult + ':' + (0 in setterLines) + ':' + setterLines.length + ':' + setterError;
   return [first, after, ownAfter, mutated, frozen, inherited].join(' | ');
-}]]></file><command args="run tableless-push.ts"><stdout>"tea:3:6 | 2:false | 1:tea | 1:0 | TypeError | 1:false:1:"</stdout></command><command args="build --target wasm --no-link -o tableless-push.wasm tableless-push.ts"/><command args="tableless-push.wasm"><stdout>"tea:3:6 | 2:false | 1:tea | 1:0 | TypeError | 1:false:1:"</stdout></command><command args="inspect tableless-push.ts"><matches pattern="^func [0-9]+ call_native_frame$"/><matches function="main" pattern="dispatch_call" count="9"/></command><command args="inspect --target wasm tableless-push.ts"><matches pattern="^func [0-9]+ call_native_frame$"/><matches pattern="^func [0-9]+ (call_native|call_native_pair)$" absent="true"/></command></case></cases>
+}]]></file><command args="run tableless-push.ts"><stdout>"tea:3:6 | 2:false | 1:tea | 1:0 | TypeError | 1:false:1:"</stdout></command><command args="build --target wasm --no-link -o tableless-push.wasm tableless-push.ts"/><command args="tableless-push.wasm"><stdout>"tea:3:6 | 2:false | 1:tea | 1:0 | TypeError | 1:false:1:"</stdout></command><command args="inspect tableless-push.ts"><matches pattern="^func [0-9]+ call_native_frame$"/><matches function="main" pattern="dispatch_call" count="9"/></command><command args="inspect --target wasm tableless-push.ts"><matches pattern="^func [0-9]+ call_native_frame$"/><matches pattern="^func [0-9]+ (call_native|call_native_pair)$" absent="true"/></command></case><case id="native-calls-typed-push-indexed-row"><description>An explicitly typed Line[] built by two guarded pushes and read through a local row alias in an indexed loop keeps its annotation and scalarized form on both targets instead of retrying as dynamic field reads.</description><file name="pushed.ts"><![CDATA[interface Line { qty: number; cents: number; }
+export function pushed(x: number): number {
+  const a: Line[] = [];
+  a.push({ qty: x, cents: 17 });
+  a.push({ qty: 2, cents: 13 });
+  let s = 0;
+  for (let i = 0; i < a.length; i++) {
+    const r = a[i];
+    s += r.qty * r.cents;
+  }
+  return s;
+}
+export function main(): number { return pushed(4); }]]></file><command args="run pushed.ts"><stdout>94</stdout></command><command args="build --target wasm --no-link -o pushed.wasm pushed.ts"/><command args="pushed.wasm"><stdout>94</stdout></command><command args="inspect pushed.ts"><matches pattern="^func [0-9]+ array_pristine$"/><matches function="pushed" pattern="value_rel" absent="true"/><matches function="pushed" pattern="property_read" absent="true"/></command></case></cases>
