@@ -795,7 +795,7 @@ opt_out:
     return true;
 }
 
-typedef struct { uint32_t index; uint32_t position; } ta_pending_body;
+typedef struct { uint32_t index; uint32_t position, call_position; } ta_pending_body;
 
 /* The resolve pass's tables of a definition's source, and its function's index there (TA_RESOLVE_NONE
  * for a script's entry or a function no tree holds). */
@@ -851,7 +851,7 @@ static void ta_widen_parameters(const ta_program *program, ta_function *function
 /* Schedule referenced functions too: passing a function as an argument or storing it in a
  * private record can expose a direct call after inlining. This is a dependency, not proof
  * that the reference calls the function or that the function does not escape. */
-typedef struct { const bool *active; uint32_t *position; } ta_callee_search;
+typedef struct { const bool *active; uint32_t *position, *call_position; } ta_callee_search;
 
 /* A callee whose representation must settle before its caller is lowered: an inferred result or
  * parameter, or any typed result. Written bodies and the active stack stop cycles. */
@@ -868,21 +868,26 @@ static uint32_t ta_next_callee(const ta_program *program, const ta_function *fun
     uint32_t own = ta_definition_function(program, function, &resolved);
     if (own == TA_RESOLVE_NONE) return UINT32_MAX;
     const ta_callable_source at = {program, function->source, resolved};
-    if (!*search.position) *search.position = ta_tree_first_reference(resolved, function->body);
+    if (!*search.position) {
+        *search.position = ta_tree_first_reference(resolved, function->body);
+        *search.call_position = 0;
+    }
     while (*search.position < resolved->reference_count) {
         const ta_resolved_reference *reference = &resolved->references[*search.position];
         if (reference->start >= resolved->functions[own].end) break;
+        while (*search.call_position < resolved->call_count &&
+               resolved->calls[*search.call_position].reference < *search.position)
+            ++*search.call_position;
+        uint32_t call = *search.call_position < resolved->call_count &&
+            resolved->calls[*search.call_position].reference == *search.position ? *search.call_position : TA_RESOLVE_NONE;
+        const ta_resolved_call *edge = call == TA_RESOLVE_NONE ? NULL : &resolved->calls[call];
         if (reference->function != own || reference->binding == TA_RESOLVE_NONE) {
             ++*search.position;
             continue;
         }
-        uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
-            sizeof *resolved->calls}, reference->start);
-        uint32_t target = ta_callable_definition(at, reference->binding);
-        if (target == UINT32_MAX && call != TA_RESOLVE_NONE && resolved->step_count) {
-            const ta_resolved_call *edge = &resolved->calls[call];
-            if (edge->first != edge->end) target = resolved->steps[edge->end - 1].definition;
-        }
+        uint32_t target = edge != NULL ? edge->definition : TA_RESOLVE_NONE;
+        if (target == TA_RESOLVE_NONE)
+            target = ta_callable_definition(at, reference->binding);
         if (call != TA_RESOLVE_NONE && target != UINT32_MAX) {
             const ta_call_specialization *plan = ta_call_specialization_for(&(ta_call_specialization_request){
                 program, function->source, call, target});
@@ -910,16 +915,17 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
     for (uint32_t root = 0; root < program->function_count; ++root) {
         if (ta_function_written(&program->functions[root]) || root + 1 == program->start_function ||
             root + 1 == program->module_body) continue;
-        pending[0] = (ta_pending_body){root, 0};
+        pending[0] = (ta_pending_body){root, 0, 0};
         active[root] = true;
         uint32_t depth = 1;
         while (depth != 0) {
             ta_pending_body *entry = &pending[depth - 1];
             ta_function *function = &program->functions[entry->index];
-            uint32_t dependency = ta_next_callee(program, function, (ta_callee_search){active, &entry->position});
+            uint32_t dependency = ta_next_callee(program, function, (ta_callee_search){active, &entry->position,
+                &entry->call_position});
             if (dependency != UINT32_MAX) {
                 active[dependency] = true;
-                pending[depth++] = (ta_pending_body){dependency, 0};
+                pending[depth++] = (ta_pending_body){dependency, 0, 0};
                 continue;
             }
             ta_widen_parameters(program, function);
