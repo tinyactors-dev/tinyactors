@@ -71,18 +71,11 @@ typedef struct {
     uint32_t source, call, call_count, plan_id;
 } ta_spec_assignment;
 
-/* One resolved call's canonical target and directness facts, shared by specialization planning,
+/* One resolved call's borrowed edge and proven target facts, shared by specialization planning,
  * record-parameter forwarding and result analysis. */
 typedef struct {
-    uint32_t source;
-    uint32_t call;
-    uint32_t caller; /* The resolved caller function, or TA_RESOLVE_NONE at the top level. */
-    uint32_t target; /* Canonical callee definition, or UINT32_MAX when none is proven. */
-    uint32_t start; /* The callee identifier's start in the source. */
-    uint32_t argument_count; /* Direct arguments, spreads included. */
-    bool construct, optional, tagged, direct_eval;
-    bool member; /* A member path, not a bare name. */
-    bool spread; /* A spread element among the direct arguments. */
+    const ta_resolved_call *call; /* Borrowed resolved call; its definition is the canonical target. */
+    uint32_t source, index; /* Source and resolved call index. */
     bool receiver_independent; /* A member target that never reads this/super or eval. */
 } ta_spec_call_edge;
 
@@ -716,21 +709,23 @@ static bool ta_spec_analyze_structure(ta_spec_context *context, uint32_t target,
             if (reference->call != TA_RESOLVE_NONE) {
                 ta_spec_call_edge call_edge;
                 if (!ta_spec_edge_read(&(ta_spec_edge_request){program, resolved, function->source, reference->call},
-                        &call_edge) || call_edge.caller != own || reference->argument >= call_edge.argument_count ||
-                    call_edge.target >= program->definitions) {
+                        &call_edge) || call_edge.call->function != own ||
+                    reference->argument >= call_edge.call->argument_count ||
+                    call_edge.call->definition >= program->definitions) {
                     param->dead = true;
                     break;
                 }
-                const ta_function *callee = &program->functions[call_edge.target];
+                const ta_function *callee = &program->functions[call_edge.call->definition];
                 if (callee->parameter_count == 0 || callee->parameter_count > TA_MAX_PARAMETERS ||
-                    reference->argument >= callee->parameter_count || call_edge.argument_count > callee->parameter_count) {
+                    reference->argument >= callee->parameter_count ||
+                    call_edge.call->argument_count > callee->parameter_count) {
                     param->dead = true;
                     break;
                 }
                 info.kind = TA_SPEC_REF_FORWARD;
                 info.call = reference->call;
                 info.argument = reference->argument;
-                info.target = call_edge.target;
+                info.target = call_edge.call->definition;
                 info.target_parameter = reference->argument;
             } else {
                 ta_spec_use_query use = {&ast.view, &ast.function, NULL, reference->start, false};
@@ -920,7 +915,7 @@ static bool ta_spec_analyze_summaries(ta_spec_context *context, ta_spec_summary_
         for (uint32_t c = 0; c < resolved->call_count; ++c) {
             ta_spec_call_edge edge;
             if (!ta_spec_edge_read(&(ta_spec_edge_request){program, resolved, s, c}, &edge)) continue;
-            if (!ta_spec_summary_reserve(context, cache, edge.target)) return false;
+            if (!ta_spec_summary_reserve(context, cache, edge.call->definition)) return false;
         }
     }
     if (cache->count == 0) return true;
@@ -1407,27 +1402,22 @@ static bool ta_spec_assign(ta_spec_context *context, const ta_spec_assignment *a
     return true;
 }
 
-/* Fills one resolved call's facts and returns whether it is a proven direct target: a bare call or
- * a receiver-independent member call whose namespace/field path the resolver proved side-effect
- * free, using the linked definition from the resolver instead of resolving the binding again. */
+/* Fills one resolved call's borrowed edge and returns whether it is a proven direct target: a bare
+ * call or a receiver-independent member call whose namespace/field path the resolver proved
+ * side-effect free, using the linked definition from the resolver instead of resolving the binding
+ * again. The edge's flags and target stay readable from out->call even when rejected. */
 static bool ta_spec_edge_read(const ta_spec_edge_request *request, ta_spec_call_edge *out)
 {
     const ta_resolved_source *resolved = request->resolved;
     if (resolved == NULL || request->call >= resolved->call_count) return false;
     const ta_resolved_call *edge = &resolved->calls[request->call];
     bool member = edge->first != edge->end;
-    *out = (ta_spec_call_edge){
-        .source = request->source, .call = request->call, .caller = edge->function,
-        .target = edge->definition < request->program->definitions ? edge->definition : UINT32_MAX,
-        .start = edge->start, .argument_count = edge->argument_count,
-        .construct = edge->construct, .optional = edge->optional, .tagged = edge->tagged,
-        .direct_eval = edge->direct_eval, .member = member, .spread = edge->spread,
-        .receiver_independent = !member,
-    };
-    if (out->target == UINT32_MAX) return false;
+    *out = (ta_spec_call_edge){.call = edge, .source = request->source, .index = request->call,
+        .receiver_independent = !member};
+    if (edge->definition >= request->program->definitions) return false;
     if (member) {
         if (edge->end <= edge->first || edge->end > resolved->step_count) return false;
-        out->receiver_independent = ta_call_receiver_independent(request->program, out->target);
+        out->receiver_independent = ta_call_receiver_independent(request->program, edge->definition);
         if (!out->receiver_independent) return false;
     }
     if (edge->construct || edge->optional || edge->tagged || edge->direct_eval || edge->spread) return false;
@@ -1440,12 +1430,13 @@ static ta_spec_edge_outcome ta_spec_edge_wanted(const ta_spec_edge_query *query,
 {
     if (!ta_spec_edge_read(&(ta_spec_edge_request){query->context->program, query->resolved,
             query->source, query->call}, &out->edge)) return TA_SPEC_EDGE_SKIP;
-    ta_spec_summary_query summary = {.target = out->edge.target};
+    const ta_resolved_call *edge = out->edge.call;
+    ta_spec_summary_query summary = {.target = edge->definition};
     if (!ta_spec_summary_get(query->context, query->summaries, &summary)) return TA_SPEC_EDGE_FAILED;
     const ta_callback_edge *callbacks = ta_callback_edge_for(query->callback_index, query->source, query->call);
-    if (callbacks != NULL && callbacks->target != out->edge.target) callbacks = NULL;
+    if (callbacks != NULL && callbacks->target != edge->definition) callbacks = NULL;
     if (summary.summary == NULL && callbacks == NULL) return TA_SPEC_EDGE_SKIP;
-    if (!ta_spec_build_wanted(&(ta_spec_variant_request){query->context->program, out->edge.target,
+    if (!ta_spec_build_wanted(&(ta_spec_variant_request){query->context->program, edge->definition,
             summary.summary, callbacks}, &out->wanted)) return TA_SPEC_EDGE_SKIP;
     out->callbacks = callbacks;
     return TA_SPEC_EDGE_WANTED;
@@ -1507,7 +1498,7 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
             const ta_specialization_variant *variant = ta_spec_find_variant(program, &candidate.wanted);
             if (variant == NULL) continue;
             ta_call_specialization plan = {0};
-            plan.target = candidate.edge.target;
+            plan.target = candidate.edge.call->definition;
             plan.variant = variant->definition;
             if (variant->callback_count != 0) plan.flags |= TA_SPECIALIZATION_CALLBACK;
             for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p)

@@ -1522,7 +1522,7 @@ static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32
             ta_bytes name = ta_cursor_text(walk, key);
             for (size_t i = 0; i < name.length; ++i) if (name.data[i] == '\\') return;
             walk->out->steps[call.end++] = (ta_resolved_step){tinyparse_tree_cursor_start_byte(cursor),
-                tinyparse_tree_cursor_start_byte(key), (uint32_t)name.length, UINT32_MAX, 0};
+                tinyparse_tree_cursor_start_byte(key), (uint32_t)name.length, walk->out->call_count, 0};
             do {
                 if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return;
             } while (ta_resolve_trivia(ta_symbol(syntax, cursor)));
@@ -4273,7 +4273,7 @@ static uint32_t ta_relation_linked_target(const ta_relate_walk *walk, uint32_t c
             return UINT32_MAX;
         return walk->link->targets[source][binding];
     }
-    if (edge->end > edge->first && edge->end <= resolved->step_count) return resolved->steps[edge->end - 1].definition;
+    if (edge->end > edge->first && edge->end <= resolved->step_count) return edge->definition;
     return UINT32_MAX;
 }
 

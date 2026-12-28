@@ -3821,22 +3821,6 @@ ta_tree_field_contract ta_tree_element_contract(const ta_tree_lowering *lowering
 /* A member's key and its independently predicted slot and explicit value contract. */
 typedef struct { uint32_t key; ta_hint_field field; } ta_tree_member_key;
 
-/* The resolved member call whose last step is step, or TA_RESOLVE_NONE. Call step ranges follow
- * source order, so their ends only move forward; a member call's range is non-empty and ends at
- * step + 1. */
-static uint32_t ta_tree_member_call(const ta_resolved_source *resolved, uint32_t step)
-{
-    uint32_t low = 0, high = resolved->call_count;
-    while (low < high) {
-        uint32_t middle = low + (high - low) / 2;
-        if (resolved->calls[middle].end < step + 1) low = middle + 1;
-        else high = middle;
-    }
-    for (; low < resolved->call_count && resolved->calls[low].end == step + 1; ++low)
-        if (resolved->calls[low].first != resolved->calls[low].end) return low;
-    return TA_RESOLVE_NONE;
-}
-
 /* A member's key settled: read now (by its predicted slot when there is one), or kept for the call
  * that follows. */
 static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_tree_member_key member)
@@ -3846,7 +3830,7 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     ta_tree_frame *chain = ta_tree_chain(lowering);
     if (chain == NULL || key == 0 || chain->state[0] != 0) return false;
     chain->member_definition = 0;
-    chain->call = 0;
+    chain->call = TA_RESOLVE_NONE;
     uint32_t receiver = lowering->values[chain->values];
     /* A receiver of a known type (a string's length, a closure's name) is read as a tagged one. */
     if (!ta_tree_operand(lowering->ir.nodes[receiver].type)) return false;
@@ -3909,9 +3893,14 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
         const ta_resolved_source *resolved = lowering->resolved;
         uint32_t step = ta_resolve_find((ta_resolve_table){resolved->steps, resolved->step_count,
             sizeof *resolved->steps}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node));
-        uint32_t definition = step == TA_RESOLVE_NONE ? UINT32_MAX : resolved->steps[step].definition;
+        uint32_t call = step == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->steps[step].call;
+        uint32_t definition = UINT32_MAX;
+        if (call != TA_RESOLVE_NONE && call < resolved->call_count) {
+            const ta_resolved_call *edge = &resolved->calls[call];
+            if (edge->end > edge->first && edge->end == step + 1) definition = edge->definition;
+        }
         chain->member_definition = definition == UINT32_MAX ? 0 : definition + 1;
-        if (step != TA_RESOLVE_NONE) chain->call = ta_tree_member_call(resolved, step);
+        chain->call = definition == UINT32_MAX ? TA_RESOLVE_NONE : call;
         return true;
     }
     if (ta_tree_reference_tail(lowering, chain, &frame->node)) return true;
@@ -5213,7 +5202,7 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
     uint32_t member_definition = chain->member_definition;
     uint32_t member_call = chain->call;
     chain->member_definition = 0;
-    chain->call = 0;
+    chain->call = TA_RESOLVE_NONE;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     tinyparse_tree_cursor_storage opening = frame->node;
     ta_tree_dispatch_target target = {.site = ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&opening) &&

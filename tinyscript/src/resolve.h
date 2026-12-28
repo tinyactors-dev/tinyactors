@@ -165,10 +165,11 @@ typedef struct {
     uint8_t kind;
 } ta_resolved_element;
 
-/* A static member path rooted at a name. Linking fills the last step's definition
- * for a namespace or a private record. A property spelling alone proves nothing. */
+/* A static member path rooted at a name. call is the owning call index; linking fills that call's
+ * definition for a namespace or a private record, and only the last step selects it. A property
+ * spelling alone proves nothing. */
 typedef struct {
-    uint32_t start, offset, length, definition;
+    uint32_t start, offset, length, call;
     uint32_t initializer; /* One past the identifier initializing an own literal field, or zero. */
 } ta_resolved_step;
 

@@ -2652,7 +2652,7 @@ void ta_link_member_calls(const ta_compilation *compilation, const ta_program *p
         if (!resolved->step_count) continue;
         bool invalidated = false;
         for (uint32_t i = 0; i < resolved->call_count; ++i) {
-            const ta_resolved_call *call = &resolved->calls[i];
+            ta_resolved_call *call = &resolved->calls[i];
             if (call->first == call->end) continue;
             ta_resolved_step *last = &resolved->steps[call->end - 1];
             if (last->initializer && call->end == call->first + 1 && resolved->flow.binding_escape) {
@@ -2662,7 +2662,7 @@ void ta_link_member_calls(const ta_compilation *compilation, const ta_program *p
                     sizeof *resolved->references}, last->initializer - 1);
                 uint32_t definition = ref == TA_RESOLVE_NONE ? UINT32_MAX :
                     ta_callable_definition((ta_callable_source){program, s, resolved}, resolved->references[ref].binding);
-                if (ta_call_receiver_independent(program, definition)) last->definition = definition;
+                if (ta_call_receiver_independent(program, definition)) call->definition = definition;
                 else {
                     resolved->flow.binding_escape[binding] |= TA_ESCAPE_VALUE_USE;
                     invalidated = true;
@@ -2687,16 +2687,16 @@ void ta_link_member_calls(const ta_compilation *compilation, const ta_program *p
                 ta_bytes name = {compilation->sources[s].text.data + step->offset, step->length};
                 if (ta_equal(name, ta_text("default"))) break;
                 current = ta_resolve_export(program, program->namespace_target[module] - 1, name);
-                if (j + 1 == call->end) step->definition = ta_export_definition(program, current);
+                if (j + 1 == call->end) call->definition = ta_export_definition(program, current);
             }
         }
         if (!invalidated) continue;
         for (uint32_t i = 0; i < resolved->call_count; ++i) {
-            const ta_resolved_call *call = &resolved->calls[i];
+            ta_resolved_call *call = &resolved->calls[i];
             if (call->end != call->first + 1) continue;
             ta_resolved_step *step = &resolved->steps[call->first];
             if (step->initializer && resolved->flow.binding_escape[resolved->references[call->reference].binding] != TA_ESCAPE_RECEIVER)
-                step->definition = UINT32_MAX;
+                call->definition = TA_RESOLVE_NONE;
         }
     }
 }

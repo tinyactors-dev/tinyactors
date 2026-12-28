@@ -252,7 +252,7 @@ static uint32_t ta_summary_call_target(const ta_summary_walk *walk, uint32_t sta
     const ta_resolved_call *edge = &resolved->calls[call];
     if (tails != edge->end - edge->first + 1) return UINT32_MAX;
     walk->source->called[call] = true;
-    if (edge->first != edge->end) return resolved->steps[edge->end - 1].definition;
+    if (edge->first != edge->end) return edge->definition;
     uint32_t binding = resolved->flow.call_target[call];
     return binding == TA_RESOLVE_NONE ? UINT32_MAX : walk->source->targets[binding];
 }
@@ -571,7 +571,8 @@ static uint32_t ta_link_callback_closure(const ta_resolved_source *resolved,
 }
 
 /* Fill each resolved call's canonical definition and each inline callback argument's target formal
- * binding and closure id, once module linking and closure inventory are final. */
+ * binding and closure id, once module linking and closure inventory are final. Member calls keep
+ * the target ta_link_member_calls wrote; every resolved call starts TA_RESOLVE_NONE. */
 static void ta_link_call_identities(const ta_compilation *compilation, ta_program *program)
 {
     uint32_t source_count = compilation->source_count;
@@ -581,19 +582,18 @@ static void ta_link_call_identities(const ta_compilation *compilation, ta_progra
         ta_resolved_source *resolved = &facts->tree_facts->resolved;
         for (uint32_t call = 0; call < resolved->call_count; ++call) {
             ta_resolved_call *edge = &resolved->calls[call];
-            uint32_t definition = TA_RESOLVE_NONE;
-            if (!edge->tagged && !edge->direct_eval) {
-                if (edge->first == edge->end) {
-                    if (resolved->flow.call_target != NULL) {
-                        uint32_t binding = resolved->flow.call_target[call];
-                        if (binding != TA_RESOLVE_NONE)
-                            definition = ta_callable_definition((ta_callable_source){program, s, resolved}, binding);
-                    }
-                } else if (edge->end > edge->first && edge->end <= resolved->step_count) {
-                    definition = resolved->steps[edge->end - 1].definition;
+            if (edge->tagged || edge->direct_eval) {
+                edge->definition = TA_RESOLVE_NONE;
+            } else if (edge->first == edge->end) {
+                uint32_t definition = TA_RESOLVE_NONE;
+                if (resolved->flow.call_target != NULL) {
+                    uint32_t binding = resolved->flow.call_target[call];
+                    if (binding != TA_RESOLVE_NONE)
+                        definition = ta_callable_definition((ta_callable_source){program, s, resolved}, binding);
                 }
+                edge->definition = definition;
             }
-            edge->definition = definition;
+            uint32_t definition = edge->definition;
             if (edge->callback_count == 0) continue;
             const ta_function *target = definition < program->function_count ? &program->functions[definition] : NULL;
             uint32_t target_source = target != NULL && target->source < source_count ? target->source : UINT32_MAX;
@@ -1859,7 +1859,7 @@ static bool *ta_link_surfaces(const ta_compilation *compilation, const ta_progra
             const ta_resolved_call *edge = &resolved->calls[call];
             if (edge->construct || edge->optional || edge->tagged || edge->direct_eval) continue;
             if (edge->first == edge->end || edge->end > resolved->step_count || edge->reference >= resolved->reference_count) continue;
-            if (resolved->steps[edge->end - 1].definition == UINT32_MAX) continue;
+            if (edge->definition == TA_RESOLVE_NONE) continue;
             static_call[edge->reference] = true;
         }
         for (uint32_t b = 0; b < resolved->binding_count; ++b) {
@@ -2159,7 +2159,15 @@ bool ta_link_relations(const ta_tree_unit *unit, ta_program *program)
         const ta_resolved_source *resolved = resolved_sources[s];
         if (resolved == NULL || resolved->relations.sites == NULL || resolved->flow.call_target == NULL) continue;
         for (uint32_t call = 0; call < resolved->call_count; ++call) {
-            uint32_t target = resolved->calls[call].definition;
+            const ta_resolved_call *edge = &resolved->calls[call];
+            uint32_t target = UINT32_MAX;
+            if (edge->first == edge->end) {
+                if (edge->tagged || edge->direct_eval) continue;
+                uint32_t binding = resolved->flow.call_target[call];
+                if (binding != TA_RESOLVE_NONE && binding < resolved->binding_count && targets[s] != NULL) target = targets[s][binding];
+            } else if (edge->end > edge->first && edge->end <= resolved->step_count) {
+                target = edge->definition;
+            }
             if (target >= function_count || !closed[target]) continue;
             uint32_t target_source = definition_source[target], target_function = definition_function[target];
             if (target_source == UINT32_MAX || target_function == UINT32_MAX) continue;
