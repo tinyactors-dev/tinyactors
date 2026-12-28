@@ -940,7 +940,7 @@ static bool ta_test_for_of_case(ta_test_pair *pair, uint32_t target, bool array_
         .method = 3, .value = 4, .index = 5, .builtin = 6, .exit = exit};
     ir->deferred = &deferred;
     bool passed = ta_ir_prepare(ir, &root, true);
-    uint32_t lengths = 0, reads = 0, guards = 0, makes = 0, ats = 0;
+    uint32_t lengths = 0, reads = 0, guards = 0, makes = 0, traps = 0, ats = 0;
     bool closed = ir->nodes[close_quiet].first != 0 && ir->nodes[close_loud].first != 0;
     if (passed) {
         for (uint32_t at = root; at != 0;) {
@@ -955,7 +955,7 @@ static bool ta_test_for_of_case(ta_test_pair *pair, uint32_t target, bool array_
                     if (mode != 0 && ir->nodes[mode].kind == TA_IR_I32_CONST &&
                         ir->nodes[mode].bits == TA_ITER_ARRAY_CHECK) ++guards;
                 }
-            }
+            } else if (node->kind == TA_IR_UNREACHABLE) ++traps;
             if (node->first != 0) {
                 at = node->first;
                 continue;
@@ -965,17 +965,17 @@ static bool ta_test_for_of_case(ta_test_pair *pair, uint32_t target, bool array_
         }
         bool wasm = target == TA_TINYSCRIPT_TARGET_WASM;
         if (!array_fact) {
-            passed = lengths == 0 && reads == 0 && guards == 0 && makes == 1 && ats == 0 && !closed;
+            passed = lengths == 0 && reads == 0 && guards == 0 && makes == 1 && traps == 0 && ats == 0 && !closed;
         } else if (wasm) {
-            passed = lengths != 0 && reads != 0 && guards != 0 && ats != 0 && closed;
+            passed = lengths != 0 && reads != 0 && guards != 0 && makes == 1 && traps == 0 && ats != 0 && closed;
         } else {
-            passed = lengths == 0 && reads == 0 && guards != 0 && makes > 1 && ats == 0 && !closed;
+            passed = lengths == 0 && reads == 0 && guards == 0 && makes == 1 && traps != 0 && ats == 0 && !closed;
         }
     }
     if (!passed) {
-        fprintf(stderr, "ir-test: for-of expansion %s %s failed (lengths %u, reads %u, guards %u, makes %u, ats %u, closed %d)\n",
+        fprintf(stderr, "ir-test: for-of expansion %s %s failed (lengths %u, reads %u, guards %u, makes %u, traps %u, ats %u, closed %d)\n",
             array_fact ? "array" : "unknown", target == TA_TINYSCRIPT_TARGET_WASM ? "wasm" : "bytecode",
-            lengths, reads, guards, makes, ats, closed ? 1 : 0);
+            lengths, reads, guards, makes, traps, ats, closed ? 1 : 0);
     }
     ta_ir_end(ir);
     return passed;

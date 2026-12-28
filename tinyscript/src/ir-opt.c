@@ -4532,6 +4532,20 @@ static uint32_t ta_ir_for_of_guard(ta_ir_for_of *state)
         .type = TA_BOOLEAN, .arguments = {arguments, 2}});
 }
 
+/* Bytecode's compact path opens its built-in iterator with iter_make(TA_ITER_FOR_OF), which already
+ * checks the native array iterator. Its contract check is the existing tag guard and trap, so a
+ * violated annotation traps without an intrinsic call or a repeated identity lookup. */
+static uint32_t ta_ir_for_of_array_check(ta_ir_for_of *state)
+{
+    ta_ir *ir = state->ir;
+    uint32_t source = ta_ir_for_of_get(state, state->loop->source, TA_DYNAMIC);
+    uint32_t guard = ta_ir_tag_guard(ir, source, TA_ARRAY);
+    uint32_t wrong = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = guard});
+    uint32_t trap = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
+    return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = wrong,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&trap, 1}})});
+}
+
 static uint32_t ta_ir_for_of_start_choose(ta_ir_for_of *state, uint32_t guard)
 {
     ta_ir *ir = state->ir;
@@ -4670,7 +4684,9 @@ static bool ta_ir_for_of_step_expand(ta_ir_for_of *state, uint32_t fallback)
 
 /* Expands one deferred loop. A proven array always gets the contract check (trapping a violated
  * annotation on either target); only WebAssembly gets the native array step and close position,
- * because bytecode's iter_step already handles the native iterator compactly. */
+ * because bytecode's iter_step already handles the native iterator compactly. WebAssembly needs
+ * the guard's boolean to choose that fast step; bytecode only needs the array contract, so it
+ * uses the tag guard and trap without a second native-iterator identity lookup. */
 static bool ta_ir_for_of_expand_one(ta_ir *ir, const ta_ir_deferred *loop, uint32_t root)
 {
     uint32_t source_store = ta_ir_for_of_source_store(ir, loop);
@@ -4682,8 +4698,6 @@ static bool ta_ir_for_of_expand_one(ta_ir *ir, const ta_ir_deferred *loop, uint3
         return false;
     }
     ta_ir_for_of state = {.ir = ir, .loop = loop};
-    uint32_t guard = ta_ir_for_of_guard(&state);
-    if (guard == 0 || ir->failed) return false;
     bool wasm = ir->program != NULL && ir->program->target == TA_TINYSCRIPT_TARGET_WASM;
     bool fast = wasm && loop->step != 0 && loop->step < ir->count && loop->fallback != 0 && loop->fallback < ir->count &&
         loop->close_quiet != 0 && loop->close_quiet < ir->count && loop->close_loud != 0 && loop->close_loud < ir->count &&
@@ -4692,18 +4706,20 @@ static bool ta_ir_for_of_expand_one(ta_ir *ir, const ta_ir_deferred *loop, uint3
         ir->nodes[loop->close_quiet].kind == TA_IR_SEQUENCE && ir->nodes[loop->close_loud].kind == TA_IR_SEQUENCE &&
         ir->nodes[loop->start].first == source_store;
     if (!fast) {
-        uint32_t drop = ta_ir_drop(ir, (ta_ir_drop_fields){.value = guard});
-        if (drop == 0 || ir->failed) return false;
         uint32_t start = loop->start;
         if (start == 0 || start >= ir->count || ir->nodes[start].kind != TA_IR_SEQUENCE ||
             ir->nodes[start].first != source_store) return true;
+        uint32_t check = ta_ir_for_of_array_check(&state);
+        if (check == 0 || ir->failed) return false;
         uint32_t following = ir->nodes[source_store].next;
-        ir->nodes[drop].parent = start;
-        ir->nodes[drop].next = following;
-        ir->nodes[source_store].next = drop;
-        if (following == 0) ir->nodes[start].last = drop;
+        ir->nodes[check].parent = start;
+        ir->nodes[check].next = following;
+        ir->nodes[source_store].next = check;
+        if (following == 0) ir->nodes[start].last = check;
         return !ir->failed;
     }
+    uint32_t guard = ta_ir_for_of_guard(&state);
+    if (guard == 0 || ir->failed) return false;
     uint32_t choose = ta_ir_for_of_start_choose(&state, guard);
     if (choose == 0 || ir->failed || !ta_ir_for_of_start_setup(&state, source_store, choose)) return !ir->failed;
     if (!ta_ir_for_of_step_expand(&state, loop->fallback)) return !ir->failed;
