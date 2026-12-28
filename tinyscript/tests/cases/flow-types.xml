@@ -626,4 +626,63 @@ export function main() {
       <calls in="strings" to="value_add" count="0"/>
     </command>
   </case>
+  <case id="flow-types-fact-convergence">
+    <description>Facts proven by refinement, private field replacement and call selection feed the existing truth consumer across pass order: proven locals, fields and selected call results lower to scalar truth tests without value_truth, guarded parameters use their flow fact, and a mixed number/string write keeps the dynamic truth test on both targets.</description>
+    <file name="convergence.ts">function fee(x: number): number { return x * 2; }
+export function scalarLocal(flag: boolean): number {
+  let value: any;
+  if (flag) value = 2; else value = 0;
+  return value ? 1 : 0;
+}
+export function mixedLocal(flag: boolean): number {
+  let value: any;
+  if (flag) value = 2; else value = '';
+  return value ? 1 : 0;
+}
+export function fieldFact(): number {
+  const row = {total: 2};
+  return row.total ? 1 : 0;
+}
+export function callFact(x: number): number {
+  const pricing = {fee: fee};
+  const {fee: f} = pricing;
+  return f(x) ? 1 : 0;
+}
+export function guarded(x: any): number {
+  if (typeof x !== 'number') return 0;
+  return x ? 1 : 0;
+}
+export function main() {
+  return [scalarLocal(true), scalarLocal(false), mixedLocal(true), mixedLocal(false),
+    fieldFact(), callFact(2), callFact(0), guarded(2), guarded(0), guarded('x')];
+}</file>
+    <command args="run convergence.ts"><stdout>[1,0,1,0,1,1,0,1,0,0]</stdout></command>
+    <command args="run --target wasm convergence.ts"><stdout>[1,0,1,0,1,1,0,1,0,0]</stdout></command>
+    <command args="inspect convergence.ts">
+      <matches function="scalarLocal" pattern=" value_truth " absent="true"/>
+      <matches function="scalarLocal" pattern=" jmp_f64_cmp " count="1"/>
+      <matches function="mixedLocal" pattern=" value_truth " count="1"/>
+      <matches function="mixedLocal" pattern=" jmp_f64_cmp " absent="true"/>
+      <matches function="fieldFact" pattern=" value_truth " absent="true"/>
+      <matches function="fieldFact" pattern=" jmp_f64_cmp " count="1"/>
+      <matches function="callFact" pattern=" value_truth " absent="true"/>
+      <matches function="callFact" pattern=" value_number " absent="true"/>
+      <matches function="callFact" pattern=" jmp_f64_cmp " count="1"/>
+      <matches function="guarded" pattern=" value_truth " absent="true"/>
+      <matches function="guarded" pattern=" jmp_f64_cmp " count="1"/>
+    </command>
+    <command args="inspect --target wasm convergence.ts">
+      <calls in="scalarLocal" to="value_truth" count="0"/>
+      <contains function="scalarLocal">f64.gt</contains>
+      <calls in="mixedLocal" to="value_truth" count="1"/>
+      <contains function="mixedLocal" absent="true">f64.abs</contains>
+      <calls in="fieldFact" to="value_truth" count="0"/>
+      <contains function="fieldFact">f64.gt</contains>
+      <calls in="callFact" to="value_truth" count="0"/>
+      <calls in="callFact" to="value_number" count="0"/>
+      <contains function="callFact">f64.gt</contains>
+      <calls in="guarded" to="value_truth" count="0"/>
+      <contains function="guarded">f64.gt</contains>
+    </command>
+  </case>
 </cases>
