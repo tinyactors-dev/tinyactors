@@ -218,6 +218,38 @@ const ta_callback_specialization *ta_callback_formal_for(const ta_tree_lowering 
     return NULL;
 }
 
+const ta_callback_specialization *ta_callback_forwarded_formal(const ta_tree_lowering *lowering,
+    const ta_tree_frame *frame, const ta_callback_specialization *target)
+{
+    if (lowering == NULL || frame == NULL || target == NULL || target->parameter == 0) return NULL;
+    tinyparse_tree_cursor_storage arguments = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&arguments;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return NULL;
+    do {
+        if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_arguments) break;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_arguments) return NULL;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return NULL;
+    uint32_t ordinal = 0;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (ta_trivia_symbol(symbol) || symbol == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS ||
+            symbol == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS || symbol == TA_GRAMMAR_TOKEN_COMMA) continue;
+        if (ordinal++ != (uint32_t)target->parameter - 1) continue;
+        if (symbol != TA_GRAMMAR_identifier) return NULL;
+        uint32_t binding = ta_tree_binding_at(lowering, (const tinyparse_tree_cursor_storage *)cursor);
+        const ta_callback_specialization *formal = binding == TA_RESOLVE_NONE ? NULL :
+            ta_callback_formal_for(lowering, binding);
+        if (formal == NULL || formal->capture_count != target->capture_count ||
+            formal->callback_closure != target->callback_closure) return NULL;
+        for (uint32_t at = 0; at < formal->capture_count; ++at)
+            if (formal->captures[at].binding != target->captures[at].binding ||
+                formal->captures[at].source != target->captures[at].source) return NULL;
+        return formal;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return NULL;
+}
+
 const ta_tree_callback_env *ta_callback_env_find(const ta_tree_lowering *lowering,
                                                  const ta_callback_specialization *specialization)
 {

@@ -3005,13 +3005,20 @@ static bool ta_tree_spec_literal_read(ta_tree_lowering *lowering, uint32_t node,
     return true;
 }
 
+typedef struct {
+    const ta_tree_lowering *lowering;
+    const ta_tree_spec_literal *literal;
+    const ta_ts_summary *shape;
+    uint32_t field;
+} ta_tree_spec_literal_field_query;
+
 /* The literal ordinal holding the target shape's field: a record literal's layout ordinal, or a
  * forwarded split record parameter's field ordinal when the shapes agree. */
-static bool ta_tree_spec_literal_field(const ta_tree_lowering *lowering, const ta_tree_spec_literal *literal,
-    const ta_ts_summary *shape, uint32_t field, uint32_t *ordinal)
+static bool ta_tree_spec_literal_field(const ta_tree_spec_literal_field_query *query, uint32_t *ordinal)
 {
+    const ta_tree_spec_literal *literal = query->literal;
     if (literal->shape != NULL) {
-        const ta_ts_field *want = &shape->fields[field];
+        const ta_ts_field *want = &query->shape->fields[query->field];
         for (uint32_t at = 0; at < literal->shape->count; ++at) {
             const ta_ts_field *have = &literal->shape->fields[at];
             if (!ta_resolve_same_name(have->name, want->name)) continue;
@@ -3022,8 +3029,8 @@ static bool ta_tree_spec_literal_field(const ta_tree_lowering *lowering, const t
         }
         return false;
     }
-    return ta_specialization_layout_field(&(ta_specialization_field_query){lowering->program,
-        literal->layout, shape->fields[field].name}, ordinal);
+    return ta_specialization_layout_field(&(ta_specialization_field_query){query->lowering->program,
+        literal->layout, query->shape->fields[query->field].name}, ordinal);
 }
 
 static bool ta_tree_spec_shape_equal(const ta_ts_summary *left, const ta_ts_summary *right)
@@ -3139,7 +3146,8 @@ static bool ta_tree_private_call_compatible(ta_tree_private_call_query query)
     uint32_t summary_to_literal[TA_LITERAL_FIELDS];
     for (uint32_t f = 0; f < shape->count; ++f) {
         uint32_t ordinal = 0;
-        summary_to_literal[f] = ta_tree_spec_literal_field(lowering, query.literal, shape, f, &ordinal) ? ordinal : UINT32_MAX;
+        summary_to_literal[f] = ta_tree_spec_literal_field(&(ta_tree_spec_literal_field_query){
+            lowering, query.literal, shape, f}, &ordinal) ? ordinal : UINT32_MAX;
     }
     int32_t last = -1;
     for (uint32_t ordinal = 0; ordinal < query.literal->count; ++ordinal) {
@@ -3352,7 +3360,8 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
             }
             for (uint32_t f = 0; f < shape->count; ++f) {
                 uint32_t ordinal = 0;
-                if (ta_tree_spec_literal_field(lowering, &records[p].literal, shape, f, &ordinal))
+                if (ta_tree_spec_literal_field(&(ta_tree_spec_literal_field_query){
+                        lowering, &records[p].literal, shape, f}, &ordinal))
                     records[p].summary_to_literal[f] = ordinal;
             }
             for (uint32_t ordinal = 0; ordinal < records[p].literal.count; ++ordinal) {
@@ -3403,15 +3412,24 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
     for (uint32_t p = 0; p < values.count; ++p)
         snapshot_count += p < spec->source_parameter_count && split[p] ? records[p].literal.count : 1;
     if (snapshot_count > TA_ARGUMENT_SNAPSHOT_MAX) return ta_tree_joint_decline(lowering, call, spec);
+    const ta_callback_specialization *forwarded[TA_MAX_PARAMETERS] = {0};
     if (callback)
         for (uint32_t index = 0; index < spec->callback_count; ++index) {
             const ta_callback_specialization *specialization = &spec->callbacks[index];
             const ta_tree_callback_env *environment = ta_callback_env_find(lowering, specialization);
             uint32_t base = specialization->environment_base;
-            if (environment == NULL || environment->count != specialization->capture_count ||
-                base + specialization->capture_count > spec->parameter_count ||
+            if (base + specialization->capture_count > spec->parameter_count ||
                 base + specialization->capture_count > TA_MAX_OPERANDS)
                 return ta_tree_joint_decline(lowering, call, spec);
+            if (environment == NULL) {
+                forwarded[index] = ta_callback_forwarded_formal(lowering, call->frame, specialization);
+                if (forwarded[index] == NULL ||
+                    forwarded[index]->environment_base + specialization->capture_count >
+                        lowering->body->function->parameter_count)
+                    return ta_tree_joint_decline(lowering, call, spec);
+            } else if (environment->count != specialization->capture_count) {
+                return ta_tree_joint_decline(lowering, call, spec);
+            }
         }
     bool covered[TA_MAX_PARAMETERS] = {0};
     for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
@@ -3532,12 +3550,22 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
     if (callback) {
         for (uint32_t index = 0; index < spec->callback_count; ++index) {
             const ta_callback_specialization *specialization = &spec->callbacks[index];
+            uint32_t base = specialization->environment_base;
+            if (forwarded[index] != NULL) {
+                for (uint32_t capture = 0; capture < specialization->capture_count; ++capture) {
+                    uint32_t slot = forwarded[index]->environment_base + capture;
+                    arguments[base + capture] = ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                        .local = slot, .type = TA_BOOLEAN});
+                    if (arguments[base + capture] == 0) return 0;
+                }
+                continue;
+            }
             const ta_tree_callback_env *environment = ta_callback_env_find(lowering, specialization);
             for (uint32_t capture = 0; capture < specialization->capture_count; ++capture) {
-                uint32_t base = specialization->environment_base + capture;
-                arguments[base] = ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                uint32_t lane = base + capture;
+                arguments[lane] = ta_ir_local_get(ir, (ta_ir_local_get_fields){
                     .local = environment->slots[capture], .type = TA_BOOLEAN});
-                if (arguments[base] == 0) return 0;
+                if (arguments[lane] == 0) return 0;
             }
         }
     }

@@ -955,6 +955,10 @@ uint32_t ta_argument_snapshot_wrap(const ta_argument_snapshot_wrap_request *requ
 uint32_t ta_tree_callback_value(const ta_callback_value_request *request);
 const ta_callback_specialization *ta_callback_expression_for(const ta_tree_lowering *lowering, uint32_t start);
 const ta_callback_specialization *ta_callback_formal_for(const ta_tree_lowering *lowering, uint32_t binding);
+/* The current helper variant's callback formal forwarded as the call argument for target's
+ * callback parameter, or NULL when that argument is not a matching forwarded formal. */
+const ta_callback_specialization *ta_callback_forwarded_formal(const ta_tree_lowering *lowering,
+    const ta_tree_frame *frame, const ta_callback_specialization *target);
 uint32_t ta_tree_callback_expression(ta_tree_lowering *lowering, const ta_callback_specialization *specialization);
 const ta_tree_callback_env *ta_callback_env_find(const ta_tree_lowering *lowering,
                                                  const ta_callback_specialization *specialization);
