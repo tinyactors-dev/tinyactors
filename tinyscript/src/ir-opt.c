@@ -4601,15 +4601,30 @@ static uint32_t ta_ir_for_of_start_choose(ta_ir_for_of *state, uint32_t guard)
             .value = ta_ir_for_of_integer(ir, 0, TA_ITERATOR)}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = loop->builtin, .variable = TA_ITERATOR,
             .value = ta_ir_for_of_integer(ir, 0, TA_ITERATOR)})};
+    /* The guard's false arm follows the user protocol; open it here so the shared step never has to. */
+    uint32_t method_read = ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = loop->source,
+        .kind = TA_SYMBOL, .key = TA_WELL_KNOWN_ITERATOR});
+    uint32_t open_method = ta_ir_for_of_set(state, loop->method, method_read);
+    uint32_t source_iterator = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){
+        .receiver = loop->source, .method = loop->method});
+    uint32_t require_arguments[] = {source_iterator};
+    uint32_t required = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REQUIRE_OBJECT,
+        .type = TA_DYNAMIC, .arguments = {require_arguments, 1}});
+    uint32_t open_iterator = ta_ir_for_of_set(state, loop->iterator, required);
+    uint32_t next_read = ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = loop->iterator,
+        .kind = TA_STRING, .key = TA_FIELD_NEXT});
+    uint32_t open_next = ta_ir_for_of_set(state, loop->method, next_read);
     uint32_t slow_setup[] = {
         ta_ir_for_of_set(state, loop->index, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = -1})),
-        ta_ir_for_of_set(state, loop->iterator, ta_ir_for_of_get(state, loop->source, TA_DYNAMIC)),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = loop->cursor, .variable = TA_ITERATOR,
             .value = ta_ir_for_of_integer(ir, 0, TA_ITERATOR)}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = loop->builtin, .variable = TA_ITERATOR,
-            .value = ta_ir_for_of_integer(ir, 0, TA_ITERATOR)})};
+            .value = ta_ir_for_of_integer(ir, 0, TA_ITERATOR)}),
+        open_method,
+        open_iterator,
+        open_next};
     uint32_t consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {fast_setup, 3}});
-    uint32_t alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {slow_setup, 4}});
+    uint32_t alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {slow_setup, 6}});
     return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = guard,
         .consequent = consequent, .alternative = alternative});
 }
