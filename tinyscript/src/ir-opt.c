@@ -3039,13 +3039,25 @@ static bool ta_ir_scalar_push_loops_fresh(ta_ir_scalar *scalar)
     return true;
 }
 
+/* A statement unit that only stores a known private-array alias. Its alias is already assigned
+ * by the fallback arm before the replayed pushes and finish removes the store, so crossing it
+ * moves no user effect. */
+static bool ta_ir_scalar_alias_unit(const ta_ir_scalar *scalar, uint32_t unit)
+{
+    for (uint32_t at = 1; at < scalar->alias_count; ++at)
+        if (ta_ir_scalar_unit(scalar->ir, scalar->stores[at]) == unit) return true;
+    return false;
+}
+
 /* Pushes are discovered while walking each alias's uses, which can differ from source order
- * when several aliases push. Sort the consecutive statement units into source order and move
- * their element payloads with them before any consumer index is checked or records project. */
+ * when several aliases push. Sort the push statement units into source order and move their
+ * element payloads with them before any consumer index is checked or records project. Only a
+ * pure known alias store may sit between consecutive pushes; any other statement declines. */
 static bool ta_ir_scalar_push_order(ta_ir_scalar *scalar)
 {
     const ta_ir *ir = scalar->ir;
     if (scalar->push_count == 0) return true;
+    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 1)) return false;
     uint32_t units[TA_LITERAL_FIELDS], parent = 0;
     for (uint32_t at = 0; at < scalar->push_count; ++at) {
         uint32_t call = scalar->pushes[at].call;
@@ -3072,8 +3084,12 @@ static bool ta_ir_scalar_push_order(ta_ir_scalar *scalar)
             order[at2 - 1] = order[at2];
             order[at2] = swap;
         }
-    for (uint32_t at = 0; at + 1 < scalar->push_count; ++at)
-        if (ir->nodes[units[order[at]]].next != units[order[at + 1]]) return false;
+    for (uint32_t at = 0; at + 1 < scalar->push_count; ++at) {
+        uint32_t next = units[order[at + 1]], between = ir->nodes[units[order[at]]].next;
+        for (; between != 0 && between != next; between = ir->nodes[between].next)
+            if (!ta_ir_scalar_alias_unit(scalar, between) || !ta_ir_scalar_pure_statement(ir, between)) return false;
+        if (between != next) return false;
+    }
     uint32_t reordered = 0;
     for (uint32_t at = 0; at < scalar->push_count; ++at)
         if (order[at] != at) reordered = 1;
@@ -3110,9 +3126,10 @@ static bool ta_ir_scalar_push_order(ta_ir_scalar *scalar)
     return true;
 }
 
-/* Validate the guarded push construction before any mutation: its statements are consecutive
- * siblings in source order, no stored append follows a push, and every pushed field's value is
- * a small pure tree that the fallback arm can evaluate again in its original order. */
+/* Validate the guarded push construction before any mutation: its statements are straight-line
+ * once-only siblings in source order (only pure known alias stores may sit between pushes), no
+ * stored append follows a push, and every pushed field's value is a small pure tree that the
+ * fallback arm can evaluate again in its original order. */
 static bool ta_ir_scalar_push_plan(ta_ir_scalar *scalar)
 {
     const ta_ir *ir = scalar->ir;

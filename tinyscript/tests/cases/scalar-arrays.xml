@@ -649,4 +649,157 @@ export function main() {
       <calls in="pristine" to="array_pristine" min="1"/><calls in="pristine" to="array_new" min="1"/><calls in="pristine" to="array_read" min="1"/><calls in="pristine" to="array_append" count="0"/>
     </command>
   </case>
+
+  <case id="scalar-array-alias-between">
+    <description>Private array pushes may have known pure alias declarations between them: push ordering proves the intervening statements are alias stores, so the guarded fast arm, source-ordered slow-arm replay and getter fallback keep semantics while early reads, effects and non-alias statements between pushes still decline on both targets.</description>
+    <file name="between.ts">
+interface Line { qty: number; cents: number; }
+function mark(state: { log: string }, name: string, value: number): number { state.log += name; return value; }
+export function between(n: number): number {
+  const a: number[] = [];
+  a.push(n);
+  const b = a;
+  b.push(n + 1);
+  return a[0] * 10 + a[1];
+}
+export function chained(n: number): number {
+  const a: number[] = [];
+  a.push(n);
+  const b = a;
+  const c = b;
+  c.push(n + 1);
+  return a[0] * 10 + c[1];
+}
+export function reversed(n: number): number {
+  const a: number[] = [];
+  a.push(n + 1);
+  const b = a;
+  b.push(n);
+  return a[0] * 10 + b[1];
+}
+export function records(n: number): number {
+  const a: Line[] = [];
+  a.push({ qty: n, cents: 17 });
+  const b = a;
+  b.push({ qty: 2, cents: 13 });
+  return a[0].qty * a[0].cents + b[1].qty * b[1].cents;
+}
+export function recordForOf(n: number): number {
+  const a: Line[] = [];
+  a.push({ qty: n, cents: 17 });
+  const b = a;
+  b.push({ qty: 2, cents: 13 });
+  let s = 0;
+  for (const r of a) s += r.qty * r.cents;
+  return s;
+}
+export function earlyRead(n: number): number {
+  const a: number[] = [];
+  a.push(n);
+  const b = a;
+  const x = a[0];
+  b.push(n + 1);
+  return x * 10 + a[1] + b[0];
+}
+export function effectBetween(state: { log: string }, n: number): string {
+  state.log = '';
+  const a: number[] = [];
+  a.push(n);
+  state.log += 'x';
+  const b = a;
+  b.push(n + 1);
+  return a[0] * 10 + a[1] + ':' + state.log;
+}
+export function localBetween(n: number): number {
+  const a: number[] = [];
+  a.push(n);
+  const k = n + 1;
+  const b = a;
+  b.push(k);
+  return a[0] * 10 + a[1] + k;
+}
+export function main() {
+  const state = { log: '' };
+  return [between(7), chained(7), reversed(7), records(7), recordForOf(7), earlyRead(7), effectBetween(state, 7), localBetween(7)];
+}
+</file>
+    <file name="between-getter.ts">
+interface Line { qty: number; cents: number; }
+let getterCalls = 0;
+let pushCalls = 0;
+export function betweenGetter(): string {
+  const a: Line[] = [];
+  a.push({ qty: 1, cents: 10 });
+  const b = a;
+  b.push({ qty: 2, cents: 20 });
+  const i = 0;
+  const row = a[i];
+  return row.qty * row.cents + ':' + getterCalls;
+}
+export function main() {
+  getterCalls = 0;
+  pushCalls = 0;
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, 'push');
+  const nativePush = original ? original.value : undefined;
+  Object.defineProperty(Array.prototype, 'push', {
+    configurable: true, writable: true,
+    value: function (this: Line[], ...items: Line[]): number {
+      pushCalls++;
+      if (pushCalls === 1) {
+        Object.defineProperty(this, '0', {
+          configurable: true, enumerable: true,
+          get() { getterCalls++; return { qty: getterCalls * 10, cents: getterCalls }; }
+        });
+        return 1;
+      }
+      nativePush.call(this, ...items);
+      return this.length;
+    }
+  });
+  let result = '';
+  try {
+    getterCalls = 0; pushCalls = 0;
+    result = betweenGetter();
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(Array.prototype, 'push');
+    else Object.defineProperty(Array.prototype, 'push', original);
+  }
+  return result;
+}
+</file>
+    <command args="run --target bytecode between.ts"><stdout>[78,78,87,145,145,85,"78:x",86]</stdout></command>
+    <command args="run --target wasm between.ts"><stdout>[78,78,87,145,145,85,"78:x",86]</stdout></command>
+    <command args="inspect --target bytecode between.ts">
+      <matches function="between" pattern=" array_new "/><matches function="between" pattern=" array_read "/><matches function="between" pattern=" f64_mul "/><matches function="between" pattern=" call_intrinsic "/><matches function="between" pattern=" array_append " absent="true"/>
+      <matches function="chained" pattern=" array_new "/><matches function="chained" pattern=" array_read "/><matches function="chained" pattern=" f64_mul "/><matches function="chained" pattern=" call_intrinsic "/><matches function="chained" pattern=" array_append " absent="true"/>
+      <matches function="reversed" pattern=" array_new "/><matches function="reversed" pattern=" array_read "/><matches function="reversed" pattern=" f64_mul "/><matches function="reversed" pattern=" call_intrinsic "/><matches function="reversed" pattern=" array_append " absent="true"/>
+      <matches function="records" pattern=" array_new "/><matches function="records" pattern=" array_read "/><matches function="records" pattern=" f64_mul "/><matches function="records" pattern=" call_intrinsic "/><matches function="records" pattern=" array_append " absent="true"/>
+      <matches function="recordForOf" pattern=" array_new "/><matches function="recordForOf" pattern=" iter_step "/><matches function="recordForOf" pattern=" property_read "/><matches function="recordForOf" pattern=" f64_mul "/><matches function="recordForOf" pattern=" call_intrinsic "/><matches function="recordForOf" pattern=" array_append " absent="true"/>
+      <matches function="earlyRead" pattern=" array_read "/><matches function="earlyRead" pattern=" array_new "/><matches function="earlyRead" pattern=" call_intrinsic " absent="true"/>
+      <matches function="effectBetween" pattern=" array_read "/><matches function="effectBetween" pattern=" array_new "/>
+      <matches function="localBetween" pattern=" array_read "/><matches function="localBetween" pattern=" array_new "/><matches function="localBetween" pattern=" call_intrinsic " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o between.wasm between.ts"/>
+    <command args="between.wasm"><stdout>[78,78,87,145,145,85,"78:x",86]</stdout></command>
+    <command args="disassemble between.wasm">
+      <calls in="between" to="array_pristine" min="1"/><calls in="between" to="array_new" min="1"/><calls in="between" to="array_read" min="1"/><calls in="between" to="array_append" count="0"/>
+      <calls in="chained" to="array_pristine" min="1"/><calls in="chained" to="array_new" min="1"/><calls in="chained" to="array_read" min="1"/><calls in="chained" to="array_append" count="0"/>
+      <calls in="reversed" to="array_pristine" min="1"/><calls in="reversed" to="array_new" min="1"/><calls in="reversed" to="array_read" min="1"/><calls in="reversed" to="array_append" count="0"/>
+      <calls in="records" to="array_pristine" min="1"/><calls in="records" to="array_new" min="1"/><calls in="records" to="array_read" min="1"/><calls in="records" to="array_append" count="0"/>
+      <calls in="recordForOf" to="array_pristine" min="1"/><calls in="recordForOf" to="array_new" min="1"/><calls in="recordForOf" to="array_read" count="0"/><calls in="recordForOf" to="array_length" count="0"/><calls in="recordForOf" to="iter_step" min="1"/><calls in="recordForOf" to="property_read" min="1"/>
+      <calls in="earlyRead" to="array_pristine" count="0"/><calls in="earlyRead" to="array_new" min="1"/>
+      <calls in="effectBetween" to="array_pristine" count="0"/><calls in="effectBetween" to="array_new" min="1"/>
+      <calls in="localBetween" to="array_pristine" count="0"/><calls in="localBetween" to="array_new" min="1"/>
+    </command>
+    <command args="run --target bytecode between-getter.ts"><stdout>"10:1"</stdout></command>
+    <command args="run --target wasm between-getter.ts"><stdout>"10:1"</stdout></command>
+    <command args="inspect --target bytecode between-getter.ts">
+      <matches function="betweenGetter" pattern=" array_read "/><matches function="betweenGetter" pattern=" f64_mul "/><matches function="betweenGetter" pattern=" call_intrinsic "/><matches function="betweenGetter" pattern=" array_append " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o between-getter.wasm between-getter.ts"/>
+    <command args="between-getter.wasm"><stdout>"10:1"</stdout></command>
+    <command args="disassemble between-getter.wasm">
+      <calls in="betweenGetter" to="array_pristine" min="1"/><calls in="betweenGetter" to="array_new" min="1"/><calls in="betweenGetter" to="array_read" min="1"/><calls in="betweenGetter" to="array_append" count="0"/>
+    </command>
+  </case>
 </cases>
