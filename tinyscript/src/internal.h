@@ -334,10 +334,15 @@ typedef struct ta_ts_summary {
     bool optional; /* The alias, scalar or collection admits undefined. */
 } ta_ts_summary;
 
-/* A type name an annotation waits on until loaded type summaries link: the name is in
- * source-owned bytes, empty when no annotation waits. */
-typedef struct {
+/* A parameter or result annotation that waits on a loaded type summary: its function's
+ * text_start, its parameter index (TA_TS_ANNOTATION_RESULT for its result) and the imported
+ * type name, in source-owned bytes. */
+enum { TA_TS_ANNOTATION_RESULT = UINT8_MAX };
+typedef struct ta_ts_annotation {
+    struct ta_ts_annotation *next;
     ta_bytes name;
+    uint32_t function;
+    uint8_t parameter;
 } ta_ts_annotation;
 
 /* A type-only import binding, and the value-import edge it follows when one exists. */
@@ -392,6 +397,7 @@ static const uint8_t TA_FAMILIES_KNOWN[TA_FAMILIES_VERSION + 1] = {0, 3u, 7u, 15
 
 typedef struct {
     ta_ts_declaration *type_names;
+    ta_ts_annotation *annotations; /* Functions whose parameter or result annotation waits for type links. */
     struct ta_tree_facts *tree_facts;
     ta_literal_site *literals;
     bool names_search, names_regexp;
@@ -537,8 +543,6 @@ typedef struct {
     ta_bytes parameters[TA_MAX_PARAMETERS];
     uint8_t parameter_types[TA_MAX_PARAMETERS];
     ta_parameter_form *parameter_forms; /* Lazily allocated: patterns and initializers. */
-    ta_ts_annotation *parameter_annotations; /* Lazily allocated: annotations waiting for type links. */
-    ta_ts_annotation *result_annotation; /* An annotation waiting for type links, or NULL. */
     uint8_t rest_parameter; /* One-based index of a rest parameter, 0 for none. */
     bool names_arguments; /* Reads its arguments object: its own code or its arrows' names arguments. */
     /* Its locals' types (ta_append_local_type, ta_local_type): the first TA_INLINE_LOCAL_TYPES here, the

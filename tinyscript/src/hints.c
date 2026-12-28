@@ -23,6 +23,8 @@ typedef struct {
     uint8_t depth;
 } ta_hint_context;
 
+static ta_bytes ta_hint_text(const ta_hint_context *context, const ta_syntax_node *node);
+
 typedef struct {
     ta_ts_field fields[TA_LITERAL_FIELDS];
     uint32_t count;
@@ -84,11 +86,77 @@ static const ta_hint_collection_entry *ta_hint_collection_named(ta_bytes name)
     return NULL;
 }
 
-/* Whether a type-only or plain TypeScript import binds this name in the source. */
-static bool ta_hint_imported_name(const ta_source_facts *facts, ta_bytes name)
+/* The local name an import binding node writes: an identifier, or the last identifier a default
+ * or namespace binding wraps. */
+static bool ta_hint_import_binding(const ta_hint_context *context, ta_syntax_node node, ta_bytes *name)
 {
-    if (facts == NULL) return false;
-    for (const ta_ts_declaration *decl = facts->type_names; decl; decl = decl->next)
+    ta_grammar_symbol symbol = ta_node_symbol(&node);
+    if (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_identifier_name) {
+        *name = ta_hint_text(context, &node);
+        return name->length != 0;
+    }
+    if (symbol != TA_GRAMMAR_import_default_name && symbol != TA_GRAMMAR_namespace_import) return false;
+    ta_syntax_node child = node;
+    ta_bytes found = {0};
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child))
+        if (ta_node_symbol(&child) == TA_GRAMMAR_identifier || ta_node_symbol(&child) == TA_GRAMMAR_identifier_name)
+            found = ta_hint_text(context, &child);
+    if (found.length == 0) return false;
+    *name = found;
+    return true;
+}
+
+/* The name a named import specifier binds: its alias, or the imported name itself. */
+static bool ta_hint_import_specifier(const ta_hint_context *context, ta_syntax_node specifier, ta_bytes *name)
+{
+    ta_syntax_node binding = specifier, alias = specifier;
+    if (ta_node_field(&alias, TA_GRAMMAR_FIELD_alias)) return ta_hint_import_binding(context, alias, name);
+    if (!ta_node_field(&binding, TA_GRAMMAR_FIELD_name)) return false;
+    if (ta_hint_import_binding(context, binding, name)) return true;
+    ta_syntax_node inner = binding;
+    if (!ta_node_first(&inner)) return false;
+    return ta_hint_import_binding(context, inner, name);
+}
+
+/* Whether an import statement of the source binds this name, read from the syntax when the
+ * resolved source facts are not made yet (the resolve pass). */
+static bool ta_hint_syntax_imports_name(const ta_hint_context *context, ta_bytes name)
+{
+    if (context->syntax == NULL) return false;
+    ta_syntax_node statement = {context->syntax, {0}};
+    tinyparse_tree_cursor_init(&statement.storage, context->syntax->tree);
+    if (!ta_node_first(&statement)) return false;
+    do {
+        if (ta_node_symbol(&statement) != TA_GRAMMAR_import_statement) continue;
+        ta_syntax_node child = statement;
+        for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+            if (ta_node_symbol(&child) != TA_GRAMMAR_import_clause) continue;
+            ta_syntax_node part = child;
+            for (bool parts = ta_node_first(&part); parts; parts = ta_node_next(&part)) {
+                ta_grammar_symbol kind = ta_node_symbol(&part);
+                if (kind == TA_GRAMMAR_identifier || kind == TA_GRAMMAR_import_default_name ||
+                    kind == TA_GRAMMAR_namespace_import) {
+                    ta_bytes bound = {0};
+                    if (ta_hint_import_binding(context, part, &bound) && ta_resolve_same_name(bound, name)) return true;
+                } else if (kind == TA_GRAMMAR_named_imports) {
+                    ta_syntax_node specifier = part;
+                    for (bool names = ta_node_first(&specifier); names; names = ta_node_next(&specifier)) {
+                        if (ta_node_symbol(&specifier) != TA_GRAMMAR_import_specifier) continue;
+                        ta_bytes bound = {0};
+                        if (ta_hint_import_specifier(context, specifier, &bound) && ta_resolve_same_name(bound, name)) return true;
+                    }
+                }
+            }
+        }
+    } while (ta_node_next(&statement));
+    return false;
+}
+
+/* Whether a type-only or plain TypeScript import binds this name in the source. */
+static bool ta_hint_imported_name(const ta_hint_context *context, ta_bytes name)
+{
+    if (context->facts == NULL) return ta_hint_syntax_imports_name(context, name);
+    for (const ta_ts_declaration *decl = context->facts->type_names; decl; decl = decl->next)
         if (decl->kind == TA_TYPE_NAME_IMPORT && ta_resolve_same_name(decl->name, name)) return true;
     return false;
 }
@@ -184,7 +252,7 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
         return TA_DYNAMIC;
     const ta_hint_collection_entry *collection = ta_hint_collection_named(name);
     /* An imported declaration shadows a built-in collection name, even before its summary links. */
-    bool shadowed = ta_hint_imported_name(reading->tree->facts, name);
+    bool shadowed = ta_hint_imported_name(&context, name);
     if (collection != NULL && !shadowed)
         return arguments == NULL ? collection->kind : ta_generic_collection(reading, arguments, collection->kind);
     if (arguments == NULL) {
@@ -508,6 +576,26 @@ static bool ta_in_constructor(const ta_source_tree *tree, const ta_syntax_node *
     return false;
 }
 
+typedef struct {
+    const ta_function *function;
+    ta_bytes name;
+    uint8_t parameter;
+} ta_signature_annotation;
+
+/* Records an annotation name to resolve after loaded type summaries link: its function's
+ * text_start and parameter index (TA_TS_ANNOTATION_RESULT for its result). */
+static bool ta_annotate_signature(const ta_signature_request *request, const ta_signature_annotation *annotation)
+{
+    ta_source_facts *facts = request->tree->facts;
+    if (facts == NULL) return true;
+    ta_ts_annotation *entry = ta_allocate(&request->compilation->arena, sizeof *entry, _Alignof(ta_ts_annotation));
+    if (entry == NULL) return false;
+    *entry = (ta_ts_annotation){.next = facts->annotations, .name = annotation->name,
+        .function = annotation->function->text_start, .parameter = annotation->parameter};
+    facts->annotations = entry;
+    return true;
+}
+
 static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_node *parameter)
 {
     const ta_signature_request *request = reading->request;
@@ -588,15 +676,9 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
         waiting = false;
         function->inferred_parameters &= ~(1u << index);
     }
-    if (waiting && type == TA_DYNAMIC) {
-        if (function->parameter_annotations == NULL) {
-            size_t bytes = TA_SOURCE_PARAMETERS * sizeof *function->parameter_annotations;
-            function->parameter_annotations = ta_allocate(&compilation->arena, bytes, _Alignof(ta_ts_annotation));
-            if (function->parameter_annotations == NULL) return ta_limit(&place, "parameter annotations exceed workspace");
-            ta_zero(function->parameter_annotations, bytes);
-        }
-        function->parameter_annotations[index].name = annotation.deferred;
-    }
+    if (waiting && type == TA_DYNAMIC &&
+        !ta_annotate_signature(request, &(ta_signature_annotation){function, annotation.deferred, (uint8_t)index}))
+        return ta_limit(&place, "parameter annotations exceed workspace");
     function->parameter_types[index] = type;
     ++function->parameter_count;
     return true;
@@ -838,12 +920,10 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
     if (function->result_contract) function->result_type = function->result_contract;
     else if (function->result_optional) function->result_type = TA_DYNAMIC;
     if (result_annotation.deferred.length != 0 && function->result_type == TA_DYNAMIC &&
-        function->result_contract == 0 && function->result_optional == 0) {
-        ta_ts_annotation *waiting = ta_allocate(&compilation->arena, sizeof *waiting, _Alignof(ta_ts_annotation));
-        if (waiting == NULL) return ta_limit(&place, "result annotations exceed workspace");
-        *waiting = (ta_ts_annotation){.name = result_annotation.deferred};
-        function->result_annotation = waiting;
-    }
+        function->result_contract == 0 && function->result_optional == 0 &&
+        !ta_annotate_signature(request, &(ta_signature_annotation){function, result_annotation.deferred,
+            TA_TS_ANNOTATION_RESULT}))
+        return ta_limit(&place, "result annotations exceed workspace");
     function->infer_result = function->result_type == 0 && !function->generator;
     if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
     function->body = ta_node_start(&body);
@@ -2388,7 +2468,7 @@ static bool ta_hint_builtin_collection(const ta_hint_context *context, ta_syntax
     if (collection == NULL) return false;
     if (ta_hint_lexical_type_name(context, &name).kind != TA_HINT_TYPE_NONE) return false;
     /* Imports shadow built-ins even before their summaries have been linked. */
-    if (ta_hint_imported_name(context->facts, text) || ta_hint_resolved_import(context, text)) return false;
+    if (ta_hint_imported_name(context, text) || ta_hint_resolved_import(context, text)) return false;
     uint32_t given = ta_hint_type_arguments(&generic, result->arguments);
     if (given != collection->arguments) return false;
     result->kind = collection->kind;
@@ -2503,7 +2583,7 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
             ta_syntax_node arguments[2];
             uint32_t count = ta_hint_type_arguments(&node, arguments);
             bool unshadowed = ta_hint_lexical_type_name(context, &name).kind == TA_HINT_TYPE_NONE &&
-                !ta_hint_imported_name(context->facts, text);
+                !ta_hint_imported_name(context, text);
             if (unshadowed && count == 2 && ta_equal(text, ta_text("Record"))) {
                 ta_hint_index_key keys = ta_hint_index_domains(context, &arguments[0]);
                 if ((keys & wanted) == 0 && !(wanted == TA_HINT_INDEX_NUMBER && (keys & TA_HINT_INDEX_STRING) != 0))
