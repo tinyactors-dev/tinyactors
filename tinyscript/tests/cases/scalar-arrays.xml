@@ -82,14 +82,16 @@ export function main() {
     </command>
   </case>
   <case id="scalar-array-observable-controls">
-    <description>Escapes, writes, holes, dynamic or negative indices, length, iteration, spread, direct eval and inherited prototype getters keep ordinary array semantics; a dense own index still wins over a prototype getter.</description>
+    <description>Escapes, writes, holes, dynamic or negative indices, length, iteration, spread, direct eval and inherited prototype getters keep ordinary array semantics; a private write to an existing own index scalarizes through locals and aliases, while a write observable through an escape stays ordinary.</description>
     <file name="controls.js">
 export function unknown(consume, n) { const p = [n, n + 1]; consume(p); return p[0] + p[1]; }
+export function escapedWrite(consume, n) { const p = [n, n + 1]; p[0] = n + 2; consume(p); return p[0] + p[1]; }
 export function mutation(n) { const p = [n, n + 1]; const q = p; q[1] = 9; return p[0] + p[1]; }
 export function escape(n) { return [n, n + 1]; }
 export function identity(n) { const p = [n]; return p === p &amp;&amp; p !== [n]; }
 export function hole(n) { const p = [n, , n + 1]; return [p[0], p[1] === undefined, p[2], 1 in p]; }
 export function dynamic(n, i) { const p = [n, n + 1]; return p[i] + p[1]; }
+export function dynamicWrite(n, i) { const p = [n, n + 1]; p[i] = n + 2; return p[0] + p[1]; }
 export function length(n) { const p = [n, n + 1]; return p.length; }
 export function grown(n) { const p = [n, n + 1]; p[3] = n; return p.length; }
 export function iterate(n) { const p = [n, n + 1]; let s = 0; for (const v of p) s += v; return s; }
@@ -106,7 +108,12 @@ export function holeInherited(n) {
   Object.defineProperty(Array.prototype, '1', {configurable: true, get() { return 77; }});
   try { const p = [n, , n + 1]; return [p[0], p[1], p[2], 1 in p]; } finally { delete Array.prototype[1]; }
 }
-export function evaluated(n) { const p = [n, n + 1]; eval('p[0] = 55'); return p[0] + p[1]; }
+export function holeWrite(n) {
+  const p = [n, , n + 1];
+  p[0] = n + 2;
+  return p[0] + ':' + (p[1] === undefined) + ':' + p[2] + ':' + (1 in p);
+}
+export function evaluated(n) { const p = [n, n + 1]; p[0] = n + 2; eval('p[0] = 55'); return p[0] + p[1]; }
 export function densePrototype(n) {
   Object.defineProperty(Array.prototype, '0', {configurable: true, get() { return 99; }});
   try { const p = [n, n + 1]; return p[0] + p[1]; } finally { delete Array.prototype[0]; }
@@ -115,44 +122,157 @@ export function main() {
   let calls = 0;
   const consume = a =&gt; { calls++; a[0] = 91; };
   const first = escape(7), second = escape(7);
-  return [unknown(consume, 7), calls, mutation(7), first !== second, identity(7), hole(7), dynamic(7, 0), dynamic(7, 1), length(7), grown(7), iterate(7), spread(7), oob(7), neg(7), inherited(7), holeInherited(7), evaluated(7), densePrototype(7)];
+  return [unknown(consume, 7), escapedWrite(consume, 7), calls, mutation(7), first !== second, identity(7), hole(7), dynamic(7, 0), dynamic(7, 1), length(7), grown(7), iterate(7), spread(7), oob(7), neg(7), inherited(7), holeInherited(7), evaluated(7), densePrototype(7), dynamicWrite(7, 0), holeWrite(7)];
 }
 </file>
-    <command args="run controls.js"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,4,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
+    <command args="run controls.js"><stdout>[99,99,2,16,true,true,[7,true,8,false],15,16,2,4,15,15,true,true,[true,42,7],[7,77,8,true],63,15,17,"9:true:8:false"]</stdout></command>
     <command args="build -g --target wasm --no-link -o controls.wasm controls.js"/>
-    <command args="controls.wasm"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,4,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
+    <command args="controls.wasm"><stdout>[99,99,2,16,true,true,[7,true,8,false],15,16,2,4,15,15,true,true,[true,42,7],[7,77,8,true],63,15,17,"9:true:8:false"]</stdout></command>
     <command args="inspect controls.js">
       <matches function="unknown" pattern=" array_read "/>
-      <matches function="mutation" pattern=" array_write "/>
+      <matches function="escapedWrite" pattern=" array_new "/>
+      <matches function="escapedWrite" pattern=" array_write "/>
+      <matches function="mutation" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
       <matches function="escape" pattern=" array_new "/>
       <matches function="identity" pattern=" array_new "/>
       <matches function="hole" pattern=" array_new "/>
       <matches function="dynamic" pattern=" array_read "/>
-      <matches function="length" pattern=" array_length " absent="true"/><matches function="grown" pattern=" array_length "/>
+      <matches function="dynamicWrite" pattern=" array_write "/>
+      <matches function="length" pattern=" array_length " absent="true"/>
+      <matches function="grown" pattern=" array_length "/>
+      <matches function="grown" pattern=" array_write "/>
       <matches function="iterate" pattern=" array_new "/>
       <matches function="spread" pattern=" array_new "/>
       <matches function="oob" pattern=" array_read "/>
       <matches function="neg" pattern=" array_read "/>
       <matches function="inherited" pattern=" array_read "/>
       <matches function="holeInherited" pattern=" array_new "/>
+      <matches function="holeWrite" pattern=" array_new "/>
+      <matches function="holeWrite" pattern=" array_write "/>
       <matches function="densePrototype" pattern=" array_new | array_append | array_read " absent="true"/>
     </command>
     <command args="disassemble controls.wasm">
       <calls in="unknown" to="array_read" min="1"/>
-      <calls in="mutation" to="array_write" min="1"/>
+      <calls in="escapedWrite" to="array_new" min="1"/>
+      <calls in="escapedWrite" to="array_write" min="1"/>
+      <calls in="mutation" to="array_new" count="0"/><calls in="mutation" to="array_append" count="0"/><calls in="mutation" to="array_read" count="0"/><calls in="mutation" to="array_write" count="0"/>
       <calls in="escape" to="array_new" min="1"/>
       <calls in="identity" to="array_new" min="1"/>
       <calls in="hole" to="array_hole" min="1"/>
       <calls in="dynamic" to="array_read" min="1"/>
+      <calls in="dynamicWrite" to="array_write" min="1"/>
       <calls in="length" to="array_length" count="0"/><calls in="grown" to="array_length" min="1"/>
+      <calls in="grown" to="array_write" min="1"/>
       <calls in="iterate" to="array_new" min="1"/>
       <calls in="spread" to="array_new" min="1"/>
       <calls in="oob" to="array_read" min="1"/>
       <calls in="neg" to="array_read" min="1"/>
       <calls in="inherited" to="array_read" min="1"/>
       <calls in="holeInherited" to="array_hole" min="1"/>
+      <calls in="holeWrite" to="array_hole" min="1"/>
+      <calls in="holeWrite" to="array_write" min="1"/>
       <calls in="densePrototype" to="array_new" count="0"/><calls in="densePrototype" to="array_read" count="0"/>
     </command>
+  </case>
+  <case id="scalar-array-private-writes">
+    <description>A private array write replaces an existing own index through locals and aliases: the latest value serves later reads, initializers and write values keep source order, mixed types stay dynamic, and an inherited prototype accessor is not consulted; literal and written constructions generate identical code on both targets.</description>
+    <file name="writes.js">
+function mark(state, name, value) { state.log += name; return value; }
+export function latest(n) {
+  const p = [n, n + 1];
+  const before = p[0];
+  p[0] = n + 5;
+  const after = p[0];
+  p[0] = n + 7;
+  return before * 1000 + after * 10 + p[0];
+}
+export function aliasWrite(n) {
+  const p = [n, n + 1];
+  const q = p;
+  q[0] = n + 2;
+  p[1] = n + 3;
+  return p[0] * 100 + q[1];
+}
+export function writeOrder(state, n) {
+  state.log = '';
+  const p = [mark(state, 'a', n), mark(state, 'b', n + 1)];
+  const kept = mark(state, 'c', n + 2);
+  p[1] = mark(state, 'd', n + 3);
+  return p[0] + ':' + p[1] + ':' + kept + ':' + state.log;
+}
+export function overwritten(state, n) {
+  state.log = '';
+  const p = [mark(state, 'a', n), mark(state, 'b', n + 1)];
+  p[0] = mark(state, 'c', n + 2);
+  return p[0] + ':' + p[1] + ':' + state.log;
+}
+export function mixed(n, value) {
+  const p = [n, n + 1];
+  p[0] = value;
+  return p[0] + ':' + p[1];
+}
+export function densePrototypeWrite(n) {
+  let calls = 0;
+  Object.defineProperty(Array.prototype, '0', {configurable: true, get() { return 99; }, set(v) { calls++; }});
+  try { const p = [n, n + 1]; p[0] = n + 5; return p[0] + ':' + p[1] + ':' + calls; }
+  finally { delete Array.prototype[0]; }
+}
+export function main() {
+  const state = {log: ''};
+  return [latest(7), aliasWrite(7), writeOrder(state, 7), overwritten(state, 7), mixed(7, 9), mixed(7, 'paid'), densePrototypeWrite(7)];
+}
+</file>
+    <file name="literal.ts">
+export function value(n: number): number { const p = [9, n + 1]; return p[0] * 10 + p[1]; }
+export function main(): number { return value(7); }
+</file>
+    <file name="replaced.ts">
+export function value(n: number): number { const p = [n, n + 1]; p[0] = 9; return p[0] * 10 + p[1]; }
+export function main(): number { return value(7); }
+</file>
+    <command args="run writes.js"><stdout>[7134,910,"7:10:9:abcd","9:8:abc","9:8","paid:8","12:8:0"]</stdout></command>
+    <command args="compile --out bc/ writes.js"/>
+    <command args="run bc/writes.tsb"><stdout>[7134,910,"7:10:9:abcd","9:8:abc","9:8","paid:8","12:8:0"]</stdout></command>
+    <command args="inspect writes.js">
+      <matches function="latest" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+      <matches function="aliasWrite" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+      <matches function="writeOrder" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+      <matches function="overwritten" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+      <matches function="mixed" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+      <matches function="densePrototypeWrite" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o writes.wasm writes.js"/>
+    <command args="writes.wasm"><stdout>[7134,910,"7:10:9:abcd","9:8:abc","9:8","paid:8","12:8:0"]</stdout></command>
+    <command args="disassemble writes.wasm">
+      <calls in="latest" to="array_new" count="0"/><calls in="latest" to="array_append" count="0"/><calls in="latest" to="array_read" count="0"/><calls in="latest" to="array_write" count="0"/>
+      <calls in="aliasWrite" to="array_new" count="0"/><calls in="aliasWrite" to="array_append" count="0"/><calls in="aliasWrite" to="array_read" count="0"/><calls in="aliasWrite" to="array_write" count="0"/>
+      <calls in="writeOrder" to="array_new" count="0"/><calls in="writeOrder" to="array_append" count="0"/><calls in="writeOrder" to="array_read" count="0"/><calls in="writeOrder" to="array_write" count="0"/>
+      <calls in="overwritten" to="array_new" count="0"/><calls in="overwritten" to="array_append" count="0"/><calls in="overwritten" to="array_read" count="0"/><calls in="overwritten" to="array_write" count="0"/>
+      <calls in="mixed" to="array_new" count="0"/><calls in="mixed" to="array_append" count="0"/><calls in="mixed" to="array_read" count="0"/><calls in="mixed" to="array_write" count="0"/>
+      <calls in="densePrototypeWrite" to="array_new" count="0"/><calls in="densePrototypeWrite" to="array_append" count="0"/><calls in="densePrototypeWrite" to="array_read" count="0"/><calls in="densePrototypeWrite" to="array_write" count="0"/>
+    </command>
+    <command args="compile --out bc/ literal.ts"/>
+    <command args="compile --out bc/ replaced.ts"/>
+    <command args="run bc/literal.tsb"><stdout>98</stdout></command>
+    <command args="run bc/replaced.tsb"><stdout>98</stdout></command>
+    <same what="code" first="bc/literal.tsb" second="bc/replaced.tsb"/>
+    <command args="inspect literal.ts">
+      <matches function="value" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+    </command>
+    <command args="inspect replaced.ts">
+      <matches function="value" pattern=" array_new | array_append | array_read | array_write " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o literal.wasm literal.ts"/>
+    <command args="build -g --target wasm --no-link -o replaced.wasm replaced.ts"/>
+    <command args="literal.wasm"><stdout>98</stdout></command>
+    <command args="replaced.wasm"><stdout>98</stdout></command>
+    <command args="disassemble literal.wasm">
+      <calls in="value" to="array_new" count="0"/><calls in="value" to="array_append" count="0"/><calls in="value" to="array_read" count="0"/><calls in="value" to="array_write" count="0"/>
+    </command>
+    <command args="disassemble replaced.wasm">
+      <calls in="value" to="array_new" count="0"/><calls in="value" to="array_append" count="0"/><calls in="value" to="array_read" count="0"/><calls in="value" to="array_write" count="0"/>
+    </command>
+    <same what="code" first="literal.wasm" second="replaced.wasm"/>
   </case>
   <case id="scalar-array-callable-reads">
     <description>Callable elements of fresh dense arrays select their receiver-independent function directly through immediate calls, aliases and read aliases, preserving initializer order, effects, exceptions and exact results on both targets.</description>
