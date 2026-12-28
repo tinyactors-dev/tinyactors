@@ -185,4 +185,132 @@ export function main() { let total = 0; for (const r of source()) total += r.qty
       <matches stream="output" pattern="trap|unreachable|type check|contract"/>
     </command>
   </case>
+  <case id="reexported-inferred-return-field-read">
+    <description>A re-exported function with an omitted return annotation keeps its inferred element field contract through a barrel on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export function source() { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; return rows; }
+</file>
+    <file name="mid.ts">export { source } from "./line.ts";
+</file>
+    <file name="use.ts">import { source } from "./mid.ts";
+export function main() { return source()[0].qty * source()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-generic-return-field-read">
+    <description>An imported function returning a generic collection alias keeps the substituted element field contract on both targets.</description>
+    <file name="rows.ts">export interface Line { qty: number; cents: number; }
+export type Rows&lt;T&gt; = T[];
+export function getRows(): Rows&lt;Line&gt; { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="use.ts">import { getRows } from "./rows.ts";
+export function main() { return getRows()[0].qty * getRows()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-generic-return-for-of">
+    <description>An imported function returning a generic collection alias checks a for-of element on both targets.</description>
+    <file name="rows.ts">export interface Line { qty: number; cents: number; }
+export type Rows&lt;T&gt; = T[];
+export function getRows(): Rows&lt;Line&gt; { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="use.ts">import { getRows } from "./rows.ts";
+export function main() { let total = 0; for (const r of getRows()) total += r.qty; return total; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="reexported-generic-return-field-read">
+    <description>A generic collection alias return contract survives a re-export barrel on both targets.</description>
+    <file name="rows.ts">export interface Line { qty: number; cents: number; }
+export type Rows&lt;T&gt; = T[];
+export function getRows(): Rows&lt;Line&gt; { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="rows-mid.ts">export { getRows } from "./rows.ts";
+</file>
+    <file name="use.ts">import { getRows } from "./rows-mid.ts";
+export function main() { return getRows()[0].qty * getRows()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-alias-return-field-read">
+    <description>An imported function returning a non-generic collection alias keeps its element field contract on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export type Lines = Line[];
+export function source(): Lines { return [{ qty: "2", cents: 3 }] as any; }
+</file>
+    <file name="use.ts">import { source } from "./line.ts";
+export function main() { return source()[0].qty * source()[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="imported-multiple-return-field-read">
+    <description>An imported function with several return paths keeps their common element field contract on both targets.</description>
+    <file name="line.ts">export interface Line { qty: number; cents: number; }
+export type Rows = Line[];
+export function source(flag: boolean) {
+  const a: Rows = [{ qty: "2", cents: 3 }] as any;
+  const b: Array&lt;Line&gt; = [{ qty: "2", cents: 3 }] as any;
+  if (flag) return a;
+  return b;
+}
+</file>
+    <file name="use.ts">import { source } from "./line.ts";
+export function main() { return source(true)[0].qty * source(false)[0].cents; }
+</file>
+    <command args="run --target bytecode use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full use.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
 </cases>

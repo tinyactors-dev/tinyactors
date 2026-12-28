@@ -70,6 +70,7 @@ typedef struct {
     ta_ts_summary *summary;
 } ta_hint_summary_target;
 static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_summary *summary, ta_hint_fields *built);
+static bool ta_hint_summary_inner(ta_syntax_node *node);
 static bool ta_hint_summary_collection_node(const ta_hint_summary_target *target, ta_syntax_node node, bool *built);
 static ta_hint_shape ta_hint_function_return(ta_hint_context *context, const ta_syntax_node *func);
 
@@ -867,8 +868,43 @@ static void ta_result_contract(const ta_signature_request *request, ta_function 
     function->result_optional = contract.optional ? contract.value_type : 0;
 }
 
+/* A collection summary for a return shape node, unwrapping non-generic local aliases before the
+ * shared collection builder; generic applications are the builder's own. */
+static bool ta_result_collection_summary(const ta_hint_summary_target *target, ta_syntax_node node, bool *built)
+{
+    for (uint32_t step = 0; step < TA_HINT_SHAPE_STEPS; ++step) {
+        if (!ta_hint_summary_collection_node(target, node, built)) return false;
+        if (*built) return true;
+        ta_syntax_node inner = node;
+        if (!ta_hint_summary_inner(&inner) || ta_node_symbol(&inner) != TA_GRAMMAR_type_identifier) return true;
+        ta_hint_type_name found = ta_hint_lexical_type_name(target->context, &inner);
+        if (found.kind != TA_HINT_TYPE_ALIAS) return true;
+        ta_syntax_node parameters = found.declaration, body = found.declaration;
+        if ((ta_node_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) ||
+            !ta_node_field(&body, TA_GRAMMAR_FIELD_value)) return true;
+        node = body;
+    }
+    return true;
+}
+
+static bool ta_result_summary_same(const ta_ts_summary *left, const ta_ts_summary *right, uint32_t depth)
+{
+    if (left == right) return true;
+    if (left == NULL || right == NULL || depth >= TA_HINT_MAX_DEPTH) return false;
+    if (left->kind != right->kind || left->collection != right->collection || left->type != right->type ||
+        left->optional != right->optional || left->parameter != right->parameter || left->count != right->count ||
+        !ta_equal(left->alias, right->alias)) return false;
+    for (uint32_t index = 0; index < left->count; ++index) {
+        const ta_ts_field *one = &left->fields[index], *two = &right->fields[index];
+        if (!ta_equal(one->name, two->name) || one->type != two->type || one->parameter != two->parameter ||
+            one->optional != two->optional || !ta_equal(one->alias, two->alias)) return false;
+    }
+    return ta_result_summary_same(left->element, right->element, depth + 1);
+}
+
 /* The retained summary of a function's collection return shape, read through the local return
- * shape while its tree is alive so importing sources can read it after the tree is gone. */
+ * shape while its tree is alive so importing sources can read it after the tree is gone. Every
+ * return arm must build the same summary; a differing union keeps no contract. */
 static bool ta_result_summary(const ta_signature_request *request, ta_ts_summary **summary)
 {
     *summary = NULL;
@@ -877,12 +913,19 @@ static bool ta_result_summary(const ta_signature_request *request, ta_ts_summary
     ta_hint_context context = {.syntax = request->tree->syntax, .resolved = resolved,
         .facts = request->tree->facts, .text = request->tree->text};
     ta_hint_shape shape = ta_hint_function_return(&context, request->node);
-    if (shape.kind != TA_HINT_NODE || shape.prediction_only) return true;
+    if (shape.kind != TA_HINT_NODE || shape.prediction_only || shape.peeled != 0) return true;
     ta_ts_summary made = {0};
     ta_hint_summary_target target = {.context = &context, .arena = &request->compilation->arena, .summary = &made};
     bool built = false;
-    if (!ta_hint_summary_collection_node(&target, shape.node, &built)) return false;
+    if (!ta_result_collection_summary(&target, shape.node, &built)) return false;
     if (!built || made.kind != TA_TS_SUMMARY_COLLECTION) return true;
+    for (uint32_t index = 0; index < shape.alternate_count; ++index) {
+        ta_ts_summary other = {0};
+        ta_hint_summary_target arm = {.context = &context, .arena = &request->compilation->arena, .summary = &other};
+        bool arm_built = false;
+        if (!ta_result_collection_summary(&arm, shape.alternates[index], &arm_built)) return false;
+        if (!arm_built || other.kind != TA_TS_SUMMARY_COLLECTION || !ta_result_summary_same(&made, &other, 0)) return true;
+    }
     ta_ts_summary *stored = ta_allocate(&request->compilation->arena, sizeof *stored, _Alignof(ta_ts_summary));
     if (stored == NULL) return false;
     *stored = made;
