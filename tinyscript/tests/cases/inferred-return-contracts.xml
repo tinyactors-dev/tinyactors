@@ -1,0 +1,182 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Inferred function return contracts">
+  <case id="inferred-return-explicit-forms">
+    <description>Local inferred function returns preserve explicit collection annotations (Line[], Array&lt;Line&gt;, ReadonlyArray&lt;Line&gt;, readonly Line[], aliases and multiple return paths) for index and for-of element contracts, trapping on both backends.</description>
+    <file name="direct.ts">interface Line { qty: number; cents: number } function source() { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; return rows; } export function main() { return source()[0].qty * source()[0].cents; }</file>
+    <file name="getrows.ts">interface Line { qty: number } export function getRows() { const rows: Line[] = [{ qty: "3" as any }]; return rows; } export function main() { return getRows()[0].qty * 2; }</file>
+    <file name="getrows-forof.ts">interface Line { qty: number } export function getRows() { const rows: Line[] = [{ qty: "3" as any }]; return rows; } export function main() { let total = 0; for (const row of getRows()) total += row.qty; return total; }</file>
+    <file name="array.ts">interface Line { qty: number; cents: number } function source() { const rows: Array&lt;Line&gt; = [{ qty: "2", cents: 3 }] as any; return rows; } export function main() { return source()[0].qty * source()[0].cents; }</file>
+    <file name="readonly-array.ts">interface Line { qty: number; cents: number } function source() { const rows: ReadonlyArray&lt;Line&gt; = [{ qty: "2", cents: 3 }] as any; return rows; } export function main() { return source()[0].qty * source()[0].cents; }</file>
+    <file name="readonly-suffix.ts">interface Line { qty: number; cents: number } function source() { const rows: readonly Line[] = [{ qty: "2", cents: 3 }] as any; return rows; } export function main() { return source()[0].qty * source()[0].cents; }</file>
+    <file name="alias.ts">interface Line { qty: number; cents: number } type Lines = Line[]; type RowList = Lines; function source() { const rows: RowList = [{ qty: "2", cents: 3 }] as any; return rows; } export function main() { return source()[0].qty * source()[0].cents; }</file>
+    <file name="multi.ts">interface Line { qty: number; cents: number } type Rows = Line[]; function source(flag: boolean) { const a: Rows = [{ qty: "2", cents: 3 }] as any; const b: Array&lt;Line&gt; = [{ qty: "2", cents: 3 }] as any; if (flag) return a; return b; } export function main() { return source(true)[0].qty * source(false)[0].cents; }</file>
+    <file name="multi-same.ts">interface Line { qty: number; cents: number } function source(n: number) { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; if (n === 0) return rows; if (n === 1) return rows; if (n === 2) return rows; if (n === 3) return rows; return rows; } export function main() { return source(4)[0].qty * 2; }</file>
+    <file name="arrow.ts">interface Line { qty: number; cents: number } const source = () =&gt; { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; return rows; }; export function main() { return source()[0].qty * source()[0].cents; }</file>
+    <file name="concise.ts">interface Line { qty: number; cents: number } function outer() { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; const get = () =&gt; rows; return get(); } export function main() { return outer()[0].qty * outer()[0].cents; }</file>
+    <file name="nested.ts">interface Line { qty: number; cents: number } function source() { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; const other = () =&gt; { return { qty: "9", cents: 9 }; }; return rows; } export function main() { return source()[0].qty * 2; }</file>
+    <command args="run --target bytecode direct.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm direct.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode getrows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm getrows.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode getrows-forof.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm getrows-forof.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode array.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm array.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode readonly-array.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm readonly-array.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode readonly-suffix.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm readonly-suffix.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode alias.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm alias.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode multi.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm multi.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode multi-same.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm multi-same.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode arrow.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm arrow.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode concise.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm concise.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode nested.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm nested.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="inferred-return-prediction-controls">
+    <description>Unannotated return predictions, including array and object literals, multiple returns and reassigned bindings, remain non-contractual, and a union with a prediction does not trap.</description>
+    <file name="array-literal.ts">function source() { return [{ qty: "2", cents: 3 }]; } export function main() { return source()[0].qty * source()[0].cents; }</file>
+    <file name="object-literal.ts">function source() { return { qty: "2", cents: 3 }; } export function main() { return source().qty * source().cents; }</file>
+    <file name="pred-multi.ts">function source(flag: boolean) { if (flag) return [{ qty: "2", cents: 3 }]; return [{ qty: "4", cents: 5 }]; } export function main() { return source(false)[0].qty * source(false)[0].cents; }</file>
+    <file name="mixed.ts">interface Line { qty: number; cents: number } function source(flag: boolean) { const rows: Line[] = [{ qty: "2", cents: 3 }] as any; if (flag) return rows; return [{ qty: "2", cents: 3 }]; } export function main() { return source(false)[0].qty * source(false)[0].cents; }</file>
+    <file name="assigned.ts">function source() { let rows = [{ qty: 2, cents: 3 }]; rows = [{ qty: "2", cents: 3 }] as any; return rows; } export function main() { return source()[0].qty * 2; }</file>
+    <file name="call-chain.ts">function inner() { return { qty: "2", cents: 3 }; } function source() { return inner(); } export function main() { return source().qty * source().cents; }</file>
+    <command args="run --target bytecode array-literal.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm array-literal.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target bytecode object-literal.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm object-literal.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target bytecode pred-multi.ts">
+      <stdout>20</stdout>
+    </command>
+    <command args="run --target wasm pred-multi.ts">
+      <stdout>20</stdout>
+    </command>
+    <command args="run --target bytecode mixed.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm mixed.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target bytecode assigned.ts">
+      <stdout>4</stdout>
+    </command>
+    <command args="run --target wasm assigned.ts">
+      <stdout>4</stdout>
+    </command>
+    <command args="run --target bytecode call-chain.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm call-chain.ts">
+      <stdout>6</stdout>
+    </command>
+  </case>
+</cases>
