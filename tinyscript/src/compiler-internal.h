@@ -60,12 +60,14 @@ typedef struct ta_export_entry {
 typedef struct ta_call_site {
     struct ta_call_site *previous;
     union {
-        uint8_t *operand; /* WASM: fixed-width LEB in the code buffer. */
+        uint8_t *operand; /* WASM: LEB in the code buffer, width bytes. */
         uint32_t op_offset; /* Bytecode: little-endian aux field in the owner's payload. */
     };
     uint32_t function;
     uint32_t resolved; /* Linked index including imports, also consumed by WASM root facts. */
     uint32_t owner; /* Physical index in program->functions of the calling body. */
+    uint8_t width; /* WASM: reserved LEB bytes; 0 for a direct call's fixed two. */
+    bool intrinsic; /* The target is an intrinsic import, not a function. */
 } ta_call_site;
 
 /* A source position from a selected instruction ordinal to the next site (tinyscript.positions):
@@ -651,7 +653,7 @@ typedef enum {
 ta_wasm_link_outcome ta_wasm_link(ta_program *program);
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
-void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
+bool ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
 /* False when the workspace has no room for the call site: the body's writer is left as it was. */
 bool ta_definition_call(ta_body *body, uint32_t function, bool tail);
 /* The instruction emitted next is a throw site, at byte offset of the body's source. False when the

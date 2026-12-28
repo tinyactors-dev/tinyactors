@@ -51,6 +51,7 @@ typedef struct {
     uint16_t second;
     uint16_t third;
     bool reachable;
+    bool intrinsic; /* auxiliary is an intrinsic import slot, fixed up at serialization. */
     uint32_t auxiliary; /* A jump's target or a pooled constant's index: 32 bits until written. */
 } ta_bc_raw_op;
 
@@ -920,6 +921,7 @@ static uint16_t ta_bc_emit_intrinsic_node(ta_bc_emitter *emitter, const ta_ir_no
             .first = arg_count >= 1u ? operands[0] : 0,
             .second = arg_count >= 2u ? operands[1] : 0,
             .third = arg_count >= 3u ? operands[2] : 0,
+            .intrinsic = true,
             .auxiliary = (uint16_t)import_slot,
         });
     } else if ((opcode == TA_BC_SHAPE_WRITE && arg_count == 4u) ||
@@ -932,6 +934,7 @@ static uint16_t ta_bc_emit_intrinsic_node(ta_bc_emitter *emitter, const ta_ir_no
             .first = offset,
             .second = (uint16_t)arg_count,
             .third = 1u,
+            .intrinsic = true,
             .auxiliary = (uint16_t)import_slot,
         });
     } else {
@@ -948,6 +951,7 @@ static uint16_t ta_bc_emit_intrinsic_node(ta_bc_emitter *emitter, const ta_ir_no
             .first = first,
             .second = second,
             .third = (uint16_t)(arg_count | (has_result ? 0x80u : 0u)),
+            .intrinsic = true,
             .auxiliary = (uint16_t)import_slot,
         });
     }
@@ -2221,7 +2225,25 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     size_t payload_length = buffer.length;
     uint32_t owner_index = (uint32_t)(function - program->functions);
 
-    /* Attach direct-call fixups and register-PC source positions onto program lists. */
+    /* Attach intrinsic and direct-call fixups and register-PC source positions onto program lists. */
+    for (uint32_t index = 0; index < emitter.op_count; ++index) {
+        if (!emitter.ops[index].intrinsic) continue;
+        ta_call_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_call_site));
+        if (site == NULL) {
+            program->scratch->used = mark;
+            program->calls = calls_mark;
+            return false;
+        }
+        *site = (ta_call_site){
+            .previous = program->calls,
+            .owner = owner_index,
+            .op_offset = (uint32_t)(ops_offset + (size_t)index * 8u + 6u),
+            .function = emitter.ops[index].auxiliary,
+            .resolved = UINT32_MAX,
+            .intrinsic = true,
+        };
+        program->calls = site;
+    }
     for (uint32_t index = 0; index < emitter.call_count; ++index) {
         ta_call_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_call_site));
         if (site == NULL) {
@@ -2592,6 +2614,11 @@ bool ta_bc_link(ta_program *program)
         if (call->owner >= program->function_count) continue;
         ta_function *owner = &program->functions[call->owner];
         if (owner->bc_code.data == NULL || call->op_offset + 2u > owner->bc_code.length) continue;
+        if (call->intrinsic) {
+            if (call->function >= program->intrinsic_count) return false;
+            ta_patch_call(program, call, call->function);
+            continue;
+        }
         uint32_t target = call->function;
         if (target == TA_CALL_DISPATCH) {
             if (!program->table_count && !program->regex_objects) {

@@ -21,6 +21,7 @@ typedef struct {
     uint32_t old_count, new_count;
     uint32_t *remap;
     const ta_reach_edges *edges;
+    uint32_t old_intrinsics;
 } ta_compact;
 
 static void ta_reach_mark(ta_reach *reach, uint32_t index)
@@ -114,8 +115,9 @@ static bool ta_reach_build_edges(ta_reach *reach, ta_reach_edges *edges)
     while (program->calls) {
         ta_call_site *call = program->calls;
         program->calls = call->previous;
-        if (call->resolved == UINT32_MAX || call->resolved < program->intrinsic_count) continue;
-        if (call->owner >= reach->old_count || call->resolved - program->intrinsic_count >= reach->old_count) return false;
+        if (call->resolved == UINT32_MAX) continue;
+        if (call->resolved >= program->intrinsic_count && call->resolved - program->intrinsic_count >= reach->old_count) return false;
+        if (call->owner >= reach->old_count) return false;
         call->previous = edges[call->owner].calls;
         edges[call->owner].calls = call;
     }
@@ -133,8 +135,11 @@ static bool ta_reach_walk(ta_reach *reach, const ta_reach_edges *edges)
 {
     for (uint32_t next = 0; next < reach->work_count; ++next) {
         uint32_t function = reach->work[next];
-        for (const ta_call_site *call = edges[function].calls; call; call = call->previous)
-            ta_reach_mark(reach, call->resolved - reach->program->intrinsic_count);
+        for (const ta_call_site *call = edges[function].calls; call; call = call->previous) {
+            if (call->resolved >= reach->program->intrinsic_count)
+                ta_reach_mark(reach, call->resolved - reach->program->intrinsic_count);
+            else reach->program->intrinsic_slots[call->resolved] = 1;
+        }
         for (const ta_value_use *use = edges[function].uses; use; use = use->previous) {
             ta_namespace_plan *plan = use->namespace_plan;
             if (!plan) {
@@ -191,12 +196,24 @@ static bool ta_compact_tables(ta_compact *compact)
 static bool ta_compact_calls(ta_compact *compact)
 {
     ta_program *program = compact->program;
+    program->intrinsic_count = 0;
+    for (uint32_t slot = 0; slot < compact->old_intrinsics; ++slot) {
+        if (!program->intrinsic_slots[slot]) continue;
+        program->intrinsic_slots[slot] = (uint16_t)program->intrinsic_count;
+        program->intrinsics[program->intrinsic_count++] = program->intrinsics[slot];
+    }
     for (uint32_t owner = 0; owner < compact->old_count; ++owner) {
         if (compact->remap[owner] == UINT32_MAX) continue;
         for (ta_call_site *call = compact->edges[owner].calls; call; call = call->previous) {
-            uint32_t target = compact->remap[call->resolved - program->intrinsic_count];
-            if (target == UINT32_MAX) return false;
-            ta_patch_call(program, call, program->intrinsic_count + target);
+            uint32_t target;
+            if (call->resolved < compact->old_intrinsics) {
+                target = program->intrinsic_slots[call->resolved];
+            } else {
+                uint32_t old = call->resolved - compact->old_intrinsics;
+                if (old >= compact->old_count || compact->remap[old] == UINT32_MAX) return false;
+                target = program->intrinsic_count + compact->remap[old];
+            }
+            ta_patch_call(program, call, target);
         }
     }
     return true;
@@ -279,6 +296,9 @@ bool ta_prune_functions(ta_compilation *compilation, ta_program *program)
         ta_zero(reach.reachable, (size_t)old_count + 1);
         pruned = ta_reach_mark_roots(&reach);
     }
+    /* Linking consumed the id-to-slot map. Reuse it first as live marks and
+     * then as the old-to-new slot map for call operands on both targets. */
+    ta_zero(program->intrinsic_slots, sizeof program->intrinsic_slots);
     ta_reach_edges *edges = ta_allocate(arena, (size_t)old_count * sizeof *edges, _Alignof(ta_reach_edges));
     if (pruned && edges) {
         ta_zero(edges, (size_t)old_count * sizeof *edges);
@@ -286,7 +306,8 @@ bool ta_prune_functions(ta_compilation *compilation, ta_program *program)
     } else pruned = false;
     if (pruned && reach.work_count != old_count) {
         /* The queue is drained. Reuse its storage for the old-to-new index map. */
-        ta_compact compact = {.program = program, .old_count = old_count, .edges = edges, .remap = reach.work};
+        ta_compact compact = {.program = program, .old_count = old_count, .edges = edges, .remap = reach.work,
+            .old_intrinsics = program->intrinsic_count};
         for (uint32_t old = 0; old < old_count; ++old)
             compact.remap[old] = reach.reachable[old] ? compact.new_count++ : UINT32_MAX;
         /* These zero-based driver indices reserve zero for absence. */

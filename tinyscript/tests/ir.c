@@ -65,7 +65,8 @@ static size_t ta_test_calls(const ta_test_side *side, uint64_t *out)
 {
     size_t count = 0;
     for (const ta_call_site *call = side->program.calls; call && count < 64; call = call->previous)
-        out[count++] = ((uint64_t)(call->operand - side->code.data) << 32) | call->function;
+        if (!call->intrinsic)
+            out[count++] = ((uint64_t)(call->operand - side->code.data) << 32) | call->function;
     return count;
 }
 
@@ -2277,9 +2278,13 @@ static bool ta_test_pipeline(ta_test_pair *pair)
         passed &= ta_body_finish(&pair->tree.body) && pair->tree.body.bc_series == NULL;
         passed &= (pair->function.bc_code.length != 0) == (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE);
         passed &= (pair->function.code.length != 0) == (targets[target] == TA_TINYSCRIPT_TARGET_WASM);
-        if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE)
+        if (targets[target] == TA_TINYSCRIPT_TARGET_BYTECODE) {
+            const ta_call_site *call = pair->tree.program.calls;
             passed &= pair->function.code.data == NULL && pair->tree.code.length == 0 &&
-                pair->tree.program.calls == NULL && pair->tree.program.positions == NULL;
+                pair->tree.program.positions == NULL && call != NULL && call->intrinsic &&
+                call->function == 0 && call->op_offset >= 6 && call->op_offset < pair->function.bc_code.length &&
+                pair->function.bc_code.data[call->op_offset - 6] == TA_BC_VALUE_NUMBER;
+        }
         ta_ir_end(ir);
     }
     if (!passed) fprintf(stderr, "ir-test: selected-target pipeline failed\n");

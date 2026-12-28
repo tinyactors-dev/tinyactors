@@ -212,7 +212,7 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, ta_ir_wasm_site site)
                 if (count >= 3 && count - 3 < TA_COMPACT_ARITIES && count - 3 < body->program->arity)
                     intrinsic = TA_ALL_INTRINSICS + TA_LITERAL_FIELDS + count - 3;
             }
-            ta_intrinsic_call(body, intrinsic);
+            if (!ta_intrinsic_call(body, intrinsic)) return ir->exhausted = true, false;
             return true;
         }
         case TA_IR_STEP_CALL_DEFINITION: {
@@ -651,6 +651,11 @@ ta_wasm_link_outcome ta_wasm_link(ta_program *program)
     if (!ta_build_compact_dispatch(program) || !ta_build_closure_adapters(program)) return TA_WASM_LINK_FULL;
     if ((uint64_t)program->function_count + program->intrinsic_count >= (1u << 14)) return TA_WASM_LINK_TARGET_LIMIT;
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
+        if (call->intrinsic) {
+            if (call->function >= program->intrinsic_count) return TA_WASM_LINK_INVALID;
+            ta_patch_call(program, call, call->function);
+            continue;
+        }
         uint32_t target = call->function;
         if (ta_call_adapter(target)) {
             uint32_t adapter = target - TA_CALL_ADAPTER < TA_CLOSURE_ADAPTERS ? program->closure_adapters[target - TA_CALL_ADAPTER] : 0;
@@ -703,7 +708,7 @@ bool ta_mark_token(ta_body *body, uint32_t offset)
 }
 
 /* An intrinsic's import slot is allocated at its first use; no throw-site mark. */
-void ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
+bool ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
 {
     ta_program *program = body->program;
     if (intrinsic < TA_ALL_INTRINSICS && body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
@@ -711,7 +716,19 @@ void ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
         program->intrinsics[program->intrinsic_count++] = (uint16_t)intrinsic;
         program->intrinsic_slots[intrinsic] = (uint16_t)program->intrinsic_count;
     }
-    ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
+    uint32_t slot = program->intrinsic_slots[intrinsic] - 1u;
+    ta_call_site *call = ta_allocate(program->scratch, sizeof *call, _Alignof(ta_call_site));
+    if (call == NULL) return false;
+    ta_write_byte(&body->writer, TA_OP_CALL);
+    ta_buffer *output = body->writer.output;
+    size_t start = output->length;
+    ta_write_unsigned(&body->writer, slot);
+    if (body->writer.failed) return false;
+    *call = (ta_call_site){.previous = program->calls, .operand = output->data + start, .function = slot, .resolved = UINT32_MAX,
+        .owner = body->function ? (uint32_t)(body->function - program->functions) : UINT32_MAX,
+        .width = (uint8_t)(output->length - start), .intrinsic = true};
+    program->calls = call;
+    return true;
 }
 
 /* Reserve two LEB bytes so discovering a later import never moves instruction spans. */

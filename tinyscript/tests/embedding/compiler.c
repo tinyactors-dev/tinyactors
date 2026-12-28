@@ -1363,6 +1363,91 @@ static int fused_op_validation(regions memory)
                  "the image as compiled prepares again");
 }
 
+/* Intrinsic imports follow the surviving bodies: a dead string.length is pruned like an empty
+ * program, a live one stays, and an import removed before a live one shifts its index in both
+ * targets. Reachable dispatch drivers keep the intrinsics their own calls use. */
+static int intrinsic_imports(regions memory)
+{
+    static const struct { const char *name, *source; } sources[] = {
+        {"empty.ts", "export function main(): number { return 0; }\n"},
+        {"dead-length.ts", "function dead(s: string): number { return s.length; }\n"
+            "export function main(): number { return 0; }\n"},
+        {"live-length.ts", "export function main(s: string): number { return s.length; }\n"},
+        {"live-remap.ts", "export const values = [7, 9];\nexport function main(): number { return values[1]; }\n"},
+        {"remap.ts", "function dead(s: string): number { return s.length; }\n"
+            "export const values = [7, 9];\nexport function main(): number { return values[1]; }\n"},
+        {"dead-call.ts", "function dead(f: any): any { return f(); }\n"
+            "export function main(): number { return 0; }\n"},
+        {"live-call.ts", "export function main(f: any): any { return f(); }\n"}
+    };
+    enum { EMPTY, DEAD_LENGTH, LIVE_LENGTH, LIVE_REMAP, REMAP, DEAD_CALL, LIVE_CALL, SOURCE_COUNT };
+    for (uint32_t target_index = 0; target_index < 2; ++target_index) {
+        uint32_t target = target_index ? TA_TINYSCRIPT_TARGET_WASM : TA_TINYSCRIPT_TARGET_BYTECODE;
+        uint32_t import_count[SOURCE_COUNT] = {0};
+        uint16_t first_import[SOURCE_COUNT] = {0};
+        for (uint32_t source = 0; source < SOURCE_COUNT; ++source) {
+            ta_tinyscript_source input = {ta_text(sources[source].name), ta_text(sources[source].source)};
+            ta_tinyscript_compile_request request = {
+                .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+                .target = target};
+            ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+            if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, sources[source].name)) return 0;
+            ta_tinyscript_program_request prepare = {.image = {compiled.image.data, compiled.image.length},
+                .workspace = {memory.module, MODULE_BYTES, 0}};
+            ta_tinyscript_prepare_result prepared;
+            if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+                       sources[source].name)) return 0;
+            const ta_tinyscript_module *module = (const ta_tinyscript_module *)prepared.module;
+            import_count[source] = module->import_count;
+            first_import[source] = UINT16_MAX;
+            for (uint32_t index = 0; index < module->import_count; ++index)
+                if (module->imports[index] == TA_INTRINSIC_ARRAY_READ) first_import[source] = (uint16_t)index;
+            if (source == LIVE_LENGTH)
+                check(module->import_count == 1 && module->imports[0] == TA_INTRINSIC_STRING_LENGTH,
+                      "a live string.length keeps its intrinsic import");
+            if (source == REMAP) {
+                check(module->import_count == import_count[LIVE_REMAP] && first_import[REMAP] != UINT16_MAX &&
+                      first_import[REMAP] == first_import[LIVE_REMAP],
+                      "pruning a dead string.length leaves the live imports at their live indices");
+                if (target == TA_TINYSCRIPT_TARGET_BYTECODE) {
+                    call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+                    ta_tinyscript_session *session = NULL;
+                    ta_tinyscript_step out;
+                    if (!check(open_call(prepared.module, &call, &session) == TA_TINYSCRIPT_OK &&
+                               ta_tinyscript_run(session, 1000, &out) == TA_TINYSCRIPT_DONE && out.number == 9 &&
+                               ta_tinyscript_session_close(session) == TA_TINYSCRIPT_OK,
+                               "remapped bytecode imports still run the live body")) return 0;
+                } else {
+                    uint8_t *halves = memory.compilation;
+                    ta_tinyscript_buffer code = {halves, COMPILE_BYTES / 2, 0};
+                    ta_tinyscript_runtime_image_request listing = {{compiled.image.data, compiled.image.length},
+                        {halves + COMPILE_BYTES / 2, COMPILE_BYTES / 2, 0}, 1};
+                    if (!check(ta_tinyscript_runtime_image(&listing, &code) == TA_TINYSCRIPT_OK,
+                               "list the remapped wasm module")) return 0;
+                    ta_tinyscript_program_request list_prepare = {.image = {code.data, code.length},
+                        .workspace = {memory.module, MODULE_BYTES, 0}};
+                    ta_tinyscript_prepare_result listed;
+                    if (!check(ta_tinyscript_program_open(&list_prepare, &listed.module, NULL) == TA_TINYSCRIPT_OK,
+                               "open the remapped wasm listing")) return 0;
+                    const ta_prepared_function *main = ta_find_export(listed.module, ta_text("main"));
+                    bool remapped = false;
+                    for (uint32_t index = 0; main && index < main->count; ++index)
+                        if (main->instructions[index].opcode == TA_OP_CALL && main->instructions[index].argument == first_import[LIVE_REMAP])
+                            remapped = true;
+                    check(remapped, "wasm remaps the live array_read call to its new import index");
+                    ta_tinyscript_program_close(listed.module);
+                }
+            }
+            ta_tinyscript_program_close(prepared.module);
+        }
+        check(import_count[EMPTY] == 0 && import_count[DEAD_LENGTH] == 0,
+              "an unreachable string.length imports no intrinsic, like the empty control");
+        check(import_count[LIVE_CALL] > 0 && import_count[DEAD_CALL] <= import_count[LIVE_CALL],
+              "reachable dynamic-call drivers keep their intrinsics, and an unreachable caller adds none");
+    }
+    return 1;
+}
+
 static int native_register_scalars(regions memory)
 {
     const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("scalar.ts"),

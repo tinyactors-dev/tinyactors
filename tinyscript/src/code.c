@@ -6,8 +6,12 @@ void ta_patch_call(ta_program *program, ta_call_site *call, uint32_t target)
 {
     call->resolved = target;
     if (program->target == TA_TINYSCRIPT_TARGET_WASM) {
-        call->operand[0] = (uint8_t)((target & 127u) | 128u);
-        call->operand[1] = (uint8_t)(target >> 7);
+        /* Linking limits targets to 14 bits. Compaction can only shrink them. */
+        if (call->width == 1) call->operand[0] = (uint8_t)target;
+        else {
+            call->operand[0] = (uint8_t)((target & 127u) | 128u);
+            call->operand[1] = (uint8_t)(target >> 7);
+        }
     } else {
         uint8_t *slot = (uint8_t *)program->functions[call->owner].bc_code.data + call->op_offset;
         slot[0] = (uint8_t)(target & 0xffu);
