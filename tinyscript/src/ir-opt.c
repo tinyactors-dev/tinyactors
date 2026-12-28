@@ -242,6 +242,12 @@ static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
     }
 }
 
+static void ta_ir_flow_locals(ta_ir_flow *flow, ta_frame_live *live)
+{
+    if (live == NULL) return;
+    for (uint32_t local = 0; local < flow->local_count; ++local) ta_ir_flow_local(flow, local, live->locals);
+}
+
 typedef struct {
     uint32_t first, end, base, child;
     bool dispatched;
@@ -512,8 +518,7 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *o
     if (outputs->positions != NULL)
         for (uint32_t node = 0; node < ir->count; ++node)
             outputs->positions[node] = flow.position[3 * node + 1];
-    if (live != NULL)
-        for (uint32_t local = 0; local < flow.local_count; ++local) ta_ir_flow_local(&flow, local, live->locals);
+    ta_ir_flow_locals(&flow, live);
     /* Compact only after the last graph query. Copies move downward in source order, so
      * overlapping ranges never destroy an array still to copy. */
     ta_copy(steps, state.plan.steps, (size_t)state.plan.count * sizeof *steps);
@@ -530,6 +535,23 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *o
     outputs->live = live;
     ir->arena->used = scratch.used;
     return true;
+}
+
+/* Fills live->locals with the locals live across reachable calls or exceptional successors.
+ * live->count must be the function's parameter and local count; no continuation plan is built. */
+bool ta_ir_live_locals(ta_ir *ir, uint32_t root, ta_frame_live *live)
+{
+    if (ir == NULL || live == NULL || ir->function == NULL) return false;
+    if (live->count != ir->function->parameter_count + ir->function->local_count) return false;
+    ta_ir_flow flow;
+    if (!ta_ir_flow_begin(&flow, ir, root)) return false;
+    bool fits = flow.local_count <= live->count;
+    if (fits) {
+        ta_zero(live->locals, live->count);
+        ta_ir_flow_locals(&flow, live);
+    }
+    ta_ir_flow_end(&flow);
+    return fits;
 }
 
 enum {

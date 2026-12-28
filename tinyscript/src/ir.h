@@ -158,6 +158,10 @@ typedef struct {
  * missing intervals preserve the distinct-slot layout without discarding the live-local union.
  * Restores all temporary scratch; failure leaves the arena and outputs unchanged. */
 bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *outputs);
+/* Fills live->locals with the locals live across reachable calls or exceptional successors,
+ * without building a continuation plan. live->count must be the function's parameter and
+ * local count; false leaves the record unchanged when the graph or its scratch is unavailable. */
+bool ta_ir_live_locals(ta_ir *ir, uint32_t root, ta_frame_live *live);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);

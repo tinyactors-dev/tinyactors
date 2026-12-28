@@ -321,8 +321,16 @@ typedef struct {
     ta_root_selection selection;
     ta_ir_wasm_frame *frames;
     ta_root_loop *loop;
+    const ta_frame_live *live; /* Locals live across a call or exceptional successor. */
     uint32_t block;
 } ta_root_selector;
+
+/* A local that no call or exceptional successor can observe live needs no shadow root.
+ * Without a whole-body liveness proof, keep every site as before. */
+static bool ta_root_local_live(const ta_root_selector *selector, uint32_t local)
+{
+    return selector->live == NULL || local >= selector->live->count || selector->live->locals[local] != 0;
+}
 
 static void *ta_root_allocate(ta_root_selector *selector, size_t size)
 {
@@ -466,10 +474,11 @@ static void ta_root_select_end(ta_root_selector *selector, uint32_t at)
         selector->ir->failed = true;
         return;
     }
-    if (node->kind == TA_IR_LOCAL_GET)
+    if (node->kind == TA_IR_LOCAL_GET && ta_root_local_live(selector, node->index))
         ta_root_record(selector, (ta_root_site){.at = frame->operation, .index = (uint16_t)node->index,
             .kind = TA_ROOT_READ_LOCAL, .lane = ta_ir_wasm(node->type), .loop = selector->loop});
-    if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) && reachable)
+    if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) && reachable &&
+        ta_root_local_live(selector, node->index))
         ta_root_record(selector, (ta_root_site){.at = after, .index = (uint16_t)node->index,
             .kind = TA_ROOT_WRITE_LOCAL, .lane = ta_ir_wasm(node->variable)});
     if (node->kind == TA_IR_GLOBAL_GET || node->kind == TA_IR_GLOBAL_SET)
@@ -492,7 +501,8 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;
     ta_ir_undefined_plan(ir, body->program, root);
-    if (body->function != NULL && body->function->code.data == NULL)
+    bool first = body->function != NULL && body->function->code.data == NULL;
+    if (first)
         body->function->code.data = body->writer.output->data + body->writer.output->length;
     size_t saved = ir->arena->capacity;
     ta_ir_wasm_frame *frames = ta_take_top(ir->arena, (size_t)ir->count * sizeof *frames);
@@ -509,10 +519,27 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
                 selected[step->node] = &piece->selected[index];
         }
     }
+    /* A suspending body already carries its liveness from the continuation plan. Other whole
+     * source bodies take the flow-only query after the required frame reservation, so optional
+     * liveness scratch cannot crowd out the emission frame. Generated multi-piece bodies keep
+     * the conservative selection. */
+    const ta_frame_live *liveness = body->frame_live;
+    if (first && body->pieces == NULL && ir->function == body->function) {
+        uint32_t locals = body->function->parameter_count + body->function->local_count;
+        if (locals != 0) {
+            size_t reserved = ir->arena->capacity;
+            ta_frame_live *computed = ta_take_top(ir->arena, sizeof *computed + locals);
+            if (computed != NULL) {
+                computed->count = locals;
+                if (ta_ir_live_locals(ir, root, computed)) liveness = computed;
+                else ir->arena->capacity = reserved;
+            }
+        }
+    }
     uint32_t at = root;
     bool allow_select = body->pieces == NULL;
     frames[root] = ta_ir_wasm_frame_open(ir, root, allow_select);
-    ta_root_selector selector = {.ir = ir, .body = body, .frames = frames};
+    ta_root_selector selector = {.ir = ir, .body = body, .frames = frames, .live = liveness};
     if (body->roots != NULL) selector.selection = *body->roots;
     ta_root_boundary(&selector);
     bool emitted = false;

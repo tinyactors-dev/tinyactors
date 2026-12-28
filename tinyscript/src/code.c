@@ -83,12 +83,12 @@ static bool ta_wasm_continuation(ta_ir *ir, ta_body *body, uint32_t root)
             for (uint32_t index = 0; index < count; ++index)
                 piece->selected[index] = (ta_continuation_selection){0};
             body->pieces = piece;
+            live = outputs.live;
+            body->frame_live = live;
             if (!ta_ir_emit(ir, body, root)) {
                 ta_restore_emission(body, &mark);
                 return false;
             }
-            live = outputs.live;
-            body->frame_live = live;
             if (live != NULL) {
                 live->previous = body->program->frame_liveness;
                 live->pieces = piece;
