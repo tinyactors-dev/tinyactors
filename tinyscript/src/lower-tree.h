@@ -192,6 +192,10 @@ struct ta_tree_lowering {
     uint32_t arguments_read;
     uint32_t overflow; /* The slot of the arguments past the width (d-call-overflow), one-based; 0 when it takes none. */
     uint8_t returns; /* The type the returns give so far, 0 before the first. */
+    /* A multi-result return's direct plain layout literal fields, before shape_literal construction. */
+    uint32_t result_fields[TA_LITERAL_FIELDS];
+    uint32_t result_field_count;
+    bool result_literal;
     ta_tree_widening *widening; /* The bindings this function lowers as dynamic, kept across its lowerings. */
     tinyparse_tree_cursor_storage refused; /* The first node whose case refused, for the error. */
     bool has_refused;

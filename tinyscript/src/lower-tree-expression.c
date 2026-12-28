@@ -5454,6 +5454,15 @@ static bool ta_tree_object_leave(ta_tree_lowering *lowering, ta_tree_frame *fram
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count != frame->state[0] || values.count == 0 || values.count > TA_LITERAL_FIELDS) return false;
+    const ta_ir_result_shape *shape = lowering->body->function->result_shape;
+    if (shape != NULL && lowering->frame_count >= 2 &&
+        (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol == TA_GRAMMAR_return_statement) {
+        if (values.count != shape->count) return false;
+        for (uint32_t index = 0; index < values.count; ++index) lowering->result_fields[index] = values.nodes[index];
+        lowering->result_field_count = values.count;
+        lowering->result_literal = true;
+        return ta_tree_push(lowering, values.nodes[0]);
+    }
     uint32_t arguments[TA_LITERAL_FIELDS + 1];
     arguments[0] = ta_tree_word(ir, (int32_t)(frame->state[1] - 1));
     for (uint32_t index = 0; index < values.count; ++index) arguments[1 + index] = values.nodes[index];
