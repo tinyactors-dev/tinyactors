@@ -3820,12 +3820,29 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
         for (uint32_t alias = scalar->alias_count; alias-- > 0;) {
             uint32_t store = scalar->stores[alias];
             if (guarded && alias >= scalar->array_alias_count) {
+                /* A projected row alias is read only in the slow arms of its field reads. Guard
+                 * its store instead of storing a sentinel, so the fast arm neither reads the
+                 * unset array nor writes and roots the row local. */
                 if (ir->nodes[store].kind != TA_IR_LOCAL_SET) return false;
                 uint32_t value = ir->nodes[store].first;
-                uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
-                if (value == 0 || ir->nodes[value].next != 0 || undefined == 0 ||
-                    ta_ir_scalar_guard_value((ta_ir_scalar_guard_value_fields){.ir = ir, .root = root,
-                        .node = value, .fast = undefined, .guard_local = scalar->guard_local}) == 0) return false;
+                if (value == 0 || ir->nodes[value].next != 0) return false;
+                uint32_t parent = ir->nodes[store].parent, next = ir->nodes[store].next;
+                if (parent == 0 && *root != store) return false;
+                uint32_t guard = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = scalar->guard_local,
+                    .type = TA_BOOLEAN});
+                uint32_t slow = guard == 0 ? 0 : ta_ir_unary(ir, (ta_ir_unary_fields){
+                    .opcode = TA_IR_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = guard});
+                uint32_t site = ir->nodes[store].site;
+                uint32_t then = slow == 0 ? 0 : ta_ir_then(ir, (ta_ir_then_fields){.site = site});
+                uint32_t choose = then == 0 ? 0 : ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+                    .site = site, .condition = slow, .consequent = then});
+                if (choose == 0) return false;
+                ta_ir_relink(ir, store, choose);
+                ir->nodes[choose].parent = parent;
+                ir->nodes[choose].next = next;
+                ir->nodes[store].parent = ir->nodes[store].next = 0;
+                ta_ir_attach(ir, then, store);
+                if (parent == 0) *root = choose;
                 continue;
             }
             if (ir->nodes[store].parent == 0 && *root != store) continue;
