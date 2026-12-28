@@ -160,7 +160,6 @@ typedef struct {
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
 /* Known callbacks evaluated while lowering one function: their capture cell handles wait in
  * temporary slots until the call that consumes them. */
-enum { TA_TREE_CALLBACK_ENVS = 32 };
 typedef struct {
     const ta_callback_specialization *specialization;
     uint32_t slots[TA_SOURCE_PARAMETERS];
@@ -283,8 +282,8 @@ struct ta_tree_lowering {
     uint32_t math_names[TA_TREE_MATH_NAMES]; /* The methods the first body calls: their interned names. */
     uint32_t math_name_count;
     bool math_number; /* The first body converts with Number(x) by its operation: Number is guarded too. */
-    ta_tree_callback_env callback_envs[TA_TREE_CALLBACK_ENVS];
-    uint8_t callback_env_count;
+    ta_tree_callback_env *callback_envs;
+    uint32_t callback_env_count, callback_env_capacity;
 };
 
 /* A frame of the walk by its depth (ta_tree_lowering's frame_chunks). */
@@ -929,11 +928,21 @@ typedef struct {
     uint32_t step_count;
     uint32_t count;
 } ta_callback_snapshot;
+typedef struct {
+    ta_tree_lowering *lowering;
+    const ta_callback_snapshot *snapshot;
+    uint32_t call, site;
+} ta_callback_snapshot_wrap_request;
+typedef struct {
+    ta_tree_lowering *lowering;
+    uint32_t value;
+    uint8_t got, want;
+    uint32_t site;
+} ta_callback_value_request;
 bool ta_callback_snapshot_take(ta_tree_lowering *lowering, ta_ir_children values, ta_callback_snapshot *out);
 uint32_t ta_callback_snapshot_read(const ta_callback_snapshot *snapshot, ta_tree_lowering *lowering, uint32_t index);
-uint32_t ta_callback_snapshot_wrap(ta_tree_lowering *lowering, const ta_callback_snapshot *snapshot, uint32_t call,
-                                   uint32_t site);
-uint32_t ta_tree_callback_value(ta_tree_lowering *lowering, uint32_t value, uint8_t got, uint8_t want, uint32_t site);
+uint32_t ta_callback_snapshot_wrap(const ta_callback_snapshot_wrap_request *request);
+uint32_t ta_tree_callback_value(const ta_callback_value_request *request);
 const ta_callback_specialization *ta_callback_expression_for(const ta_tree_lowering *lowering, uint32_t start);
 const ta_callback_specialization *ta_callback_formal_for(const ta_tree_lowering *lowering, uint32_t binding);
 uint32_t ta_tree_callback_expression(ta_tree_lowering *lowering, const ta_callback_specialization *specialization);

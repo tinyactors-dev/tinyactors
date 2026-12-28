@@ -3316,7 +3316,8 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
             }
             uint32_t value = p < snapshot.count ? ta_callback_snapshot_read(&snapshot, lowering, p) : ta_tree_undefined(ir);
             uint8_t got = p < snapshot.count ? snapshot.types[p] : TA_DYNAMIC;
-            arguments[p] = ta_tree_callback_value(lowering, value, got, spec->parameter_types[p], call->site);
+            arguments[p] = ta_tree_callback_value(&(ta_callback_value_request){lowering, value, got,
+                spec->parameter_types[p], call->site});
             if (arguments[p] == 0) {
                 ir->failed = true;
                 return 0;
@@ -3352,7 +3353,7 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
             made = ta_tree_assert_scalar(lowering, made, contract);
             if (made == 0) return 0;
         }
-        return ta_callback_snapshot_wrap(lowering, &snapshot, made, call->site);
+        return ta_callback_snapshot_wrap(&(ta_callback_snapshot_wrap_request){lowering, &snapshot, made, call->site});
     }
     if (values.count > spec->source_parameter_count) return 0;
     uint32_t inferred = spec->source < program->function_count ? program->functions[spec->source].inferred_parameters : 0;

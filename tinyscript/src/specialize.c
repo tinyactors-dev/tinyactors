@@ -612,11 +612,12 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
             if (summaries[target].definition == UINT32_MAX &&
                 !ta_spec_analyze_target(&context, target, &summaries[target])) return false;
             if (targets[target].state == 0 &&
-                !ta_callback_target_analyze(unit, program, target, &targets[target])) return false;
+                !ta_callback_target_analyze(&(ta_callback_target_request){unit, program, target, &targets[target]}))
+                return false;
         }
     }
     ta_callback_edge *callback_edges = NULL;
-    if (!ta_callback_plan_edges(unit, program, targets, &callback_edges)) return false;
+    if (!ta_callback_plan_edges(&(ta_callback_plan_request){unit, program, targets, &callback_edges})) return false;
     uint32_t candidate_count = 0;
     for (uint32_t s = 0; s < compilation->source_count && candidate_count < TA_SPEC_CANDIDATES_MAX; ++s) {
         ta_source_facts *facts = s < program->source_capacity ? program->sources[s] : NULL;

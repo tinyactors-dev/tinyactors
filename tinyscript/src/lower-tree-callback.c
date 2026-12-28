@@ -43,12 +43,6 @@ typedef struct {
 } ta_callback_candidate;
 
 typedef struct {
-    uint32_t value;
-    uint8_t got, want;
-    uint32_t site;
-} ta_callback_argument_request;
-
-typedef struct {
     uint32_t slot;
     uint8_t want;
 } ta_callback_handle_request;
@@ -143,9 +137,12 @@ static uint32_t ta_callback_resolved_function(const ta_resolved_source *resolved
 }
 
 /* Whether every reference to the formal is a plain direct call of a helper's own body. */
-bool ta_callback_target_analyze(const ta_tree_unit *unit, ta_program *program, uint32_t target,
-                                ta_callback_target *out)
+bool ta_callback_target_analyze(const ta_callback_target_request *request)
 {
+    const ta_tree_unit *unit = request->unit;
+    ta_program *program = request->program;
+    uint32_t target = request->target;
+    ta_callback_target *out = request->out;
     out->state = 2;
     out->count = 0;
     if (target >= program->definitions) return true;
@@ -300,9 +297,12 @@ static bool ta_callback_candidate_make(const ta_callback_candidate_request *requ
 }
 
 /* Walk each source once and collect the call edges whose arguments pass a proven inline callback. */
-bool ta_callback_plan_edges(const ta_tree_unit *unit, ta_program *program, const ta_callback_target *targets,
-                            ta_callback_edge **edges)
+bool ta_callback_plan_edges(const ta_callback_plan_request *plan)
 {
+    const ta_tree_unit *unit = plan->unit;
+    ta_program *program = plan->program;
+    const ta_callback_target *targets = plan->targets;
+    ta_callback_edge **edges = plan->edges;
     for (uint32_t source = 0; source < unit->compilation->source_count; ++source) {
         const ta_source_facts *facts = program->sources[source];
         if (facts == NULL || facts->tree_facts == NULL) continue;
@@ -412,7 +412,10 @@ void ta_callback_env_release(ta_tree_lowering *lowering, const ta_callback_speci
 {
     for (uint32_t index = 0; index < lowering->callback_env_count; ++index)
         if (lowering->callback_envs[index].specialization == specialization) {
-            lowering->callback_envs[index] = (ta_tree_callback_env){0};
+            uint32_t last = lowering->callback_env_count - 1;
+            if (index != last) lowering->callback_envs[index] = lowering->callback_envs[last];
+            lowering->callback_envs[last] = (ta_tree_callback_env){0};
+            --lowering->callback_env_count;
             return;
         }
 }
@@ -424,7 +427,13 @@ static uint32_t ta_callback_undefined(ta_ir *ir)
 
 uint32_t ta_tree_callback_expression(ta_tree_lowering *lowering, const ta_callback_specialization *specialization)
 {
-    if (lowering->callback_env_count == TA_TREE_CALLBACK_ENVS) return 0;
+    if (lowering->callback_env_count == lowering->callback_env_capacity) {
+        ta_tree_callback_env *grown = ta_tree_grow_table(lowering,
+            (ta_tree_growth){lowering->callback_envs, lowering->callback_env_count,
+                &lowering->callback_env_capacity, sizeof *grown});
+        if (grown == NULL) return 0;
+        lowering->callback_envs = grown;
+    }
     ta_tree_callback_env *environment = &lowering->callback_envs[lowering->callback_env_count];
     *environment = (ta_tree_callback_env){.specialization = specialization, .count = specialization->capture_count};
     ta_ir *ir = &lowering->ir;
@@ -474,16 +483,18 @@ uint32_t ta_callback_snapshot_read(const ta_callback_snapshot *snapshot, ta_tree
         .type = snapshot->types[index]});
 }
 
-uint32_t ta_callback_snapshot_wrap(ta_tree_lowering *lowering, const ta_callback_snapshot *snapshot, uint32_t call,
-                                   uint32_t site)
+uint32_t ta_callback_snapshot_wrap(const ta_callback_snapshot_wrap_request *request)
 {
+    ta_tree_lowering *lowering = request->lowering;
+    const ta_callback_snapshot *snapshot = request->snapshot;
+    uint32_t call = request->call;
     if (call == 0 || lowering->ir.failed) return 0;
     if (snapshot->step_count == 0) return call;
     uint32_t steps[TA_SOURCE_PARAMETERS + 1];
     for (uint32_t index = 0; index < snapshot->step_count; ++index) steps[index] = snapshot->steps[index];
     steps[snapshot->step_count] = call;
     return ta_ir_sequence(&lowering->ir, (ta_ir_sequence_fields){.type = lowering->ir.nodes[call].type,
-        .site = site, .body = {steps, snapshot->step_count + 1}});
+        .site = request->site, .body = {steps, snapshot->step_count + 1}});
 }
 
 static uint32_t ta_callback_handle_from_dynamic(ta_tree_lowering *lowering, const ta_callback_handle_request *request)
@@ -501,7 +512,7 @@ static uint32_t ta_callback_handle_from_dynamic(ta_tree_lowering *lowering, cons
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = request->want, .body = {(uint32_t[]){check, unboxed}, 2}});
 }
 
-static uint32_t ta_callback_handle_from_value(ta_tree_lowering *lowering, const ta_callback_argument_request *request)
+static uint32_t ta_callback_handle_from_value(ta_tree_lowering *lowering, const ta_callback_value_request *request)
 {
     ta_ir *ir = &lowering->ir;
     uint32_t slot = ta_tree_take_temporary(lowering, TA_DYNAMIC);
@@ -514,18 +525,21 @@ static uint32_t ta_callback_handle_from_value(ta_tree_lowering *lowering, const 
         .body = {(uint32_t[]){set, converted}, 2}});
 }
 
-uint32_t ta_tree_callback_value(ta_tree_lowering *lowering, uint32_t value, uint8_t got, uint8_t want, uint32_t site)
+uint32_t ta_tree_callback_value(const ta_callback_value_request *request)
 {
+    ta_tree_lowering *lowering = request->lowering;
+    uint32_t value = request->value;
+    uint8_t got = request->got, want = request->want;
     if (value == 0) return 0;
     ta_ir *ir = &lowering->ir;
     if (got == want) return value;
     if (want == TA_DYNAMIC) {
         if (got == TA_IR_NEVER) return 0;
-        return ta_ir_box(ir, value, site);
+        return ta_ir_box(ir, value, request->site);
     }
     if (want == TA_NUMBER || want == TA_BOOLEAN || want == TA_STRING)
         return ta_tree_assert_scalar(lowering, value, want);
-    if (got == TA_DYNAMIC) return ta_callback_handle_from_value(lowering, &(ta_callback_argument_request){value, got, want, site});
+    if (got == TA_DYNAMIC) return ta_callback_handle_from_value(lowering, request);
     uint32_t trap = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
     uint32_t body[2] = {value, trap};
     return ta_ir_block(ir, (ta_ir_block_fields){.type = want, .body = {body, 2}});
@@ -554,7 +568,7 @@ uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_
             ta_callback_undefined(&lowering->ir);
         uint8_t got = parameter < snapshot.count ? snapshot.types[parameter] : TA_DYNAMIC;
         uint8_t want = parameter < TA_MAX_PARAMETERS ? entry->parameter_types[parameter] : TA_DYNAMIC;
-        value = ta_tree_callback_value(lowering, value, got, want, site);
+        value = ta_tree_callback_value(&(ta_callback_value_request){lowering, value, got, want, site});
         if (value == 0) return 0;
         arguments[count++] = value;
     }
@@ -574,5 +588,5 @@ uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_
         made = ta_tree_assert_scalar(lowering, made, contract);
         if (made == 0) return 0;
     }
-    return ta_callback_snapshot_wrap(lowering, &snapshot, made, site);
+    return ta_callback_snapshot_wrap(&(ta_callback_snapshot_wrap_request){lowering, &snapshot, made, site});
 }

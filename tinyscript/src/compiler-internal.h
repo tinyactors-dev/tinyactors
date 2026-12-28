@@ -359,6 +359,20 @@ typedef struct {
 } ta_call_specialization_request;
 
 typedef struct {
+    const struct ta_tree_unit *unit;
+    ta_program *program;
+    uint32_t target;
+    ta_callback_target *out;
+} ta_callback_target_request;
+
+typedef struct {
+    const struct ta_tree_unit *unit;
+    ta_program *program;
+    const ta_callback_target *targets;
+    ta_callback_edge **edges;
+} ta_callback_plan_request;
+
+typedef struct {
     const ta_program *program;
     const ta_image_layout *layout;
     ta_bytes name;
@@ -371,10 +385,8 @@ ta_specialization_variant *ta_specialization_variant_create_entry(ta_program *pr
 bool ta_specialization_variant_ready(ta_program *program, ta_specialization_variant *variant);
 bool ta_specialization_variant_equal(const ta_specialization_variant *left, const ta_specialization_variant *right);
 bool ta_specialization_layout_field(const ta_specialization_field_query *query, uint32_t *field);
-bool ta_callback_target_analyze(const struct ta_tree_unit *unit, ta_program *program, uint32_t target,
-                                ta_callback_target *target_info);
-bool ta_callback_plan_edges(const struct ta_tree_unit *unit, ta_program *program,
-                            const ta_callback_target *targets, ta_callback_edge **edges);
+bool ta_callback_target_analyze(const ta_callback_target_request *request);
+bool ta_callback_plan_edges(const ta_callback_plan_request *request);
 
 typedef struct ta_program {
     ta_module_binding *bindings, *last_binding;
