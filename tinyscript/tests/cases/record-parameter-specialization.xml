@@ -675,4 +675,133 @@ export function main(){return invoice0({qty:3,price:17})}
 </file>
   <command args="run long.ts"><stdout>102</stdout></command>
   <command args="run --target wasm long.ts"><stdout>102</stdout></command>
-</case></cases>
+</case>
+  <case id="record-parameter-private-uses">
+    <description>Private record locals used at any argument ordinal of direct, member and joint callback calls keep scalar field lanes, including reverse field order and shared references. When another argument or consumer makes a plan decline, the record is materialized from its scalar fields for the ordinary call with unchanged results and source evaluation order.</description>
+    <file name="multi.ts">
+function total(flag: number, row: { qty: number; cents: number }, extra: number): number {
+  return flag + row.qty * row.cents + extra;
+}
+function via(flag: number, row: { qty: number; cents: number }, extra: number) {
+  return total(flag, row, extra);
+}
+export function main() {
+  let sum = 0;
+  for (let i = 0; i &lt; 3; i++) {
+    const row = { cents: 17, qty: i + 1 };
+    sum += via(2, row, 5) + total(1, row, 3);
+  }
+  return sum;
+}
+</file>
+    <file name="helper.ts">
+export function total(flag: number, row: { qty: number; cents: number }, extra: number): number {
+  return flag + row.qty * row.cents + extra;
+}
+</file>
+    <file name="barrel.ts">
+export { total as price } from "./helper.ts";
+</file>
+    <file name="ns-bound.ts">
+import * as pricing from "./barrel.ts";
+export function main() {
+  let sum = 0;
+  for (let i = 0; i &lt; 3; i++) {
+    const row = { cents: 17, qty: i + 1 };
+    sum += pricing.price(2, row, 5);
+  }
+  return sum;
+}
+</file>
+    <file name="mixed-bigint.ts">
+function consume(x, options: {fee: number, factor: number}) {
+  return options.fee + options.factor + Number(x);
+}
+export function main() {
+  let sum = 0;
+  for (let i = 0; i &lt; 3; i++) {
+    const options = { fee: i + 1, factor: 3 };
+    sum += consume(1n, options);
+  }
+  return sum;
+}
+</file>
+    <file name="mixed-joint-retry.ts">
+function pair(a: { x: number }, options: { fee: number, factor: number }, accept: (v: number) =&gt; boolean) {
+  let s = 0;
+  for (let i = 0; i &lt; 3; i++) {
+    const v = options.factor * i + options.fee;
+    if (accept(v)) s += v;
+  }
+  return s + a.x;
+}
+let other = { x: 4 };
+export function main() {
+  const options = { fee: 1, factor: 2 };
+  return pair(other, options, x =&gt; x &gt; 2);
+}
+</file>
+    <file name="mixed-forward-source.ts">
+function combine(x, options: {fee: number, factor: number}, accept: (v: number) =&gt; boolean) {
+  let s = 0;
+  for (let i = 0; i &lt; 3; i++) {
+    const v = options.factor * i + options.fee;
+    if (accept(v)) s += v;
+  }
+  return s + Number(x);
+}
+function via(n: number, options: {fee: number, factor: number}, accept: (v: number) =&gt; boolean) {
+  return combine(1n, options, accept) + n;
+}
+export function main() {
+  const options = { fee: 1, factor: 2 };
+  return via(5, options, x =&gt; x &gt; 2);
+}
+</file>
+    <file name="mixed-order.ts">
+function settle(n: number, options: {fee: number, factor: number}, accept: (value:number)=&gt;boolean) {
+  let sum = 0, count = 0;
+  for (let i=0; i&lt;n; ++i) {
+    const value = options.factor * i + options.fee;
+    if (accept(value)) { sum += value; count++; }
+  }
+  return {sum, count};
+}
+function note(x:string,v:number){console.log(x);return v}
+export function main(){const options={fee:note("fee",1),factor:note("factor",2)};const r=settle(note("n",5),options,x=&gt;x&gt;note("t",2));return r.sum}
+</file>
+    <command args="run multi.ts"><stdout>237</stdout></command>
+    <command args="run --target wasm multi.ts"><stdout>237</stdout></command>
+    <command args="inspect multi.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">shape_read</contains><matches pattern="closure_new" count="0"/><matches pattern="f64_mul" count="1"/></command>
+    <command args="inspect --target wasm multi.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">shape_read</contains><matches pattern="closure_new" count="0"/><matches pattern="f64.mul" count="1"/></command>
+    <command args="run ns-bound.ts"><stdout>123</stdout></command>
+    <command args="run --target wasm ns-bound.ts"><stdout>123</stdout></command>
+    <command args="inspect ns-bound.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">shape_read</contains><matches pattern="closure_new" count="0"/></command>
+    <command args="inspect --target wasm ns-bound.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">shape_read</contains><matches pattern="closure_new" count="0"/></command>
+    <command args="run mixed-bigint.ts"><stdout>18</stdout></command>
+    <command args="run --target wasm mixed-bigint.ts"><stdout>18</stdout></command>
+    <command args="run mixed-joint-retry.ts"><stdout>12</stdout></command>
+    <command args="run --target wasm mixed-joint-retry.ts"><stdout>12</stdout></command>
+    <command args="inspect mixed-joint-retry.ts"><contains function="main">shape_literal</contains><matches pattern="closure_new" count="0"/></command>
+    <command args="inspect --target wasm mixed-joint-retry.ts"><matches pattern="closure_new" count="0"/></command>
+    <command args="run mixed-forward-source.ts"><stdout>14</stdout></command>
+    <command args="run --target wasm mixed-forward-source.ts"><stdout>14</stdout></command>
+    <command args="run mixed-order.ts"><stdout>fee
+factor
+n
+t
+t
+t
+t
+t
+24</stdout></command>
+    <command args="run --target wasm mixed-order.ts"><stdout>fee
+factor
+n
+t
+t
+t
+t
+t
+24</stdout></command>
+  </case></cases>
