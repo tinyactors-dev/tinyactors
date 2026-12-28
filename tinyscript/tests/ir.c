@@ -1100,9 +1100,12 @@ static bool ta_test_for_of_elements(ta_test_pair *pair)
         ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2}),
         ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 3}),
     };
-    ta_ir_for_of_elements elements = {.count = 3, .values = values};
+    uint32_t init_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
+        .value = ta_test_local(ir, 5, TA_NUMBER)});
+    ta_ir_for_of_elements elements = {.count = 3, .values = values, .init = init_statement};
     bool expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &elements);
-    passed &= expanded && fixture.deferred.claimed;
+    passed &= expanded && fixture.deferred.claimed && ir->nodes[init_statement].parent != 0;
+    passed &= fixture.deferred.source_store == 0;
     passed &= ir->nodes[fixture.body].parent == fixture.loop && ir->nodes[fixture.body_statement].parent == fixture.body;
     passed &= ir->nodes[fixture.step].first != fixture.binding && ir->nodes[ir->nodes[fixture.step].first].next == fixture.binding;
     passed &= ir->nodes[fixture.body].next != 0 && ir->nodes[ir->nodes[fixture.body].next].kind == TA_IR_LOCAL_SET &&
@@ -1120,14 +1123,20 @@ static bool ta_test_for_of_elements(ta_test_pair *pair)
     uint32_t guard = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN});
     uint32_t fallback_source = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
         .intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY});
-    uint32_t init_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
+    uint32_t init_guarded = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
         .value = ta_test_local(ir, 5, TA_NUMBER)});
+    uint32_t init_sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&init_guarded, 1}});
+    uint32_t old_value = ir->nodes[fixture.deferred.source_store].first;
+    ir->nodes[fixture.deferred.source_store].first = 0;
+    ir->nodes[fixture.deferred.source_store].last = 0;
+    ir->nodes[old_value].parent = 0;
+    ir->nodes[old_value].next = 0;
+    ta_ir_attach(ir, fixture.deferred.source_store, init_sequence);
     uint32_t local_before = pair->function.local_count;
-    ta_ir_for_of_elements guarded = {.guard = guard, .count = 2, .values = values, .fallback = fallback_source,
-        .init = init_statement};
+    ta_ir_for_of_elements guarded = {.guard = guard, .count = 2, .values = values, .fallback = fallback_source};
     expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &guarded);
     passed &= expanded && fixture.deferred.claimed && pair->function.local_count == local_before + 1;
-    passed &= ir->nodes[fixture.body].parent == fixture.loop && ir->nodes[init_statement].parent != 0;
+    passed &= ir->nodes[fixture.body].parent == fixture.loop && ir->nodes[init_guarded].parent != 0;
     passed &= fixture.deferred.source_store == 0;
     passed &= ir->nodes[fixture.step].first != fixture.binding && ir->nodes[ir->nodes[fixture.step].first].next == fixture.binding;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 1;

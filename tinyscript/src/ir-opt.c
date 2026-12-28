@@ -4931,6 +4931,17 @@ bool ta_ir_for_of_expand_elements(ta_ir *ir, ta_ir_deferred *loop, const ta_ir_f
         for (uint32_t at = loop->binding; at != 0; at = ir->nodes[at].next)
             if (ta_ir_for_of_reads(ir, at, loop->value)) return false;
     }
+    uint32_t init = elements->init;
+    uint32_t salvage = 0;
+    if (init == 0 && (elements->guard == 0 || elements->fallback != 0)) {
+        uint32_t source_store = loop->source_store;
+        uint32_t value = ir->nodes[source_store].first;
+        if (value != 0 && ir->nodes[source_store].last == value && ir->nodes[value].next == 0 &&
+            ir->nodes[value].kind == TA_IR_SEQUENCE && ir->nodes[value].type == TA_VOID) {
+            salvage = value;
+            init = value;
+        }
+    }
     if (!ta_ir_reserve(ir, 192 + 16 * elements->count)) {
         ir->failed = ir->exhausted = true;
         return false;
@@ -4955,13 +4966,20 @@ bool ta_ir_for_of_expand_elements(ta_ir *ir, ta_ir_deferred *loop, const ta_ir_f
     uint32_t cursor_start = elements->guard == 0 ? 0 : ta_ir_for_of_cursor_start(ir, loop);
     if (bounded == 0 || increment == 0 ||
         (elements->guard == 0 ? fast_setup == 0 : (index_start == 0 || cursor_start == 0))) return false;
+    if (salvage != 0) {
+        uint32_t source_store = loop->source_store;
+        ir->nodes[source_store].first = 0;
+        ir->nodes[source_store].last = 0;
+        ir->nodes[salvage].parent = 0;
+        ir->nodes[salvage].next = 0;
+    }
     ta_ir_for_of state = {.ir = ir, .loop = loop};
     uint32_t fallback = loop->fallback;
     uint32_t binding = ir->nodes[fallback].next;
     if (elements->guard == 0) {
         uint32_t setup = fast_setup;
-        if (elements->init != 0) {
-            uint32_t setup_body[] = {elements->init, fast_setup};
+        if (init != 0) {
+            uint32_t setup_body[] = {init, fast_setup};
             setup = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {setup_body, 2}});
             if (setup == 0) return false;
             uint32_t source_store = loop->source_store;
@@ -5024,7 +5042,7 @@ bool ta_ir_for_of_expand_elements(ta_ir *ir, ta_ir_deferred *loop, const ta_ir_f
             .consequent = fast_then, .alternative = slow_else});
         uint32_t setup_body[4];
         uint32_t setup_count = 0;
-        if (elements->init != 0) setup_body[setup_count++] = elements->init;
+        if (init != 0) setup_body[setup_count++] = init;
         setup_body[setup_count++] = index_start;
         setup_body[setup_count++] = set_guard;
         setup_body[setup_count++] = choose;
