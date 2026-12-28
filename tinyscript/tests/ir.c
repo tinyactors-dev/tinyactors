@@ -1114,12 +1114,16 @@ static bool ta_test_for_of_elements(ta_test_pair *pair)
     passed &= expanded && fixture.deferred.claimed && pair->function.local_count == local_before + 1;
     passed &= fixture.deferred.source_store == 0;
     passed &= ir->nodes[fixture.body].parent == fixture.loop &&
-        ir->nodes[fixture.body].first != 0 && ir->nodes[ir->nodes[fixture.body].first].kind == TA_IR_IF;
-    passed &= ir->nodes[fixture.body_statement].parent != 0 && ir->nodes[slow_body].parent != 0 &&
-        ir->nodes[slow_binding].parent != 0;
+        ir->nodes[fixture.body].first == fixture.body_statement &&
+        ir->nodes[fixture.body_statement].parent == fixture.body;
+    passed &= ir->nodes[slow_body].parent != 0 && ir->nodes[slow_binding].parent != 0;
     passed &= ir->nodes[fixture.step].first != fixture.binding &&
         ir->nodes[ir->nodes[fixture.step].first].kind == TA_IR_IF &&
-        ir->nodes[fixture.binding].parent != fixture.step;
+        ir->nodes[fixture.binding].parent == fixture.step;
+    passed &= ir->nodes[fixture.fallback].parent != 0 && ir->nodes[fixture.fallback].parent != fixture.step;
+    passed &= ir->nodes[fixture.exit].first != fixture.loop &&
+        ir->nodes[ir->nodes[fixture.exit].first].kind == TA_IR_IF &&
+        ir->nodes[fixture.loop].parent != fixture.exit;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 1;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 1;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ARRAY_NEW) == 1;
@@ -1148,7 +1152,16 @@ static bool ta_test_for_of_elements(ta_test_pair *pair)
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ARRAY_PRISTINE) == 0;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 1;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 1;
-    passed &= ir->nodes[fixture.body].first != 0 && ir->nodes[ir->nodes[fixture.body].first].kind == TA_IR_IF;
+    passed &= ir->nodes[fixture.body].parent == fixture.loop &&
+        ir->nodes[fixture.body].first == fixture.body_statement &&
+        ir->nodes[fixture.body_statement].parent == fixture.body;
+    passed &= ir->nodes[fixture.step].first != fixture.binding &&
+        ir->nodes[ir->nodes[fixture.step].first].kind == TA_IR_IF &&
+        ir->nodes[fixture.binding].parent == fixture.step;
+    passed &= ir->nodes[fixture.fallback].parent != 0 && ir->nodes[fixture.fallback].parent != fixture.step;
+    passed &= ir->nodes[fixture.exit].first != fixture.loop &&
+        ir->nodes[ir->nodes[fixture.exit].first].kind == TA_IR_IF &&
+        ir->nodes[fixture.loop].parent != fixture.exit;
     passed &= ir->nodes[slow_body].parent != 0 && ir->nodes[slow_binding].parent != 0;
     passed &= ir->nodes[fixture.close_check].parent != 0 && fixture.deferred.close_check == fixture.close_check;
     passed &= ta_ir_prepare(ir, &fixture.root, false);
