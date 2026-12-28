@@ -3071,18 +3071,18 @@ static uint32_t ta_ir_refine_slot(const ta_ir_refinement *state, uint32_t local)
     return UINT32_MAX;
 }
 
-/* A pure operand: a static type or a candidate local read, with no intervening write. */
-static bool ta_ir_refine_operand_fact(const ta_ir_refinement *state, uint32_t node, uint32_t *fact)
+/* Pure operands cannot change locals. Read their facts at the store, where the
+ * worklist has merged both paths, even if one arm has not been visited yet. */
+static uint32_t ta_ir_refine_operand_fact(const ta_ir_refinement *state, uint32_t node, uint32_t store)
 {
     const ta_ir *ir = state->flow->ir;
-    if (node == 0 || node >= ir->count) return false;
+    if (node == 0 || node >= ir->count) return ta_ir_refine_all();
     const ta_ir_node *entry = &ir->nodes[node];
-    if (entry->type != TA_DYNAMIC) { *fact = ta_ir_refine_type(entry->type); return true; }
-    if (entry->kind != TA_IR_LOCAL_GET) return false;
+    if (entry->type != TA_DYNAMIC) return ta_ir_refine_type(entry->type);
+    if (entry->kind != TA_IR_LOCAL_GET) return ta_ir_refine_all();
     uint32_t slot = ta_ir_refine_slot(state, entry->index);
-    if (slot == UINT32_MAX) return false;
-    *fact = state->types[(size_t)(3 * node + 1) * state->local_count + slot];
-    return true;
+    if (slot == UINT32_MAX) return ta_ir_refine_all();
+    return state->types[(size_t)store * state->local_count + slot];
 }
 
 typedef struct {
@@ -3157,19 +3157,35 @@ static bool ta_ir_refine_pure(const ta_ir *ir, uint32_t root)
     }
 }
 
+typedef struct { uint32_t taken, other; } ta_ir_arm_values;
+
+/* A branch to the if label can supply a third value besides the two arm exits. */
+static ta_ir_arm_values ta_ir_if_values(const ta_ir *ir, uint32_t node)
+{
+    uint32_t condition = ir->nodes[node].first;
+    uint32_t consequent = condition ? ir->nodes[condition].next : 0;
+    uint32_t alternative = consequent ? ir->nodes[consequent].next : 0;
+    if (!alternative || ir->nodes[consequent].kind != TA_IR_THEN || ir->nodes[alternative].kind != TA_IR_ELSE ||
+        ta_ir_has_target(ir, node, node)) return (ta_ir_arm_values){0};
+    return (ta_ir_arm_values){ir->nodes[consequent].last, ir->nodes[alternative].last};
+}
+
 static uint32_t ta_ir_refine_value(const ta_ir_refinement *state, uint32_t root)
 {
     const ta_ir *ir = state->flow->ir;
     if (root == 0 || root >= ir->count || !ta_ir_refine_pure(ir, root)) return ta_ir_refine_all();
     const ta_ir_node *entry = &ir->nodes[root];
-    uint32_t fact = 0;
-    if (ta_ir_refine_operand_fact(state, root, &fact)) return fact;
+    uint32_t store = state->flow->continuation[root];
+    if (entry->type != TA_DYNAMIC || entry->kind == TA_IR_LOCAL_GET) return ta_ir_refine_operand_fact(state, root, store);
+    if (entry->kind == TA_IR_IF) {
+        ta_ir_arm_values arms = ta_ir_if_values(ir, root);
+        return ta_ir_refine_operand_fact(state, arms.taken, store) | ta_ir_refine_operand_fact(state, arms.other, store);
+    }
     if (entry->kind != TA_IR_CALL_INTRINSIC) return ta_ir_refine_all();
     ta_ir_refine_call call = {.entry = entry};
     for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
-        if (call.count == 3 || !ta_ir_refine_operand_fact(state, child, &call.facts[call.count]))
-            return ta_ir_refine_all();
-        ++call.count;
+        if (call.count == 3) return ta_ir_refine_all();
+        call.facts[call.count++] = ta_ir_refine_operand_fact(state, child, store);
     }
     return ta_ir_refine_call_fact(ir, &call);
 }
@@ -3408,6 +3424,13 @@ static void ta_ir_refine_operation(ta_ir *ir, uint32_t node, uint8_t *known)
             call.facts[call.count++] = known[child] ? ta_ir_refine_type(known[child]) : 0;
         }
         if (fits) known[node] = ta_ir_refine_known(ta_ir_refine_call_fact(ir, &call));
+    } else if (entry->kind == TA_IR_IF) {
+        ta_ir_arm_values arms = ta_ir_if_values(ir, node);
+        if (arms.taken && arms.other) {
+            uint8_t a = known[arms.taken], b = known[arms.other];
+            if (a == b || a == TA_IR_NEVER) known[node] = b;
+            else if (b == TA_IR_NEVER) known[node] = a;
+        }
     }
     if (ta_ir_refine_contract(ir, node, known)) return;
     if (entry->kind == TA_IR_SEQUENCE || entry->kind == TA_IR_LOCAL_TEE) {
@@ -3629,13 +3652,8 @@ static int32_t ta_ir_truth_constant(uint64_t bits)
 /* An if of a value whose arms both end in a value of an exact type, and that no branch leaves. */
 static bool ta_ir_truth_if(const ta_ir *ir, uint32_t node)
 {
-    uint32_t condition = ir->nodes[node].first;
-    uint32_t consequent = condition != 0 ? ir->nodes[condition].next : 0;
-    uint32_t alternative = consequent != 0 ? ir->nodes[consequent].next : 0;
-    if (alternative == 0 || ir->nodes[consequent].kind != TA_IR_THEN || ir->nodes[alternative].kind != TA_IR_ELSE) return false;
-    uint32_t taken = ir->nodes[consequent].last, other = ir->nodes[alternative].last;
-    return taken != 0 && other != 0 && ta_ir_truth_exact(ir->nodes[taken].type) && ta_ir_truth_exact(ir->nodes[other].type) &&
-        !ta_ir_has_target(ir, node, node);
+    ta_ir_arm_values arms = ta_ir_if_values(ir, node);
+    return arms.taken && arms.other && ta_ir_truth_exact(ir->nodes[arms.taken].type) && ta_ir_truth_exact(ir->nodes[arms.other].type);
 }
 
 /* The test's simpler form, linked in its place, or 0 when it has none. */

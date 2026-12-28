@@ -531,4 +531,99 @@ export function main() {
       <calls in="booleanMixed" to="value_truth" count="1"/>
     </command>
   </case>
+  <case id="flow-types-value-join">
+    <description>A value-producing if keeps a scalar fact only when all reachable arms agree: direct, assigned, nested, stored, string, and mutation-safe joins specialize, while mixed and string-returning arms stay generic and still evaluate correctly.</description>
+    <file name="join.ts">
+export function conditional(f: boolean, x: any, y: any) {
+  if (typeof x !== 'number') return 0;
+  if (typeof y !== 'number') return 0;
+  return (f ? x : y) + 1;
+}
+export function assigned(f: boolean, x: any, y: any) {
+  if (typeof x !== 'number') return 0;
+  if (typeof y !== 'number') return 0;
+  let v: any;
+  if (f) v = x; else v = y;
+  return v + 1;
+}
+export function nested(f: boolean, g: boolean, x: any, y: any, z: any) {
+  if (typeof x !== 'number') return 0;
+  if (typeof y !== 'number') return 0;
+  if (typeof z !== 'number') return 0;
+  return (f ? (g ? x : y) : z) + 1;
+}
+export function stored(f: boolean, x: any, y: any) {
+  if (typeof x !== 'number') return 0;
+  if (typeof y !== 'number') return 0;
+  const v: any = f ? x : y;
+  return v + 1;
+}
+export function mutated(f: boolean, x: any, y: any) {
+  if (typeof x !== 'number') return 0;
+  if (typeof y !== 'number') return 0;
+  return (f ? (x = 's', y) : x) + 1;
+}
+export function mixed(f: boolean, x: any, y: any) {
+  if (typeof x !== 'number') return 0;
+  return (f ? x : y) + 1;
+}
+export function mutatedBad(f: boolean, x: any, y: any) {
+  if (typeof x !== 'number') return 0;
+  if (typeof y !== 'number') return 0;
+  return (f ? (x = 's') : y) + 1;
+}
+export function strings(f: boolean, x: any, y: any) {
+  if (typeof x !== 'string') return '';
+  if (typeof y !== 'string') return '';
+  return (f ? x : y) + '!';
+}
+let a: any = 2;
+let b: any = 3;
+let s: any = 'q';
+let flag: boolean = true;
+export function main() {
+  return [conditional(flag, a, b), assigned(flag, a, b), nested(flag, flag, a, b, b), stored(flag, a, b),
+    mutated(true, a, b), mutated(false, a, b), mixed(flag, a, s), mutatedBad(true, a, b), mutatedBad(false, a, b),
+    strings(flag, s, 'r')];
+}
+</file>
+    <command args="run join.ts"><stdout>[3,3,3,3,4,3,3,"s1",4,"q!"]</stdout></command>
+    <command args="run --target wasm join.ts"><stdout>[3,3,3,3,4,3,3,"s1",4,"q!"]</stdout></command>
+    <command args="inspect join.ts">
+      <contains function="conditional">f64_add</contains>
+      <calls in="conditional" to="value_add" count="0"/>
+      <contains function="assigned">f64_add</contains>
+      <calls in="assigned" to="value_add" count="0"/>
+      <contains function="nested">f64_add</contains>
+      <calls in="nested" to="value_add" count="0"/>
+      <contains function="stored">f64_add</contains>
+      <calls in="stored" to="value_add" count="0"/>
+      <contains function="mutated">f64_add</contains>
+      <calls in="mutated" to="value_add" count="0"/>
+      <contains function="mixed">value_add</contains>
+      <contains function="mixed" absent="true">f64_add</contains>
+      <contains function="mutatedBad">value_add</contains>
+      <contains function="mutatedBad" absent="true">f64_add</contains>
+      <contains function="strings">i32_wrap_i64</contains>
+      <contains function="strings" absent="true">value_add</contains>
+    </command>
+    <command args="inspect --target wasm join.ts">
+      <contains function="conditional">f64.add</contains>
+      <calls in="conditional" to="value_add" count="0"/>
+      <contains function="assigned">f64.add</contains>
+      <calls in="assigned" to="value_add" count="0"/>
+      <contains function="nested">f64.add</contains>
+      <calls in="nested" to="value_add" count="0"/>
+      <contains function="stored">f64.add</contains>
+      <calls in="stored" to="value_add" count="0"/>
+      <contains function="mutated">f64.add</contains>
+      <calls in="mutated" to="value_add" count="0"/>
+      <calls in="mixed" to="value_add" count="1"/>
+      <contains function="mixed" absent="true">f64.add</contains>
+      <calls in="mutatedBad" to="value_add" count="1"/>
+      <contains function="mutatedBad" absent="true">f64.add</contains>
+      <calls in="strings" to="string_concat" count="1"/>
+      <calls in="strings" to="value_add" count="0"/>
+    </command>
+  </case>
 </cases>
