@@ -1553,6 +1553,53 @@ static int native_multi_return(regions memory)
             return check(0, "a multi-result call returns both lanes across fuel budgets");
         }
     }
+    {
+        static uint8_t blob[1 << 16];
+        ta_tinyscript_buffer offloaded = {blob, sizeof blob, 0};
+        ta_tinyscript_engine *first = NULL, *second = NULL;
+        ta_tinyscript_session *session = NULL, *back = NULL;
+        ta_tinyscript_step out = {0};
+        bool ok = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &first) == TA_TINYSCRIPT_OK &&
+            open_call(program, &(call_start){.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}, .engine = first}, &session) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(session, 1, &out) == TA_TINYSCRIPT_YIELD &&
+            ta_tinyscript_session_offload(session, NULL, &offloaded) == TA_TINYSCRIPT_OK && offloaded.length != 0,
+            "offload a paused multi-result call");
+        if (session) ta_tinyscript_session_close(session);
+        if (first) ta_tinyscript_engine_close(first);
+        if (ok) {
+            ok = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &second) == TA_TINYSCRIPT_OK &&
+                ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = second,
+                    .workspace = {memory.frames, RUN_BYTES, 0}, .image = {blob, offloaded.length}}, &back, NULL) == TA_TINYSCRIPT_OK,
+                "reload a paused multi-result call");
+            ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+            while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(back, 1, &out);
+            ok = ok && check(status == TA_TINYSCRIPT_DONE && out.number == 5.0,
+                "an offloaded multi-result call resumes to both lanes");
+        }
+        if (back) ta_tinyscript_session_close(back);
+        if (second) ta_tinyscript_engine_close(second);
+        if (!ok) return 0;
+    }
+    {
+        ta_tinyscript_session *session = NULL;
+        ta_tinyscript_step out = {0};
+        if (!check(open_call(program, &(call_start){.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK,
+                "open a multi-result collection check")) return 0;
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        bool collected = true;
+        uint32_t collections = 0;
+        while (status == TA_TINYSCRIPT_YIELD) {
+            status = ta_tinyscript_run(session, 1, &out);
+            if (status == TA_TINYSCRIPT_YIELD) {
+                ta_tinyscript_collection collection;
+                collected = collected && ta_tinyscript_collect(session, &collection) == TA_TINYSCRIPT_OK;
+                ++collections;
+            }
+        }
+        bool ok = collected && collections > 0 && status == TA_TINYSCRIPT_DONE && out.number == 5.0;
+        ta_tinyscript_session_close(session);
+        if (!check(ok, "multi-result call lanes survive collections while paused")) return 0;
+    }
     return 1;
 }
 
@@ -2560,6 +2607,137 @@ static int array_pristine_sessions(regions memory)
     if (dirty) ta_tinyscript_session_close(dirty);
     if (clean) ta_tinyscript_session_close(clean);
     if (engine) ta_tinyscript_engine_close(engine);
+    return ok;
+}
+
+/* Source-level private multi-result results: a private function returns a plain record literal and
+ * its caller destructures the result. The program runs across fuel budgets, collections while
+ * paused mid-run and offload/reload while paused, so once the caller emits call_multi the result
+ * lanes stay rooted and resumable. */
+static int native_multi_source_lifetime(regions memory)
+{
+    static const char source[] =
+        "class Line {\n"
+        "  qty: number;\n"
+        "  cents: number;\n"
+        "  constructor(qty: number, cents: number) {\n"
+        "    this.qty = qty;\n"
+        "    this.cents = cents;\n"
+        "  }\n"
+        "}\n"
+        "function price(qty: number, cents: number) {\n"
+        "  return { qty: qty, cents: cents };\n"
+        "}\n"
+        "function entry(qty: number, cents: number) {\n"
+        "  return { line: new Line(qty, cents), total: qty * cents };\n"
+        "}\n"
+        "export function main(): number {\n"
+        "  let sum = 0;\n"
+        "  for (let i = 0; i < 64; i++) {\n"
+        "    const { qty, cents } = price(i, i + 1);\n"
+        "    const { line, total } = entry(i, i + 2);\n"
+        "    sum += qty + cents + line.qty + line.cents + total;\n"
+        "  }\n"
+        "  return sum;\n"
+        "}\n";
+    const double expected = 97632;
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("private-results.ts"),
+        {(const uint8_t *)source, sizeof source - 1}});
+    if (!program) return 0;
+    static const uint64_t budgets[] = {1, 2, 3, 5, 7, 13, 100000};
+    bool ok = true;
+    for (size_t budget = 0; budget < sizeof budgets / sizeof budgets[0] && ok; ++budget) {
+        ta_tinyscript_session *session = NULL;
+        ta_tinyscript_step out;
+        ok = check(open_call(program, &(call_start){.name = ta_text("main"),
+                .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK,
+            "open a session for the private-result fuel check");
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        uint64_t runs = 0;
+        bool bounded = true;
+        while (ok && status == TA_TINYSCRIPT_YIELD && runs < 1000000) {
+            status = ta_tinyscript_run(session, budgets[budget], &out);
+            ++runs;
+            bounded = bounded && out.instructions <= budgets[budget];
+        }
+        ok = ok && check(bounded && runs < 1000000, "each private-result fuel slice stays within its budget") &&
+            check(status == TA_TINYSCRIPT_DONE && out.has_result && out.number == expected,
+                "the private-result program returns the same value across fuel budgets");
+        if (session) ta_tinyscript_session_close(session);
+    }
+    if (ok) {
+        ta_tinyscript_session *session = NULL;
+        ta_tinyscript_step out;
+        ok = check(open_call(program, &(call_start){.name = ta_text("main"),
+                .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(session, 0, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 0,
+            "a zero-fuel run pauses at once in a private-result call");
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(session, 100000, &out);
+        ok = ok && check(status == TA_TINYSCRIPT_DONE && out.has_result && out.number == expected,
+            "the private-result program resumes after a zero-fuel pause");
+        if (session) ta_tinyscript_session_close(session);
+    }
+    if (ok) {
+        ta_tinyscript_session *session = NULL;
+        ta_tinyscript_step out;
+        ok = check(open_call(program, &(call_start){.name = ta_text("main"),
+                .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK,
+            "open a session for the private-result collection check");
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        uint32_t collections = 0;
+        bool collected = true;
+        while (ok && status == TA_TINYSCRIPT_YIELD) {
+            status = ta_tinyscript_run(session, 7, &out);
+            if (status == TA_TINYSCRIPT_YIELD) {
+                ta_tinyscript_collection collection;
+                collected = collected && ta_tinyscript_collect(session, &collection) == TA_TINYSCRIPT_OK;
+                ++collections;
+            }
+        }
+        ok = ok && check(collected && collections > 0 && status == TA_TINYSCRIPT_DONE && out.has_result && out.number == expected,
+            "private-result lanes survive collections while paused");
+        if (session) ta_tinyscript_session_close(session);
+    }
+    static const uint32_t offload_at[] = {1, 5, 41, 257};
+    for (size_t target = 0; target < sizeof offload_at / sizeof offload_at[0] && ok; ++target) {
+        static uint8_t blob[1 << 20];
+        ta_tinyscript_buffer offloaded = {blob, sizeof blob, 0};
+        ta_tinyscript_engine *first = NULL, *second = NULL;
+        ta_tinyscript_session *session = NULL, *back = NULL;
+        ta_tinyscript_step out;
+        ok = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}},
+                &first) == TA_TINYSCRIPT_OK &&
+            open_call(program, &(call_start){.name = ta_text("main"),
+                .workspace = {memory.frames, RUN_BYTES, 0}, .engine = first}, &session) == TA_TINYSCRIPT_OK,
+            "open a session for the private-result offload check");
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        uint32_t yields = 0;
+        while (ok && status == TA_TINYSCRIPT_YIELD && yields < offload_at[target]) {
+            status = ta_tinyscript_run(session, 5, &out);
+            if (status == TA_TINYSCRIPT_YIELD) ++yields;
+        }
+        ok = ok && check(status == TA_TINYSCRIPT_YIELD && yields == offload_at[target] &&
+            ta_tinyscript_session_offload(session, NULL, &offloaded) == TA_TINYSCRIPT_OK && offloaded.length != 0,
+            "offload a session paused in a private-result call");
+        if (session) ta_tinyscript_session_close(session);
+        session = NULL;
+        if (first) ta_tinyscript_engine_close(first);
+        first = NULL;
+        if (ok) {
+            ok = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}},
+                    &second) == TA_TINYSCRIPT_OK &&
+                ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = second,
+                    .workspace = {memory.frames, RUN_BYTES, 0}, .image = {blob, offloaded.length}}, &back, NULL) == TA_TINYSCRIPT_OK,
+                "reload the paused private-result session");
+            status = TA_TINYSCRIPT_YIELD;
+            while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(back, 5, &out);
+            ok = ok && check(status == TA_TINYSCRIPT_DONE && out.has_result && out.number == expected,
+                "a private-result call offloaded mid-run resumes to the same value");
+        }
+        if (back) ta_tinyscript_session_close(back);
+        if (second) ta_tinyscript_engine_close(second);
+    }
     return ok;
 }
 
