@@ -2461,7 +2461,7 @@ static uint32_t ta_type_import_target(const ta_program *program, uint32_t source
     return found;
 }
 
-typedef struct { uint32_t source; ta_bytes name; } ta_export_request;
+typedef struct { uint32_t source; ta_bytes name; ta_export_entry *forward; } ta_export_request;
 
 /* A declaration and an imported type share the local type namespace. Merged names
  * are still types, but no single declaration describes all of their fields. */
@@ -2513,7 +2513,7 @@ static ta_resolution ta_resolve_local(const ta_program *program, ta_export_reque
     for (uint32_t i = 0; i < program->import_count; ++i) {
         const ta_import *item = &program->imports[i];
         if (item->source == source && ta_equal(item->name, name)) {
-            *next = (ta_export_request){item->target, item->original};
+            *next = (ta_export_request){item->target, item->original, NULL};
             return (ta_resolution){{NULL}, UINT32_MAX, TA_RESOLVED_NONE};
         }
     }
@@ -2525,12 +2525,12 @@ static ta_resolution ta_resolve_local(const ta_program *program, ta_export_reque
  * export * lists; names two export * lists give different bindings for are
  * ambiguous; default never comes through export *. A type is found only
  * where no value is. */
-ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_bytes name)
+static ta_resolution ta_walk_exports(const ta_program *program, ta_export_request start, bool linking)
 {
     ta_export_request work_storage[64], seen_storage[64];
     ta_request_list work = {work_storage, 0, 64, program->scratch}, seen = {seen_storage, 0, 64, program->scratch};
     static const ta_resolution exhausted = {{NULL}, UINT32_MAX, TA_RESOLVED_LIMIT};
-    (void)ta_request_push(&work, (ta_export_request){source, name});
+    (void)ta_request_push(&work, start);
     ta_resolution found = {{NULL}, UINT32_MAX, TA_RESOLVED_NONE};
     bool type = false, type_ambiguous = false;
     const ta_ts_declaration *type_decl = NULL;
@@ -2542,7 +2542,7 @@ ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_b
         if (repeated) continue;
         if (!ta_request_push(&seen, request)) return exhausted;
         ta_resolution here = {{NULL}, UINT32_MAX, TA_RESOLVED_NONE};
-        ta_export_request next = {UINT32_MAX, {0}};
+        ta_export_request next = {UINT32_MAX, {0}, NULL};
         bool direct = false;
         /* A namespace module's binding exists once its text is read. */
         if (program->namespace_target[request.source] && ta_equal(request.name, ta_namespace_binding())) {
@@ -2559,13 +2559,16 @@ ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_b
             here = (ta_resolution){{NULL}, function, TA_RESOLVED_VALUE};
             direct = true;
         }
-        for (const ta_export_entry *e = program->exports; e && !direct; e = e->next) {
+        for (ta_export_entry *e = program->exports; e && !direct; e = e->next) {
             if (e->source != request.source || !e->name.length || !ta_equal(e->name, request.name)) continue;
-            if (e->type) {
+            ta_export_request local = {request.source, e->local, NULL};
+            if (e->resolved.kind == TA_RESOLVED_VALUE) here = e->resolved;
+            else if (e->type) {
                 here.kind = TA_RESOLVED_TYPE;
-                here.type = e->forward ? e->forward : ta_resolve_local_type(program, (ta_export_request){request.source, e->local}).type;
-            } else if (e->target == UINT32_MAX) here = ta_resolve_local(program, (ta_export_request){request.source, e->local}, &next);
-            else next = (ta_export_request){e->target, e->local};
+                here.type = e->forward ? e->forward : ta_resolve_local_type(program, local).type;
+            } else if (e->target == UINT32_MAX) here = ta_resolve_local(program, local, &next);
+            else next = (ta_export_request){e->target, e->local, NULL};
+            if (linking && next.source != UINT32_MAX) seen.items[seen.count - 1].forward = e;
             direct = here.kind == TA_RESOLVED_VALUE || here.kind == TA_RESOLVED_TYPE || next.source != UINT32_MAX;
         }
         if (next.source != UINT32_MAX) {
@@ -2586,16 +2589,27 @@ ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_b
             continue;
         }
         if (direct || ta_equal(request.name, ta_text("default"))) continue;
+        /* Only the named prefix shares the final answer. Star branches can
+         * resolve to different bindings or contribute no binding at all. */
+        linking = false;
         for (const ta_export_entry *e = program->exports; e; e = e->next) {
             if (e->source != request.source || e->name.length || e->target == UINT32_MAX) continue;
-            if (!ta_request_push(&work, (ta_export_request){e->target, request.name})) return exhausted;
+            if (!ta_request_push(&work, (ta_export_request){e->target, request.name, NULL})) return exhausted;
         }
     }
     if (found.kind == TA_RESOLVED_NONE && type) {
         found.kind = TA_RESOLVED_TYPE;
         found.type = type_ambiguous ? NULL : type_decl;
     }
+    if (found.kind == TA_RESOLVED_VALUE)
+        for (uint32_t i = 0; i < seen.count && seen.items[i].forward; ++i)
+            seen.items[i].forward->resolved = found;
     return found;
+}
+
+ta_resolution ta_resolve_export(const ta_program *program, uint32_t source, ta_bytes name)
+{
+    return ta_walk_exports(program, (ta_export_request){source, name, NULL}, false);
 }
 
 ta_resolution ta_resolve_import(const ta_program *program, const ta_import *item)
@@ -2745,7 +2759,8 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
         if (ta_exported_twice(program, e)) return ta_early_error(&at, "duplicate export name");
         if (e->target == UINT32_MAX) continue;
         /* An indirect export must resolve, as an import of it would. */
-        ta_resolution resolved = ta_resolve_export(program, e->source, e->name);
+        ta_resolution resolved = e->resolved.kind == TA_RESOLVED_VALUE ? e->resolved :
+            ta_walk_exports(program, (ta_export_request){e->source, e->name, NULL}, true);
         if (resolved.kind == TA_RESOLVED_LIMIT) return ta_limit(&at, "module resolution exceeds compilation workspace");
         if (resolved.kind == TA_RESOLVED_AMBIGUOUS) { if (!ta_link_error(program, &at, "export names an ambiguous export")) return false; continue; }
         if (resolved.kind == TA_RESOLVED_NONE) { if (!ta_link_error(program, &at, "export does not name an exported binding")) return false; continue; }
@@ -2767,8 +2782,8 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
     for (ta_export_entry *e = program->exports; e; e = e->next) {
         if (e->type || e->target != UINT32_MAX) continue;
         ta_place at = {reader->compilation, program->sources[e->source], e->source, e->offset};
-        ta_export_request next = {UINT32_MAX, {0}};
-        ta_resolution local = ta_resolve_local(program, (ta_export_request){e->source, e->local}, &next);
+        ta_export_request next = {UINT32_MAX, {0}, NULL};
+        ta_resolution local = ta_resolve_local(program, (ta_export_request){e->source, e->local, NULL}, &next);
         if (local.kind == TA_RESOLVED_NONE && next.source == UINT32_MAX) { if (!ta_link_error(program, &at, "export does not name a binding")) return false; continue; }
         if (local.kind != TA_RESOLVED_VALUE || !ta_equal(e->name, e->local)) continue;
         if (local.function != UINT32_MAX && program->functions[local.function].async_generator &&
@@ -2803,7 +2818,7 @@ static const ta_ts_summary *ta_type_summary_for(const ta_program *program, const
         if (summary == NULL) return NULL;
         if (summary->kind == TA_TS_SUMMARY_FIELDS) return summary;
         if (summary->kind != TA_TS_SUMMARY_ALIAS) return NULL;
-        decl = ta_resolve_local_type(program, (ta_export_request){decl->source, summary->alias}).type;
+        decl = ta_resolve_local_type(program, (ta_export_request){decl->source, summary->alias, NULL}).type;
     }
     return NULL;
 }

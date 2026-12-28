@@ -51,6 +51,7 @@ typedef struct ta_export_entry {
     uint32_t source;
     uint32_t target; /* UINT32_MAX for a local export. */
     ta_bytes name, local;
+    ta_resolution resolved; /* Linked value of a named re-export. */
     uint32_t offset; /* Its specifier's or statement's start, where a resolution error is reported. */
     bool type;
     const ta_ts_declaration *forward; /* An erased type re-export has no local binding. */
