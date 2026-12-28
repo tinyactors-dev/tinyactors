@@ -246,7 +246,7 @@ static bool ta_ir_verify_node(const ta_ir *ir, uint32_t at)
         const ta_ir_rule *rule = &ta_ir_rules[kind->first_rule + missing];
         if (!rule->optional && !rule->list) return false;
     }
-    if (node->kind == TA_IR_RETURN && (node->first == 0 ? ir->result != TA_VOID : ir->result_shape != NULL)) return false;
+    if (node->kind == TA_IR_RETURN && (ir->result_shape != NULL || (node->first == 0 && ir->result != TA_VOID))) return false;
     if (node->kind == TA_IR_RETURN_MULTI) {
         if (ir->result_shape == NULL || ir->function == NULL || !ta_ir_private_result_entry_ok(ir, ir->function) ||
             !ta_ir_result_shape_same(ir->result_shape, ir->function->result_shape) ||
@@ -372,6 +372,10 @@ static bool ta_ir_check(const ta_ir *ir, uint32_t root, ta_ir_preparation *facts
         }
         while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
         at = at == root ? 0 : ir->nodes[at].next;
+    }
+    if (ir->result_shape != NULL) {
+        bool falls = false;
+        if (!ta_ir_falls_through(ir, root, &falls) || falls) return false;
     }
     if (facts != NULL) *facts = found;
     return true;

@@ -217,6 +217,9 @@ bool ta_ir_continuations(ta_ir *ir, uint32_t root, ta_ir_continuation_outputs *o
  * without building a continuation plan. live->count must be the function's parameter and
  * local count; false leaves the record unchanged when the graph or its scratch is unavailable. */
 bool ta_ir_live_locals(ta_ir *ir, uint32_t root, ta_frame_live *live);
+/* Whether a verified tree can reach the function's end without an explicit return, throw or
+ * trap. False when the flow graph cannot be built within the arena's spare workspace. */
+bool ta_ir_falls_through(const ta_ir *ir, uint32_t root, bool *falls);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);

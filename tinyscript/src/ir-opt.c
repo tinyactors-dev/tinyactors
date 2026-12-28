@@ -210,6 +210,45 @@ static void ta_ir_flow_end(ta_ir_flow *flow)
     *flow = (ta_ir_flow){0};
 }
 
+/* An edge to the function exit is fallthrough unless it is an explicit return, throw or trap.
+ * A try_table dispatch edge is fallthrough only when its catch target leaves the root. */
+static bool ta_ir_flow_fallthrough(const ta_ir_flow *flow, uint32_t source)
+{
+    const ta_ir *ir = flow->ir;
+    uint32_t node = source / 3;
+    uint8_t kind = ir->nodes[node].kind;
+    if (source % 3 == 2 && kind == TA_IR_TRY_TABLE)
+        return ta_ir_flow_target(flow, ir->nodes[node].target) == 0;
+    if (kind == TA_IR_RETURN || kind == TA_IR_RETURN_MULTI || kind == TA_IR_UNREACHABLE) return false;
+    if (kind == TA_IR_THROW) {
+        uint32_t handler = flow->handler[node];
+        while (handler != 0 && ir->nodes[handler].index != ir->nodes[node].index)
+            handler = flow->handler[handler];
+        return handler != 0 && ta_ir_flow_target(flow, ir->nodes[handler].target) == 0;
+    }
+    return true;
+}
+
+bool ta_ir_falls_through(const ta_ir *ir, uint32_t root, bool *falls)
+{
+    if (ir == NULL || ir->arena == NULL || falls == NULL) return false;
+    ta_ir copy = *ir;
+    ta_arena arena = *ir->arena;
+    arena.spill = NULL;
+    copy.arena = &arena;
+    ta_ir_flow flow;
+    if (!ta_ir_flow_begin(&flow, &copy, root)) return false;
+    bool result = false;
+    for (uint32_t edge = 1; edge <= flow.edge_count && !result; ++edge) {
+        const ta_ir_flow_edge *candidate = &flow.edges[edge];
+        if (candidate->target != 0 || !flow.points[candidate->source].reachable) continue;
+        result = ta_ir_flow_fallthrough(&flow, candidate->source);
+    }
+    ta_ir_flow_end(&flow);
+    *falls = result;
+    return true;
+}
+
 static void ta_ir_flow_interval(ta_ir_flow *flow, uint32_t local, uint32_t point)
 {
     if (flow->intervals == NULL) return;

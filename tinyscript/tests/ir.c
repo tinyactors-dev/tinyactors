@@ -4403,6 +4403,57 @@ static bool ta_test_private_results(ta_test_pair *pair)
     passed &= ta_ir_live_locals(&pair->ir, root, live) && live->locals[2] != 0;
     ta_ir_end(&pair->ir);
 
+    /* Optimization preserves the target locals' indices and representation, and representation
+     * converts an argument in place without shifting the result-target ordinals. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[0].result_type = TA_NUMBER;
+    if (!ta_append_local_type(arena, &functions[0], TA_DYNAMIC) ||
+        !ta_append_local_type(arena, &functions[0], TA_NUMBER) ||
+        !ta_append_local_type(arena, &functions[0], TA_NUMBER)) return false;
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    if (functions[1].result_shape == NULL) return false;
+    pair->tree.program.functions = functions;
+    pair->tree.program.function_count = 2;
+    pair->tree.program.definitions = 2;
+    pair->tree.program.addressed = addressed;
+    ta_ir *optimized = &pair->ir;
+    optimized->program = &pair->tree.program;
+    optimized->function = &functions[0];
+    optimized->result = TA_NUMBER;
+    uint32_t call_argument = ta_ir_local_get(optimized, (ta_ir_local_get_fields){.local = 2, .type = TA_NUMBER});
+    uint32_t call_target0 = ta_ir_local_target(optimized, (ta_ir_local_target_fields){.local = 0, .variable = TA_DYNAMIC});
+    uint32_t call_target1 = ta_ir_local_target(optimized, (ta_ir_local_target_fields){.local = 1, .variable = TA_NUMBER});
+    uint32_t call_items[3] = {call_argument, call_target0, call_target1};
+    uint32_t multi_call = ta_ir_call_multi(optimized, (ta_ir_call_multi_fields){.definition = 1,
+        .items = {call_items, 3}});
+    uint32_t read_target = ta_ir_local_get(optimized, (ta_ir_local_get_fields){.local = 1, .type = TA_NUMBER});
+    uint32_t returned = ta_ir_return(optimized, (ta_ir_return_fields){.value = read_target});
+    uint32_t call_body[2] = {multi_call, returned};
+    uint32_t call_root = ta_ir_sequence(optimized, (ta_ir_sequence_fields){.type = TA_IR_NEVER,
+        .body = {call_body, 2}});
+    passed &= ta_ir_prepare(optimized, &call_root, true) && ta_ir_verify(optimized, call_root);
+    passed &= optimized->nodes[multi_call].kind == TA_IR_CALL_MULTI &&
+        optimized->nodes[returned].kind == TA_IR_RETURN;
+    uint32_t converted = optimized->nodes[multi_call].first;
+    uint32_t call_first_target = optimized->nodes[converted].next;
+    uint32_t call_second_target = optimized->nodes[call_first_target].next;
+    passed &= optimized->nodes[converted].type == TA_DYNAMIC &&
+        optimized->nodes[call_first_target].kind == TA_IR_LOCAL_TARGET &&
+        optimized->nodes[call_first_target].index == 0 && optimized->nodes[call_first_target].variable == TA_DYNAMIC &&
+        optimized->nodes[call_first_target].type == TA_VOID &&
+        optimized->nodes[call_second_target].kind == TA_IR_LOCAL_TARGET &&
+        optimized->nodes[call_second_target].index == 1 && optimized->nodes[call_second_target].variable == TA_NUMBER &&
+        optimized->nodes[call_second_target].type == TA_VOID && optimized->nodes[call_second_target].next == 0;
+    uint32_t returned_value = optimized->nodes[returned].first;
+    passed &= optimized->nodes[returned_value].kind == TA_IR_LOCAL_GET &&
+        optimized->nodes[returned_value].index == 1 && optimized->nodes[returned_value].type == TA_NUMBER;
+    ta_ir_end(optimized);
+
     /* N=1 is the ordinary single-result path, never a private descriptor. */
     passed &= ta_ir_result_shape_make(arena, 1, types) == NULL;
 
@@ -4474,8 +4525,11 @@ static bool ta_test_private_results(ta_test_pair *pair)
         ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})};
     uint32_t return_multi = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {values, 2}});
     passed &= return_multi != 0 && ta_ir_verify(ir, return_multi);
-    uint32_t single = ta_ir_return(ir, (ta_ir_return_fields){.value = values[0]});
+    uint32_t ordinary_value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2});
+    uint32_t single = ta_ir_return(ir, (ta_ir_return_fields){.value = ordinary_value});
     passed &= !ta_ir_verify(ir, single);
+    uint32_t empty_return = ta_ir_return(ir, (ta_ir_return_fields){0});
+    passed &= !ta_ir_verify(ir, empty_return);
     ir->function = &functions[0];
     ir->result_shape = NULL;
     passed &= !ta_ir_verify(ir, return_multi);
@@ -4502,6 +4556,56 @@ static bool ta_test_private_results(ta_test_pair *pair)
     uint32_t wrong[2] = {only, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})};
     uint32_t wrong_return = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {wrong, 2}});
     passed &= !ta_ir_verify(ir, wrong_return);
+    ta_ir_end(ir);
+
+    /* A multi entry cannot fall through its root; unreachable trailing statements are allowed. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    if (functions[1].result_shape == NULL) return false;
+    pair->tree.program.functions = functions;
+    pair->tree.program.function_count = 2;
+    pair->tree.program.definitions = 2;
+    pair->tree.program.addressed = addressed;
+    ir = &pair->ir;
+    ir->program = &pair->tree.program;
+    ir->function = &functions[1];
+    ir->result = TA_VOID;
+    ir->result_shape = functions[1].result_shape;
+    uint32_t falling = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    passed &= !ta_ir_verify(ir, falling);
+    uint32_t block = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t branch = ta_ir_br(ir, (ta_ir_br_fields){.label = block});
+    ta_ir_attach(ir, block, branch);
+    passed &= !ta_ir_verify(ir, block);
+    uint32_t conditional_values[2] = {ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})};
+    uint32_t arm_return = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {conditional_values, 2}});
+    uint32_t arm = ta_ir_then(ir, (ta_ir_then_fields){.body = {&arm_return, 1}});
+    uint32_t condition = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN});
+    uint32_t conditional = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = condition, .consequent = arm});
+    passed &= !ta_ir_verify(ir, conditional);
+    uint32_t dead_values[2] = {ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2})};
+    uint32_t dead_return = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {dead_values, 2}});
+    uint32_t dead_drop = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_i32_const(ir,
+        (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN})});
+    uint32_t dead_body[2] = {dead_return, dead_drop};
+    uint32_t dead_root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {dead_body, 2}});
+    passed &= ta_ir_verify(ir, dead_root);
+    uint32_t then_values[2] = {ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 3})};
+    uint32_t then_return = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {then_values, 2}});
+    uint32_t else_values[2] = {ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 4})};
+    uint32_t else_return = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.values = {else_values, 2}});
+    uint32_t both_then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&then_return, 1}});
+    uint32_t both_else = ta_ir_else(ir, (ta_ir_else_fields){.body = {&else_return, 1}});
+    uint32_t both = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_IR_NEVER, .condition = ta_ir_i32_const(ir,
+        (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}), .consequent = both_then, .alternative = both_else});
+    passed &= ta_ir_verify(ir, both);
     ta_ir_end(ir);
 
     /* Call targets must be fresh, distinct, non-parameter locals of the right type and not read
