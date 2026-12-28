@@ -1382,24 +1382,29 @@ static void ta_note_argument(ta_resolve_walk *walk, uint32_t start, ta_resolved_
     tinyparse_tree_cursor_storage chain = tail;
     cursor = (tinyparse_tree_cursor *)&chain;
     if (!tinyparse_tree_cursor_goto_parent(cursor) || ta_symbol(syntax, cursor) != TA_GRAMMAR_member_or_call) return;
-    tinyparse_tree_cursor_storage first = chain, found = {0};
-    bool has_tail = false;
-    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return;
-    do {
-        if (ta_symbol(syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_call_tail) continue;
-        found = first;
-        has_tail = true;
-        break;
-    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first));
-    if (!has_tail ||
-        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&found) !=
-            tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&tail)) return;
     tinyparse_tree_cursor_storage head = chain;
     if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&head, TA_GRAMMAR_FIELD_head) ||
         ta_symbol(syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier) return;
     uint32_t call = ta_resolve_find((ta_resolve_table){out->calls, out->call_count, sizeof *out->calls},
         tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&head));
     if (call == TA_RESOLVE_NONE) return;
+    const ta_resolved_call *edge = &out->calls[call];
+    uint32_t expected = edge->first != edge->end ? edge->end - edge->first : 0;
+    tinyparse_tree_cursor_storage scan = chain;
+    tinyparse_tree_cursor *sc = (tinyparse_tree_cursor *)&scan;
+    uint32_t tail_ordinal = 0;
+    bool matched = false;
+    if (tinyparse_tree_cursor_goto_first_child(sc)) {
+        do {
+            if (ta_symbol(syntax, sc) != TA_GRAMMAR_call_tail) continue;
+            if (tinyparse_tree_cursor_start_byte(sc) == tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&tail)) {
+                matched = true;
+                break;
+            }
+            ++tail_ordinal;
+        } while (tinyparse_tree_cursor_goto_next_sibling(sc));
+    }
+    if (!matched || tail_ordinal != expected) return;
     tinyparse_tree_cursor_storage child = arguments;
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child)) return;
     uint32_t ordinal = 0;

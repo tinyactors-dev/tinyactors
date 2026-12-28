@@ -313,10 +313,9 @@ static bool ta_spec_chain_context_read(const ta_syntax *syntax, ta_syntax_node c
     }
 }
 
-/* A parameter reference is a member read of a field in its annotation's record shape. The first
- * member read may be optional (`?.`) or plain (`.`), must name a field, and must not be a method
- * call or a write. */
-static bool ta_spec_use_field_read(const ta_spec_use_query *query, bool *needs_present, uint32_t *field_used)
+/* A parameter reference is a member read of a field. The first member read may be optional
+ * (`?.`) or plain (`.`), must name a field, and must not be a method call or a write. */
+static bool ta_spec_use_read_name(const ta_spec_use_query *query, ta_bytes *name, bool *optional_read)
 {
     ta_syntax_node id;
     if (!ta_node_at(query->tree->syntax, (ta_node_sought){query->start, TA_GRAMMAR_identifier, query->function}, &id))
@@ -336,8 +335,8 @@ static bool ta_spec_use_field_read(const ta_spec_use_query *query, bool *needs_p
     if (first.syntax == NULL) return false;
     ta_syntax_node opening = first;
     if (!ta_node_first(&opening)) return false;
-    bool optional_read = false;
-    if (ta_node_symbol(&opening) == TA_GRAMMAR_TOKEN_QUESTION_DOT) optional_read = true;
+    bool optional = false;
+    if (ta_node_symbol(&opening) == TA_GRAMMAR_TOKEN_QUESTION_DOT) optional = true;
     else if (ta_node_symbol(&opening) != TA_GRAMMAR_TOKEN_DOT) return false;
     ta_syntax_node property = first;
     if (!ta_node_field(&property, TA_GRAMMAR_FIELD_property) ||
@@ -351,7 +350,17 @@ static bool ta_spec_use_field_read(const ta_spec_use_query *query, bool *needs_p
         if (ta_node_symbol(&part) == TA_GRAMMAR_arguments || ta_node_symbol(&part) == TA_GRAMMAR_template_string)
             return false;
     }
-    ta_bytes name = ta_node_text(query->tree, &property);
+    *name = ta_node_text(query->tree, &property);
+    *optional_read = optional;
+    return true;
+}
+
+/* A parameter reference is a member read of a field in its record shape. */
+static bool ta_spec_use_field_read(const ta_spec_use_query *query, bool *needs_present, uint32_t *field_used)
+{
+    ta_bytes name;
+    bool optional_read;
+    if (!ta_spec_use_read_name(query, &name, &optional_read)) return false;
     for (uint32_t field = 0; field < query->shape->count; ++field)
         if (ta_resolve_same_name(query->shape->fields[field].name, name)) {
             if (query->parameter_optional && !optional_read) *needs_present = true;
@@ -495,6 +504,458 @@ static bool ta_spec_summary_get(ta_spec_context *context, ta_spec_summary_cache 
     cache->entries[low] = (ta_spec_summary_entry){.definition = query->target, .summary = stored};
     ++cache->count;
     query->summary = stored;
+    return true;
+}
+
+/* Record summaries with forwarding: a parameter's references may be field reads or direct calls
+ * forwarding the whole parameter to a consumer parameter with a compatible split shape. All
+ * targets reached by direct calls are analyzed together, so unannotated wrappers adopt a
+ * consumer shape and forwarding chains and cycles converge before plans are built. */
+static bool ta_spec_edge_read(const ta_spec_edge_request *request, ta_spec_call_edge *out);
+
+enum { TA_SPEC_REF_READ = 1, TA_SPEC_REF_FORWARD = 2 };
+
+typedef struct {
+    uint8_t kind;
+    ta_bytes field; /* READ: field name. */
+    bool optional_read; /* READ: ?. */
+    uint32_t call, argument, target, target_parameter; /* FORWARD */
+} ta_spec_ref_info;
+
+typedef struct {
+    uint32_t binding;
+    const ta_ts_summary *annotation_shape;
+    bool annotation_optional;
+    bool dead, optional, needs_present, split;
+    const ta_ts_summary *shape;
+    uint32_t used;
+    ta_spec_ref_info *refs;
+    uint32_t ref_count, ref_capacity;
+} ta_spec_param_analysis;
+
+typedef struct {
+    uint32_t definition, own, cost;
+    const ta_function *function;
+    const ta_resolved_source *resolved;
+    uint32_t parameter_count;
+    bool eligible;
+    ta_spec_param_analysis *params;
+} ta_spec_target_analysis;
+
+typedef struct {
+    const ta_program *program;
+    const ta_spec_target_analysis *wrapper;
+    const ta_spec_ref_info *ref;
+    const ta_spec_target_analysis *consumer;
+} ta_spec_forward_query;
+
+static uint32_t ta_spec_analysis_index(const ta_spec_summary_cache *cache, uint32_t target)
+{
+    uint32_t low = 0, high = cache->count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (cache->entries[middle].definition < target) low = middle + 1;
+        else high = middle;
+    }
+    return low < cache->count && cache->entries[low].definition == target ? low : UINT32_MAX;
+}
+
+static bool ta_spec_summary_reserve(ta_spec_context *context, ta_spec_summary_cache *cache, uint32_t target)
+{
+    uint32_t low = 0, high = cache->count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (cache->entries[middle].definition < target) low = middle + 1;
+        else high = middle;
+    }
+    if (low < cache->count && cache->entries[low].definition == target) return true;
+    if (cache->count == cache->capacity && !ta_spec_summary_cache_grow(context, cache)) return false;
+    if (low < cache->count)
+        ta_copy(cache->entries + low + 1, cache->entries + low, (size_t)(cache->count - low) * sizeof *cache->entries);
+    cache->entries[low] = (ta_spec_summary_entry){.definition = target, .summary = NULL};
+    ++cache->count;
+    return true;
+}
+
+static bool ta_spec_ref_add(ta_spec_context *context, ta_spec_param_analysis *param, ta_spec_ref_info info)
+{
+    if (param->ref_count == param->ref_capacity) {
+        uint32_t capacity = param->ref_capacity ? param->ref_capacity * 2 : 4;
+        ta_spec_ref_info *refs = ta_allocate(context->program->scratch,
+            (size_t)capacity * sizeof *refs, _Alignof(ta_spec_ref_info));
+        if (refs == NULL) return false;
+        if (param->ref_count != 0) ta_copy(refs, param->refs, (size_t)param->ref_count * sizeof *refs);
+        param->refs = refs;
+        param->ref_capacity = capacity;
+    }
+    param->refs[param->ref_count++] = info;
+    return true;
+}
+
+/* The wrapper parameter bound by a call's direct bare identifier argument, or UINT32_MAX. */
+static uint32_t ta_spec_call_argument_parameter(const ta_spec_target_analysis *state, uint32_t call, uint32_t argument)
+{
+    const ta_resolved_source *resolved = state->resolved;
+    for (uint32_t r = 0; r < resolved->reference_count; ++r) {
+        const ta_resolved_reference *reference = &resolved->references[r];
+        if (reference->function != state->own || reference->call != call || reference->argument != argument) continue;
+        for (uint32_t p = 0; p < state->parameter_count; ++p)
+            if (state->params[p].binding == reference->binding) return p;
+        return UINT32_MAX;
+    }
+    return UINT32_MAX;
+}
+
+/* A forwarding call must specialize every other argument too: no other split record parameter,
+ * and each plain argument must pass the consumer's parameter contract without fallback. */
+static bool ta_spec_forward_call_safe(ta_spec_forward_query query)
+{
+    const ta_spec_target_analysis *wrapper = query.wrapper, *consumer = query.consumer;
+    const ta_spec_ref_info *ref = query.ref;
+    const ta_resolved_call *edge = &wrapper->resolved->calls[ref->call];
+    const ta_function *target = &query.program->functions[ref->target];
+    if (edge->argument_count > target->parameter_count) return false;
+    for (uint32_t q = 0; q < target->parameter_count; ++q) {
+        if (q == ref->argument) continue;
+        const ta_spec_param_analysis *other = q < consumer->parameter_count ? &consumer->params[q] : NULL;
+        bool other_splits = other != NULL && other->split;
+        if (q < edge->argument_count) {
+            if (other_splits) return false;
+            uint8_t want = target->parameter_types[q];
+            uint32_t argument_parameter = ta_spec_call_argument_parameter(wrapper, ref->call, q);
+            if (argument_parameter != UINT32_MAX) {
+                if (wrapper->params[argument_parameter].split) return false;
+                uint8_t got = wrapper->function->parameter_types[argument_parameter];
+                if (want == TA_DYNAMIC || got == want) continue;
+                if ((want == TA_NUMBER || want == TA_BOOLEAN || want == TA_STRING) && got == TA_DYNAMIC &&
+                    (q >= 32u || (target->inferred_parameters & (1u << q)) == 0)) continue;
+                return false;
+            }
+            if (want != TA_DYNAMIC) return false;
+        } else if (other_splits) {
+            if (other == NULL || !other->optional || other->needs_present) return false;
+        } else {
+            uint8_t want = target->parameter_types[q];
+            if (want == TA_DYNAMIC) continue;
+            if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING) return false;
+            if (q < 32u && (target->inferred_parameters & (1u << q)) != 0) return false;
+        }
+    }
+    return true;
+}
+
+static bool ta_spec_analyze_structure(ta_spec_context *context, uint32_t target, ta_spec_target_analysis *state)
+{
+    ta_program *program = context->program;
+    ta_compilation *compilation = context->compilation;
+    state->definition = target;
+    if (target >= program->definitions) return true;
+    const ta_function *function = &program->functions[target];
+    if (function->specialization != NULL || function->generator || function->async || function->names_arguments ||
+        !ta_plain_parameters(function) || function->parameter_count == 0 ||
+        function->parameter_count > TA_MAX_PARAMETERS || function->source >= compilation->source_count ||
+        function->source >= program->source_capacity) return true;
+    ta_source_facts *facts = program->sources[function->source];
+    if (facts == NULL || facts->tree_facts == NULL) return true;
+    const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+    uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+        sizeof *resolved->functions}, function->text_start);
+    if (own == TA_RESOLVE_NONE || resolved->functions[own].sees_eval) return true;
+    const ta_resolved_relations *relations = &resolved->relations;
+    if (relations->parameter_first == NULL || relations->parameter_count == NULL || relations->parameters == NULL ||
+        own >= resolved->function_count || relations->parameter_count[own] != function->parameter_count) return true;
+    if (!ta_tree_hold(context->unit, function->source)) return false;
+    const ta_tree_source *held = ta_tree_held(context->unit);
+    ta_spec_function_ast ast = {0};
+    ast.view = (ta_source_tree){&held->syntax, held->text, held->source, facts};
+    if (!ta_node_at(&held->syntax, (ta_node_sought){function->text_start,
+            (ta_grammar_symbol)resolved->functions[own].symbol, NULL}, &ast.function)) return true;
+    if (!ta_spec_ast_parameters(&ast) || ast.parameter_count != function->parameter_count) return true;
+    ta_spec_param_analysis *params = ta_allocate(program->scratch,
+        (size_t)function->parameter_count * sizeof *params, _Alignof(ta_spec_param_analysis));
+    if (params == NULL) return false;
+    ta_zero(params, (size_t)function->parameter_count * sizeof *params);
+    state->function = function;
+    state->resolved = resolved;
+    state->own = own;
+    state->cost = ta_spec_body_cost(resolved, own);
+    state->parameter_count = function->parameter_count;
+    state->params = params;
+    state->eligible = true;
+    for (uint32_t p = 0; p < function->parameter_count; ++p) {
+        ta_spec_param_analysis *param = &params[p];
+        param->binding = relations->parameters[relations->parameter_first[own] + p];
+        if (param->binding == TA_RESOLVE_NONE || param->binding >= resolved->binding_count) {
+            param->dead = true;
+            continue;
+        }
+        const ta_resolved_binding *entry = &resolved->bindings[param->binding];
+        if (entry->kind != TA_BIND_PARAMETER || entry->captured || entry->assigned || entry->redeclared) {
+            param->dead = true;
+            continue;
+        }
+        ta_hint_node_query query = {&held->syntax, resolved, facts, held->text, &ast.parameters[p].storage};
+        bool optional = false;
+        const ta_ts_summary *shape = ta_hint_parameter_record_summary(&query, program->scratch, &optional);
+        if (shape != NULL && (shape->kind != TA_TS_SUMMARY_FIELDS || shape->count == 0 || shape->count > TA_LITERAL_FIELDS)) {
+            param->dead = true;
+            continue;
+        }
+        param->annotation_shape = shape;
+        param->annotation_optional = shape != NULL && optional;
+        param->shape = shape;
+        param->optional = param->annotation_optional;
+        for (uint32_t r = 0; r < resolved->reference_count; ++r) {
+            const ta_resolved_reference *reference = &resolved->references[r];
+            if (reference->binding != param->binding) continue;
+            if (reference->function != own) {
+                param->dead = true;
+                break;
+            }
+            ta_spec_ref_info info = {0};
+            if (reference->call != TA_RESOLVE_NONE) {
+                ta_spec_call_edge call_edge;
+                if (!ta_spec_edge_read(&(ta_spec_edge_request){program, resolved, function->source, reference->call},
+                        &call_edge) || call_edge.caller != own || reference->argument >= call_edge.argument_count ||
+                    call_edge.target >= program->definitions) {
+                    param->dead = true;
+                    break;
+                }
+                const ta_function *callee = &program->functions[call_edge.target];
+                if (callee->parameter_count == 0 || callee->parameter_count > TA_MAX_PARAMETERS ||
+                    reference->argument >= callee->parameter_count || call_edge.argument_count > callee->parameter_count) {
+                    param->dead = true;
+                    break;
+                }
+                info.kind = TA_SPEC_REF_FORWARD;
+                info.call = reference->call;
+                info.argument = reference->argument;
+                info.target = call_edge.target;
+                info.target_parameter = reference->argument;
+            } else {
+                ta_spec_use_query use = {&ast.view, &ast.function, NULL, reference->start, false};
+                ta_bytes name;
+                bool optional_read;
+                if (!ta_spec_use_read_name(&use, &name, &optional_read)) {
+                    param->dead = true;
+                    break;
+                }
+                info.kind = TA_SPEC_REF_READ;
+                info.field = name;
+                info.optional_read = optional_read;
+            }
+            if (!ta_spec_ref_add(context, param, info)) return false;
+        }
+    }
+    return true;
+}
+
+/* Propagate shapes, dead parameters, used fields and needs-present facts to a fixed point. */
+static bool ta_spec_analysis_propagate(const ta_spec_summary_cache *cache, ta_spec_target_analysis *states)
+{
+    for (uint32_t round = 0; round < 128; ++round) {
+        bool changed = false;
+        for (uint32_t index = 0; index < cache->count; ++index) {
+            ta_spec_target_analysis *state = &states[index];
+            if (!state->eligible) continue;
+            for (uint32_t p = 0; p < state->parameter_count; ++p) {
+                ta_spec_param_analysis *param = &state->params[p];
+                if (param->dead) continue;
+                if (param->annotation_shape == NULL) {
+                    const ta_ts_summary *adopt = NULL;
+                    bool any = false, wait = false, dead = false;
+                    for (uint32_t r = 0; r < param->ref_count && !dead; ++r) {
+                        const ta_spec_ref_info *ref = &param->refs[r];
+                        if (ref->kind != TA_SPEC_REF_FORWARD) continue;
+                        any = true;
+                        uint32_t ci = ta_spec_analysis_index(cache, ref->target);
+                        if (ci == UINT32_MAX || !states[ci].eligible ||
+                            ref->target_parameter >= states[ci].parameter_count) {
+                            dead = true;
+                            break;
+                        }
+                        const ta_spec_param_analysis *consumer = &states[ci].params[ref->target_parameter];
+                        if (consumer->dead) {
+                            dead = true;
+                            break;
+                        }
+                        if (consumer->shape == NULL) {
+                            wait = true;
+                            continue;
+                        }
+                        if (adopt == NULL) adopt = consumer->shape;
+                        else if (!ta_spec_shape_equal(adopt, consumer->shape)) {
+                            dead = true;
+                            break;
+                        }
+                    }
+                    if (dead) {
+                        param->dead = true;
+                        changed = true;
+                        continue;
+                    }
+                    if (any && !wait && adopt != NULL && param->shape == NULL) {
+                        param->shape = adopt;
+                        param->optional = false;
+                        changed = true;
+                    }
+                }
+                if (param->shape == NULL) continue;
+                uint32_t own_used = 0;
+                bool own_needs = false, valid = true;
+                for (uint32_t r = 0; r < param->ref_count; ++r) {
+                    const ta_spec_ref_info *ref = &param->refs[r];
+                    if (ref->kind != TA_SPEC_REF_READ) continue;
+                    uint32_t field = UINT32_MAX;
+                    for (uint32_t f = 0; f < param->shape->count; ++f)
+                        if (ta_resolve_same_name(param->shape->fields[f].name, ref->field)) {
+                            field = f;
+                            break;
+                        }
+                    if (field == UINT32_MAX) {
+                        valid = false;
+                        break;
+                    }
+                    if (param->optional && !ref->optional_read) own_needs = true;
+                    own_used |= 1u << field;
+                }
+                if (!valid) {
+                    param->dead = true;
+                    changed = true;
+                    continue;
+                }
+                uint32_t used = own_used;
+                bool needs = own_needs;
+                for (uint32_t r = 0; r < param->ref_count; ++r) {
+                    const ta_spec_ref_info *ref = &param->refs[r];
+                    if (ref->kind != TA_SPEC_REF_FORWARD) continue;
+                    uint32_t ci = ta_spec_analysis_index(cache, ref->target);
+                    if (ci == UINT32_MAX || !states[ci].eligible ||
+                        ref->target_parameter >= states[ci].parameter_count) {
+                        param->dead = true;
+                        changed = true;
+                        break;
+                    }
+                    const ta_spec_param_analysis *consumer = &states[ci].params[ref->target_parameter];
+                    if (consumer->dead) {
+                        param->dead = true;
+                        changed = true;
+                        break;
+                    }
+                    if (consumer->shape != NULL && !ta_spec_shape_equal(param->shape, consumer->shape)) {
+                        param->dead = true;
+                        changed = true;
+                        break;
+                    }
+                    if (consumer->shape == NULL) continue;
+                    used |= consumer->used;
+                    if (param->optional && (!consumer->optional || consumer->needs_present)) needs = true;
+                }
+                if (param->dead) continue;
+                if (used != param->used) {
+                    param->used = used;
+                    changed = true;
+                }
+                if (needs != param->needs_present) {
+                    param->needs_present = needs;
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) return true;
+    }
+    return false;
+}
+
+/* Clear split candidates until every forwarding consumer also splits and every other argument
+ * can pass specialization. Starting from the used-shape candidates is the greatest fixed point,
+ * so a cycle with a field-use seed keeps splitting while a seedless cycle clears. */
+static bool ta_spec_analysis_select(ta_spec_context *context, const ta_spec_summary_cache *cache,
+    ta_spec_target_analysis *states)
+{
+    for (uint32_t index = 0; index < cache->count; ++index) {
+        ta_spec_target_analysis *state = &states[index];
+        if (!state->eligible) continue;
+        for (uint32_t p = 0; p < state->parameter_count; ++p) {
+            ta_spec_param_analysis *param = &state->params[p];
+            param->split = !param->dead && param->shape != NULL && param->used != 0;
+        }
+    }
+    for (uint32_t round = 0; round < 128; ++round) {
+        bool changed = false;
+        for (uint32_t index = 0; index < cache->count; ++index) {
+            ta_spec_target_analysis *state = &states[index];
+            if (!state->eligible) continue;
+            for (uint32_t p = 0; p < state->parameter_count; ++p) {
+                ta_spec_param_analysis *param = &state->params[p];
+                if (!param->split) continue;
+                for (uint32_t r = 0; r < param->ref_count; ++r) {
+                    const ta_spec_ref_info *ref = &param->refs[r];
+                    if (ref->kind != TA_SPEC_REF_FORWARD) continue;
+                    uint32_t ci = ta_spec_analysis_index(cache, ref->target);
+                    if (ci == UINT32_MAX || !states[ci].eligible ||
+                        ref->target_parameter >= states[ci].parameter_count ||
+                        !states[ci].params[ref->target_parameter].split ||
+                        !ta_spec_forward_call_safe((ta_spec_forward_query){context->program, state, ref, &states[ci]})) {
+                        param->split = false;
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!changed) return true;
+    }
+    return false;
+}
+
+static bool ta_spec_analyze_summaries(ta_spec_context *context, ta_spec_summary_cache *cache)
+{
+    ta_program *program = context->program;
+    ta_compilation *compilation = context->compilation;
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        ta_source_facts *facts = s < program->source_capacity ? program->sources[s] : NULL;
+        if (facts == NULL || facts->tree_facts == NULL) continue;
+        const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+        for (uint32_t c = 0; c < resolved->call_count; ++c) {
+            ta_spec_call_edge edge;
+            if (!ta_spec_edge_read(&(ta_spec_edge_request){program, resolved, s, c}, &edge)) continue;
+            if (!ta_spec_summary_reserve(context, cache, edge.target)) return false;
+        }
+    }
+    if (cache->count == 0) return true;
+    ta_spec_target_analysis *states = ta_allocate(program->scratch,
+        (size_t)cache->count * sizeof *states, _Alignof(ta_spec_target_analysis));
+    if (states == NULL) return false;
+    ta_zero(states, (size_t)cache->count * sizeof *states);
+    for (uint32_t i = 0; i < cache->count; ++i)
+        if (!ta_spec_analyze_structure(context, cache->entries[i].definition, &states[i])) return false;
+    bool converged = ta_spec_analysis_propagate(cache, states);
+    if (converged) converged = ta_spec_analysis_select(context, cache, states);
+    for (uint32_t i = 0; i < cache->count; ++i) {
+        ta_spec_target_analysis *state = &states[i];
+        if (!state->eligible) continue;
+        bool any = false;
+        if (converged)
+            for (uint32_t p = 0; p < state->parameter_count; ++p) any = any || state->params[p].split;
+        if (!any) continue;
+        ta_spec_record_summary *summary = ta_allocate(program->scratch, sizeof *summary,
+            _Alignof(ta_spec_record_summary));
+        if (summary == NULL) return false;
+        *summary = (ta_spec_record_summary){0};
+        summary->definition = state->definition;
+        summary->cost = state->cost;
+        summary->parameter_count = (uint8_t)state->parameter_count;
+        for (uint32_t p = 0; p < state->parameter_count; ++p) {
+            ta_spec_param_analysis *param = &state->params[p];
+            if (!param->split) continue;
+            summary->shapes[p] = param->shape;
+            summary->optional[p] = param->optional;
+            summary->needs_present[p] = param->needs_present;
+            summary->used[p] = param->used;
+        }
+        cache->entries[i].summary = summary;
+    }
     return true;
 }
 
@@ -1002,6 +1463,7 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
     ta_callback_edge_index callback_index = {0};
     if (!ta_callback_edge_index_build(&context, callback_edges, &callback_index)) return false;
     ta_spec_summary_cache summaries = {0};
+    if (!ta_spec_analyze_summaries(&context, &summaries)) return false;
     ta_spec_selection selection = {0};
     for (uint32_t s = 0; s < compilation->source_count; ++s) {
         ta_source_facts *facts = s < program->source_capacity ? program->sources[s] : NULL;

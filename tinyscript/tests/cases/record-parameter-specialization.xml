@@ -362,4 +362,109 @@ before();
 const box = { total: helper };
 export function main() {
   return [outcome, events.length, box.total({ qty: 2, cents: 3 })];
-}</file><command args="run order.ts"><stdout>["tdz",0,6]</stdout></command><command args="run --target wasm order.ts"><stdout>["tdz",0,6]</stdout></command><command args="inspect order.ts"><contains function="before">shape_read</contains><contains function="before" absent="true">shape_literal</contains><contains function="before" absent="true">dispatch_call</contains></command><command args="inspect --target wasm order.ts"><contains function="before" absent="true">shape_literal</contains></command></case></cases>
+}</file><command args="run order.ts"><stdout>["tdz",0,6]</stdout></command><command args="run --target wasm order.ts"><stdout>["tdz",0,6]</stdout></command><command args="inspect order.ts"><contains function="before">shape_read</contains><contains function="before" absent="true">shape_literal</contains><contains function="before" absent="true">dispatch_call</contains></command><command args="inspect --target wasm order.ts"><contains function="before" absent="true">shape_literal</contains></command></case><case id="record-parameter-forwarding">
+  <description>A split record parameter forwarded through a non-inlined wrapper reaches the consumer's variant without allocating a record: annotated, unannotated, multi-parameter, cyclic, inferred-result and imported/namespace wrappers share the forwarding analysis, while escapes, mutations and evaluation order stay on the generic path or preserve source order.</description>
+  <file name="annotated.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { let sum = 0; for (let i = 0; i &lt; 3; i++) sum += row.qty * row.cents; return sum; }
+function wrap(row: Row): number { return total(row); }
+export function main() { return [wrap({ qty: 2, cents: 3 }), wrap({ qty: 4, cents: 5 })]; }
+</file>
+  <command args="run annotated.ts"><stdout>[18,60]</stdout></command>
+  <command args="run --target wasm annotated.ts"><stdout>[18,60]</stdout></command>
+  <command args="inspect annotated.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="shape_read" count="0"/></command>
+  <command args="inspect --target wasm annotated.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <file name="unannotated.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { let sum = 0; for (let i = 0; i &lt; 3; i++) sum += row.qty * row.cents; return sum; }
+function wrap(row) { return total(row); }
+export function main() { return [wrap({ qty: 2, cents: 3 }), wrap({ qty: 4, cents: 5 })]; }
+</file>
+  <command args="run unannotated.ts"><stdout>[18,60]</stdout></command>
+  <command args="run --target wasm unannotated.ts"><stdout>[18,60]</stdout></command>
+  <command args="inspect unannotated.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="shape_read" count="0"/></command>
+  <command args="inspect --target wasm unannotated.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <file name="two-params.ts">interface Row { qty: number; cents: number }
+function read(row: Row, x: number): number { return row.qty * x + row.cents; }
+function wrap(row: Row, x: number): number { return read(row, x); }
+export function main() { return [wrap({ qty: 2, cents: 3 }, 4), wrap({ qty: 5, cents: 1 }, 2)]; }
+</file>
+  <command args="run two-params.ts"><stdout>[11,11]</stdout></command>
+  <command args="run --target wasm two-params.ts"><stdout>[11,11]</stdout></command>
+  <command args="inspect two-params.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="inspect --target wasm two-params.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <file name="cycle.ts">interface Row { qty: number; cents: number }
+let hops = 0;
+function a(row: Row, n: number): number { hops++; if (hops &gt; 3) return row.qty; return b(row, n); }
+function b(row: Row, n: number): number { return a(row, n); }
+export function main() { return a({ qty: 7, cents: 2 }, 1); }
+</file>
+  <command args="run cycle.ts"><stdout>7</stdout></command>
+  <command args="run --target wasm cycle.ts"><stdout>7</stdout></command>
+  <command args="inspect cycle.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="inspect --target wasm cycle.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <file name="inferred.ts">interface Row { qty: number; cents: number }
+function total(row: Row) { let sum = 0; for (let i = 0; i &lt; 3; i++) sum += row.qty * row.cents; return sum; }
+function wrap(row: Row) { return total(row); }
+export function main() { return [wrap({ qty: 2, cents: 3 }), wrap({ qty: 4, cents: 5 })]; }
+</file>
+  <command args="run inferred.ts"><stdout>[18,60]</stdout></command>
+  <command args="run --target wasm inferred.ts"><stdout>[18,60]</stdout></command>
+  <command args="inspect inferred.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="inspect --target wasm inferred.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <file name="order.ts">interface Row { qty: number; cents: number }
+function total(row: Row): number { return row.qty * row.cents; }
+function wrap(row: Row): number { return total(row) + total(row); }
+function note(x: string, v: number): number { console.log(x); return v; }
+export function main() { return [wrap({ qty: note("q", 2), cents: note("c", 3) }), wrap({ qty: note("q2", 4), cents: note("c2", 5) })]; }
+</file>
+  <command args="run order.ts"><stdout>q
+c
+q2
+c2
+[12,40]</stdout></command>
+  <command args="run --target wasm order.ts"><stdout>q
+c
+q2
+c2
+[12,40]</stdout></command>
+  <command args="inspect order.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="inspect --target wasm order.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <file name="protect.ts">interface Row { qty: number; cents: number }
+function read(row: Row): number { return row.qty * row.cents; }
+function maybe(row: Row, out: any[], flag: boolean): number { if (flag) out.push(row); return read(row); }
+function mutate(row: Row): number { row.qty = 9; return read(row); }
+export function main() {
+  const out: any[] = [];
+  const a = maybe({ qty: 2, cents: 3 }, out, true);
+  const b = maybe({ qty: 4, cents: 5 }, out, false);
+  const c = mutate({ qty: 6, cents: 7 });
+  return [a, b, c, out.length, out[0].qty];
+}
+</file>
+  <command args="run protect.ts"><stdout>[6,20,63,1,2]</stdout></command>
+  <command args="run --target wasm protect.ts"><stdout>[6,20,63,1,2]</stdout></command>
+  <file name="helper.ts">export interface Row { qty: number; cents: number }
+export function total(row: Row): number { let sum = 0; for (let i = 0; i &lt; 3; i++) sum += row.qty * row.cents; return sum; }
+</file>
+  <file name="barrel.ts">export { total as price } from "./helper.ts";
+</file>
+  <file name="wrap.ts">import { total } from "./helper.ts";
+export function wrap(row: { qty: number; cents: number }): number { return total(row); }
+</file>
+  <file name="wrap-ns.ts">import * as pricing from "./barrel.ts";
+export function wrap(row: { qty: number; cents: number }): number { return pricing.price(row); }
+</file>
+  <file name="main.ts">import { wrap } from "./wrap.ts";
+export function main() { return [wrap({ qty: 2, cents: 3 }), wrap({ qty: 4, cents: 5 })]; }
+</file>
+  <command args="run main.ts"><stdout>[18,60]</stdout></command>
+  <command args="run --target wasm main.ts"><stdout>[18,60]</stdout></command>
+  <command args="inspect main.ts"><contains function="main" absent="true">shape_literal</contains><matches pattern="shape_read" count="0"/></command>
+  <command args="inspect --target wasm main.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <file name="main-ns.ts">import { wrap } from "./wrap-ns.ts";
+export function main() { return [wrap({ qty: 2, cents: 3 }), wrap({ qty: 4, cents: 5 })]; }
+</file>
+  <command args="run main-ns.ts"><stdout>[18,60]</stdout></command>
+  <command args="run --target wasm main-ns.ts"><stdout>[18,60]</stdout></command>
+  <command args="inspect main-ns.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="inspect --target wasm main-ns.ts"><contains function="main" absent="true">shape_literal</contains></command>
+</case></cases>
