@@ -314,4 +314,52 @@ export function main() { const r = build({ qty: 3, cents: 4 }); return [r.qty, r
   <command args="run --target wasm build.ts"><stdout>[6,5]</stdout></command>
   <command args="inspect build.ts"><contains function="main" absent="true">shape_literal</contains></command>
   <command args="inspect --target wasm build.ts"><contains function="main" absent="true">shape_literal</contains></command>
-</case></cases>
+</case><case id="record-parameter-member-calls"><description>A receiver-independent helper's record parameter specializes through a namespace member and a renamed re-export, and an inline callback specializes through a namespace member, on bytecode and WebAssembly; a receiver-dependent namespace method and a mutable exported binding stay on ordinary dispatch, and a rejected member callback plan rebuilds its closure instead of dropping the callback.</description><file name="helper.ts">export interface Row { qty: number; cents: number }
+export const factor = 5;
+export function total(row: Row): number {
+  return row.qty * row.cents;
+}
+export function apply(n: number, pred: (x: number) =&gt; number): number {
+  return pred(n);
+}
+export function weight(row: Row): number {
+  return this &amp;&amp; (this as any).factor ? row.qty * (this as any).factor : -1;
+}</file><file name="reexport.ts">export { total as sum, apply, weight, factor } from "./helper.ts";</file><file name="mutable.ts">export interface Row { qty: number; cents: number }
+export let swap = (row: Row): number =&gt; row.qty;
+export function change(): void { swap = (row: Row): number =&gt; row.cents; }</file><file name="main.ts">import { total } from "./helper.ts";
+import * as ns from "./helper.ts";
+import * as re from "./reexport.ts";
+export function main() {
+  const direct = total({ qty: 2, cents: 3 });
+  const namespace = ns.total({ qty: 2, cents: 3 });
+  const reexported = re.sum({ qty: 2, cents: 3 });
+  const callback = ns.apply(2, (x) =&gt; x * 3);
+  const reexportCallback = re.apply(3, (x) =&gt; x + 4);
+  return [direct, namespace, reexported, callback, reexportCallback];
+}</file><file name="contrast.ts">import * as ns from "./helper.ts";
+import * as mut from "./mutable.ts";
+export function main() {
+  const weighted = ns.weight({ qty: 2, cents: 3 });
+  const first = mut.swap({ qty: 2, cents: 3 });
+  mut.change();
+  const second = mut.swap({ qty: 2, cents: 3 });
+  return [weighted, first, second];
+}</file><file name="fallback-helper.ts">export function apply(n: number, pred: (x: number) =&gt; number): number {
+  return pred(n);
+}</file><file name="fallback.ts">import * as ns from "./fallback-helper.ts";
+export function main() {
+  let bias = 10;
+  return ns.apply("2", (x) =&gt; x + bias);
+}</file><command args="run main.ts"><stdout>[6,6,6,6,7]</stdout></command><command args="run --target wasm main.ts"><stdout>[6,6,6,6,7]</stdout></command><command args="inspect main.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">closure_new</contains><contains function="main" absent="true">dispatch_call</contains></command><command args="inspect --target wasm main.ts"><contains function="main" absent="true">shape_literal</contains></command><command args="run contrast.ts"><stdout>[10,2,3]</stdout></command><command args="run --target wasm contrast.ts"><stdout>[10,2,3]</stdout></command><command args="inspect contrast.ts"><contains function="main">dispatch_call</contains><contains function="main">shape_literal</contains></command><command args="run fallback.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm fallback.ts"><exit>failure</exit><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="inspect fallback.ts"><contains function="main">closure_new</contains><contains function="main">closure_capture</contains><contains function="main">dispatch_call</contains></command></case><case id="record-parameter-member-effects-order"><description>A specialized private-member call evaluates its receiver read before its record literal's field side effects: reading a module const before initialization throws before the field expression runs, while the same member call after initialization returns the product on bytecode and WebAssembly.</description><file name="order.ts">let events: string[] = [];
+function helper(row: { qty: number; cents: number }): number { return row.qty * row.cents; }
+function sideEffect(): number { events.push("arg"); return 2; }
+let outcome = "";
+export function before(): void {
+  try { box.total({ qty: sideEffect(), cents: 3 }); outcome = "ok"; }
+  catch (e) { outcome = "tdz"; }
+}
+before();
+const box = { total: helper };
+export function main() {
+  return [outcome, events.length, box.total({ qty: 2, cents: 3 })];
+}</file><command args="run order.ts"><stdout>["tdz",0,6]</stdout></command><command args="run --target wasm order.ts"><stdout>["tdz",0,6]</stdout></command><command args="inspect order.ts"><contains function="before">shape_read</contains><contains function="before" absent="true">shape_literal</contains><contains function="before" absent="true">dispatch_call</contains></command><command args="inspect --target wasm order.ts"><contains function="before" absent="true">shape_literal</contains></command></case></cases>

@@ -71,6 +71,47 @@ typedef struct {
     uint32_t source, call, call_count, plan_id;
 } ta_spec_assignment;
 
+/* One resolved call's canonical target and directness facts, shared by specialization planning,
+ * record-parameter forwarding and result analysis. */
+typedef struct {
+    uint32_t source;
+    uint32_t call;
+    uint32_t caller; /* The resolved caller function, or TA_RESOLVE_NONE at the top level. */
+    uint32_t target; /* Canonical callee definition, or UINT32_MAX when none is proven. */
+    uint32_t start; /* The callee identifier's start in the source. */
+    uint32_t argument_count; /* Direct arguments, spreads included. */
+    bool construct, optional, tagged, direct_eval;
+    bool member; /* A member path, not a bare name. */
+    bool spread; /* A spread element among the direct arguments. */
+    bool receiver_independent; /* A member target that never reads this/super or eval. */
+} ta_spec_call_edge;
+
+typedef struct {
+    const ta_program *program;
+    const ta_resolved_source *resolved;
+    uint32_t source, call;
+} ta_spec_edge_request;
+
+typedef struct {
+    ta_spec_context *context;
+    const ta_resolved_source *resolved;
+    ta_spec_summary_cache *summaries;
+    const ta_callback_edge_index *callback_index;
+    uint32_t source, call;
+} ta_spec_edge_query;
+
+typedef enum {
+    TA_SPEC_EDGE_SKIP,
+    TA_SPEC_EDGE_WANTED,
+    TA_SPEC_EDGE_FAILED
+} ta_spec_edge_outcome;
+
+typedef struct {
+    ta_spec_call_edge edge;
+    ta_specialization_variant wanted;
+    const ta_callback_edge *callbacks;
+} ta_spec_candidate;
+
 typedef struct {
     const ta_source_tree *tree;
     const ta_syntax_node *function;
@@ -905,6 +946,50 @@ static bool ta_spec_assign(ta_spec_context *context, const ta_spec_assignment *a
     return true;
 }
 
+/* Fills one resolved call's facts and returns whether it is a proven direct target: a bare call or
+ * a receiver-independent member call whose namespace/field path the resolver proved side-effect
+ * free, using the linked definition from the resolver instead of resolving the binding again. */
+static bool ta_spec_edge_read(const ta_spec_edge_request *request, ta_spec_call_edge *out)
+{
+    const ta_resolved_source *resolved = request->resolved;
+    if (resolved == NULL || request->call >= resolved->call_count) return false;
+    const ta_resolved_call *edge = &resolved->calls[request->call];
+    bool member = edge->first != edge->end;
+    *out = (ta_spec_call_edge){
+        .source = request->source, .call = request->call, .caller = edge->function,
+        .target = edge->definition < request->program->definitions ? edge->definition : UINT32_MAX,
+        .start = edge->start, .argument_count = edge->argument_count,
+        .construct = edge->construct, .optional = edge->optional, .tagged = edge->tagged,
+        .direct_eval = edge->direct_eval, .member = member, .spread = edge->spread,
+        .receiver_independent = !member,
+    };
+    if (out->target == UINT32_MAX) return false;
+    if (member) {
+        if (edge->end <= edge->first || edge->end > resolved->step_count) return false;
+        out->receiver_independent = ta_call_receiver_independent(request->program, out->target);
+        if (!out->receiver_independent) return false;
+    }
+    if (edge->construct || edge->optional || edge->tagged || edge->direct_eval || edge->spread) return false;
+    return edge->reference < resolved->reference_count;
+}
+
+/* Resolves one call edge's specialization components. Result-only consumers extend the component
+ * condition once result analysis supplies their facts. */
+static ta_spec_edge_outcome ta_spec_edge_wanted(const ta_spec_edge_query *query, ta_spec_candidate *out)
+{
+    if (!ta_spec_edge_read(&(ta_spec_edge_request){query->context->program, query->resolved,
+            query->source, query->call}, &out->edge)) return TA_SPEC_EDGE_SKIP;
+    ta_spec_summary_query summary = {.target = out->edge.target};
+    if (!ta_spec_summary_get(query->context, query->summaries, &summary)) return TA_SPEC_EDGE_FAILED;
+    const ta_callback_edge *callbacks = ta_callback_edge_for(query->callback_index, query->source, query->call);
+    if (callbacks != NULL && callbacks->target != out->edge.target) callbacks = NULL;
+    if (summary.summary == NULL && callbacks == NULL) return TA_SPEC_EDGE_SKIP;
+    if (!ta_spec_build_wanted(&(ta_spec_variant_request){query->context->program, out->edge.target,
+            summary.summary, callbacks}, &out->wanted)) return TA_SPEC_EDGE_SKIP;
+    out->callbacks = callbacks;
+    return TA_SPEC_EDGE_WANTED;
+}
+
 bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, const struct ta_tree_unit *unit)
 {
     if (compilation == NULL || program == NULL || unit == NULL || program->linked || program->script_entries) return true;
@@ -923,21 +1008,12 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
         if (facts == NULL || facts->tree_facts == NULL) continue;
         const ta_resolved_source *resolved = &facts->tree_facts->resolved;
         for (uint32_t c = 0; c < resolved->call_count; ++c) {
-            const ta_resolved_call *edge = &resolved->calls[c];
-            if (edge->construct || edge->optional || edge->tagged || edge->direct_eval || edge->first != edge->end ||
-                edge->reference >= resolved->reference_count) continue;
-            uint32_t binding = resolved->references[edge->reference].binding;
-            if (binding == TA_RESOLVE_NONE) continue;
-            uint32_t target = ta_callable_definition((ta_callable_source){program, s, resolved}, binding);
-            if (target == UINT32_MAX || target >= definitions) continue;
-            ta_spec_summary_query query = {.target = target};
-            if (!ta_spec_summary_get(&context, &summaries, &query)) return false;
-            const ta_callback_edge *callbacks = ta_callback_edge_for(&callback_index, s, c);
-            if (callbacks != NULL && callbacks->target != target) callbacks = NULL;
-            if (query.summary == NULL && callbacks == NULL) continue;
-            ta_specialization_variant wanted;
-            if (!ta_spec_build_wanted(&(ta_spec_variant_request){program, target, query.summary, callbacks}, &wanted)) continue;
-            ta_spec_selection_add(&selection, &wanted);
+            ta_spec_candidate candidate;
+            ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){&context, resolved,
+                &summaries, &callback_index, s, c}, &candidate);
+            if (outcome == TA_SPEC_EDGE_FAILED) return false;
+            if (outcome != TA_SPEC_EDGE_WANTED) continue;
+            ta_spec_selection_add(&selection, &candidate.wanted);
         }
     }
     if (selection.count == 0) return true;
@@ -961,26 +1037,22 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
         if (facts == NULL || facts->tree_facts == NULL) continue;
         const ta_resolved_source *resolved = &facts->tree_facts->resolved;
         for (uint32_t c = 0; c < resolved->call_count; ++c) {
-            const ta_resolved_call *edge = &resolved->calls[c];
-            if (edge->construct || edge->optional || edge->tagged || edge->direct_eval || edge->first != edge->end ||
-                edge->reference >= resolved->reference_count) continue;
-            uint32_t binding = resolved->references[edge->reference].binding;
-            if (binding == TA_RESOLVE_NONE) continue;
-            uint32_t target = ta_callable_definition((ta_callable_source){program, s, resolved}, binding);
-            if (target == UINT32_MAX || target >= definitions) continue;
-            ta_spec_summary_query query = {.target = target};
-            if (!ta_spec_summary_get(&context, &summaries, &query)) return false;
-            const ta_callback_edge *callbacks = ta_callback_edge_for(&callback_index, s, c);
-            if (callbacks != NULL && callbacks->target != target) callbacks = NULL;
-            if (query.summary == NULL && callbacks == NULL) continue;
-            ta_specialization_variant wanted;
-            if (!ta_spec_build_wanted(&(ta_spec_variant_request){program, target, query.summary, callbacks}, &wanted)) continue;
-            const ta_specialization_variant *variant = ta_spec_find_variant(program, &wanted);
+            ta_spec_candidate candidate;
+            ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){&context, resolved,
+                &summaries, &callback_index, s, c}, &candidate);
+            if (outcome == TA_SPEC_EDGE_FAILED) return false;
+            if (outcome != TA_SPEC_EDGE_WANTED) continue;
+            const ta_specialization_variant *variant = ta_spec_find_variant(program, &candidate.wanted);
             if (variant == NULL) continue;
             ta_call_specialization plan = {0};
-            plan.target = target;
+            plan.target = candidate.edge.target;
             plan.variant = variant->definition;
-            plan.flags = callbacks != NULL ? TA_SPECIALIZATION_CALLBACK : TA_SPECIALIZATION_RECORD;
+            if (variant->callback_count != 0) plan.flags |= TA_SPECIALIZATION_CALLBACK;
+            for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p)
+                if (variant->record_shapes[p] != NULL) {
+                    plan.flags |= TA_SPECIALIZATION_RECORD;
+                    break;
+                }
             if (variant->result.count > 1) plan.flags |= TA_SPECIALIZATION_RESULT;
             plan.callbacks = variant->callbacks;
             plan.callback_count = variant->callback_count;

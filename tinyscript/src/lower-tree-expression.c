@@ -3821,6 +3821,22 @@ ta_tree_field_contract ta_tree_element_contract(const ta_tree_lowering *lowering
 /* A member's key and its independently predicted slot and explicit value contract. */
 typedef struct { uint32_t key; ta_hint_field field; } ta_tree_member_key;
 
+/* The resolved member call whose last step is step, or TA_RESOLVE_NONE. Call step ranges follow
+ * source order, so their ends only move forward; a member call's range is non-empty and ends at
+ * step + 1. */
+static uint32_t ta_tree_member_call(const ta_resolved_source *resolved, uint32_t step)
+{
+    uint32_t low = 0, high = resolved->call_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (resolved->calls[middle].end < step + 1) low = middle + 1;
+        else high = middle;
+    }
+    for (; low < resolved->call_count && resolved->calls[low].end == step + 1; ++low)
+        if (resolved->calls[low].first != resolved->calls[low].end) return low;
+    return TA_RESOLVE_NONE;
+}
+
 /* A member's key settled: read now (by its predicted slot when there is one), or kept for the call
  * that follows. */
 static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_tree_member_key member)
@@ -3830,6 +3846,7 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     ta_tree_frame *chain = ta_tree_chain(lowering);
     if (chain == NULL || key == 0 || chain->state[0] != 0) return false;
     chain->member_definition = 0;
+    chain->call = 0;
     uint32_t receiver = lowering->values[chain->values];
     /* A receiver of a known type (a string's length, a closure's name) is read as a tagged one. */
     if (!ta_tree_operand(lowering->ir.nodes[receiver].type)) return false;
@@ -3894,6 +3911,7 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
             sizeof *resolved->steps}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node));
         uint32_t definition = step == TA_RESOLVE_NONE ? UINT32_MAX : resolved->steps[step].definition;
         chain->member_definition = definition == UINT32_MAX ? 0 : definition + 1;
+        if (step != TA_RESOLVE_NONE) chain->call = ta_tree_member_call(resolved, step);
         return true;
     }
     if (ta_tree_reference_tail(lowering, chain, &frame->node)) return true;
@@ -5193,7 +5211,9 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
 {
     ta_ir *ir = &lowering->ir;
     uint32_t member_definition = chain->member_definition;
+    uint32_t member_call = chain->call;
     chain->member_definition = 0;
+    chain->call = 0;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     tinyparse_tree_cursor_storage opening = frame->node;
     ta_tree_dispatch_target target = {.site = ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&opening) &&
@@ -5252,16 +5272,6 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
         target.closure = ta_tree_stable_call(lowering, chain, frame);
     }
     if (member_definition != 0) {
-        uint32_t call_index = TA_RESOLVE_NONE;
-        tinyparse_tree_cursor_storage head = chain->node;
-        if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) &&
-            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_identifier) {
-            uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head);
-            uint32_t found = ta_resolve_find((ta_resolve_table){lowering->resolved->calls, lowering->resolved->call_count,
-                sizeof *lowering->resolved->calls}, start);
-            if (found != TA_RESOLVE_NONE && found < lowering->resolved->call_count &&
-                lowering->resolved->calls[found].start == start) call_index = found;
-        }
         ta_tree_call_selection call = {
             .frame = frame,
             .definition = member_definition - 1,
@@ -5271,7 +5281,7 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
             .site = site,
             .dispatch_site = target.site,
             .closure = target.closure,
-            .call = call_index,
+            .call = member_call,
             .member = true,
             .optional = chain->state[2] != 0,
         };
