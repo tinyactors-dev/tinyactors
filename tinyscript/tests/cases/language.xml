@@ -2295,4 +2295,12 @@ function shadowed() {
 console.log(reset(), captured(31), shadowed());
   </file><command args="run escaped-redeclarations.js"><stdout>1 31 3
 </stdout></command><command args="run --target wasm escaped-redeclarations.js"><stdout>1 31 3
+</stdout></command></case><case id="direct-eval-shadowed-scope"><description>A direct eval sees the live shadowing binding, decoded names, and TDZ: an escaped parameter and a block let share one decoded name without duplicate records, an arrow after a block evaluates the outer binding rather than the stale inner cell, and an inner binding still in its dead zone throws ReferenceError.</description><file name="eval-shadowed-scope.js">
+function escaped(\u0078) { { let x = 2; return eval("x"); } }
+function stale() { let x = 1; { let x = 2; } return (() =&gt; eval("x"))(); }
+function inner() { let x = 1; let f; { let \u0078 = 2; f = () =&gt; eval("x"); } return f(); }
+function tdz() { let x = 1; { try { (() =&gt; eval("x"))(); } catch (e) { return e.constructor.name; } let \u0078 = 2; } }
+console.log(escaped(1), stale(), inner(), tdz());
+  </file><command args="run eval-shadowed-scope.js"><stdout>2 1 2 ReferenceError
+</stdout></command><command args="run --target wasm eval-shadowed-scope.js"><stdout>2 1 2 ReferenceError
 </stdout></command></case></cases>

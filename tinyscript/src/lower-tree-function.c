@@ -219,7 +219,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
     uint32_t closure = site->closure;
     const ta_resolved_source *resolved = lowering->resolved;
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
-    uint32_t end = tinyparse_tree_cursor_end_byte(cursor);
+    uint32_t start = tinyparse_tree_cursor_start_byte(cursor), end = tinyparse_tree_cursor_end_byte(cursor);
     uint32_t capacity = fn->capture_capacity;
     uint32_t count = 0;
     ta_ir *ir = &lowering->ir;
@@ -255,9 +255,13 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         const ta_tree_local *local = &lowering->locals[i - 1];
         if (local->binding == TA_RESOLVE_NONE || !local->cell) continue;
         const ta_resolved_binding *entry = &resolved->bindings[local->binding];
-        if (resolved->scopes[entry->scope].kind == TA_SCOPE_MODULE) continue;
+        const ta_resolved_scope *home = &resolved->scopes[entry->scope];
+        /* Only bindings in scope where the closure is made: a block's cell stays in the locals
+         * after the block ends, where it would otherwise shadow a live outer name of the same
+         * spelling for eval. */
+        if (home->kind == TA_SCOPE_MODULE || start < home->start || start >= home->end) continue;
         bool seen = false;
-        for (uint32_t j = 0; j < count && !seen; ++j) seen = ta_equal(fn->captures[j].name, entry->name);
+        for (uint32_t j = 0; j < count && !seen; ++j) seen = ta_resolve_same_name(fn->captures[j].name, entry->name);
         if (seen) continue;
         if (count == capacity || fn->captures == NULL) return 0;
         fn->captures[count++] = (ta_capture){.name = entry->name, .binding = local->binding, .writable = entry->kind != TA_BIND_CONST};

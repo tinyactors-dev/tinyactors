@@ -4070,7 +4070,7 @@ static bool ta_tree_eval_cell(uint8_t kind) { return kind == 'l' || kind == 'c' 
 static bool ta_tree_eval_name(ta_tree_eval_scope *scope, const ta_tree_eval_entry *entry)
 {
     for (uint32_t i = 0; i < scope->count; ++i)
-        if (ta_equal(scope->entries[i].name, entry->name)) {
+        if (ta_resolve_same_name(scope->entries[i].name, entry->name)) {
             if (!entry->outer && entry->kind != 'u') scope->entries[i].kind = entry->kind, scope->entries[i].slot = entry->slot;
             return true;
         }
