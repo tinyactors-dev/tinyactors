@@ -212,6 +212,17 @@ static uint32_t ta_tree_capture_cell(ta_tree_lowering *lowering, const ta_tree_l
     return ta_tree_cell_new(lowering, ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = local->slot, .type = local->type}));
 }
 
+uint32_t ta_tree_capture_cell_for(ta_tree_lowering *lowering, uint32_t binding)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    if (binding >= resolved->binding_count) return 0;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    const ta_tree_local *local = ta_tree_local_of(lowering, binding);
+    if (local == NULL && entry->canonical != binding) local = ta_tree_local_of(lowering, entry->canonical);
+    if (local == NULL || !(local->cell || local->by_value)) return 0;
+    return ta_tree_capture_cell(lowering, local);
+}
+
 static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closure_site *site)
 {
     ta_lexical *fn = site->fn;
@@ -339,12 +350,21 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
  * in this body. */
 static ta_lexical *ta_tree_nested(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t *id)
 {
+    uint32_t owner = lowering->body->owner;
+    const ta_specialization_variant *spec = lowering->body->function->specialization;
+    uint32_t source_owner = spec != NULL && spec->closure == 0 ? spec->source : owner;
     uint32_t closure = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
-        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), lowering->body->owner});
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), owner});
+    if (closure == 0 && source_owner != owner)
+        closure = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
+            tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), source_owner});
     /* A node whose first child is a comment: made at its first token. */
     if (closure == 0)
         closure = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
-            ta_tree_token_start(lowering->syntax, node), lowering->body->owner});
+            ta_tree_token_start(lowering->syntax, node), owner});
+    if (closure == 0 && source_owner != owner)
+        closure = ta_closure_made_at(lowering->program, &(ta_closure_site){lowering->place->source_index,
+            ta_tree_token_start(lowering->syntax, node), source_owner});
     if (closure == 0) return NULL;
     ta_lexical *fn = lowering->program->closures[closure - 1];
     if (fn->source.callable_kind >= TA_JS_CLASS) return NULL;
@@ -420,9 +440,16 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
     return closure;
 }
 
-/* A function expression or an arrow: its closure. */
+/* A function expression or an arrow: its closure. A known callback argument is not made into a
+ * closure: its capture cells are evaluated where the expression stands and the call passes them. */
 static bool ta_tree_closure(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+    const ta_callback_specialization *specialization = ta_callback_expression_for(lowering, start);
+    if (specialization != NULL) {
+        uint32_t value = ta_tree_callback_expression(lowering, specialization);
+        return value != 0 && ta_tree_push(lowering, value);
+    }
     return ta_tree_push(lowering, ta_tree_make_closure(lowering, &frame->node));
 }
 
@@ -1033,9 +1060,19 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     if (check != 0) ta_tree_prologue_add(lowering, prologue, check);
     if (!ta_tree_overflow_take(lowering, prologue)) return false;
     /* A nested function's captures: the cells its closure holds, in its closure's order, each
-     * bound to the declaration recorded when the closure was built. */
+     * bound to the declaration recorded when the closure was built. A callback entry variant
+     * receives its captures as hidden cell-handle parameters after its declared parameters. */
     const ta_lexical *lexical = body_of->lexical;
-    for (uint32_t i = 0; lexical && i < lexical->capture_count; ++i) {
+    const ta_callback_specialization *callback_entry = body_of->function->specialization != NULL ?
+        body_of->function->specialization->callback_entry : NULL;
+    if (callback_entry != NULL) {
+        if ((uint32_t)callback_entry->callback_parameters + callback_entry->capture_count > body_of->function->parameter_count)
+            return false;
+        for (uint32_t i = 0; i < callback_entry->capture_count; ++i)
+            if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = callback_entry->captures[i].binding,
+                .slot = (uint32_t)callback_entry->callback_parameters + i, .type = TA_DYNAMIC, .cell = true})) return false;
+    }
+    for (uint32_t i = 0; callback_entry == NULL && lexical && i < lexical->capture_count; ++i) {
         ta_bytes name = lexical->captures[i].name;
         uint32_t binding = lexical->captures[i].binding;
         uint32_t *frame_cell = binding != TA_RESOLVE_NONE || (!lexical->arrow && !lexical->eval_frame) ? NULL :

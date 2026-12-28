@@ -281,7 +281,8 @@ typedef struct {
     uint8_t parameter;            /* One-based formal ordinal in the helper target. */
     uint32_t formal_binding;      /* Resolved binding identity of that formal. */
     uint32_t callback_source;     /* Resolved source containing the callback expression. */
-    uint32_t callback_closure;    /* Resolved function/closure index, or TA_RESOLVE_NONE. */
+    uint32_t callback_start;      /* Start byte of the callback expression in callback_source. */
+    uint32_t callback_closure;    /* One-based closure id of the callback, or 0. */
     uint32_t callback_entry;      /* Private ta_function index for the callback entry variant. */
     uint8_t callback_parameters;  /* Declared parameter count of the callback. */
     uint8_t environment_base;     /* First hidden environment argument in the helper variant ABI. */
@@ -289,6 +290,22 @@ typedef struct {
     uint8_t capture_count;
     ta_callback_capture *captures;
 } ta_callback_specialization;
+
+/* A helper's callback-capable formals, analyzed once per target before edges are planned. */
+typedef struct {
+    uint8_t state; /* 0 uncomputed, 1 usable, 2 unusable. */
+    uint8_t count;
+    uint8_t parameters[TA_SOURCE_PARAMETERS];
+    uint32_t bindings[TA_SOURCE_PARAMETERS];
+} ta_callback_target;
+
+/* One call edge's known callback arguments, keyed by source and resolved call index. */
+typedef struct ta_callback_edge {
+    struct ta_callback_edge *next;
+    uint32_t source, call, target;
+    uint8_t callback_count;
+    ta_callback_specialization *callbacks;
+} ta_callback_edge;
 
 typedef struct {
     uint8_t count;                    /* 0 = none; 2..TA_LITERAL_FIELDS = private multi-result. */
@@ -318,6 +335,8 @@ typedef struct ta_specialization_variant {
     uint32_t record_used[TA_MAX_PARAMETERS]; /* Summary fields the target reads (bits by field ordinal). */
     ta_callback_specialization *callbacks; /* Callback component (cc54), count in callback_count. */
     uint8_t callback_count;
+    uint32_t closure;                 /* One-based closure id for a callback entry variant, else 0. */
+    const ta_callback_specialization *callback_entry; /* Callback entry variant's specialization. */
     ta_result_specialization result;  /* Result component (21ef): shape/types for the variant. */
 } ta_specialization_variant;
 
@@ -348,9 +367,14 @@ typedef struct {
 bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, const struct ta_tree_unit *unit);
 const ta_call_specialization *ta_call_specialization_for(const ta_call_specialization_request *request);
 ta_specialization_variant *ta_specialization_variant_create(ta_program *program, uint32_t source, uint32_t cost);
+ta_specialization_variant *ta_specialization_variant_create_entry(ta_program *program, uint32_t closure, uint32_t cost);
 bool ta_specialization_variant_ready(ta_program *program, ta_specialization_variant *variant);
 bool ta_specialization_variant_equal(const ta_specialization_variant *left, const ta_specialization_variant *right);
 bool ta_specialization_layout_field(const ta_specialization_field_query *query, uint32_t *field);
+bool ta_callback_target_analyze(const struct ta_tree_unit *unit, ta_program *program, uint32_t target,
+                                ta_callback_target *target_info);
+bool ta_callback_plan_edges(const struct ta_tree_unit *unit, ta_program *program,
+                            const ta_callback_target *targets, ta_callback_edge **edges);
 
 typedef struct ta_program {
     ta_module_binding *bindings, *last_binding;

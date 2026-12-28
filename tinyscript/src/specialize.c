@@ -39,6 +39,7 @@ typedef struct {
 
 typedef struct {
     uint32_t source, call, caller, target, cost;
+    const ta_callback_edge *callbacks;
 } ta_spec_candidate;
 
 typedef struct {
@@ -137,6 +138,7 @@ static uint64_t ta_spec_variant_key(const ta_specialization_variant *variant)
         hash = ta_spec_hash_value(hash, callback->parameter);
         hash = ta_spec_hash_value(hash, callback->formal_binding);
         hash = ta_spec_hash_value(hash, callback->callback_source);
+        hash = ta_spec_hash_value(hash, callback->callback_start);
         hash = ta_spec_hash_value(hash, callback->callback_closure);
         hash = ta_spec_hash_value(hash, callback->callback_entry);
         hash = ta_spec_hash_value(hash, callback->callback_parameters);
@@ -309,6 +311,21 @@ static uint32_t ta_spec_body_cost(const ta_resolved_source *resolved, uint32_t o
     return cost;
 }
 
+/* The resolved-work cost of a target, also when record analysis skipped it (inferred results). */
+static uint32_t ta_spec_target_cost(const ta_program *program, uint32_t target)
+{
+    if (target >= program->definitions) return 0;
+    const ta_function *function = &program->functions[target];
+    if (function->source >= program->source_capacity) return 0;
+    const ta_source_facts *facts = program->sources[function->source];
+    if (facts == NULL || facts->tree_facts == NULL) return 0;
+    const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+    uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+        sizeof *resolved->functions}, function->text_start);
+    if (own == TA_RESOLVE_NONE) return 0;
+    return ta_spec_body_cost(resolved, own);
+}
+
 static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta_spec_record_summary *summary)
 {
     ta_program *program = context->program;
@@ -447,13 +464,48 @@ ta_specialization_variant *ta_specialization_variant_create(ta_program *program,
     return variant;
 }
 
+ta_specialization_variant *ta_specialization_variant_create_entry(ta_program *program, uint32_t closure, uint32_t cost)
+{
+    if (program == NULL || closure == 0 || closure > program->closure_count || cost == 0) return NULL;
+    const ta_function *callback = &program->closures[closure - 1]->source;
+    if (callback->parameter_count > TA_SOURCE_PARAMETERS) return NULL;
+    ta_specialization_variant *variant = ta_allocate(program->scratch, sizeof *variant, _Alignof(ta_specialization_variant));
+    if (variant == NULL) return NULL;
+    *variant = (ta_specialization_variant){.source = program->definitions + closure - 1, .definition = UINT32_MAX,
+        .cost = cost, .closure = closure};
+    for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p) {
+        variant->record_bases[p] = TA_SPECIALIZATION_NO_SLOT;
+        variant->record_presence[p] = TA_SPECIALIZATION_NO_SLOT;
+    }
+    variant->source_parameter_count = (uint8_t)callback->parameter_count;
+    for (uint32_t p = 0; p < callback->parameter_count; ++p) {
+        variant->source_parameter_types[p] = callback->parameter_types[p];
+        variant->parameter_types[p] = TA_DYNAMIC;
+    }
+    return variant;
+}
+
 bool ta_specialization_variant_ready(ta_program *program, ta_specialization_variant *variant)
 {
-    if (program == NULL || variant == NULL || variant->source >= program->definitions ||
-        variant->parameter_count > TA_MAX_PARAMETERS) return false;
+    if (program == NULL || variant == NULL || variant->parameter_count > TA_MAX_PARAMETERS) return false;
+    const ta_function *template = NULL;
+    if (variant->closure != 0) {
+        if (variant->closure > program->closure_count) return false;
+        template = &program->closures[variant->closure - 1]->source;
+    } else {
+        if (variant->source >= program->definitions) return false;
+        template = &program->functions[variant->source];
+    }
     if (!ta_reserve_functions(program, program->function_count + 1)) return false;
-    ta_function copy = program->functions[variant->source];
+    ta_function copy = *template;
     copy.specialization = variant;
+    if (variant->closure == 0 && template->infer_result) {
+        /* The source's optimistic scalar result is settled when its own body is lowered; a
+         * private variant lowers its own body, so its result starts dynamic. */
+        copy.result_type = TA_DYNAMIC;
+        copy.result_contract = 0;
+        copy.result_optional = 0;
+    }
     copy.summary = NULL;
     copy.inline_body = NULL;
     copy.code = (ta_bytes){0};
@@ -479,7 +531,14 @@ bool ta_specialization_variant_ready(ta_program *program, ta_specialization_vari
     ta_zero(copy.parameter_types, sizeof copy.parameter_types);
     for (uint32_t p = 0; p < variant->parameter_count; ++p) copy.parameter_types[p] = variant->parameter_types[p];
     copy.result_shape = NULL;
-    if (variant->result.count > 1) {
+    if (variant->closure != 0) {
+        copy.name = (ta_bytes){0};
+        copy.result_type = template->result_contract ? template->result_contract : TA_DYNAMIC;
+        copy.result_contract = template->result_contract;
+        copy.result_optional = template->result_optional;
+        for (uint32_t p = variant->source_parameter_count; p < variant->parameter_count; ++p)
+            copy.parameters[p] = (ta_bytes){0};
+    } else if (variant->result.count > 1) {
         copy.result_type = TA_VOID;
         copy.result_shape = ta_ir_result_shape_make(program->scratch, variant->result.count, variant->result.types);
         if (copy.result_shape == NULL) return false;
@@ -488,6 +547,37 @@ bool ta_specialization_variant_ready(ta_program *program, ta_specialization_vari
     program->functions[program->function_count++] = copy;
     ++program->specialization_variant_count;
     if (program->arity < variant->parameter_count) program->arity = variant->parameter_count;
+    return true;
+}
+
+/* A helper variant with known callbacks: source slots first, then the callback capture handles.
+ * Record splitting is skipped on callback edges, so the environment slots follow the source
+ * parameters directly (record variants keep their hidden fields and presence slots before any
+ * callback environment in the shared ABI). */
+static bool ta_spec_build_callback_variant(const ta_callback_edge *edge, const ta_function *target,
+                                           ta_specialization_variant *variant)
+{
+    uint32_t source_count = target->parameter_count;
+    if (source_count == 0 || source_count > TA_SOURCE_PARAMETERS || edge == NULL || edge->callback_count == 0) return false;
+    variant->source_parameter_count = (uint8_t)source_count;
+    for (uint32_t p = 0; p < source_count; ++p) {
+        variant->source_parameter_types[p] = target->parameter_types[p];
+        variant->parameter_types[p] = target->parameter_types[p];
+        variant->record_bases[p] = TA_SPECIALIZATION_NO_SLOT;
+        variant->record_presence[p] = TA_SPECIALIZATION_NO_SLOT;
+    }
+    uint32_t hidden = source_count;
+    variant->callbacks = edge->callbacks;
+    variant->callback_count = edge->callback_count;
+    for (uint32_t c = 0; c < variant->callback_count; ++c) {
+        ta_callback_specialization *callback = &variant->callbacks[c];
+        if (callback->callback_closure == 0 || callback->capture_count > TA_SOURCE_PARAMETERS) return false;
+        if (hidden + callback->capture_count > TA_SOURCE_PARAMETERS) return false;
+        callback->environment_base = (uint8_t)hidden;
+        callback->environment_count = callback->capture_count;
+        for (uint32_t k = 0; k < callback->capture_count; ++k) variant->parameter_types[hidden++] = TA_BOOLEAN;
+    }
+    variant->parameter_count = (uint8_t)hidden;
     return true;
 }
 
@@ -500,10 +590,33 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
         (size_t)definitions * sizeof *summaries, _Alignof(ta_spec_record_summary));
     ta_spec_candidate *candidates = ta_allocate(program->scratch,
         (size_t)TA_SPEC_CANDIDATES_MAX * sizeof *candidates, _Alignof(ta_spec_candidate));
-    if (summaries == NULL || candidates == NULL) return true;
+    ta_callback_target *targets = ta_allocate(program->scratch,
+        (size_t)definitions * sizeof *targets, _Alignof(ta_callback_target));
+    if (summaries == NULL || candidates == NULL || targets == NULL) return true;
     ta_zero(summaries, (size_t)definitions * sizeof *summaries);
+    ta_zero(targets, (size_t)definitions * sizeof *targets);
     for (uint32_t t = 0; t < definitions; ++t) summaries[t].definition = UINT32_MAX;
     ta_spec_context context = {compilation, program, unit};
+    for (uint32_t s = 0; s < compilation->source_count; ++s) {
+        ta_source_facts *facts = s < program->source_capacity ? program->sources[s] : NULL;
+        if (facts == NULL || facts->tree_facts == NULL) continue;
+        const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+        for (uint32_t c = 0; c < resolved->call_count; ++c) {
+            const ta_resolved_call *edge = &resolved->calls[c];
+            if (edge->construct || edge->optional || edge->tagged || edge->direct_eval || edge->first != edge->end ||
+                edge->reference >= resolved->reference_count) continue;
+            uint32_t binding = resolved->references[edge->reference].binding;
+            if (binding == TA_RESOLVE_NONE) continue;
+            uint32_t target = ta_callable_definition((ta_callable_source){program, s, resolved}, binding);
+            if (target == UINT32_MAX || target >= definitions) continue;
+            if (summaries[target].definition == UINT32_MAX &&
+                !ta_spec_analyze_target(&context, target, &summaries[target])) return false;
+            if (targets[target].state == 0 &&
+                !ta_callback_target_analyze(unit, program, target, &targets[target])) return false;
+        }
+    }
+    ta_callback_edge *callback_edges = NULL;
+    if (!ta_callback_plan_edges(unit, program, targets, &callback_edges)) return false;
     uint32_t candidate_count = 0;
     for (uint32_t s = 0; s < compilation->source_count && candidate_count < TA_SPEC_CANDIDATES_MAX; ++s) {
         ta_source_facts *facts = s < program->source_capacity ? program->sources[s] : NULL;
@@ -517,13 +630,21 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
             if (binding == TA_RESOLVE_NONE) continue;
             uint32_t target = ta_callable_definition((ta_callable_source){program, s, resolved}, binding);
             if (target == UINT32_MAX || target >= definitions) continue;
-            if (summaries[target].definition == UINT32_MAX &&
-                !ta_spec_analyze_target(&context, target, &summaries[target])) return false;
             const ta_spec_record_summary *summary = &summaries[target];
             bool split = false;
             for (uint32_t p = 0; p < TA_MAX_PARAMETERS && !split; ++p) split = summary->shapes[p] != NULL;
-            if (!split || summary->cost == 0 || summary->cost > TA_SPEC_VARIANT_COST_MAX) continue;
-            candidates[candidate_count++] = (ta_spec_candidate){s, c, edge->function, target, summary->cost};
+            const ta_callback_edge *callbacks = NULL;
+            for (const ta_callback_edge *candidate = callback_edges; candidate != NULL; candidate = candidate->next)
+                if (candidate->source == s && candidate->call == c && candidate->target == target) {
+                    callbacks = candidate;
+                    break;
+                }
+            if (!split && callbacks == NULL) continue;
+            uint32_t cost = summary->cost;
+            if (cost == 0 && callbacks != NULL) cost = ta_spec_target_cost(program, target);
+            if (cost == 0 || cost > TA_SPEC_VARIANT_COST_MAX) continue;
+            candidates[candidate_count++] = (ta_spec_candidate){.source = s, .call = c, .caller = edge->function,
+                .target = target, .cost = cost, .callbacks = callbacks};
         }
     }
     if (candidate_count == 0) return true;
@@ -543,19 +664,24 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
             wanted.source_parameter_types[p] = target->parameter_types[p];
             wanted.parameter_types[p] = target->parameter_types[p];
         }
-        if (!ta_spec_build_record_variant(summary, &wanted)) continue;
+        if (candidate->callbacks != NULL) {
+            if (!ta_spec_build_callback_variant(candidate->callbacks, target, &wanted)) continue;
+        } else if (!ta_spec_build_record_variant(summary, &wanted)) continue;
         wanted.key = ta_spec_variant_key(&wanted);
         ta_specialization_variant *variant = NULL;
         for (ta_specialization_variant *existing = program->specialization_variants; existing != NULL; existing = existing->next)
-            if (existing->source == wanted.source && existing->key == wanted.key &&
-                ta_specialization_variant_equal(existing, &wanted)) {
+            if (existing->closure == 0 && wanted.closure == 0 && existing->source == wanted.source &&
+                existing->key == wanted.key && ta_specialization_variant_equal(existing, &wanted)) {
                 variant = existing;
                 break;
             }
         if (variant == NULL) {
-            if (program->specialization_variant_count >= TA_SPEC_VARIANTS_MAX ||
+            uint32_t needed = 1u + (uint32_t)wanted.callback_count;
+            if (program->specialization_variant_count + needed > TA_SPEC_VARIANTS_MAX ||
                 candidate->cost > TA_SPEC_VARIANT_COST_MAX ||
-                total_cost > TA_SPEC_VARIANT_COST_MAX - candidate->cost) continue;
+                candidate->cost > TA_SPEC_VARIANT_COST_MAX / needed) continue;
+            uint32_t block_cost = candidate->cost * needed;
+            if (total_cost > TA_SPEC_VARIANT_COST_MAX - block_cost) continue;
             variant = ta_specialization_variant_create(program, wanted.source, candidate->cost);
             if (variant == NULL) continue;
             uint32_t source_definition = variant->source;
@@ -572,12 +698,47 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
                 continue;
             }
             total_cost += candidate->cost;
+            bool entries_ready = true;
+            for (uint32_t c = 0; c < variant->callback_count; ++c) {
+                ta_callback_specialization *callback = &variant->callbacks[c];
+                if (callback->callback_closure == 0 || callback->callback_entry != 0) continue;
+                if (program->specialization_variant_count >= TA_SPEC_VARIANTS_MAX ||
+                    total_cost > TA_SPEC_VARIANT_COST_MAX - candidate->cost) {
+                    entries_ready = false;
+                    break;
+                }
+                ta_specialization_variant *entry = ta_specialization_variant_create_entry(program,
+                    callback->callback_closure, candidate->cost);
+                if (entry == NULL) {
+                    entries_ready = false;
+                    break;
+                }
+                entry->callback_entry = callback;
+                entry->parameter_count = (uint8_t)(callback->callback_parameters + callback->capture_count);
+                for (uint32_t k = 0; k < callback->capture_count; ++k)
+                    entry->parameter_types[callback->callback_parameters + k] = TA_BOOLEAN;
+                entry->next = program->specialization_variants;
+                program->specialization_variants = entry;
+                if (!ta_specialization_variant_ready(program, entry)) {
+                    program->specialization_variants = entry->next;
+                    entries_ready = false;
+                    break;
+                }
+                callback->callback_entry = entry->definition;
+                total_cost += candidate->cost;
+            }
+            if (!entries_ready) {
+                variant->callback_count = 0;
+                variant->callbacks = NULL;
+                continue;
+            }
         }
         ta_call_specialization *plan = ta_allocate(program->scratch, sizeof *plan, _Alignof(ta_call_specialization));
         if (plan == NULL) continue;
         *plan = (ta_call_specialization){.next = program->call_specializations, .source = candidate->source,
             .call = candidate->call, .caller = candidate->caller, .target = candidate->target,
-            .variant = variant->definition, .flags = TA_SPECIALIZATION_RECORD};
+            .variant = variant->definition, .flags = candidate->callbacks != NULL ? TA_SPECIALIZATION_CALLBACK :
+                TA_SPECIALIZATION_RECORD, .callbacks = variant->callbacks, .callback_count = variant->callback_count};
         program->call_specializations = plan;
         ++program->call_specialization_count;
     }

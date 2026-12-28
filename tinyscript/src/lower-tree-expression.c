@@ -2584,14 +2584,19 @@ static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     tinyparse_tree_cursor_storage first = tail;
     if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
+    uint32_t binding = ta_tree_binding_at(lowering, &head);
+    const ta_callback_specialization *formal = binding == TA_RESOLVE_NONE ? NULL :
+        ta_callback_formal_for(lowering, binding);
+    if (formal != NULL) {
+        frame->callback_formal = formal;
+        frame->state[0] = 0;
+        return true;
+    }
     ta_tree_name name = ta_tree_resolve(lowering, &head);
     uint32_t definition = name.kind == TA_TREE_NAME_FUNCTION ? name.index : UINT32_MAX;
-    if (definition == UINT32_MAX) {
-        uint32_t binding = ta_tree_binding_at(lowering, &head);
-        if (binding != TA_RESOLVE_NONE)
-            definition = ta_callable_definition((ta_callable_source){lowering->program, lowering->place->source_index,
-                lowering->resolved}, binding);
-    }
+    if (definition == UINT32_MAX && binding != TA_RESOLVE_NONE)
+        definition = ta_callable_definition((ta_callable_source){lowering->program, lowering->place->source_index,
+            lowering->resolved}, binding);
     if (definition == UINT32_MAX) return false;
     uint32_t call = ta_resolve_find((ta_resolve_table){lowering->resolved->calls, lowering->resolved->call_count,
         sizeof *lowering->resolved->calls}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head));
@@ -3280,12 +3285,75 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
     ta_program *program = lowering->program;
     const ta_call_specialization *plan = ta_call_specialization_for(&(ta_call_specialization_request){
         .program = program, .source = lowering->place->source_index, .call = call->call, .target = call->definition});
-    if (plan == NULL || (plan->flags & TA_SPECIALIZATION_RECORD) == 0 || plan->variant >= program->function_count) return 0;
+    if (plan == NULL || plan->variant >= program->function_count) return 0;
+    bool callback = (plan->flags & TA_SPECIALIZATION_CALLBACK) != 0;
+    bool record = (plan->flags & TA_SPECIALIZATION_RECORD) != 0;
+    if (!callback && !record) return 0;
     const ta_function *variant = &program->functions[plan->variant];
     const ta_specialization_variant *spec = variant->specialization;
-    if (spec == NULL || spec->source_parameter_count > TA_MAX_PARAMETERS || variant->result_shape != NULL) return 0;
+    if (spec == NULL || spec->source_parameter_count > TA_MAX_PARAMETERS) return 0;
+    if (variant->result_shape != NULL) {
+        if (callback) lowering->ir.failed = true;
+        return 0;
+    }
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = call->arguments;
+    if (callback) {
+        if (spec->callbacks == NULL || spec->callback_count == 0) {
+            ir->failed = true;
+            return 0;
+        }
+        ta_callback_snapshot snapshot;
+        if (!ta_callback_snapshot_take(lowering, values, &snapshot)) {
+            ir->failed = true;
+            return 0;
+        }
+        uint32_t arguments[TA_MAX_OPERANDS] = {0};
+        for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
+            if (spec->record_shapes[p] != NULL) {
+                ir->failed = true;
+                return 0;
+            }
+            uint32_t value = p < snapshot.count ? ta_callback_snapshot_read(&snapshot, lowering, p) : ta_tree_undefined(ir);
+            uint8_t got = p < snapshot.count ? snapshot.types[p] : TA_DYNAMIC;
+            arguments[p] = ta_tree_callback_value(lowering, value, got, spec->parameter_types[p], call->site);
+            if (arguments[p] == 0) {
+                ir->failed = true;
+                return 0;
+            }
+        }
+        for (uint32_t index = 0; index < spec->callback_count; ++index) {
+            const ta_callback_specialization *specialization = &spec->callbacks[index];
+            const ta_tree_callback_env *environment = ta_callback_env_find(lowering, specialization);
+            if (environment == NULL || environment->count != specialization->capture_count) {
+                ir->failed = true;
+                return 0;
+            }
+            uint32_t base = specialization->environment_base;
+            if (base + specialization->capture_count > spec->parameter_count) {
+                ir->failed = true;
+                return 0;
+            }
+            for (uint32_t capture = 0; capture < specialization->capture_count; ++capture) {
+                arguments[base + capture] = ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                    .local = environment->slots[capture], .type = TA_BOOLEAN});
+                if (arguments[base + capture] == 0) {
+                    ir->failed = true;
+                    return 0;
+                }
+            }
+            ta_callback_env_release(lowering, specialization);
+        }
+        uint32_t made = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->variant,
+            .type = variant->result_type, .site = call->site, .arguments = {arguments, spec->parameter_count}});
+        if (made == 0) return 0;
+        uint8_t contract = variant->result_contract;
+        if (contract == TA_NUMBER || contract == TA_BOOLEAN || contract == TA_STRING) {
+            made = ta_tree_assert_scalar(lowering, made, contract);
+            if (made == 0) return 0;
+        }
+        return ta_callback_snapshot_wrap(lowering, &snapshot, made, call->site);
+    }
     if (values.count > spec->source_parameter_count) return 0;
     uint32_t inferred = spec->source < program->function_count ? program->functions[spec->source].inferred_parameters : 0;
     ta_tree_spec_record_arg records[TA_MAX_PARAMETERS];
@@ -3519,6 +3587,11 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
 {
     const ta_tree_frame *chain = lowering->frame_count >= 2 ?
         &(*ta_tree_frame_at(lowering, lowering->frame_count - 2)) : NULL;
+    if (chain != NULL && chain->callback_formal != NULL) {
+        uint32_t result = ta_tree_callback_formal_call(lowering, frame, chain->callback_formal);
+        if (result == 0 || lowering->ir.failed) return false;
+        return ta_tree_push(lowering, ta_tree_callee_zone(lowering, result));
+    }
     ta_tree_call_selection call = {
         .frame = frame,
         .definition = definition,
@@ -5113,6 +5186,7 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         direct->state[1] = TA_TREE_CHAIN_VALUE;
         direct->state[2] = 0;
         direct->call = 0;
+        direct->callback_formal = NULL;
         return true;
     }
     if (frame->state[0] == 0) return values.count == 0; /* A member read on entering. */

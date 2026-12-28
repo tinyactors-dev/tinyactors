@@ -66,6 +66,7 @@ struct ta_tree_frame {
     uint32_t state[3]; /* The case's: a definition, a local, an IR node. */
     uint32_t member_definition; /* A member call's proven definition + 1, set at its member tail; 0: none. */
     uint32_t call; /* A direct call's resolved call index, set on entering its chain. */
+    const ta_callback_specialization *callback_formal; /* A helper variant's rewritten callback formal. */
     uint16_t symbol;
     uint8_t use; /* ta_tree_use: what the consumer observes. */
     uint8_t visit; /* ta_tree_visit; enter may change it. */
@@ -157,6 +158,14 @@ typedef struct {
 
 /* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
+/* Known callbacks evaluated while lowering one function: their capture cell handles wait in
+ * temporary slots until the call that consumes them. */
+enum { TA_TREE_CALLBACK_ENVS = 32 };
+typedef struct {
+    const ta_callback_specialization *specialization;
+    uint32_t slots[TA_SOURCE_PARAMETERS];
+    uint8_t count;
+} ta_tree_callback_env;
 
 /* The typed outcome of a lowering attempt: distinguishes expected retries and named diagnostics
  * from an internal lowering bug. */
@@ -274,6 +283,8 @@ struct ta_tree_lowering {
     uint32_t math_names[TA_TREE_MATH_NAMES]; /* The methods the first body calls: their interned names. */
     uint32_t math_name_count;
     bool math_number; /* The first body converts with Number(x) by its operation: Number is guarded too. */
+    ta_tree_callback_env callback_envs[TA_TREE_CALLBACK_ENVS];
+    uint8_t callback_env_count;
 };
 
 /* A frame of the walk by its depth (ta_tree_lowering's frame_chunks). */
@@ -907,6 +918,30 @@ uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_global_p
 /* lower-tree-function.c: the closure of the nested function at node (a function expression, an
  * arrow or a declaration); 0 refuses. */
 uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* A capture's cell handle: the local's cell, or a fresh cell holding a by-value local. 0 refuses. */
+uint32_t ta_tree_capture_cell_for(ta_tree_lowering *lowering, uint32_t binding);
+
+/* lower-tree-callback.c: known nonescaping callbacks across non-inlined helpers. */
+typedef struct {
+    uint32_t slots[TA_SOURCE_PARAMETERS];
+    uint8_t types[TA_SOURCE_PARAMETERS];
+    uint32_t steps[TA_SOURCE_PARAMETERS + 1];
+    uint32_t step_count;
+    uint32_t count;
+} ta_callback_snapshot;
+bool ta_callback_snapshot_take(ta_tree_lowering *lowering, ta_ir_children values, ta_callback_snapshot *out);
+uint32_t ta_callback_snapshot_read(const ta_callback_snapshot *snapshot, ta_tree_lowering *lowering, uint32_t index);
+uint32_t ta_callback_snapshot_wrap(ta_tree_lowering *lowering, const ta_callback_snapshot *snapshot, uint32_t call,
+                                   uint32_t site);
+uint32_t ta_tree_callback_value(ta_tree_lowering *lowering, uint32_t value, uint8_t got, uint8_t want, uint32_t site);
+const ta_callback_specialization *ta_callback_expression_for(const ta_tree_lowering *lowering, uint32_t start);
+const ta_callback_specialization *ta_callback_formal_for(const ta_tree_lowering *lowering, uint32_t binding);
+uint32_t ta_tree_callback_expression(ta_tree_lowering *lowering, const ta_callback_specialization *specialization);
+const ta_tree_callback_env *ta_callback_env_find(const ta_tree_lowering *lowering,
+                                                 const ta_callback_specialization *specialization);
+void ta_callback_env_release(ta_tree_lowering *lowering, const ta_callback_specialization *specialization);
+uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_frame *frame,
+                                      const ta_callback_specialization *specialization);
 
 /* Leaf inlining (lower-tree-inline.c, d-inline-leaves). */
 /* Keeps a copy of the function's body when it is a leaf small enough to inline; clears it otherwise. */

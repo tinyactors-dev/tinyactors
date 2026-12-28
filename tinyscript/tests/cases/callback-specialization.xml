@@ -1,0 +1,47 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Callback specialization"><case id="callback-specialization-inline"><description>An inline callback passed to a non-inlined helper whose formal is only called directly runs without a closure object: mutable captures keep the same cell, by-value captures keep their value, and the result is the same on bytecode and WebAssembly.</description><file name="callbacks.ts">function apply(items: number[], pred: (x: number) =&gt; boolean): number {
+  let total = 0;
+  for (const x of items) {
+    if (pred(x)) total += x;
+  }
+  return total;
+}
+export function main() {
+  let limit = 2;
+  const items = [1, 2, 3];
+  const first = apply(items, (x) =&gt; x &gt; limit);
+  limit = 1;
+  const second = apply(items, (x) =&gt; x &gt; limit);
+  const set = new Set([2, 3]);
+  const third = apply(items, (x) =&gt; set.has(x));
+  return [first, second, third];
+}</file><command args="run callbacks.ts"><stdout>[3,5,5]</stdout></command><command args="run --target wasm callbacks.ts"><stdout>[3,5,5]</stdout></command><command args="inspect callbacks.ts"><contains function="main" absent="true">closure_new</contains><contains function="main" absent="true">closure_capture</contains></command></case><case id="callback-specialization-zero-capture"><description>A zero-capture inline callback and an inferred object result both specialize on bytecode and WebAssembly; the helper variant returns its object instead of keeping the source's optimistic scalar result type.</description><file name="zero.ts">function wrap(pred: () =&gt; boolean) {
+  return { ok: pred(), count: 2 };
+}
+function pair(pred: (x: number) =&gt; boolean): number {
+  if (pred(1) || pred(2)) return 1;
+  return 0;
+}
+export function main() {
+  const result = wrap(() =&gt; true);
+  return [result.ok, result.count, pair((x) =&gt; x &gt; 1)];
+}</file><command args="run zero.ts"><stdout>[true,2,1]</stdout></command><command args="run --target wasm zero.ts"><stdout>[true,2,1]</stdout></command><command args="inspect zero.ts"><contains function="main" absent="true">closure_new</contains></command></case><case id="callback-specialization-fallback"><description>A callback passed by value or through a formal that is not only called directly stays on the ordinary closure path, while an inline callback to the same helper still specializes.</description><file name="fallback.ts">function apply(value: number, pred: (x: number) =&gt; boolean): number {
+  return pred(value) ? 1 : 0;
+}
+function indirect(pred: (x: number) =&gt; boolean, value: number): number {
+  const alias = pred;
+  return alias(value) ? 1 : 0;
+}
+export function main() {
+  const chosen = (x: number) =&gt; x &gt; 0;
+  return [apply(-1, chosen), indirect((x) =&gt; x &gt; 0, 2), apply(3, (x) =&gt; x &gt; 0)];
+}</file><command args="run fallback.ts"><stdout>[0,1,1]</stdout></command><command args="run --target wasm fallback.ts"><stdout>[0,1,1]</stdout></command></case><case id="callback-specialization-return-contract"><description>An explicit callback return annotation is trusted: a valid scalar return keeps its value, while a wrong-tag return traps on bytecode and WebAssembly instead of being exposed or coerced.</description><file name="return.ts">function apply(pred: (x: number) =&gt; number): number {
+  return pred(2) + 1;
+}
+export function main() {
+  return apply((x: number): number =&gt; x + 1);
+}</file><file name="return-trap.ts">function apply(pred: (x: number) =&gt; number): number {
+  return pred(2) + 1;
+}
+export function main() {
+  return apply((x: number): number =&gt; "bad" as any);
+}</file><command args="run return.ts"><stdout>4</stdout></command><command args="run --target wasm return.ts"><stdout>4</stdout></command><command args="run return-trap.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm return-trap.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case></cases>

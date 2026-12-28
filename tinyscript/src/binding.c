@@ -2413,7 +2413,8 @@ uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const 
 {
     if (binding->lifted == 0) return UINT32_MAX;
     for (uint32_t index = 0; index < program->function_count; ++index)
-        if (program->functions[index].rebound && program->functions[index].source == source &&
+        if (program->functions[index].rebound && program->functions[index].specialization == NULL &&
+            program->functions[index].source == source &&
             program->functions[index].text_start == binding->lifted - 1) return index;
     return UINT32_MAX;
 }
@@ -2444,7 +2445,7 @@ uint32_t ta_export_definition(const ta_program *program, ta_resolution resolved)
         if (resolved.function != UINT32_MAX) {
             if (resolved.function >= program->function_count) return UINT32_MAX;
             const ta_function *function = &program->functions[resolved.function];
-            if (function->script || function->rebound || function->closure_entry) return UINT32_MAX;
+            if (function->script || function->rebound || function->closure_entry || function->specialization != NULL) return UINT32_MAX;
             return resolved.function;
         }
         if (resolved.binding == NULL) return UINT32_MAX;
