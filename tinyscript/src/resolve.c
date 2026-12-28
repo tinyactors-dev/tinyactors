@@ -2764,15 +2764,16 @@ uint32_t ta_resolve_canonical_binding(const ta_resolved_source *resolved, uint32
  * catch starts with what writes inside it wrote), any other binding holds the join of its writes.
  * A for-of over array literals carries their elements to the loop's binding or destructuring
  * pattern; custom iteration, for-await, for-in and anything else bind anything.
- * Walks repeat until no fact changes, at most TA_RELATE_PASSES times; after the first, a walk
- * enters only the functions that read a fact that changed since they were last walked (or that
- * hold one that did), so the later walks cost what changed. Facts only grow (a site
- * added, other, or top past TA_RELATION_WIDTH sites), so the join ends; a recursive function's
- * nested records end too, a literal being one site however deep it nests. Each walk of a member
- * notes the slot its receiver's sites agree on, in place of an earlier walk's; once no fact
- * changes, those are the members' entries. Nothing here is a contract: a
- * predicted slot is checked where it is used, and a getter, a Proxy, a deleted or an added field
- * only miss the prediction. */
+ * Walks repeat until no fact changes; after the first, a walk enters only the functions that read
+ * a fact that changed since they were last walked (or that hold one that did), so the later walks
+ * cost what changed. Facts only grow (a site added, other, or top past TA_RELATION_WIDTH sites),
+ * so the join ends; a recursive function's nested records end too, a literal being one site however
+ * deep it nests. The work is bounded by the facts' lattice height and the source's size; past the
+ * bound the source's facts become anything, so no prediction rests on an unfinished walk. Each walk
+ * of a member notes the slot its receiver's sites agree on, in place of an earlier walk's; once no
+ * fact changes, those are the members' entries. Nothing here is a contract: a predicted slot is
+ * checked where it is used, and a getter, a Proxy, a deleted or an added field only miss the
+ * prediction. */
 typedef enum { TA_RELATE_LIST, TA_RELATE_FLOW, TA_RELATE_PREDICT } ta_relate_phase;
 
 /* A node's value, left on the walk's stack for its parent. */
@@ -2896,9 +2897,10 @@ typedef struct {
     uint32_t *reader_first, *last_reader;
     uint32_t reader_count, reader_capacity, pass;
     bool *dirty;
-    bool every, skip_children;
+    bool every, skip_children, exhausted;
     ta_relate_phase phase;
     bool changed;
+    uint64_t work, work_limit;
 } ta_relate_walk;
 
 static const ta_relation_value ta_relation_unknown = {.other = true};
@@ -2927,6 +2929,41 @@ static bool ta_relation_join(ta_relation_value *into, const ta_relation_value *v
         changed = true;
     }
     return changed;
+}
+
+/* A walk may grow a fact at most TA_RELATION_WIDTH + 2 times (one site at a time, other, top);
+ * the extra functions * functions term covers the passes a reverse-ordered function chain needs,
+ * each pass visiting the tree's function declarations. */
+uint64_t ta_relation_work_limit(ta_relation_work_counts counts)
+{
+    uint64_t units = counts.nodes + counts.bindings + counts.functions + counts.fields + 1;
+    units += counts.functions * counts.functions;
+    uint64_t height = TA_RELATION_WIDTH + 2;
+    return units > UINT64_MAX / height ? UINT64_MAX : units * height;
+}
+
+/* Queues a source whose facts may have grown from a linked call or its result. */
+void ta_relation_enqueue(ta_relation_link *link, uint32_t source)
+{
+    if (link == NULL || !link->propagate || link->exhausted || source >= link->source_count) return;
+    if (link->predict != NULL) link->predict[source] = true;
+    if (link->queued == NULL || link->queue_next == NULL || link->queued[source]) return;
+    link->queued[source] = true;
+    link->queue_next[source] = UINT32_MAX;
+    if (link->queue_tail == UINT32_MAX) link->queue_head = source;
+    else link->queue_next[link->queue_tail] = source;
+    link->queue_tail = source;
+}
+
+/* Makes every fact of a source anything: no member prediction then rests on an unfinished walk. */
+void ta_relate_unknown_all(ta_resolved_source *resolved)
+{
+    ta_resolved_relations *relations = &resolved->relations;
+    if (relations->bindings == NULL) return;
+    ta_relation_value anything = {.top = true, .other = true};
+    for (uint32_t i = 0; i < resolved->binding_count; ++i) relations->bindings[i] = anything;
+    for (uint32_t i = 0; i < resolved->function_count; ++i) relations->results[i] = anything;
+    for (uint32_t i = 0; i < relations->field_count; ++i) relations->field_values[i] = anything;
 }
 
 /* The numbers of a function's result and of a site's field among the facts. */
@@ -2987,6 +3024,10 @@ static void ta_relate_fact(ta_relate_walk *walk, uint32_t fact, const ta_relatio
 {
     if (!ta_relation_join(ta_relate_fact_value(walk, fact), value)) return;
     walk->changed = true;
+    if (walk->link != NULL && walk->link->propagate && walk->phase == TA_RELATE_FLOW) {
+        uint32_t bindings = walk->out->binding_count;
+        if (fact >= bindings && fact < bindings + walk->out->function_count) walk->link->result_grew = true;
+    }
     for (uint32_t link = walk->reader_first[fact]; link != 0; link = walk->readers[link - 1].next)
         walk->dirty[walk->readers[link - 1].function] = true;
 }
@@ -3952,6 +3993,7 @@ static void ta_relate_pass(ta_relate_walk *walk, uint32_t binding, const ta_rela
 typedef struct {
     ta_compilation *compilation;
     ta_relation_link *link;
+    ta_relate_walk *walk;
     uint32_t source;
     ta_resolved_relations *relations;
 } ta_relation_side;
@@ -3986,19 +4028,15 @@ static uint32_t ta_relation_mirror_hash(uint32_t target, uint32_t source, uint32
     return hash;
 }
 
-static bool ta_relation_mirror_lookup(const ta_relation_link *link, const ta_relation_mirror *key,
-                                      uint32_t *local)
+static ta_relation_mirror *ta_relation_mirror_find(ta_relation_link *link, const ta_relation_mirror *key)
 {
-    if (link->mirrors.capacity == 0) return false;
+    if (link->mirrors.capacity == 0) return NULL;
     uint32_t mask = link->mirrors.capacity - 1;
     uint32_t at = ta_relation_mirror_hash(key->target, key->source, key->site) & mask;
     for (;;) {
-        const ta_relation_mirror *entry = &link->mirrors.entries[at];
-        if (!entry->used) return false;
-        if (entry->target == key->target && entry->source == key->source && entry->site == key->site) {
-            *local = entry->local;
-            return true;
-        }
+        ta_relation_mirror *entry = &link->mirrors.entries[at];
+        if (!entry->used) return NULL;
+        if (entry->target == key->target && entry->source == key->source && entry->site == key->site) return entry;
         at = (at + 1) & mask;
     }
 }
@@ -4095,13 +4133,22 @@ static bool ta_relation_pending_push(ta_relation_link *link, uint32_t from, uint
 }
 
 /* Copies a site of one source into another's relations, registering its local index before its
- * fields are translated so a cycle ends. Its field slots are filled by ta_relation_mirror_drain. */
+ * fields are translated so a cycle ends. An existing mirror is queued again in a new translation
+ * so fields that grew in the source reach it too; each site drains once per translation. */
 static bool ta_relation_mirror_add(const ta_relation_mirror_site_request *request, uint32_t *local)
 {
     const ta_relation_side *from = request->from, *to = request->to;
     ta_relation_link *link = from->link;
     ta_relation_mirror key = {.target = to->source, .source = from->source, .site = request->site};
-    if (ta_relation_mirror_lookup(link, &key, local)) return true;
+    ta_relation_mirror *existing = ta_relation_mirror_find(link, &key);
+    if (existing != NULL) {
+        *local = existing->local;
+        if (existing->generation != link->generation) {
+            existing->generation = link->generation;
+            if (!ta_relation_pending_push(link, request->site, existing->local)) return false;
+        }
+        return true;
+    }
     const ta_relation_site *source = &from->relations->sites[request->site];
     uint32_t slots = ta_relation_site_slots(source);
     if (!ta_relation_reserve(&(ta_relation_reserve_request){link->compilation, to->relations, 1, slots})) return false;
@@ -4116,7 +4163,7 @@ static bool ta_relation_mirror_add(const ta_relation_mirror_site_request *reques
         site->fields = to->relations->field_values + start;
     }
     if (!ta_relation_mirror_insert(link, &(ta_relation_mirror){.target = to->source, .source = from->source,
-            .site = request->site, .local = target, .used = true})) return false;
+            .site = request->site, .local = target, .generation = link->generation, .used = true})) return false;
     if (!ta_relation_pending_push(link, request->site, target)) return false;
     *local = target;
     return true;
@@ -4155,7 +4202,8 @@ static bool ta_relation_translate_value(const ta_relation_translate_request *req
 }
 
 /* Fills the field values of every site mirrored during one translation, including sites added
- * while draining. */
+ * while draining. Reading a source field notes the current function as its reader, so a later
+ * growth of that field walks the function again and translates the new value. */
 static bool ta_relation_mirror_drain(const ta_relation_side *from, const ta_relation_side *to)
 {
     ta_relation_link *link = from->link;
@@ -4165,11 +4213,17 @@ static bool ta_relation_mirror_drain(const ta_relation_side *from, const ta_rela
         uint32_t slots = ta_relation_site_slots(source);
         if (source->fields == NULL) continue;
         for (uint32_t slot = 0; slot < slots; ++slot) {
+            if (from->walk != NULL && from->walk->phase == TA_RELATE_FLOW) {
+                uint32_t fact = from->walk->out->binding_count + from->walk->out->function_count +
+                    (uint32_t)(source->fields - from->relations->field_values) + slot;
+                (void)ta_relate_read(from->walk, fact);
+            }
             ta_relation_value translated;
             if (!ta_relation_translate_value(&(ta_relation_translate_request){.from = from, .to = to,
                     .value = source->fields + slot, .out = &translated})) return false;
             ta_relation_site *target = &to->relations->sites[pending.to];
-            if (target->fields != NULL) (void)ta_relation_join(&target->fields[slot], &translated);
+            if (target->fields != NULL && ta_relation_join(&target->fields[slot], &translated))
+                ta_relation_enqueue(link, to->source);
         }
     }
     return true;
@@ -4177,7 +4231,13 @@ static bool ta_relation_mirror_drain(const ta_relation_side *from, const ta_rela
 
 static bool ta_relation_translate(const ta_relation_translate_request *request)
 {
-    request->from->link->mirrors.pending_count = 0;
+    ta_relation_link *link = request->from->link;
+    link->mirrors.pending_count = 0;
+    if (++link->generation == 0) {
+        for (uint32_t i = 0; i < link->mirrors.capacity; ++i)
+            if (link->mirrors.entries[i].used) link->mirrors.entries[i].generation = 0;
+        link->generation = 1;
+    }
     if (!ta_relation_translate_value(request)) return false;
     if (request->from->source == request->to->source) return true;
     return ta_relation_mirror_drain(request->from, request->to);
@@ -4218,7 +4278,7 @@ static uint32_t ta_relation_linked_target(const ta_relate_walk *walk, uint32_t c
 }
 
 /* Passes the arguments of a call to a closed linked target's parameters: the same source's through
- * ta_relate_pass, another source's translated into its relations and marked for the next round.
+ * ta_relate_pass, another source's translated into its relations and queued when its facts grew.
  * True when every argument reached a plain parameter. */
 static bool ta_relate_pass_linked(ta_relate_walk *walk, const ta_relate_frame *frame, uint32_t target)
 {
@@ -4252,7 +4312,7 @@ static bool ta_relate_pass_linked(ta_relate_walk *walk, const ta_relate_frame *f
                 continue;
             }
             ta_relation_side from = {.compilation = walk->request->compilation, .link = link,
-                .source = source, .relations = walk->relations};
+                .walk = walk, .source = source, .relations = walk->relations};
             ta_relation_side to = {.compilation = walk->request->compilation, .link = link,
                 .source = target_source, .relations = target_relations};
             ta_relation_value translated;
@@ -4261,10 +4321,8 @@ static bool ta_relate_pass_linked(ta_relate_walk *walk, const ta_relate_frame *f
                 followed = false;
                 continue;
             }
-            if (ta_relation_join(&target_relations->bindings[binding], &translated)) {
-                link->dirty_next[target_source] = true;
-                link->predict[target_source] = true;
-            }
+            if (ta_relation_join(&target_relations->bindings[binding], &translated))
+                ta_relation_enqueue(link, target_source);
         }
         ++position;
     }
@@ -4908,6 +4966,21 @@ static bool ta_relate_leave(ta_relate_walk *walk)
     return true;
 }
 
+/* Enters a node, charging a flow walk's work budget; false when the budget ran out. */
+static bool ta_relate_enter_node(ta_relate_walk *walk)
+{
+    if (walk->phase == TA_RELATE_FLOW) {
+        uint64_t *work = walk->link != NULL ? &walk->link->work : &walk->work;
+        if (*work >= walk->work_limit) {
+            walk->exhausted = true;
+            return false;
+        }
+        ++*work;
+    }
+    ta_relate_enter(walk);
+    return true;
+}
+
 static bool ta_relate_walk_tree(ta_relate_walk *walk)
 {
     const ta_syntax *syntax = walk->request->syntax;
@@ -4916,20 +4989,20 @@ static bool ta_relate_walk_tree(ta_relate_walk *walk)
     walk->depth = walk->entry_count = walk->sites_seen = walk->fields_seen = walk->parameters_seen = walk->tails_seen = 0;
     walk->saved_count = walk->weak_depth = 0;
     walk->skip_children = false;
-    ta_relate_enter(walk);
+    if (!ta_relate_enter_node(walk)) return true;
     for (;;) {
         bool skip = walk->skip_children;
         walk->skip_children = false;
         if (!skip && !walk->frames[walk->depth].erased && walk->depth + 1 < walk->frame_capacity &&
             tinyparse_tree_cursor_goto_first_child(cursor)) {
             ++walk->depth;
-            ta_relate_enter(walk);
+            if (!ta_relate_enter_node(walk)) return true;
             continue;
         }
         for (;;) {
             if (!ta_relate_leave(walk)) return false;
             if (tinyparse_tree_cursor_goto_next_sibling(cursor)) {
-                ta_relate_enter(walk);
+                if (!ta_relate_enter_node(walk)) return true;
                 break;
             }
             if (!tinyparse_tree_cursor_goto_parent(cursor)) return true;
@@ -5027,6 +5100,8 @@ bool ta_relate_refresh(const ta_relation_refresh_request *request)
     uint32_t tails = relations->tail_capacity;
     uint32_t write_capacity = relations->write_capacity;
     size_t facts = (size_t)bindings + out->function_count + relations->field_count;
+    walk.work_limit = request->link != NULL ? request->link->work_limit :
+        ta_relation_work_limit((ta_relation_work_counts){out->node_count, bindings, out->function_count, relations->field_count});
     walk.object_sites = relations->object_sites;
     walk.field_values = relations->field_values;
     walk.field_capacity = relations->field_count;
@@ -5048,10 +5123,10 @@ bool ta_relate_refresh(const ta_relation_refresh_request *request)
     if (work_bytes > request->link->work_capacity) {
         uint8_t *grown = ta_allocate(&request->link->compilation->arena, work_bytes, 8);
         if (grown == NULL) return false;
-        request->link->work = grown;
+        request->link->work_memory = grown;
         request->link->work_capacity = work_bytes;
     }
-    uint8_t *work = request->link->work;
+    uint8_t *work = request->link->work_memory;
     ta_zero(work, work_bytes);
     uint8_t *at = work;
     walk.frames = (ta_relate_frame *)(void *)at;
@@ -5125,11 +5200,15 @@ bool ta_relate_refresh(const ta_relation_refresh_request *request)
     } else {
         walk.phase = TA_RELATE_FLOW;
         good = true;
-        for (uint32_t pass = 0; good && pass < TA_RELATE_PASSES; ++pass) {
+        for (uint32_t pass = 0; good && !walk.exhausted; ++pass) {
             walk.pass = pass;
             walk.changed = false;
             good = ta_relate_walk_tree(&walk);
             if (!walk.changed) break;
+        }
+        if (walk.exhausted) {
+            ta_relate_unknown_all(out);
+            if (request->link != NULL) request->link->exhausted = true;
         }
     }
     return good;
@@ -5420,17 +5499,24 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     }
     walk.noted = noted;
     if (good) ta_relate_bindings(&walk);
+    walk.work_limit = ta_relation_work_limit((ta_relation_work_counts){out->node_count, bindings,
+        out->function_count, counts.fields});
     walk.phase = TA_RELATE_FLOW;
-    for (uint32_t pass = 0; good && pass < TA_RELATE_PASSES; ++pass) {
+    for (uint32_t pass = 0; good && !walk.exhausted; ++pass) {
         walk.pass = pass;
         walk.changed = false;
         good = ta_relate_walk_tree(&walk);
         if (!walk.changed) break;
     }
     /* Each call_tail holds what the last walk of it predicted: once a walk changes nothing, what
-     * the facts predict. When the walks stop before that, a last walk of every function predicts
-     * from the facts they reached. */
-    if (good && walk.changed) {
+     * the facts predict. When the work budget ran out, the facts become anything and a last walk
+     * predicts nothing from them. */
+    if (good && walk.exhausted) {
+        ta_relate_unknown_all(out);
+        walk.exhausted = false;
+        walk.phase = TA_RELATE_PREDICT;
+        good = ta_relate_walk_tree(&walk);
+    } else if (good && walk.changed) {
         walk.phase = TA_RELATE_PREDICT;
         good = ta_relate_walk_tree(&walk);
     }

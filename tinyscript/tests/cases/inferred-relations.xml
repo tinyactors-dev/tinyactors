@@ -587,4 +587,177 @@ export function main() { return ns.read({ qty: 2, cents: 3 }); }
 </file><file name="namespace/dynamic.ts">
 import * as ns from './helper.ts';
 export function main() { const f = ns.read; return f({ qty: 2, cents: 3 }); }
-</file><command args="run namespace/main.ts"><stdout>12</stdout></command><command args="run --target wasm namespace/main.ts"><stdout>12</stdout></command><command args="inspect namespace/main.ts"><contains count="4">shape_read d=</contains><contains count="1">value_read_field d=</contains><matches function="main" pattern=" call_guest " count="1"/><matches function="main" pattern=" dispatch_call | call_indirect " absent="true"/></command><command args="run namespace/dynamic.ts"><stdout>12</stdout></command><command args="run --target wasm namespace/dynamic.ts"><stdout>12</stdout></command><command args="inspect namespace/dynamic.ts"><contains count="0">shape_read d=</contains><contains count="3">value_read_field d=</contains><matches function="main" pattern=" dispatch_call " count="1"/></command><command args="build -g --target wasm --no-link -o namespace-main.wasm namespace/main.ts"/><command args="namespace-main.wasm"><stdout>12</stdout></command><command args="disassemble namespace-main.wasm"><calls to="shape_read" min="4"/><matches function="main" pattern="call_indirect|dispatch" absent="true"/></command><command args="build -g --target wasm --no-link -o namespace-dynamic.wasm namespace/dynamic.ts"/><command args="namespace-dynamic.wasm"><stdout>12</stdout></command><command args="disassemble namespace-dynamic.wasm"><calls to="shape_read" count="0"/></command></case></cases>
+</file><command args="run namespace/main.ts"><stdout>12</stdout></command><command args="run --target wasm namespace/main.ts"><stdout>12</stdout></command><command args="inspect namespace/main.ts"><contains count="4">shape_read d=</contains><contains count="1">value_read_field d=</contains><matches function="main" pattern=" call_guest " count="1"/><matches function="main" pattern=" dispatch_call | call_indirect " absent="true"/></command><command args="run namespace/dynamic.ts"><stdout>12</stdout></command><command args="run --target wasm namespace/dynamic.ts"><stdout>12</stdout></command><command args="inspect namespace/dynamic.ts"><contains count="0">shape_read d=</contains><contains count="3">value_read_field d=</contains><matches function="main" pattern=" dispatch_call " count="1"/></command><command args="build -g --target wasm --no-link -o namespace-main.wasm namespace/main.ts"/><command args="namespace-main.wasm"><stdout>12</stdout></command><command args="disassemble namespace-main.wasm"><calls to="shape_read" min="4"/><matches function="main" pattern="call_indirect|dispatch" absent="true"/></command><command args="build -g --target wasm --no-link -o namespace-dynamic.wasm namespace/dynamic.ts"/><command args="namespace-dynamic.wasm"><stdout>12</stdout></command><command args="disassemble namespace-dynamic.wasm"><calls to="shape_read" count="0"/></command></case><case id="relation-linked-reverse-chain"><description>A 20-module chain whose import order reverses the call direction still predicts every helper's field reads: linked propagation follows callers and callees instead of stopping at a pass cap.</description><file name="reverse/m000.ts">import { step as next } from './m001.ts';
+export const tag = 0;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m001.ts">import { step as next } from './m002.ts';
+export const tag = 1;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m002.ts">import { step as next } from './m003.ts';
+export const tag = 2;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m003.ts">import { step as next } from './m004.ts';
+export const tag = 3;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m004.ts">import { step as next } from './m005.ts';
+export const tag = 4;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m005.ts">import { step as next } from './m006.ts';
+export const tag = 5;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m006.ts">import { step as next } from './m007.ts';
+export const tag = 6;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m007.ts">import { step as next } from './m008.ts';
+export const tag = 7;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m008.ts">import { step as next } from './m009.ts';
+export const tag = 8;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m009.ts">import { step as next } from './m010.ts';
+export const tag = 9;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m010.ts">import { step as next } from './m011.ts';
+export const tag = 10;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m011.ts">import { step as next } from './m012.ts';
+export const tag = 11;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m012.ts">import { step as next } from './m013.ts';
+export const tag = 12;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m013.ts">import { step as next } from './m014.ts';
+export const tag = 13;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m014.ts">import { step as next } from './m015.ts';
+export const tag = 14;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m015.ts">import { step as next } from './m016.ts';
+export const tag = 15;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m016.ts">import { step as next } from './m017.ts';
+export const tag = 16;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m017.ts">import { step as next } from './m018.ts';
+export const tag = 17;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m018.ts">import { step as next } from './m019.ts';
+export const tag = 18;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b + next(row);
+}
+</file><file name="reverse/m019.ts">export const tag = 19;
+export function step(row: any): number {
+  const a = row.qty;
+  const b = row.cents;
+  return a + b;
+}
+</file><file name="reverse/main.ts">import { step } from './m000.ts';
+import { tag as t19 } from './m019.ts';
+import { tag as t18 } from './m018.ts';
+import { tag as t17 } from './m017.ts';
+import { tag as t16 } from './m016.ts';
+import { tag as t15 } from './m015.ts';
+import { tag as t14 } from './m014.ts';
+import { tag as t13 } from './m013.ts';
+import { tag as t12 } from './m012.ts';
+import { tag as t11 } from './m011.ts';
+import { tag as t10 } from './m010.ts';
+import { tag as t9 } from './m009.ts';
+import { tag as t8 } from './m008.ts';
+import { tag as t7 } from './m007.ts';
+import { tag as t6 } from './m006.ts';
+import { tag as t5 } from './m005.ts';
+import { tag as t4 } from './m004.ts';
+import { tag as t3 } from './m003.ts';
+import { tag as t2 } from './m002.ts';
+import { tag as t1 } from './m001.ts';
+import { tag as t0 } from './m000.ts';
+export function main() { if (t0 + t1 + t2 + t3 + t4 + t5 + t6 + t7 + t8 + t9 + t10 + t11 + t12 + t13 + t14 + t15 + t16 + t17 + t18 + t19 === -1) return 0; return step({ qty: 2, cents: 3 }); }
+</file><command args="run reverse/main.ts"><stdout>100</stdout></command><command args="run --target wasm reverse/main.ts"><stdout>100</stdout></command><command args="inspect reverse/main.ts"><contains count="40">shape_read d=</contains><contains count="0">value_read_field</contains><matches function="main" pattern=" dispatch_call | call_indirect " absent="true"/></command><command args="build -g --target wasm --no-link -o reverse.wasm reverse/main.ts"/><command args="reverse.wasm"><stdout>100</stdout></command><command args="disassemble reverse.wasm"><calls to="shape_read" min="40"/></command></case><case id="relation-linked-nested-fields"><description>A field written through a linked call after a callee mirror exists reaches the mirror again: the box's qty field grows from an empty object to a record with amount, so the helper predicts q.amount and both backends agree.</description><file name="nested/helper.ts">export function read(box: any): number {
+  const q = box.qty;
+  const a = q.amount;
+  const c = box.cents;
+  return (a === undefined ? 0 : a) + c;
+}
+</file><file name="nested/mid.ts">import { read } from './helper.ts';
+const box: any = { qty: {}, cents: 3 };
+export function call(): number { return read(box); }
+export function fill(row: any): number { box.qty = row; return 0; }
+</file><file name="nested/main.ts">import { call, fill } from './mid.ts';
+export function main() { const before = call(); fill({ amount: 7 }); return before + call(); }
+</file><command args="run nested/main.ts"><stdout>13</stdout></command><command args="run --target wasm nested/main.ts"><stdout>13</stdout></command><command args="inspect nested/main.ts"><contains count="3">shape_read d=</contains><contains count="0">value_read_field</contains></command><command args="build -g --target wasm --no-link -o nested.wasm nested/main.ts"/><command args="nested.wasm"><stdout>13</stdout></command><command args="disassemble nested.wasm"><calls to="shape_read" min="3"/></command></case></cases>

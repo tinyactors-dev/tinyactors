@@ -3,8 +3,10 @@
 
 /* Propagates relation facts across linked modules (resolve.c): a call to a function whose callers
  * are all known across the program, and that another source defines, joins its arguments into
- * that function's parameters and refreshes the member predictions of the sources whose facts grew.
- * Call after member-call linking, before lowering. */
+ * that function's parameters; a change queues the sources that depend on it (callees through
+ * their parameters, callers through their results) and refreshes their member predictions. The
+ * worklist is bounded; past its work budget every linked fact becomes anything. Call after
+ * member-call linking, before lowering. */
 bool ta_link_relations(const ta_tree_unit *unit, ta_program *program);
 
 /* The block comes from the arena's top, below every earlier one: restoring
@@ -1894,6 +1896,69 @@ static bool *ta_link_surfaces(const ta_compilation *compilation, const ta_progra
     return reached;
 }
 
+/* The source-level caller dependencies of linked relation facts: for each target source, the
+ * other sources whose closed calls pass arguments into its functions. */
+typedef struct {
+    ta_arena *scratch;
+    ta_resolved_source *const *sources;
+    uint32_t source_count, function_count;
+    const bool *closed;
+    const uint32_t *definition_source;
+    uint32_t **first, **callers;
+} ta_link_caller_request;
+
+static bool ta_link_relation_callers(const ta_link_caller_request *request)
+{
+    uint32_t count = request->source_count;
+    uint32_t *counts = ta_allocate(request->scratch, ((size_t)count + 1) * sizeof *counts, _Alignof(uint32_t));
+    uint32_t *seen = ta_allocate(request->scratch, ((size_t)count + 1) * sizeof *seen, _Alignof(uint32_t));
+    if (counts == NULL || seen == NULL) return false;
+    ta_zero(counts, ((size_t)count + 1) * sizeof *counts);
+    ta_zero(seen, ((size_t)count + 1) * sizeof *seen);
+    uint64_t total = 0;
+    for (uint32_t s = 0; s < count; ++s) {
+        const ta_resolved_source *resolved = request->sources[s];
+        if (resolved == NULL || resolved->relations.sites == NULL || resolved->flow.binding_function == NULL) continue;
+        uint32_t stamp = s + 1;
+        for (uint32_t call = 0; call < resolved->call_count; ++call) {
+            uint32_t definition = resolved->calls[call].definition;
+            if (definition >= request->function_count || !request->closed[definition]) continue;
+            uint32_t target_source = request->definition_source[definition];
+            if (target_source >= count || target_source == s || seen[target_source] == stamp) continue;
+            seen[target_source] = stamp;
+            ++counts[target_source];
+            ++total;
+        }
+    }
+    uint32_t *first = ta_allocate(request->scratch, ((size_t)count + 1) * sizeof *first, _Alignof(uint32_t));
+    uint32_t *callers = ta_allocate(request->scratch, (size_t)(total + 1) * sizeof *callers, _Alignof(uint32_t));
+    uint32_t *at = ta_allocate(request->scratch, ((size_t)count + 1) * sizeof *at, _Alignof(uint32_t));
+    if (first == NULL || callers == NULL || at == NULL) return false;
+    uint32_t offset = 0;
+    for (uint32_t target = 0; target <= count; ++target) {
+        first[target] = offset;
+        if (target < count) offset += counts[target];
+    }
+    for (uint32_t target = 0; target < count; ++target) at[target] = first[target];
+    ta_zero(seen, ((size_t)count + 1) * sizeof *seen);
+    for (uint32_t s = 0; s < count; ++s) {
+        const ta_resolved_source *resolved = request->sources[s];
+        if (resolved == NULL || resolved->relations.sites == NULL || resolved->flow.binding_function == NULL) continue;
+        uint32_t stamp = s + 1;
+        for (uint32_t call = 0; call < resolved->call_count; ++call) {
+            uint32_t definition = resolved->calls[call].definition;
+            if (definition >= request->function_count || !request->closed[definition]) continue;
+            uint32_t target_source = request->definition_source[definition];
+            if (target_source >= count || target_source == s || seen[target_source] == stamp) continue;
+            seen[target_source] = stamp;
+            callers[at[target_source]++] = s;
+        }
+    }
+    *request->first = first;
+    *request->callers = callers;
+    return true;
+}
+
 bool ta_link_relations(const ta_tree_unit *unit, ta_program *program)
 {
     ta_compilation *compilation = unit->compilation;
@@ -1953,18 +2018,17 @@ bool ta_link_relations(const ta_tree_unit *unit, ta_program *program)
             resolved_definition[at] = function;
     }
     uint32_t **targets = ta_allocate(scratch, (size_t)source_count * sizeof *targets, _Alignof(uint32_t *));
-    bool *dirty = ta_allocate(scratch, (size_t)source_count + 1, 1);
-    bool *next = ta_allocate(scratch, (size_t)source_count + 1, 1);
     bool *predict = ta_allocate(scratch, (size_t)source_count + 1, 1);
+    bool *queued = ta_allocate(scratch, (size_t)source_count + 1, 1);
+    uint32_t *queue_next = ta_allocate(scratch, ((size_t)source_count + 1) * sizeof *queue_next, _Alignof(uint32_t));
     bool *open = ta_allocate(scratch, (size_t)function_count + 1, 1);
     bool *closed = ta_allocate(scratch, (size_t)function_count + 1, 1);
     bool *eligible = ta_allocate(scratch, (size_t)function_count + 1, 1);
-    if (targets == NULL || dirty == NULL || next == NULL || predict == NULL || open == NULL || closed == NULL || eligible == NULL) {
+    if (targets == NULL || predict == NULL || queued == NULL || queue_next == NULL || open == NULL || closed == NULL || eligible == NULL) {
         return true;
     }
-    ta_zero(dirty, (size_t)source_count + 1);
-    ta_zero(next, (size_t)source_count + 1);
     ta_zero(predict, (size_t)source_count + 1);
+    ta_zero(queued, (size_t)source_count + 1);
     ta_zero(open, (size_t)function_count + 1);
     ta_zero(closed, (size_t)function_count + 1);
     ta_zero(eligible, (size_t)function_count + 1);
@@ -2049,76 +2113,98 @@ bool ta_link_relations(const ta_tree_unit *unit, ta_program *program)
     for (uint32_t function = 0; function < function_count; ++function)
         if (closed[function] && definition_source[function] != UINT32_MAX)
             closed_resolved[source_offset[definition_source[function]] + definition_function[function]] = true;
+    uint32_t *caller_first = NULL, *caller_sources = NULL;
+    ta_link_caller_request caller_request = {.scratch = scratch, .sources = resolved_sources,
+        .source_count = source_count, .function_count = function_count, .closed = closed,
+        .definition_source = definition_source, .first = &caller_first, .callers = &caller_sources};
+    if (!ta_link_relation_callers(&caller_request)) {
+        return true;
+    }
+    uint64_t work_limit = 0;
+    for (uint32_t s = 0; s < source_count; ++s) {
+        const ta_resolved_source *resolved = resolved_sources[s];
+        if (resolved == NULL || resolved->relations.sites == NULL) continue;
+        uint64_t part = ta_relation_work_limit((ta_relation_work_counts){resolved->node_count,
+            resolved->binding_count, resolved->function_count, resolved->relations.field_count});
+        work_limit = part > UINT64_MAX - work_limit ? UINT64_MAX : work_limit + part;
+    }
+    if (work_limit == 0) work_limit = 1;
     ta_relation_link link = {.compilation = compilation, .scratch = scratch, .source_count = source_count,
         .sources = resolved_sources, .closed = closed, .definition_source = definition_source,
         .definition_function = definition_function, .definition_count = function_count,
         .source_function_count = source_function_count, .source_offset = source_offset,
         .closed_resolved = closed_resolved, .targets = (const uint32_t *const *)targets,
-        .dirty_next = next, .predict = predict, .propagate = true};
+        .predict = predict, .queued = queued, .queue_next = queue_next,
+        .queue_head = UINT32_MAX, .queue_tail = UINT32_MAX,
+        .work = 0, .work_limit = work_limit, .propagate = true};
     /* A function whose callers the source did not know but which is closed across the linked
      * program takes exactly what its callers pass: clear the unknown its initial pass left. */
     for (uint32_t s = 0; s < source_count; ++s) {
         ta_resolved_source *resolved = resolved_sources[s];
         if (resolved == NULL || resolved->relations.sites == NULL || resolved->flow.escape == NULL) continue;
+        bool cleared = false;
         for (uint32_t function = 0; function < resolved->function_count; ++function) {
             if (!ta_link_closed_function(&link, s, function) || ta_link_callers_known(&resolved->flow, function)) continue;
             for (uint32_t p = 0; p < resolved->relations.parameter_count[function]; ++p) {
                 uint32_t binding = resolved->relations.parameters[resolved->relations.parameter_first[function] + p];
-                if (binding != TA_RESOLVE_NONE) resolved->relations.bindings[binding] = (ta_relation_value){0};
+                if (binding != TA_RESOLVE_NONE) {
+                    resolved->relations.bindings[binding] = (ta_relation_value){0};
+                    cleared = true;
+                }
             }
         }
+        if (cleared) ta_relation_enqueue(&link, s);
     }
     for (uint32_t s = 0; s < source_count; ++s) {
         const ta_resolved_source *resolved = resolved_sources[s];
         if (resolved == NULL || resolved->relations.sites == NULL || resolved->flow.call_target == NULL) continue;
         for (uint32_t call = 0; call < resolved->call_count; ++call) {
-            const ta_resolved_call *edge = &resolved->calls[call];
-            uint32_t target = UINT32_MAX;
-            if (edge->first == edge->end) {
-                if (edge->tagged || edge->direct_eval) continue;
-                uint32_t binding = resolved->flow.call_target[call];
-                if (binding != TA_RESOLVE_NONE && binding < resolved->binding_count && targets[s] != NULL) target = targets[s][binding];
-            } else if (edge->end > edge->first && edge->end <= resolved->step_count) {
-                target = resolved->steps[edge->end - 1].definition;
-            }
+            uint32_t target = resolved->calls[call].definition;
             if (target >= function_count || !closed[target]) continue;
             uint32_t target_source = definition_source[target], target_function = definition_function[target];
             if (target_source == UINT32_MAX || target_function == UINT32_MAX) continue;
             if (target_source != s || !ta_link_callers_known(&resolved->flow, target_function)) {
-                dirty[s] = true;
-                predict[s] = true;
+                ta_relation_enqueue(&link, s);
+                break;
             }
         }
     }
-    uint32_t rounds = 0;
-    bool pending = false;
-    for (uint32_t s = 0; s < source_count; ++s) pending = pending || dirty[s];
-    while (pending && rounds < TA_RELATE_PASSES) {
-        for (uint32_t s = 0; s < source_count; ++s) next[s] = false;
+    while (link.queue_head != UINT32_MAX) {
+        uint32_t s = link.queue_head;
+        link.queue_head = link.queue_next[s];
+        if (link.queue_head == UINT32_MAX) link.queue_tail = UINT32_MAX;
+        link.queued[s] = false;
+        ta_resolved_source *resolved = resolved_sources[s];
+        if (resolved == NULL || resolved->relations.sites == NULL) continue;
+        if (link.work >= link.work_limit) {
+            link.exhausted = true;
+            break;
+        }
+        if (!ta_tree_hold(unit, s)) {
+            return false;
+        }
+        const ta_tree_source *tree = ta_tree_held(unit);
+        link.result_grew = false;
+        ta_relation_refresh_request refresh = {.compilation = compilation,
+            .syntax = tree != NULL ? &tree->syntax : NULL, .source = s, .out = resolved,
+            .link = &link, .predict = false};
+        if (!ta_relate_refresh(&refresh)) {
+            return true;
+        }
+        if (link.exhausted) break;
+        if (link.result_grew && caller_first != NULL) {
+            for (uint32_t c = caller_first[s]; c < caller_first[s + 1]; ++c)
+                ta_relation_enqueue(&link, caller_sources[c]);
+        }
+    }
+    if (link.exhausted) {
         for (uint32_t s = 0; s < source_count; ++s) {
-            if (!dirty[s]) continue;
-            dirty[s] = false;
             ta_resolved_source *resolved = resolved_sources[s];
             if (resolved == NULL || resolved->relations.sites == NULL) continue;
-            if (!ta_tree_hold(unit, s)) {
-                return false;
-            }
-            const ta_tree_source *tree = ta_tree_held(unit);
-            ta_relation_refresh_request refresh = {.compilation = compilation,
-                .syntax = tree != NULL ? &tree->syntax : NULL, .source = s, .out = resolved,
-                .link = &link, .predict = false};
-            if (!ta_relate_refresh(&refresh)) {
-                return true;
-            }
-            predict[s] = true;
+            ta_relate_unknown_all(resolved);
+            link.predict[s] = true;
         }
-        for (uint32_t s = 0; s < source_count; ++s) {
-            dirty[s] = next[s];
-            next[s] = false;
-        }
-        pending = false;
-        for (uint32_t s = 0; s < source_count; ++s) pending = pending || dirty[s];
-        ++rounds;
+        link.queue_head = link.queue_tail = UINT32_MAX;
     }
     link.propagate = false;
     for (uint32_t s = 0; s < source_count; ++s) {

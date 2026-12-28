@@ -691,13 +691,23 @@ hold anything too.
 Facts only grow, a site at a time up to eight and then to anything, so
 the join reaches a fixed point; a literal is one site however deep a
 recursive builder nests it. The walks over the tree repeat until no fact
-changes, at most sixteen times. The compiler notes which functions read
-each fact (a binding, a function's result, a literal's field), and after
-the first walk a walk enters only the functions that read a fact that
-changed since they were last walked, or that hold such a function, so the
-later walks cost what changed. The facts are in the compilation's
+changes. The compiler notes which functions read each fact (a binding, a
+function's result, a literal's field), and after the first walk a walk
+enters only the functions that read a fact that changed since they were
+last walked, or that hold such a function, so the later walks cost what
+changed. Each source's work is bounded by its facts' lattice height and
+its size; past that bound its facts become anything, so no prediction
+rests on an unfinished walk. The facts are in the compilation's
 workspace, sized by the source's counts; code compiled at run time gets
 none, and neither does the scan that finds a program's imports.
+
+After modules are linked, calls to closed functions in other sources pass
+their argument facts into the callee's parameters. A worklist carries
+each growth to the sources that depend on it: the callee whose parameter
+or mirrored field grew, and the callers of a source whose function result
+grew. The worklist is bounded by the program's fact and node counts, and
+when the bound runs out every linked fact becomes anything and the
+member predictions are refreshed without them.
 
 Each walk of a member notes what the facts predict for it, in place of what
 an earlier walk noted, so once no fact changes each `.name` member that

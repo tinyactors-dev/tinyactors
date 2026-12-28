@@ -244,7 +244,7 @@ typedef struct {
  * sites than that may reach it. Nothing (no site, not other) is a value not known yet, or only
  * null and undefined. Each fact is only a prediction: it can give a member a predicted slot,
  * never a contract. */
-enum { TA_RELATION_WIDTH = 8, TA_RELATE_PASSES = 16 };
+enum { TA_RELATION_WIDTH = 8 };
 static const uint32_t TA_RELATION_FUNCTION = UINT32_C(0x80000000); /* A site that is a function's index. */
 
 typedef struct {
@@ -379,6 +379,7 @@ typedef struct {
  * source and site index; and a mirrored site whose field values still need translating. */
 typedef struct {
     uint32_t target, source, site, local;
+    uint32_t generation; /* The translation that last drained the site's fields. */
     bool used;
 } ta_relation_mirror;
 
@@ -393,9 +394,16 @@ typedef struct {
     uint32_t pending_count, pending_capacity;
 } ta_relation_mirrors;
 
+/* The counts a source's relation walk is charged against its work budget. */
+typedef struct {
+    uint64_t nodes, bindings, functions, fields;
+} ta_relation_work_counts;
+
+uint64_t ta_relation_work_limit(ta_relation_work_counts counts);
+
 /* The linked program a relation walk may cross: a call to a closed function of another source
- * joins its arguments into that source's parameters, and facts that grew mark the source for the
- * next round. */
+ * joins its arguments into that source's parameters, and a change queues the sources that depend
+ * on it (callees through their parameters, callers through their results). */
 typedef struct {
     ta_compilation *compilation;
     ta_arena *scratch;
@@ -408,13 +416,23 @@ typedef struct {
     const uint32_t *source_offset; /* Per source: its resolved functions' offset in closed_resolved. */
     const bool *closed_resolved; /* Per source and resolved function: every caller is known. */
     const uint32_t *const *targets; /* Per source: binding to program definition, or UINT32_MAX. */
-    bool *dirty_next; /* Sources whose facts grew in this round. */
     bool *predict; /* Sources whose member predictions must be refreshed. */
+    bool *queued; /* Sources waiting in the worklist. */
+    uint32_t *queue_next; /* Per source: the next queued source, or UINT32_MAX. */
+    uint32_t queue_head, queue_tail;
+    uint32_t generation; /* The translation whose mirrored fields are being drained. */
+    uint64_t work; /* Flow walk nodes visited across linked refreshes. */
+    uint64_t work_limit; /* Bound on work; past it facts become conservative unknowns. */
+    bool result_grew; /* The source just refreshed grew a function's result. */
+    bool exhausted; /* The work budget ran out. */
     ta_relation_mirrors mirrors;
-    uint8_t *work; /* Reused by each refresh walk. */
+    uint8_t *work_memory; /* Reused by each refresh walk. */
     size_t work_capacity;
     bool propagate; /* False during the final prediction walk. */
 } ta_relation_link;
+
+void ta_relation_enqueue(ta_relation_link *link, uint32_t source);
+void ta_relate_unknown_all(ta_resolved_source *resolved);
 
 /* One source's relation walk after the initial pass: flow passes with the linked call targets, or
  * a prediction pass over the facts they reached. */
