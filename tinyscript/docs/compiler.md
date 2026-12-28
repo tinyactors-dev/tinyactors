@@ -607,8 +607,15 @@ functions alike:
 
 - a declarator's initializer and each `=`, `||=`, `&&=` and `??=` join into
   their binding; any other write of the name (a compound assignment, an
-  update, a destructuring target, a `for-in` or `for-of` head) makes it
-  anything;
+  update, a destructuring target, a `for-in` head) makes it anything;
+- a `for-of` head's declaration starts empty and joins each element of its
+  iterable: for an array literal, or a value whose sites are all array
+  literals and nothing else, those are its elements; the loop target can
+  be a name, an existing binding, or a destructuring pattern (object
+  fields by name, array elements joined), with a default or rest part
+  joined with anything and a computed key anything. Custom iteration,
+  `for-await`, `for-in`, an escaped array and any other iterable bind
+  anything, and the iterable's elements still escape;
 - a `return`, or an arrow's expression body, joins into its function's
   result, so a factory that returns one of two literals has both;
 - a literal's field values join into its site's fields, in the order
@@ -641,7 +648,7 @@ functions alike:
   iterator gets from an array method, a write no fact keeps (a receiver it
   does not follow, a field a literal does not list), an export, a
   script's global or a binding an eval sees, a `throw`, a `yield`, an
-  `await`, a spread, the elements a `for-of` binds, and a `return` from
+  `await`, a spread, and a `return` from
   a function whose callers are not known. An array literal among an
   escaped value's sites, or held in one of their fields or elements, may
   then hold anything in its elements;

@@ -263,4 +263,232 @@ export function main() {
     <command args="build -g --target wasm --no-link -o destinations.wasm destinations.js"/>
     <command args="destinations.wasm"><stdout>"a0a1a2|b0b1b2"</stdout></command>
   </case>
+  <case id="relation-for-of-producers">
+    <description>Elements of arrays of records reach for-of bindings from both literal and push producers, through a function parameter and an alias; reads and writes of a field lower to predicted slots on both backends.</description>
+    <file name="producers.js"><![CDATA[
+function buildOrders() {
+  const orders = [];
+  orders.push({id: 'A1', total: 10, customer: {name: 'Ada'}});
+  orders.push({id: 'B2', total: 20, customer: {name: 'Bo'}});
+  return orders;
+}
+function literalTotal() {
+  const rows = [{id: 'C3', total: 30}, {id: 'D4', total: 40}];
+  let sum = 0;
+  for (const row of rows) sum += row.total;
+  return sum;
+}
+function pushTotal(orders) {
+  let sum = 0;
+  for (const order of orders) sum += order.total;
+  return sum;
+}
+export function main() {
+  const orders = buildOrders();
+  const alias = orders;
+  let sum = literalTotal() + pushTotal(orders);
+  for (const order of alias) order.total = order.total + 1;
+  for (const order of alias) sum += order.total;
+  return sum;
+}
+]]></file>
+    <command args="run producers.js"><stdout>132</stdout></command>
+    <command args="inspect producers.js">
+      <contains count="4">shape_read d=</contains>
+      <contains count="1">shape_write d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o producers.wasm producers.js"/>
+    <command args="producers.wasm"><stdout>132</stdout></command>
+    <command args="disassemble producers.wasm">
+      <calls to="shape_read" slots="1,1,1,1"/>
+      <calls to="shape_write" slots="1"/>
+    </command>
+  </case>
+  <case id="relation-for-of-destructuring">
+    <description>Destructuring a loop binding carries each record field to the name it binds: nested object patterns, defaults, rest, an array pattern over a pushed array of records, and an assignment pattern writing an existing binding all predict the fields they read.</description>
+    <file name="destructuring.js"><![CDATA[
+function buildOrders() {
+  const orders = [];
+  orders.push({id: 'A1', total: 10, customer: {name: 'Ada', tier: {rank: 1}}});
+  orders.push({id: 'B2', total: 20, customer: {name: 'Bo', tier: {rank: 2}}});
+  return orders;
+}
+export function main() {
+  const orders = buildOrders();
+  const alias = orders;
+  let sum = 0;
+  for (const {id: orderId, customer: {name, tier: {rank = 0}}, ...rest} of alias) {
+    sum += orderId.length + name.length + rank;
+  }
+  for (const {customer} of alias) sum += customer.name.length;
+  const pairs = [];
+  pairs.push([{id: 1, total: 2}, {id: 3, total: 4}]);
+  for (const [first, second] of pairs) {
+    sum += first.total + second.total;
+  }
+  let customer;
+  for ({customer} of alias) sum += customer.name.length;
+  return sum;
+}
+]]></file>
+    <command args="run destructuring.js"><stdout>28</stdout></command>
+    <command args="inspect destructuring.js">
+      <contains count="4">shape_read d=</contains>
+      <contains count="0">shape_write d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o destructuring.wasm destructuring.js"/>
+    <command args="destructuring.wasm"><stdout>28</stdout></command>
+    <command args="disassemble destructuring.wasm">
+      <calls to="shape_read" slots="0,1,1,0"/>
+      <calls to="shape_write" count="0"/>
+    </command>
+  </case>
+  <case id="relation-for-of-conservative">
+    <description>Custom iteration, for-in keys and for-await over an array of records bind anything: no field read or write is predicted, while the program keeps ordinary JavaScript results.</description>
+    <file name="conservative.js"><![CDATA[
+function buildOrders() {
+  const orders = [];
+  orders.push({id: 'A1', total: 10});
+  return orders;
+}
+export function custom() {
+  const iterable = {
+    [Symbol.iterator]() {
+      const rows = [{id: 1, total: 2}, {id: 3, total: 4}];
+      let i = 0;
+      return {next() { return i < rows.length ? {value: rows[i++], done: false} : {done: true}; }};
+    }
+  };
+  let sum = 0;
+  for (const row of iterable) sum += row.id + row.total;
+  return sum;
+}
+export function keys() {
+  let length = 0;
+  for (const key in buildOrders()) length += key.length;
+  return length;
+}
+export async function awaited() {
+  const orders = buildOrders();
+  let sum = 0;
+  for await (const order of orders) sum += order.total;
+  return sum;
+}
+export async function main() {
+  return custom() + ':' + keys() + ':' + await awaited();
+}
+]]></file>
+    <command args="run conservative.js"><stdout>"10:1:10"</stdout></command>
+    <command args="inspect conservative.js">
+      <contains count="0">shape_read d=</contains>
+      <contains count="0">shape_write d=</contains>
+      <contains absent="true" function="custom">shape_read d=</contains>
+      <contains absent="true" function="keys">shape_read d=</contains>
+      <contains absent="true" function="awaited">shape_read d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o conservative.wasm conservative.js"/>
+    <command args="conservative.wasm"><stdout>"10:1:10"</stdout></command>
+    <command args="disassemble conservative.wasm">
+      <calls to="shape_read" count="0"/>
+      <calls to="shape_write" count="0"/>
+    </command>
+  </case>
+  <case id="relation-for-of-escaped-closure-zero">
+    <description>A loop over an escaped array predicts reads but not writes; a loop over an empty array predicts nothing; a closure over a loop binding predicts its reads; zero iterations leave an outer binding's value unchanged.</description>
+    <file name="escaped.js"><![CDATA[
+function buildOrders() {
+  const orders = [];
+  orders.push({id: 'A1', total: 10});
+  orders.push({id: 'B2', total: 20});
+  return orders;
+}
+export function mutate(list) { list[0] = {id: 'Z9', total: 90}; }
+export function escaped() {
+  const orders = buildOrders();
+  mutate(orders);
+  let sum = 0;
+  for (const order of orders) order.total = order.total + 1;
+  for (const order of orders) sum += order.total;
+  return sum;
+}
+export function zero() {
+  let total = 100;
+  for (const order of []) total = order.total;
+  return total;
+}
+export function closures() {
+  const orders = buildOrders();
+  const readers = [];
+  for (const order of orders) readers.push(function () { return order.id + ':' + order.total; });
+  let text = '';
+  for (const read of readers) text += read() + ';';
+  return text;
+}
+export function main() { return escaped() + ':' + zero() + ':' + closures(); }
+]]></file>
+    <command args="run escaped.js"><stdout>"112:100:A1:10;B2:20;"</stdout></command>
+    <command args="inspect escaped.js">
+      <contains count="4">shape_read d=</contains>
+      <contains count="0">shape_write d=</contains>
+      <contains count="2" function="escaped">shape_read d=</contains>
+      <contains absent="true" function="escaped">shape_write d=</contains>
+      <contains absent="true" function="zero">shape_read d=</contains>
+      <contains absent="true" function="zero">shape_write d=</contains>
+      <contains absent="true" function="closures">shape_write d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o escaped.wasm escaped.js"/>
+    <command args="escaped.wasm"><stdout>"112:100:A1:10;B2:20;"</stdout></command>
+    <command args="disassemble escaped.wasm">
+      <calls to="shape_read" slots="1,1,0,1"/>
+      <calls to="shape_write" count="0"/>
+    </command>
+  </case>
+  <case id="relation-for-of-prediction-guards">
+    <description>Predicted slots from a loop binding stay predictions: a getter and setter installed after construction, a Proxy element, and a mixed array fall back to ordinary property access and writes.</description>
+    <file name="guards.js"><![CDATA[
+function buildOrders() {
+  const orders = [];
+  orders.push({id: 'A1', total: 10});
+  orders.push({id: 'B2', total: 20});
+  return orders;
+}
+export function main() {
+  const orders = buildOrders();
+  let log = '';
+  Object.defineProperty(orders[0], 'total', {
+    get() { log += 'G'; return 100; },
+    set(v) { log += 'S' + v; },
+    configurable: true
+  });
+  let sum = 0;
+  for (const order of orders) {
+    sum += order.total;
+    order.total = order.total + 1;
+  }
+  const proxied = new Proxy({id: 'P3', total: 30}, {
+    get(target, key) { log += 'g' + String(key)[0]; return Reflect.get(target, key); },
+    set(target, key, value) { log += 's' + String(key)[0]; Reflect.set(target, key, value); return true; }
+  });
+  const mixed = [];
+  mixed.push({id: 'C4', total: 40});
+  mixed.push(proxied);
+  for (const order of mixed) {
+    sum += order.total;
+    order.total = order.total + 1;
+  }
+  return sum + '|' + log + '|' + orders[0].total + '|' + mixed[1].total;
+}
+]]></file>
+    <command args="run guards.js"><stdout>"190|GGS101gtgtst|100|31"</stdout></command>
+    <command args="inspect guards.js">
+      <contains count="6">shape_read d=</contains>
+      <contains count="1">shape_write d=</contains>
+    </command>
+    <command args="build -g --target wasm --no-link -o guards.wasm guards.js"/>
+    <command args="guards.wasm"><stdout>"190|GGS101gtgtst|100|31"</stdout></command>
+    <command args="disassemble guards.wasm">
+      <calls to="shape_read" slots="1,1,1,1,1,1"/>
+      <calls to="shape_write" slots="1"/>
+    </command>
+  </case>
 </cases>

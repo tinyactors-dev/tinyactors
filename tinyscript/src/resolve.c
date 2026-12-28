@@ -2484,6 +2484,8 @@ uint32_t ta_resolve_canonical_binding(const ta_resolved_source *resolved, uint32
  * order; a local no other function sees is followed through its function in that order (a write
  * replaces what it holds, a part that may not run joins what it held before back, a loop or a
  * catch starts with what writes inside it wrote), any other binding holds the join of its writes.
+ * A for-of over array literals carries their elements to the loop's binding or destructuring
+ * pattern; custom iteration, for-await, for-in and anything else bind anything.
  * Walks repeat until no fact changes, at most TA_RELATE_PASSES times; after the first, a walk
  * enters only the functions that read a fact that changed since they were last walked (or that
  * hold one that did), so the later walks cost what changed. Facts only grow (a site
@@ -2513,6 +2515,12 @@ typedef struct {
     uint32_t binding, start;
     ta_relation_value value;
 } ta_relate_write_site;
+
+/* One target node of a for-in or for-of head's pattern, with the value it destructures. */
+typedef struct {
+    tinyparse_tree_cursor_storage node;
+    ta_relation_value value;
+} ta_relate_pattern_frame;
 
 /* A stretch of the source, from start up to end. */
 typedef struct {
@@ -2576,6 +2584,8 @@ typedef struct {
     tinyparse_tree_cursor_storage storage;
     ta_relate_frame *frames;
     ta_relate_entry *entries;
+    ta_relate_pattern_frame *pattern_stack;
+    uint32_t pattern_capacity;
     /* Per call_tail, where it starts (the list walk's), and the member entry the last walk of it
      * predicted (start 0 for none): once no fact changes, the predictions of the facts. */
     uint32_t *tail_start;
@@ -2930,7 +2940,7 @@ static uint32_t ta_relate_construction_fields(const ta_relate_walk *walk, const 
 
 /* The counts the tables need: sites, their fields, call tails, the tree's depth, and the most
  * entries the stack holds (the children of each node on a path from the root, at most). */
-typedef struct { uint32_t sites, constructions, fields, tails, depth, entries; } ta_relate_counts;
+typedef struct { uint32_t sites, constructions, fields, tails, depth, entries, patterns; } ta_relate_counts;
 
 static ta_relate_counts ta_relate_count(const ta_relate_walk *walk)
 {
@@ -2955,7 +2965,10 @@ static ta_relate_counts ta_relate_count(const ta_relate_walk *walk)
             uint32_t fields = ta_relate_construction_fields(walk, &storage, &search);
             counts.constructions += fields != 0;
             counts.fields += fields;
-        } else if (symbol == TA_GRAMMAR_call_tail) ++counts.tails;
+        } else if (!erased && (symbol == TA_GRAMMAR_array_pattern || symbol == TA_GRAMMAR_object_pattern ||
+            symbol == TA_GRAMMAR_binding_target || symbol == TA_GRAMMAR_pattern_element ||
+            symbol == TA_GRAMMAR_pattern_property || symbol == TA_GRAMMAR_rest_pattern)) ++counts.patterns;
+        else if (symbol == TA_GRAMMAR_call_tail) ++counts.tails;
         path += erased ? 0 : tinyparse_tree_cursor_child_count(cursor);
         if (path > counts.entries) counts.entries = path;
         if (depth + 1 > counts.depth) counts.depth = depth + 1;
@@ -3778,6 +3791,216 @@ static void ta_relate_pattern_writes(ta_relate_walk *walk, const tinyparse_tree_
     }
 }
 
+/* A for-in or for-of head's target pattern, being given the value it destructures. */
+typedef struct {
+    ta_relate_walk *walk;
+    uint32_t count;
+    bool declaring;
+} ta_relate_pattern_context;
+
+/* What a pattern target names, given the value it destructures: a declaration in the head or a
+ * write to an existing binding; an unresolved name or a member target lets the value escape. */
+static void ta_relate_pattern_bind(ta_relate_pattern_context *context, uint32_t start, const ta_relation_value *value)
+{
+    ta_relate_walk *walk = context->walk;
+    uint32_t binding = context->declaring ? ta_relate_declared(walk, start) : ta_relate_referred(walk, start);
+    if (binding == TA_RESOLVE_NONE) {
+        ta_relate_escape(walk, value);
+        return;
+    }
+    ta_relate_assign(walk, &(ta_relate_binding_write){.binding = binding, .value = value, .replaces = false});
+}
+
+/* A default may replace the destructured value, so the binding may also hold anything. */
+static ta_relation_value ta_relate_defaulted(const ta_relation_value *value, bool defaulted)
+{
+    ta_relation_value joined = *value;
+    if (defaulted) (void)ta_relation_join(&joined, &ta_relation_unknown);
+    return joined;
+}
+
+/* Queues a pattern node with its value; a name or a member target is settled at once. */
+static void ta_relate_pattern_push(ta_relate_pattern_context *context, const tinyparse_tree_cursor_storage *node,
+                                   const ta_relation_value *value)
+{
+    const ta_syntax *syntax = context->walk->request->syntax;
+    ta_grammar_symbol symbol = ta_symbol(syntax, (const tinyparse_tree_cursor *)node);
+    if (symbol == TA_GRAMMAR_identifier) {
+        ta_relate_pattern_bind(context, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), value);
+        return;
+    }
+    if (symbol == TA_GRAMMAR_member_or_call) {
+        ta_relate_escape(context->walk, value);
+        return;
+    }
+    if (context->count == context->walk->pattern_capacity) return;
+    context->walk->pattern_stack[context->count++] = (ta_relate_pattern_frame){.node = *node, .value = *value};
+}
+
+/* One queued pattern node: distributes its value to the names it binds. */
+static void ta_relate_pattern_node(ta_relate_pattern_context *context, const ta_relate_pattern_frame *frame)
+{
+    ta_relate_walk *walk = context->walk;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage node = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node;
+    ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+    ta_relation_value value = frame->value;
+    switch (symbol) {
+    case TA_GRAMMAR_binding_target:
+    case TA_GRAMMAR_parenthesized_expression: {
+        tinyparse_tree_cursor_storage child = frame->node;
+        tinyparse_tree_cursor *each = (tinyparse_tree_cursor *)&child;
+        if (!tinyparse_tree_cursor_goto_first_child(each)) return;
+        do {
+            if (ta_trivia(ta_symbol(syntax, each)) || ta_erased_node(syntax, &child)) continue;
+            ta_relate_pattern_push(context, &child, &value);
+            return;
+        } while (tinyparse_tree_cursor_goto_next_sibling(each));
+        return;
+    }
+    case TA_GRAMMAR_array_pattern: {
+        /* An array pattern drives the iteration protocol: only an array literal's elements are followed. */
+        ta_relation_value elements = ta_relate_elements(walk, &value);
+        tinyparse_tree_cursor_storage child = frame->node;
+        tinyparse_tree_cursor *each = (tinyparse_tree_cursor *)&child;
+        if (!tinyparse_tree_cursor_goto_first_child(each)) return;
+        do {
+            if (ta_trivia(ta_symbol(syntax, each)) || ta_erased_node(syntax, &child)) continue;
+            ta_grammar_symbol part = ta_symbol(syntax, each);
+            if (part == TA_GRAMMAR_pattern_element) ta_relate_pattern_push(context, &child, &elements);
+            else if (part == TA_GRAMMAR_rest_pattern) ta_relate_pattern_push(context, &child, &ta_relation_unknown);
+        } while (tinyparse_tree_cursor_goto_next_sibling(each));
+        return;
+    }
+    case TA_GRAMMAR_object_pattern: {
+        tinyparse_tree_cursor_storage child = frame->node;
+        tinyparse_tree_cursor *each = (tinyparse_tree_cursor *)&child;
+        if (!tinyparse_tree_cursor_goto_first_child(each)) return;
+        do {
+            if (ta_trivia(ta_symbol(syntax, each)) || ta_erased_node(syntax, &child)) continue;
+            ta_grammar_symbol part = ta_symbol(syntax, each);
+            if (part == TA_GRAMMAR_pattern_property) ta_relate_pattern_push(context, &child, &value);
+            else if (part == TA_GRAMMAR_rest_pattern) ta_relate_pattern_push(context, &child, &ta_relation_unknown);
+        } while (tinyparse_tree_cursor_goto_next_sibling(each));
+        return;
+    }
+    case TA_GRAMMAR_pattern_element: {
+        tinyparse_tree_cursor_storage target = {0}, child = frame->node;
+        tinyparse_tree_cursor *each = (tinyparse_tree_cursor *)&child;
+        bool found = false, defaulted = false;
+        if (tinyparse_tree_cursor_goto_first_child(each)) do {
+            ta_grammar_symbol part = ta_symbol(syntax, each);
+            if (ta_trivia(part) || ta_erased_node(syntax, &child) || part == TA_GRAMMAR_TOKEN_EQUALS) continue;
+            if (!found) {
+                target = child;
+                found = true;
+            } else if (ta_field(syntax, each) == TA_GRAMMAR_FIELD_value) defaulted = true;
+        } while (tinyparse_tree_cursor_goto_next_sibling(each));
+        if (!found) return;
+        ta_relation_value destructured = ta_relate_defaulted(&value, defaulted);
+        ta_relate_pattern_push(context, &target, &destructured);
+        return;
+    }
+    case TA_GRAMMAR_rest_pattern: {
+        tinyparse_tree_cursor_storage child = frame->node;
+        tinyparse_tree_cursor *each = (tinyparse_tree_cursor *)&child;
+        if (!tinyparse_tree_cursor_goto_first_child(each)) return;
+        do {
+            ta_grammar_symbol part = ta_symbol(syntax, each);
+            if (ta_trivia(part) || ta_erased_node(syntax, &child) || part == TA_GRAMMAR_TOKEN_DOT_DOT_DOT) continue;
+            ta_relate_pattern_push(context, &child, &ta_relation_unknown);
+            return;
+        } while (tinyparse_tree_cursor_goto_next_sibling(each));
+        return;
+    }
+    case TA_GRAMMAR_pattern_property: {
+        tinyparse_tree_cursor_storage child = frame->node;
+        tinyparse_tree_cursor *each = (tinyparse_tree_cursor *)&child;
+        tinyparse_tree_cursor_storage key = {0}, target = {0}, shorthand = {0}, rest = {0};
+        bool has_key = false, has_target = false, has_shorthand = false, has_rest = false, defaulted = false;
+        if (tinyparse_tree_cursor_goto_first_child(each)) do {
+            ta_grammar_symbol part = ta_symbol(syntax, each);
+            if (ta_trivia(part) || ta_erased_node(syntax, &child)) continue;
+            ta_grammar_field role = ta_field(syntax, each);
+            if (part == TA_GRAMMAR_rest_pattern) {
+                rest = child;
+                has_rest = true;
+            } else if (part == TA_GRAMMAR_identifier && role == TA_GRAMMAR_FIELD_shorthand) {
+                shorthand = child;
+                has_shorthand = true;
+            } else if (role == TA_GRAMMAR_FIELD_key) {
+                key = child;
+                has_key = true;
+            } else if (role == TA_GRAMMAR_FIELD_value) {
+                if (has_shorthand || has_target) defaulted = true;
+                else {
+                    target = child;
+                    has_target = true;
+                }
+            }
+        } while (tinyparse_tree_cursor_goto_next_sibling(each));
+        if (has_rest) {
+            ta_relate_pattern_push(context, &rest, &ta_relation_unknown);
+            return;
+        }
+        ta_relation_value destructured = ta_relation_unknown;
+        ta_bytes name = {0};
+        bool known = false;
+        if (has_shorthand) {
+            tinyparse_tree_cursor_storage key_copy = shorthand;
+            known = ta_shape_key(&walk->names, (tinyparse_tree_cursor *)&key_copy, &name);
+            target = shorthand;
+            has_target = true;
+        } else if (has_key) {
+            tinyparse_tree_cursor_storage key_copy = key;
+            known = ta_shape_key(&walk->names, (tinyparse_tree_cursor *)&key_copy, &name);
+        }
+        if (known) destructured = ta_relate_field(walk, &value, name);
+        if (defaulted) (void)ta_relation_join(&destructured, &ta_relation_unknown);
+        if (has_target) ta_relate_pattern_push(context, &target, &destructured);
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+/* Gives a for-in or for-of head's target the value it binds each turn: a name, an existing
+ * binding, or each name of a destructuring pattern. */
+typedef struct {
+    ta_relate_walk *walk;
+    const tinyparse_tree_cursor_storage *node;
+    const ta_relation_value *value;
+    bool declaring;
+} ta_relate_pattern_request;
+
+static void ta_relate_pattern_assign(const ta_relate_pattern_request *request)
+{
+    ta_relate_pattern_context context = {.walk = request->walk, .declaring = request->declaring};
+    ta_relate_pattern_push(&context, request->node, request->value);
+    while (context.count != 0) {
+        ta_relate_pattern_frame frame = request->walk->pattern_stack[--context.count];
+        ta_relate_pattern_node(&context, &frame);
+    }
+}
+
+/* Whether a for_in_of is a for-await: its for statement has the await keyword before its head. */
+static bool ta_relate_for_awaits(const ta_relate_walk *walk)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage parent = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parent;
+    if (!tinyparse_tree_cursor_goto_parent(cursor) || ta_symbol(syntax, cursor) != TA_GRAMMAR_for_statement) return false;
+    tinyparse_tree_cursor_storage child = parent;
+    tinyparse_tree_cursor *each = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(each)) return false;
+    do {
+        if (ta_symbol(syntax, each) == TA_GRAMMAR_kw_await) return true;
+    } while (tinyparse_tree_cursor_goto_next_sibling(each));
+    return false;
+}
+
 /* An assignment just left: its value, and what it writes into a binding or a member. */
 static ta_relation_value ta_relate_assignment(ta_relate_walk *walk, const ta_relate_frame *frame)
 {
@@ -3861,20 +4084,29 @@ static ta_relation_value ta_relate_value(ta_relate_walk *walk, const ta_relate_f
         return ta_relation_unknown;
     }
     case TA_GRAMMAR_for_in_of: {
-        const ta_relate_entry *left = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_left),
-            *right = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_right), *operator = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_operator);
-        if (right != NULL && (operator == NULL || operator->symbol != TA_GRAMMAR_kw_in)) {
-            /* for-of binds each element where no fact keeps it. */
-            ta_relation_value held = ta_relate_elements(walk, &right->value);
-            ta_relate_escape(walk, &held);
+        const ta_relate_entry *right = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_right),
+            *operator = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_operator);
+        bool in = operator != NULL && operator->symbol == TA_GRAMMAR_kw_in;
+        ta_relation_value value = ta_relation_unknown;
+        if (right != NULL && !in) {
+            /* for-of binds each element of an array literal (or of a value whose sites are all
+             * arrays and nothing else); custom iteration, for-await and anything else binds
+             * anything, and its elements still escape. */
+            if (operator != NULL && operator->symbol == TA_GRAMMAR_kw_of && !ta_relate_for_awaits(walk) &&
+                !right->value.other && ta_relate_arrays(walk, &right->value)) {
+                value = ta_relate_elements(walk, &right->value);
+            } else {
+                ta_relation_value held = ta_relate_elements(walk, &right->value);
+                ta_relate_escape(walk, &held);
+            }
         }
-        if (left != NULL && left->symbol == TA_GRAMMAR_identifier && ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_kind) == NULL) {
-            uint32_t binding = ta_relate_referred(walk, left->start);
-            if (binding != TA_RESOLVE_NONE) ta_relate_assign(walk, &(ta_relate_binding_write){.binding = binding, .value = &ta_relation_unknown, .replaces = false});
-        } else if (left != NULL && left->symbol != TA_GRAMMAR_identifier && ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_kind) == NULL) {
-            tinyparse_tree_cursor_storage target = walk->storage;
-            if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&target, TA_GRAMMAR_FIELD_left) &&
-                ta_symbol(syntax, (tinyparse_tree_cursor *)&target) != TA_GRAMMAR_member_or_call) ta_relate_pattern_writes(walk, &target);
+        tinyparse_tree_cursor_storage target = walk->storage;
+        if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&target, TA_GRAMMAR_FIELD_left)) {
+            /* A declaration's left is a binding_target; an assignment's is a name, a pattern or a member. */
+            bool declaration = ta_relate_child(walk, frame, TA_GRAMMAR_FIELD_kind) != NULL ||
+                ta_symbol(syntax, (tinyparse_tree_cursor *)&target) == TA_GRAMMAR_binding_target;
+            ta_relate_pattern_assign(&(ta_relate_pattern_request){.walk = walk, .node = &target, .value = &value,
+                .declaring = declaration});
         }
         *expression = false;
         return ta_relation_unknown;
@@ -4095,8 +4327,13 @@ static void ta_relate_bindings(ta_relate_walk *walk)
     for (uint32_t index = 0; index < out->binding_count; ++index) {
         ta_relation_value *fact = &relations->bindings[index];
         uint8_t origin = flow->origin[index];
+        bool open = origin == TA_ORIGIN_OPEN || origin == TA_ORIGIN_IMPORT;
+        /* A for-in or for-of head's declaration holds what the loop writes, not anything from
+         * outside, unless eval or a redeclaration sees it. */
+        if (open && out->bindings[index].for_head && !out->bindings[index].redeclared &&
+            !(flow->binding_escape[index] & TA_ESCAPE_EVAL)) open = false;
         *fact = origin == TA_ORIGIN_FUNCTION ? ta_relation_site_value(TA_RELATION_FUNCTION | flow->binding_function[index]) :
-            origin == TA_ORIGIN_OPEN || origin == TA_ORIGIN_IMPORT ? ta_relation_unknown : (ta_relation_value){0};
+            open ? ta_relation_unknown : (ta_relation_value){0};
     }
     /* A parameter takes what calls pass only from known callers; any other may hold anything. */
     for (uint32_t function = 0; function < out->function_count; ++function) {
@@ -4344,6 +4581,7 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
      * worth each, a few times over across the walks. */
     walk.reader_capacity = 4 * (out->reference_count + counts.tails) + 64;
     size_t work_bytes = (size_t)counts.depth * sizeof *walk.frames + (size_t)counts.entries * sizeof *walk.entries +
+        ((size_t)counts.patterns + 1) * sizeof *walk.pattern_stack +
         (size_t)counts.tails * (sizeof *walk.predicted + sizeof *walk.tail_start) + 2 * bindings * sizeof(ta_relation_value) +
         (3 * bindings + 2 * functions) * sizeof(uint32_t) + 3 * ((size_t)out->reference_count + bindings) * sizeof(ta_relate_write_site) +
         (size_t)walk.reader_capacity * sizeof(ta_relate_reader) + 2 * facts * sizeof(uint32_t) +
@@ -4369,6 +4607,9 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.entries = (ta_relate_entry *)(void *)at;
     at += (size_t)counts.entries * sizeof *walk.entries;
     walk.entry_capacity = counts.entries;
+    walk.pattern_stack = (ta_relate_pattern_frame *)(void *)at;
+    at += ((size_t)counts.patterns + 1) * sizeof *walk.pattern_stack;
+    walk.pattern_capacity = counts.patterns + 1;
     walk.predicted = (ta_resolved_member *)(void *)at;
     at += (size_t)counts.tails * sizeof *walk.predicted;
     walk.tail_start = (uint32_t *)(void *)at;
