@@ -897,8 +897,8 @@ static bool ta_result_summary_same(const ta_ts_summary *left, const ta_ts_summar
     if (left == right) return true;
     if (left == NULL || right == NULL || depth >= TA_HINT_MAX_DEPTH) return false;
     if (left->kind != right->kind || left->collection != right->collection || left->type != right->type ||
-        left->optional != right->optional || left->parameter != right->parameter || left->count != right->count ||
-        !ta_equal(left->alias, right->alias)) return false;
+        left->optional != right->optional || left->wrapper != right->wrapper || left->parameter != right->parameter ||
+        left->count != right->count || !ta_equal(left->alias, right->alias)) return false;
     for (uint32_t index = 0; index < left->count; ++index) {
         const ta_ts_field *one = &left->fields[index], *two = &right->fields[index];
         if (!ta_equal(one->name, two->name) || one->type != two->type || one->parameter != two->parameter ||
@@ -1254,8 +1254,6 @@ typedef struct {
     bool overflow;
 } ta_hint_index_result;
 
-enum { TA_HINT_OPTIONAL_NONE = 0, TA_HINT_OPTIONAL_TRUE = 1, TA_HINT_OPTIONAL_FALSE = 2 };
-
 typedef struct {
     ta_bytes wanted;
     ta_bytes names[TA_LITERAL_FIELDS];
@@ -1279,8 +1277,8 @@ typedef struct {
 
 static bool ta_hint_optional_value(const ta_hint_search *search, bool declared)
 {
-    if (search->optional_wrapper == TA_HINT_OPTIONAL_TRUE) return true;
-    if (search->optional_wrapper == TA_HINT_OPTIONAL_FALSE) return false;
+    if (search->optional_wrapper == TA_TS_WRAPPER_OPTIONAL) return true;
+    if (search->optional_wrapper == TA_TS_WRAPPER_REQUIRED) return false;
     return declared;
 }
 
@@ -2444,9 +2442,9 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
                 return true;
             }
             if (count == 1 && ta_shape_utility(text)) {
-                if (listing->search->optional_wrapper == TA_HINT_OPTIONAL_NONE) {
-                    if (ta_equal(text, ta_text("Partial"))) listing->search->optional_wrapper = TA_HINT_OPTIONAL_TRUE;
-                    else if (ta_equal(text, ta_text("Required"))) listing->search->optional_wrapper = TA_HINT_OPTIONAL_FALSE;
+                if (listing->search->optional_wrapper == TA_TS_WRAPPER_NONE) {
+                    if (ta_equal(text, ta_text("Partial"))) listing->search->optional_wrapper = TA_TS_WRAPPER_OPTIONAL;
+                    else if (ta_equal(text, ta_text("Required"))) listing->search->optional_wrapper = TA_TS_WRAPPER_REQUIRED;
                 }
                 return ta_hint_push(listing->stack, &arguments[0]);
             }
@@ -4461,9 +4459,9 @@ static bool ta_hint_summary_wrap_node(ta_hint_summary_wrap *wrap)
         if (!ta_hint_summary_inner(&wrap->node)) return false;
         ta_hint_shape_utility utility;
         if (!ta_hint_shape_utility_at(wrap->context, &wrap->node, &utility)) return true;
-        if (wrap->optional == TA_HINT_OPTIONAL_NONE) {
-            if (ta_equal(utility.name, ta_text("Partial"))) wrap->optional = TA_HINT_OPTIONAL_TRUE;
-            else if (ta_equal(utility.name, ta_text("Required"))) wrap->optional = TA_HINT_OPTIONAL_FALSE;
+        if (wrap->optional == TA_TS_WRAPPER_NONE) {
+            if (ta_equal(utility.name, ta_text("Partial"))) wrap->optional = TA_TS_WRAPPER_OPTIONAL;
+            else if (ta_equal(utility.name, ta_text("Required"))) wrap->optional = TA_TS_WRAPPER_REQUIRED;
         }
         wrap->node = utility.argument;
         wrap->seen = true;
@@ -4473,75 +4471,42 @@ static bool ta_hint_summary_wrap_node(ta_hint_summary_wrap *wrap)
 
 static void ta_hint_summary_apply_optional(ta_hint_fields *built, uint8_t optional)
 {
-    if (optional == TA_HINT_OPTIONAL_NONE) return;
+    if (optional == TA_TS_WRAPPER_NONE) return;
     for (uint32_t index = 0; index < built->count; ++index)
-        built->fields[index].optional = optional == TA_HINT_OPTIONAL_TRUE;
+        built->fields[index].optional = optional == TA_TS_WRAPPER_OPTIONAL;
 }
 
 typedef struct {
     const ta_hint_context *context;
-    ta_syntax_node node;
+    const ta_hint_summary_wrap *wrap;
     ta_ts_summary *summary;
     ta_hint_fields *built;
-    uint8_t optional;
-    uint8_t depth;
-} ta_hint_summary_record_request;
+} ta_hint_summary_wrapped;
 
-static bool ta_hint_summary_record(ta_hint_summary_record_request *request)
+/* A named wrapper alias defers its fields until linking applies the wrapper to the target's
+ * summary; an inline object type builds them here. */
+static void ta_hint_summary_wrapped_fields(ta_hint_summary_wrapped *request)
 {
-    for (uint32_t steps = 0; steps < TA_HINT_SHAPE_STEPS; ++steps) {
-        if (request->depth >= TA_HINT_MAX_DEPTH) return true;
-        ta_hint_summary_wrap wrap = {.context = request->context, .node = request->node, .optional = request->optional};
-        if (!ta_hint_summary_wrap_node(&wrap)) return true;
-        request->node = wrap.node;
-        request->optional = wrap.optional;
-        ta_grammar_symbol symbol = ta_node_symbol(&request->node);
-        if (symbol == TA_GRAMMAR_type_identifier) {
-            ta_syntax_node declaration = request->node;
-            if (ta_hint_find_type_decl(request->context, &request->node, &declaration)) {
-                if (ta_node_symbol(&declaration) == TA_GRAMMAR_interface_declaration) {
-                    ta_syntax_node child = declaration;
-                    if (ta_hint_cursor_first(child.syntax, (tinyparse_tree_cursor *)&child.storage)) {
-                        do {
-                            if (ta_node_symbol(&child) == TA_GRAMMAR_extends_type_clause) return true;
-                        } while (ta_hint_cursor_next(child.syntax, (tinyparse_tree_cursor *)&child.storage));
-                    }
-                    ta_syntax_node body = declaration;
-                    if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body)) return true;
-                    request->node = body;
-                    ++request->depth;
-                    continue;
-                }
-                if (ta_node_symbol(&declaration) == TA_GRAMMAR_type_alias_declaration) {
-                    ta_syntax_node parameters = declaration, value = declaration;
-                    if (ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) return true;
-                    if (!ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return true;
-                    request->node = value;
-                    ++request->depth;
-                    continue;
-                }
-                return true;
-            }
-            const ta_ts_summary *imported = ta_hint_imported_summary(request->context, &request->node);
-            if (imported != NULL && imported->kind == TA_TS_SUMMARY_FIELDS && imported->count <= TA_LITERAL_FIELDS) {
-                request->built->count = imported->count;
-                for (uint32_t index = 0; index < imported->count; ++index)
-                    request->built->fields[index] = imported->fields[index];
-                ta_hint_summary_apply_optional(request->built, request->optional);
-                *request->summary = (ta_ts_summary){.kind = TA_TS_SUMMARY_FIELDS, .count = (uint8_t)request->built->count};
-                return true;
-            }
-            return true;
-        }
-        if (symbol == TA_GRAMMAR_object_type) {
-            if (!ta_hint_summary_object(request->context, &request->node, request->built)) return true;
-            ta_hint_summary_apply_optional(request->built, request->optional);
-            *request->summary = (ta_ts_summary){.kind = TA_TS_SUMMARY_FIELDS, .count = (uint8_t)request->built->count};
-            return true;
-        }
-        return true;
+    const ta_hint_summary_wrap *wrap = request->wrap;
+    if (ta_node_symbol(&wrap->node) == TA_GRAMMAR_object_type) {
+        if (!ta_hint_summary_object(request->context, &wrap->node, request->built)) return;
+        ta_hint_summary_apply_optional(request->built, wrap->optional);
+        *request->summary = (ta_ts_summary){.kind = TA_TS_SUMMARY_FIELDS, .count = (uint8_t)request->built->count};
+        return;
     }
-    return true;
+    if (ta_node_symbol(&wrap->node) != TA_GRAMMAR_type_identifier) return;
+    ta_bytes name = ta_hint_text(request->context, &wrap->node);
+    ta_hint_type_name found = ta_hint_lexical_type_name(request->context, &wrap->node);
+    if (found.kind != TA_HINT_TYPE_NONE) {
+        /* A block-scoped or shadowing declaration is not the source-scope name the linker
+         * resolves; leave it to the syntax path instead of linking a different type. */
+        if (found.kind != TA_HINT_TYPE_ALIAS && found.kind != TA_HINT_TYPE_DECLARATION) return;
+        const ta_ts_declaration *entry = request->context->facts == NULL ? NULL :
+            ta_type_name_lookup(request->context->facts, name, ta_node_start(&wrap->node));
+        if (entry == NULL || entry->scope_end != 0) return;
+    }
+    if (name.length != 0)
+        *request->summary = (ta_ts_summary){.kind = TA_TS_SUMMARY_APPLICATION, .alias = name, .wrapper = wrap->optional};
 }
 
 static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_summary *summary, ta_hint_fields *built)
@@ -4568,9 +4533,9 @@ static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_su
     if (!ta_hint_summary_wrap_node(&wrap)) {
         if (wrap.seen) return true;
     } else if (wrap.seen) {
-        ta_hint_summary_record_request request = {.context = &context, .node = wrap.node, .summary = summary,
-            .built = built, .optional = wrap.optional};
-        return ta_hint_summary_record(&request);
+        ta_hint_summary_wrapped request = {.context = &context, .wrap = &wrap, .summary = summary, .built = built};
+        ta_hint_summary_wrapped_fields(&request);
+        return true;
     }
     ta_ts_field reference = {0};
     ta_hint_field contract = ta_hint_read_scalar(&context, &body, &reference);

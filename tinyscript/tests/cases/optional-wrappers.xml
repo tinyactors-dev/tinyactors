@@ -94,4 +94,236 @@ export function main() { console.log('before'); return read({ qty: 2, cents: 3 }
       <exit>failure</exit>
     </command>
   </case>
+  <case id="field-contract-two-hop-wrappers">
+    <description>Partial and Required wrapper aliases over imported record types keep their field contracts through intermediate modules, plain aliases and longer wrapper chains; present wrong values and missing required fields trap on both targets.</description>
+    <file name="types.ts">
+export interface Line { qty: number; cents: number; }
+export interface Opt { qty?: number; cents?: number; }
+export function touch() { return 1; }
+export type BaseP = Partial&lt;Line&gt;;
+</file>
+    <file name="mid.ts">
+import { touch, type Line, type Opt, type BaseP } from './types.ts';
+export { touch };
+export type MidP = Partial&lt;Line&gt;;
+export type MidPR = Partial&lt;Required&lt;Line&gt;&gt;;
+export type MidRP = Required&lt;Partial&lt;Line&gt;&gt;;
+export type MidRO = Required&lt;Opt&gt;;
+export type MidP2 = Required&lt;BaseP&gt;;
+export type MidA = Partial&lt;Line&gt;;
+export type MidB = Required&lt;MidA&gt;;
+export type MidC = Partial&lt;MidB&gt;;
+export type MidAlias = MidC;
+</file>
+    <file name="upper.ts">
+import { touch, type MidP, type MidC, type MidAlias } from './mid.ts';
+export { touch };
+export type UpperP = Partial&lt;MidP&gt;;
+export type UpperR = Required&lt;MidP&gt;;
+export type UpperC = MidAlias;
+export type UpperC2 = Required&lt;MidC&gt;;
+</file>
+    <file name="valid.ts">
+import { touch as touchUpper, type UpperP, type UpperR, type UpperC, type UpperC2 } from './upper.ts';
+import { touch as touchMid, type MidP, type MidPR, type MidRP, type MidRO, type MidP2, type MidAlias } from './mid.ts';
+function read(x: { qty?: number; cents?: number }): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readUpperP(x: UpperP): string { return read(x); }
+function readUpperR(x: UpperR): string { return read(x); }
+function readUpperC(x: UpperC): string { return read(x); }
+function readUpperC2(x: UpperC2): string { return read(x); }
+function readMidP(x: MidP): string { return read(x); }
+function readMidPR(x: MidPR): string { return read(x); }
+function readMidRP(x: MidRP): string { return read(x); }
+function readMidRO(x: MidRO): string { return read(x); }
+function readMidP2(x: MidP2): string { return read(x); }
+function readMidAlias(x: MidAlias): string { return read(x); }
+type LocalR = Required&lt;MidP&gt;;
+type LocalP = Partial&lt;MidP&gt;;
+function readLocalR(x: LocalR): string { return read(x); }
+function readLocalP(x: LocalP): string { return read(x); }
+export function main() {
+  touchUpper(); touchMid();
+  return [
+    readUpperP({}), readUpperP({ qty: 1 }), readUpperR({ qty: 2, cents: 3 }),
+    readUpperC({}), readUpperC2({ qty: 4, cents: 5 }),
+    readMidP({}), readMidPR({}), readMidRP({ qty: 6, cents: 7 }),
+    readMidRO({ qty: 8, cents: 9 }), readMidP2({ qty: 10, cents: 11 }),
+    readMidAlias({ qty: 12 }),
+    readLocalR({ qty: 14, cents: 15 }), readLocalP({})
+  ];
+}
+</file>
+    <file name="trap-upper-r-missing.ts">
+import { touch, type UpperR } from './upper.ts';
+function read(x: UpperR): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 1 } as any); }
+</file>
+    <file name="trap-upper-p-wrong.ts">
+import { touch, type UpperP } from './upper.ts';
+function read(x: UpperP): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 'bad' } as any); }
+</file>
+    <file name="trap-local-r-missing.ts">
+import { touch, type MidP } from './mid.ts';
+type LocalR = Required&lt;MidP&gt;;
+function read(x: LocalR): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 1 } as any); }
+</file>
+    <file name="trap-mid-rp-missing.ts">
+import { touch, type MidRP } from './mid.ts';
+function read(x: MidRP): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 1 } as any); }
+</file>
+    <file name="trap-mid-pr-wrong.ts">
+import { touch, type MidPR } from './mid.ts';
+function read(x: MidPR): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 'bad' } as any); }
+</file>
+    <file name="trap-mid-ro-missing.ts">
+import { touch, type MidRO } from './mid.ts';
+function read(x: MidRO): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 1 } as any); }
+</file>
+    <file name="trap-mid-alias-wrong.ts">
+import { touch, type MidAlias } from './mid.ts';
+function read(x: MidAlias): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 'bad' } as any); }
+</file>
+    <file name="trap-upper-c2-missing.ts">
+import { touch, type UpperC2 } from './upper.ts';
+function read(x: UpperC2): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 1 } as any); }
+</file>
+    <command args="run --target bytecode valid.ts">
+      <stdout>["undefined|undefined|0","1|undefined|0","2|3|0","undefined|undefined|0","4|5|0","undefined|undefined|0","undefined|undefined|0","6|7|0","8|9|0","10|11|0","12|undefined|0","14|15|0","undefined|undefined|0"]</stdout>
+    </command>
+    <command args="run --target wasm valid.ts">
+      <stdout>["undefined|undefined|0","1|undefined|0","2|3|0","undefined|undefined|0","4|5|0","undefined|undefined|0","undefined|undefined|0","6|7|0","8|9|0","10|11|0","12|undefined|0","14|15|0","undefined|undefined|0"]</stdout>
+    </command>
+    <command args="run --target bytecode trap-upper-r-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-upper-r-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target bytecode trap-upper-p-wrong.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-upper-p-wrong.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target bytecode trap-local-r-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-local-r-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target bytecode trap-mid-rp-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-mid-rp-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target bytecode trap-mid-pr-wrong.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-mid-pr-wrong.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target bytecode trap-mid-ro-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-mid-ro-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target bytecode trap-mid-alias-wrong.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-mid-alias-wrong.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target bytecode trap-upper-c2-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+    <command args="run --target wasm trap-upper-c2-missing.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+    </command>
+  </case>
+  <case id="field-contract-wrapper-cycles">
+    <description>Wrapper aliases that refer to each other locally or across modules terminate without inventing field contracts, while ordinary values still read normally on both targets.</description>
+    <file name="cycle1.ts">
+import { touch2, type CB } from './cycle2.ts';
+export { touch2 };
+export function touch1() { return 1; }
+export type CA = Partial&lt;CB&gt;;
+</file>
+    <file name="cycle2.ts">
+import { touch1, type CA } from './cycle1.ts';
+export { touch1 };
+export function touch2() { return 2; }
+export type CB = Required&lt;CA&gt;;
+</file>
+    <file name="cycle-main.ts">
+import { touch1, type CA } from './cycle1.ts';
+import { touch2, type CB } from './cycle2.ts';
+function read(x: CA): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readB(x: CB): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { touch1(); touch2(); return [read({ qty: 1, cents: 2 }), readB({ qty: 3 }), read({ qty: 'bad' } as any), readB({ cents: 'bad' } as any)]; }
+</file>
+    <file name="cycle-local.ts">
+type A = Partial&lt;B&gt;;
+type B = Required&lt;A&gt;;
+type S = Partial&lt;S&gt;;
+function readA(x: A): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readS(x: S): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+export function main() { return [readA({ qty: 1, cents: 2 }), readA({ qty: 'bad', cents: 2 } as any), readS({ qty: 3 }), readS({})]; }
+</file>
+    <command args="run --target bytecode cycle-main.ts">
+      <stdout>["1|2|0","3|undefined|0","bad|undefined|0","undefined|bad|0"]</stdout>
+    </command>
+    <command args="run --target wasm cycle-main.ts">
+      <stdout>["1|2|0","3|undefined|0","bad|undefined|0","undefined|bad|0"]</stdout>
+    </command>
+    <command args="run --target bytecode cycle-local.ts">
+      <stdout>["1|2|0","bad|2|0","3|undefined|0","undefined|undefined|0"]</stdout>
+    </command>
+    <command args="run --target wasm cycle-local.ts">
+      <stdout>["1|2|0","bad|2|0","3|undefined|0","undefined|undefined|0"]</stdout>
+    </command>
+  </case>
+  <case id="field-contract-wrapper-shadowing">
+    <description>A block-scoped wrapper alias over a shadowing local type keeps the local field contract instead of linking a same-named top-level type.</description>
+    <file name="shadow.ts">
+interface Local { name: number; }
+function f() {
+  interface Local { name: string; }
+  type P = Partial&lt;Local&gt;;
+  function read(x: P): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return x.name + '|' + pad; }
+  return read({ name: 'ok' });
+}
+export function main() { return f(); }
+</file>
+    <command args="run --target bytecode shadow.ts">
+      <stdout>"ok|0"</stdout>
+    </command>
+    <command args="run --target wasm shadow.ts">
+      <stdout>"ok|0"</stdout>
+    </command>
+  </case>
 </cases>

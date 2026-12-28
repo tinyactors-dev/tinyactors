@@ -325,6 +325,8 @@ typedef struct {
 enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS, TA_TS_SUMMARY_SCALAR,
        TA_TS_SUMMARY_COLLECTION, TA_TS_SUMMARY_APPLICATION, TA_TS_SUMMARY_PARAMETER,
        TA_TS_SUMMARY_FUNCTION };
+/* Outermost Partial/Required wrapper an APPLICATION summary carries until linked. */
+enum { TA_TS_WRAPPER_NONE = 0, TA_TS_WRAPPER_OPTIONAL = 1, TA_TS_WRAPPER_REQUIRED = 2 };
 typedef struct {
     ta_bytes name;
     ta_bytes alias; /* A scalar alias name retained until loaded modules are linked. */
@@ -345,6 +347,7 @@ typedef struct ta_ts_summary {
     uint8_t parameter; /* One past the type parameter ordinal for an alias's target, a collection's
                         * element or a parameter reference; 0 when none. */
     uint8_t argument_count; /* APPLICATION: number of retained arguments. */
+    uint8_t wrapper; /* APPLICATION: outermost Partial/Required to apply when linked. */
     bool optional; /* The alias, scalar or collection admits undefined. */
 } ta_ts_summary;
 

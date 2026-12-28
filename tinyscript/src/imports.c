@@ -3022,7 +3022,13 @@ static bool ta_link_summary_application(const ta_program *program, uint32_t sour
     link.arguments[1] = summary->arguments[1];
     ta_ts_summary *made = NULL;
     if (!ta_summary_substitute(&link, target, &made)) return false;
-    if (made != NULL) *summary = *made;
+    if (made != NULL) {
+        if (summary->wrapper != TA_TS_WRAPPER_NONE && made->kind == TA_TS_SUMMARY_FIELDS)
+            for (uint32_t index = 0; index < made->count; ++index)
+                made->fields[index].optional = summary->wrapper == TA_TS_WRAPPER_OPTIONAL;
+        made->wrapper = TA_TS_WRAPPER_NONE;
+        *summary = *made;
+    }
     return true;
 }
 
