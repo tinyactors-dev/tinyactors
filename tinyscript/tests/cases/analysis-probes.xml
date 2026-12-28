@@ -1652,4 +1652,84 @@ export function main() {
       <matches stream="output" pattern="trap|unreachable|type check|contract"/>
     </command>
   </case>
+  <case id="probe-record-summary-shadow">
+    <description>Semantic probe controls for stored-summary reuse across nested lexical scopes: an inner unsupported or complex type shadows an outer simple type without borrowing its summary, an inner simple type shadows an outer complex or unsupported type, and declarations after the use still resolve by lexical scope; expected values match on both targets. Catches a name scan that conflates a missing summary with no match, ignores declaration identity, or lets an outer summary leak into an inner shadow.</description>
+    <file name="shadow.ts"><![CDATA[
+interface Base { qty: string; cents: string; }
+interface Line { qty: number; cents: number; }
+interface Row { inner: Base; }
+interface Entry extends Base { }
+
+function outer(line: Line): number {
+  return line.qty * line.cents;
+}
+
+function innerUnsupported(): string {
+  interface Line extends Base { }
+  const line: Line = { qty: 'x', cents: 'y' };
+  return line.qty + line.cents + '!';
+}
+
+function innerNested(): number {
+  interface Line { qty: { n: number }; cents: number; }
+  const line: Line = { qty: { n: 2 }, cents: 3 };
+  return line.qty.n * line.cents;
+}
+
+function innerSimpleOverComplex(): number {
+  interface Row { qty: number; cents: number; }
+  const row: Row = { qty: 2, cents: 3 };
+  return row.qty * row.cents;
+}
+
+function innerSimpleOverUnsupported(): number {
+  interface Entry { qty: number; cents: number; }
+  const entry: Entry = { qty: 2, cents: 3 };
+  return entry.qty * entry.cents;
+}
+
+export function main() {
+  return [
+    outer({ qty: 2, cents: 3 }),
+    innerUnsupported(),
+    innerNested(),
+    innerSimpleOverComplex(),
+    innerSimpleOverUnsupported(),
+  ].join('|');
+}
+]]></file>
+    <file name="shadow-reverse.ts"><![CDATA[
+function innerUnsupported(): string {
+  interface Line extends Base { }
+  const line: Line = { qty: 'x', cents: 'y' };
+  return line.qty + line.cents + '!';
+}
+
+function innerSimple(): number {
+  interface Row { qty: number; cents: number; }
+  const row: Row = { qty: 2, cents: 3 };
+  return row.qty * row.cents;
+}
+
+interface Base { qty: string; cents: string; }
+interface Line { qty: number; cents: number; }
+interface Row extends Base { }
+
+export function main() {
+  return [innerUnsupported(), innerSimple()].join('|');
+}
+]]></file>
+    <command args="run --target bytecode shadow.ts">
+      <stdout>"6|xy!|6|6|6"</stdout>
+    </command>
+    <command args="run --target wasm shadow.ts">
+      <stdout>"6|xy!|6|6|6"</stdout>
+    </command>
+    <command args="run --target bytecode shadow-reverse.ts">
+      <stdout>"xy!|6"</stdout>
+    </command>
+    <command args="run --target wasm shadow-reverse.ts">
+      <stdout>"xy!|6"</stdout>
+    </command>
+  </case>
 </cases>

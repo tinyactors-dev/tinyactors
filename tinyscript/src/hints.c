@@ -1270,23 +1270,23 @@ static bool ta_hint_push_declaration(const ta_hint_listing *listing, const ta_sy
     return true;
 }
 
-/* A simple local record type's stored summary, when complete for field queries: one declaration
- * of the name in the source, an interface or object alias, and every field a scalar contract
- * with no unresolved type parameter or nested shape. Anything else keeps the syntax path so
- * nested, generic and shadowed types retain their existing handling. */
+/* A simple local record type's stored summary, when complete for field queries: the interface or
+ * object alias the lexical lookup selects, with every field a scalar contract and no unresolved
+ * type parameter or nested shape. Anything else keeps the syntax path so nested, generic and
+ * shadowed types retain their existing handling. */
 static const ta_ts_summary *ta_hint_local_record_summary(const ta_hint_context *context, const ta_syntax_node *name_node,
                                                          const ta_syntax_node *declaration)
 {
     if (context->facts == NULL || declaration == NULL) return NULL;
     ta_grammar_symbol symbol = ta_node_symbol(declaration);
     if (symbol != TA_GRAMMAR_interface_declaration && symbol != TA_GRAMMAR_type_alias_declaration) return NULL;
-    ta_bytes name = ta_hint_text(context, name_node);
-    const ta_ts_summary *summary = NULL;
-    for (const ta_ts_declaration *entry = context->facts->type_names; entry; entry = entry->next) {
-        if (entry->kind != TA_TYPE_NAME_DECLARATION || !ta_resolve_same_name(entry->name, name)) continue;
-        if (summary != NULL) return NULL; /* Same name in another scope: keep lexical syntax. */
-        summary = entry->summary;
-    }
+    ta_syntax_node declared_name = *declaration;
+    if (!ta_hint_cursor_field(&declared_name, TA_GRAMMAR_FIELD_name)) return NULL;
+    ta_bytes name = ta_hint_text(context, &declared_name);
+    const ta_ts_declaration *entry = ta_type_name_lookup(context->facts, name, ta_node_start(name_node));
+    /* The lookup must select this declaration's own name token, not an outer or shadowed name. */
+    if (entry == NULL || entry->name.length != name.length || entry->name.data != name.data) return NULL;
+    const ta_ts_summary *summary = entry->summary;
     if (summary == NULL || summary->kind != TA_TS_SUMMARY_FIELDS) return NULL;
     for (uint32_t index = 0; index < summary->count; ++index) {
         const ta_ts_field *field = &summary->fields[index];

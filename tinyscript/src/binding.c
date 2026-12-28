@@ -1405,6 +1405,25 @@ static bool ta_import_meta(ta_closure_walk *walk, const ta_syntax_node *node)
     if (program->scan_arity < 2) program->scan_arity = 2;
     return ta_hidden_binding(walk, ta_import_meta_name, node);
 }
+
+/* The lexical type scope a declaration belongs to: its nearest statement block or switch body, or
+ * the whole source for a program declaration. */
+static void ta_declared_type_scope(const ta_syntax_node *declaration, uint32_t *begin, uint32_t *end)
+{
+    ta_syntax_node scope = *declaration;
+    *begin = 0;
+    *end = 0;
+    while (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&scope.storage)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&scope);
+        if (symbol == TA_GRAMMAR_program) return;
+        if (symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_switch_body) {
+            *begin = ta_node_start(&scope);
+            *end = ta_node_end(&scope);
+            return;
+        }
+    }
+}
+
 static bool ta_declared_type(ta_closure_walk *walk, const ta_syntax_node *node)
 {
     ta_syntax_node name = *node;
@@ -1423,8 +1442,11 @@ static bool ta_declared_type(ta_closure_walk *walk, const ta_syntax_node *node)
         *stored = made;
         summary = stored;
     }
+    uint32_t scope_begin = 0, scope_end = 0;
+    ta_declared_type_scope(node, &scope_begin, &scope_end);
     *declared = (ta_ts_declaration){.next = walk->tree->facts->type_names, .name = ta_node_text(walk->tree, &name),
-        .source = walk->tree->source, .summary = summary, .kind = TA_TYPE_NAME_DECLARATION};
+        .scope_begin = scope_begin, .scope_end = scope_end, .source = walk->tree->source, .summary = summary,
+        .kind = TA_TYPE_NAME_DECLARATION};
     walk->tree->facts->type_names = declared;
     return true;
 }
