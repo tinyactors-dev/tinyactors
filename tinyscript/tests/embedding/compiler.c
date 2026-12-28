@@ -1063,11 +1063,16 @@ static int dual_backend_targets(regions memory)
     prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
     if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
                "load actual async and generator continuation metadata")) return 0;
-    const ta_prepared_function *generator = NULL;
-    for (uint32_t index = prepared.module->import_count; index < prepared.module->function_count; ++index)
-        if (prepared.module->functions[index].callable_kind == TA_JS_GENERATOR)
-            generator = &prepared.module->functions[index];
-    const ta_prepared_function *suspended[] = {ta_find_export(prepared.module, ta_text("settle")), generator};
+    const ta_prepared_function *wrapper = ta_find_export(prepared.module, ta_text("settle"));
+    if (!check(wrapper && !wrapper->bc && wrapper->continuation != TA_CONTINUATION_COMPILED,
+               "the exported wrapper returns the promise without a saved frame")) return 0;
+    const ta_prepared_function *generator = NULL, *async_body = NULL;
+    for (uint32_t index = prepared.module->import_count; index < prepared.module->function_count; ++index) {
+        const ta_prepared_function *function = &prepared.module->functions[index];
+        if (function->callable_kind == TA_JS_GENERATOR) generator = function;
+        if (function != wrapper && function->callable_kind == TA_JS_ASYNC) async_body = function;
+    }
+    const ta_prepared_function *suspended[] = {async_body, generator};
     for (uint32_t index = 0; index < sizeof suspended / sizeof suspended[0]; ++index) {
         const ta_prepared_function *function = suspended[index];
         if (!check(function && !function->bc && function->type->count &&

@@ -552,6 +552,9 @@ typedef struct {
     /* A closure's generic entry (protocol.c): its name is the closure's own, which only the closure's
      * binding of it reaches, so ta_find_function skips it too. */
     bool closure_entry;
+    /* A body lowered as a dispatch wrapper over its generic entry (an exported async function, or
+     * one naming arguments): it returns the generic entry's result without suspending itself. */
+    bool wrapper;
     bool infer_result;
     bool arguments_main;
     bool generator;
@@ -579,6 +582,7 @@ typedef struct {
  * module body is identified by its actual function, never a generic entry's source owner. */
 static inline bool ta_function_suspends(const ta_function *function, const ta_function *module_body)
 {
+    if (function->wrapper) return false;
     bool suspends = function->generator || function->async ||
         function->callable_kind == TA_JS_GENERATOR || function->callable_kind == TA_JS_ASYNC ||
         function->callable_kind == TA_JS_ASYNC_GENERATOR || function == module_body;

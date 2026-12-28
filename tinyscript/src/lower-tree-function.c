@@ -242,7 +242,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         const ta_tree_local *local = ta_tree_local_of(lowering, binding);
         if (!local && entry->canonical != binding) local = ta_tree_local_of(lowering, entry->canonical);
         if (local == NULL || !(local->cell || local->by_value) || count == capacity || fn->captures == NULL) return 0;
-        fn->captures[count++] = (ta_capture){.name = entry->name, .binding = binding, .writable = entry->kind != TA_BIND_CONST};
+        fn->captures[count++] = (ta_capture){.name = entry->name, .binding = binding};
         uint32_t arguments[2] = {closure, ta_tree_capture_cell(lowering, local)};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
@@ -264,7 +264,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         for (uint32_t j = 0; j < count && !seen; ++j) seen = ta_resolve_same_name(fn->captures[j].name, entry->name);
         if (seen) continue;
         if (count == capacity || fn->captures == NULL) return 0;
-        fn->captures[count++] = (ta_capture){.name = entry->name, .binding = local->binding, .writable = entry->kind != TA_BIND_CONST};
+        fn->captures[count++] = (ta_capture){.name = entry->name, .binding = local->binding};
         uint32_t arguments[2] = {closure, ta_tree_cell_handle(lowering, local->slot)};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
@@ -1481,6 +1481,7 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
     uint32_t arity = program->arity;
     if (function->parameter_count > arity || arity + 3 > TA_MAX_OPERANDS ||
         !ta_address_definition(body, body->owner)) return 0;
+    body->function->wrapper = true;
     ta_ir *ir = &lowering->ir;
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
