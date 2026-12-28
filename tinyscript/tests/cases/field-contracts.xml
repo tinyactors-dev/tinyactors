@@ -805,4 +805,177 @@ export function main() { return new Order().write(); }
     <command args="run bad-logical.ts"><exit>failure</exit></command>
     <command args="run --target wasm bad-logical.ts"><exit>failure</exit></command>
   </case>
+  <case id="field-contract-index-inherited">
+    <description>An inherited index signature keeps its value contract for keyed and named reads; a derived signature narrows it, a generic interface inherits it, and an alias through Readonly keeps it.</description>
+    <file name="inherited.ts">interface Base { [key: string]: number; }
+interface Derived extends Base { usd: number; }
+function keyed(d: Derived, key: string) { return d[key]; }
+function named(d: Derived) { return d.eur; }
+export function main() {
+  const rates = {usd: 7, eur: 8};
+  return [keyed(rates, 'eur'), named(rates)];
+}
+</file>
+    <command args="run --target bytecode inherited.ts"><stdout>[8,8]</stdout></command>
+    <command args="run --target wasm inherited.ts"><stdout>[8,8]</stdout></command>
+    <file name="bad-keyed.ts">interface Base { [key: string]: number; }
+interface Derived extends Base { usd: number; }
+function read(d: Derived, key: string) { return d[key]; }
+export function main() { return read({usd: 7, eur: 'bad'} as any, 'eur'); }
+</file>
+    <command args="run --target bytecode bad-keyed.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-keyed.ts"><exit>failure</exit></command>
+    <file name="bad-named.ts">interface Base { [key: string]: number; }
+interface Derived extends Base { usd: number; }
+function read(d: Derived) { return d.eur; }
+export function main() { return read({usd: 7, eur: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad-named.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-named.ts"><exit>failure</exit></command>
+    <file name="override.ts">interface Base { [key: string]: number | string; }
+interface Derived extends Base { [key: string]: number; }
+function read(d: Derived, key: string) { return d[key]; }
+export function main() { return read({eur: 'bad'} as any, 'eur'); }
+</file>
+    <command args="run --target bytecode override.ts"><exit>failure</exit></command>
+    <command args="run --target wasm override.ts"><exit>failure</exit></command>
+    <file name="generic.ts">interface Base { [key: string]: number; }
+interface Derived&lt;T&gt; extends Base { value: T; }
+function read(d: Derived&lt;number&gt;, key: string) { return d[key]; }
+export function main() { return read({value: 1, eur: 'bad'} as any, 'eur'); }
+</file>
+    <command args="run --target bytecode generic.ts"><exit>failure</exit></command>
+    <command args="run --target wasm generic.ts"><exit>failure</exit></command>
+    <file name="readonly.ts">type Rates = Readonly&lt;Record&lt;string, number&gt;&gt;;
+function read(r: Rates, key: string) { return r[key]; }
+export function main() { return read({eur: 'bad'} as any, 'eur'); }
+</file>
+    <command args="run --target bytecode readonly.ts"><exit>failure</exit></command>
+    <command args="run --target wasm readonly.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-index-intersected">
+    <description>Intersected index signatures combine their contracts across arms, ignore arms without one, and drop the scalar contract when matching signatures conflict; cyclic inheritance terminates.</description>
+    <file name="intersected.ts">type Rates = Record&lt;string, number&gt; &amp; { usd: number };
+function read(r: Rates, key: string) { return r[key]; }
+export function main() { return read({usd: 7, eur: 8}, 'eur'); }
+</file>
+    <command args="run --target bytecode intersected.ts"><stdout>8</stdout></command>
+    <command args="run --target wasm intersected.ts"><stdout>8</stdout></command>
+    <file name="bad-intersected.ts">type Rates = Record&lt;string, number&gt; &amp; { usd: number };
+function read(r: Rates, key: string) { return r[key]; }
+export function main() { return read({usd: 7, eur: 'bad'} as any, 'eur'); }
+</file>
+    <command args="run --target bytecode bad-intersected.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-intersected.ts"><exit>failure</exit></command>
+    <file name="conflict.ts">type Rates = Record&lt;string, number&gt; &amp; Record&lt;string, string&gt;;
+function read(r: Rates, key: string) { return r[key]; }
+export function main() { return [read({eur: 'ok'} as any, 'eur'), read({eur: 7} as any, 'eur')]; }
+</file>
+    <command args="run --target bytecode conflict.ts"><stdout>["ok",7]</stdout></command>
+    <command args="run --target wasm conflict.ts"><stdout>["ok",7]</stdout></command>
+    <file name="cycle.ts">interface A extends B { usd: number; }
+interface B extends A { eur: number; }
+function read(a: A, key: string) { return a[key]; }
+export function main() { return read({usd: 1, eur: 'bad'} as any, 'eur'); }
+</file>
+    <command args="run --target bytecode cycle.ts"><stdout>"bad"</stdout></command>
+    <command args="run --target wasm cycle.ts"><stdout>"bad"</stdout></command>
+  </case>
+  <case id="field-contract-index-writes-diamond">
+    <description>Writes through inherited and intersected index signatures enforce the same value contract as reads, and a repeated inheritance diamond terminates without losing the contract.</description>
+    <file name="inherited-write.ts">interface Base { [key: string]: number; }
+interface Derived extends Base { usd: number; }
+function write(d: Derived, key: string, value: number) { d[key] = value; return d[key]; }
+export function main() { return write({usd: 7} as any, 'eur', 8); }
+</file>
+    <command args="run --target bytecode inherited-write.ts"><stdout>8</stdout></command>
+    <command args="run --target wasm inherited-write.ts"><stdout>8</stdout></command>
+    <file name="inherited-write-bad.ts">interface Base { [key: string]: number; }
+interface Derived extends Base { usd: number; }
+function write(d: Derived, key: string, value: any) { d[key] = value; }
+export function main() { write({usd: 7} as any, 'eur', 'bad'); }
+</file>
+    <command args="run --target bytecode inherited-write-bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm inherited-write-bad.ts"><exit>failure</exit></command>
+    <file name="intersected-write.ts">type Rates = Record&lt;string, number&gt; &amp; { usd: number };
+function write(r: Rates, key: string, value: number) { r[key] = value; return r[key]; }
+export function main() { return write({usd: 7} as any, 'eur', 8); }
+</file>
+    <command args="run --target bytecode intersected-write.ts"><stdout>8</stdout></command>
+    <command args="run --target wasm intersected-write.ts"><stdout>8</stdout></command>
+    <file name="intersected-write-bad.ts">type Rates = Record&lt;string, number&gt; &amp; { usd: number };
+function write(r: Rates, key: string, value: any) { r[key] = value; }
+export function main() { write({usd: 7} as any, 'eur', 'bad'); }
+</file>
+    <command args="run --target bytecode intersected-write-bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm intersected-write-bad.ts"><exit>failure</exit></command>
+    <file name="diamond.ts">interface Base { [key: string]: number; }
+interface Left extends Base {}
+interface Right extends Base {}
+interface Both extends Left, Right { usd: number; }
+function read(d: Both, key: string) { return d[key]; }
+function write(d: Both, key: string, value: number) { d[key] = value; return d[key]; }
+export function main() { return [read({usd: 7, eur: 8}, 'eur'), write({usd: 7} as any, 'eur', 9)]; }
+</file>
+    <command args="run --target bytecode diamond.ts"><stdout>[8,9]</stdout></command>
+    <command args="run --target wasm diamond.ts"><stdout>[8,9]</stdout></command>
+    <file name="diamond-read-bad.ts">interface Base { [key: string]: number; }
+interface Left extends Base {}
+interface Right extends Base {}
+interface Both extends Left, Right { usd: number; }
+function read(d: Both, key: string) { return d[key]; }
+export function main() { return read({usd: 7, eur: 'bad'} as any, 'eur'); }
+</file>
+    <command args="run --target bytecode diamond-read-bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm diamond-read-bad.ts"><exit>failure</exit></command>
+    <file name="diamond-write-bad.ts">interface Base { [key: string]: number; }
+interface Left extends Base {}
+interface Right extends Base {}
+interface Both extends Left, Right { usd: number; }
+function write(d: Both, key: string, value: any) { d[key] = value; }
+export function main() { write({usd: 7} as any, 'eur', 'bad'); }
+</file>
+    <command args="run --target bytecode diamond-write-bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm diamond-write-bad.ts"><exit>failure</exit></command>
+    <file name="deep-diamond.ts">interface B0 { [key: string]: number; }
+interface B1 extends B0 {}
+interface B2 extends B0 {}
+interface B3 extends B1, B2 {}
+interface B4 extends B1, B2 {}
+interface B5 extends B3, B4 { usd: number; }
+function read(d: B5, key: string) { return d[key]; }
+function write(d: B5, key: string, value: number) { d[key] = value; return d[key]; }
+export function main() { return [read({usd: 7, eur: 8}, 'eur'), write({usd: 7} as any, 'eur', 9)]; }
+</file>
+    <command args="run --target bytecode deep-diamond.ts"><stdout>[8,9]</stdout></command>
+    <command args="run --target wasm deep-diamond.ts"><stdout>[8,9]</stdout></command>
+    <file name="deep-diamond-bad.ts">interface B0 { [key: string]: number; }
+interface B1 extends B0 {}
+interface B2 extends B0 {}
+interface B3 extends B1, B2 {}
+interface B4 extends B1, B2 {}
+interface B5 extends B3, B4 { usd: number; }
+function write(d: B5, key: string, value: any) { d[key] = value; }
+export function main() { write({usd: 7} as any, 'eur', 'bad'); }
+</file>
+    <command args="run --target bytecode deep-diamond-bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm deep-diamond-bad.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-index-inherited-domain">
+    <description>An own string index signature does not stop the walk to an inherited numeric index signature for a numeric key; B[0] still enforces the inherited number contract.</description>
+    <file name="mixed.ts">interface A { [k: number]: number; }
+interface B extends A { [k: string]: unknown; }
+function read(b: B) { return b[0]; }
+export function main() { return read({0: 7} as any); }
+</file>
+    <command args="run --target bytecode mixed.ts"><stdout>7</stdout></command>
+    <command args="run --target wasm mixed.ts"><stdout>7</stdout></command>
+    <file name="bad.ts">interface A { [k: number]: number; }
+interface B extends A { [k: string]: unknown; }
+function read(b: B) { return b[0]; }
+export function main() { return read({0: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad.ts"><exit>failure</exit></command>
+  </case>
 </cases>

@@ -823,6 +823,12 @@ typedef struct {
 } ta_hint_element_query;
 
 typedef struct {
+    ta_hint_shape exact;
+    ta_hint_shape fallback;
+    bool overflow;
+} ta_hint_index_result;
+
+typedef struct {
     ta_bytes wanted;
     ta_bytes names[TA_LITERAL_FIELDS];
     uint32_t count;
@@ -838,9 +844,12 @@ typedef struct {
     uint8_t alternate_count;
     ta_syntax_node alternates[TA_HINT_UNION_DEPTH];
     uint8_t union_depth;
+    ta_hint_index_key index_wanted;
+    ta_hint_index_result *index;
 } ta_hint_search;
 
 static ta_hint_field ta_hint_scalar_contract(const ta_hint_context *context, const ta_syntax_node *type);
+static ta_hint_index_key ta_hint_index_domains(const ta_hint_context *context, const ta_syntax_node *type);
 
 typedef struct {
     ta_syntax_node nodes[TA_LITERAL_FIELDS];
@@ -852,6 +861,59 @@ typedef struct {
     ta_hint_search *search;
     ta_hint_stack *stack;
 } ta_hint_listing;
+
+static ta_hint_index_result ta_hint_index_body(const ta_hint_listing *listing, const ta_syntax_node *object);
+
+static bool ta_hint_index_same_node(const ta_syntax_node *left, const ta_syntax_node *right)
+{
+    return left->syntax == right->syntax && ta_node_start(left) == ta_node_start(right) &&
+        ta_node_end(left) == ta_node_end(right) && ta_node_symbol(left) == ta_node_symbol(right);
+}
+
+static bool ta_hint_index_has_node(const ta_hint_shape *shape, const ta_syntax_node *node)
+{
+    if (shape->kind != TA_HINT_NODE) return false;
+    if (ta_hint_index_same_node(&shape->node, node)) return true;
+    for (uint32_t index = 0; index < shape->alternate_count; ++index)
+        if (ta_hint_index_same_node(&shape->alternates[index], node)) return true;
+    return false;
+}
+
+static bool ta_hint_index_add_node(ta_hint_shape *shape, const ta_syntax_node *node)
+{
+    if (ta_hint_index_has_node(shape, node)) return true;
+    if (shape->kind == TA_HINT_NONE) {
+        shape->node = *node;
+        shape->kind = TA_HINT_NODE;
+        return true;
+    }
+    if (shape->alternate_count == TA_HINT_UNION_DEPTH) return false;
+    shape->alternates[shape->alternate_count++] = *node;
+    return true;
+}
+
+static bool ta_hint_index_add_shape(ta_hint_shape *shape, const ta_hint_shape *next)
+{
+    if (next->kind != TA_HINT_NODE) return true;
+    if (shape->kind == TA_HINT_NONE) {
+        *shape = *next;
+        return true;
+    }
+    shape->optional = shape->optional || next->optional;
+    shape->prediction_only = shape->prediction_only || next->prediction_only;
+    shape->keyed = shape->keyed && next->keyed;
+    if (!ta_hint_index_add_node(shape, &next->node)) return false;
+    for (uint32_t index = 0; index < next->alternate_count; ++index)
+        if (!ta_hint_index_add_node(shape, &next->alternates[index])) return false;
+    return true;
+}
+
+static void ta_hint_index_merge(ta_hint_index_result *result, const ta_hint_index_result *arm)
+{
+    if (arm->overflow) result->overflow = true;
+    if (!ta_hint_index_add_shape(&result->exact, &arm->exact)) result->overflow = true;
+    if (!ta_hint_index_add_shape(&result->fallback, &arm->fallback)) result->overflow = true;
+}
 
 static ta_bytes ta_hint_text(const ta_hint_context *context, const ta_syntax_node *node)
 {
@@ -1077,6 +1139,30 @@ static const ta_ts_summary *ta_hint_imported_summary(const ta_hint_context *cont
     return ta_imported_type_summary(context->facts, ta_hint_text(context, name_node));
 }
 
+static bool ta_hint_push_declaration(const ta_hint_listing *listing, const ta_syntax_node *decl)
+{
+    if (ta_node_symbol(decl) == TA_GRAMMAR_type_alias_declaration) {
+        ta_syntax_node value = *decl;
+        return ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value) && ta_hint_push(listing->stack, &value);
+    }
+    ta_syntax_node body = *decl;
+    if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body)) return false;
+    if (listing->search->index) {
+        ta_hint_index_result own = ta_hint_index_body(listing, &body);
+        ta_hint_index_merge(listing->search->index, &own);
+        if (own.exact.kind != TA_HINT_NONE || own.overflow) return true;
+    } else if (!ta_hint_push(listing->stack, &body)) {
+        return false;
+    }
+    ta_syntax_node child = *decl;
+    if (!ta_hint_cursor_first(child.syntax, (tinyparse_tree_cursor *)&child.storage)) return true;
+    do {
+        if (ta_node_symbol(&child) == TA_GRAMMAR_extends_type_clause)
+            return ta_hint_push_children(listing, &child, TA_GRAMMAR_extends_type);
+    } while (ta_hint_cursor_next(child.syntax, (tinyparse_tree_cursor *)&child.storage));
+    return true;
+}
+
 static bool ta_hint_push_type_name(const ta_hint_listing *listing, const ta_syntax_node *name_node)
 {
     ta_syntax_node decl = *name_node;
@@ -1087,19 +1173,7 @@ static bool ta_hint_push_type_name(const ta_hint_listing *listing, const ta_synt
         const ta_ts_summary *summary = ta_hint_imported_summary(listing->context, name_node);
         return summary != NULL && ta_hint_summary_fields_bound(listing, summary, NULL);
     }
-    if (ta_node_symbol(&decl) == TA_GRAMMAR_type_alias_declaration) {
-        ta_syntax_node value = decl;
-        return ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value) && ta_hint_push(listing->stack, &value);
-    }
-    ta_syntax_node body = decl;
-    if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body) || !ta_hint_push(listing->stack, &body)) return false;
-    ta_syntax_node child = decl;
-    if (!ta_hint_cursor_first(child.syntax, (tinyparse_tree_cursor *)&child.storage)) return true;
-    do {
-        if (ta_node_symbol(&child) == TA_GRAMMAR_extends_type_clause)
-            return ta_hint_push_children(listing, &child, TA_GRAMMAR_extends_type);
-    } while (ta_hint_cursor_next(child.syntax, (tinyparse_tree_cursor *)&child.storage));
-    return true;
+    return ta_hint_push_declaration(listing, &decl);
 }
 
 static bool ta_hint_record_fields(const ta_hint_listing *listing, ta_syntax_node arguments[2])
@@ -1145,8 +1219,43 @@ static bool ta_hint_index_types(const ta_syntax_node *entry, ta_syntax_node argu
     return ta_node_symbol(&arguments[1]) == TA_GRAMMAR_type;
 }
 
+static ta_hint_index_result ta_hint_index_signature(const ta_hint_listing *listing, const ta_syntax_node arguments[2])
+{
+    ta_hint_index_result result = {0};
+    ta_hint_index_key keys = ta_hint_index_domains(listing->context, &arguments[0]);
+    ta_hint_index_key wanted = listing->search->index_wanted;
+    ta_hint_shape shape = {.node = arguments[1], .kind = TA_HINT_NODE,
+        .keyed = (keys & TA_HINT_INDEX_STRING) != 0};
+    if ((keys & wanted) != 0) result.exact = shape;
+    else if (wanted == TA_HINT_INDEX_NUMBER && (keys & TA_HINT_INDEX_STRING) != 0) result.fallback = shape;
+    return result;
+}
+
+static ta_hint_index_result ta_hint_index_body(const ta_hint_listing *listing, const ta_syntax_node *object)
+{
+    ta_hint_index_result result = {0};
+    ta_syntax_node item = *object;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&item.storage;
+    if (!ta_hint_cursor_first(item.syntax, cursor)) return result;
+    do {
+        if (ta_node_symbol(&item) != TA_GRAMMAR_object_type_member) continue;
+        ta_syntax_node entry = item;
+        if (!ta_hint_only_child(&entry) || ta_node_symbol(&entry) != TA_GRAMMAR_index_signature) continue;
+        ta_syntax_node arguments[2];
+        if (!ta_hint_index_types(&entry, arguments)) continue;
+        ta_hint_index_result arm = ta_hint_index_signature(listing, arguments);
+        ta_hint_index_merge(&result, &arm);
+    } while (ta_hint_cursor_next(item.syntax, cursor));
+    return result;
+}
+
 static bool ta_hint_object_fields(const ta_hint_listing *listing, const ta_syntax_node *object)
 {
+    if (listing->search->index) {
+        ta_hint_index_result index = ta_hint_index_body(listing, object);
+        ta_hint_index_merge(listing->search->index, &index);
+        return true;
+    }
     ta_syntax_node item = *object;
     tinyparse_tree_cursor *item_cursor = (tinyparse_tree_cursor *)&item.storage;
     bool open = false, unknown_slots = false;
@@ -1759,7 +1868,10 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
     ta_syntax_node inner = *node;
     switch (ta_node_symbol(node)) {
         case TA_GRAMMAR_union_type:
-            if (!ta_hint_only_child(&inner)) return ta_hint_union_fields(listing, node);
+            if (!ta_hint_only_child(&inner)) {
+                if (listing->search->index) return false;
+                return ta_hint_union_fields(listing, node);
+            }
             return ta_hint_push(listing->stack, &inner);
         case TA_GRAMMAR_type: case TA_GRAMMAR_conditional_or_type:
         case TA_GRAMMAR_primary_type: case TA_GRAMMAR_primary_type_head:
@@ -1770,6 +1882,8 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
             return ta_hint_push_children(listing, node, TA_GRAMMAR_type);
         case TA_GRAMMAR_intersection_type:
             return ta_hint_push_children(listing, node, TA_GRAMMAR_NO_SYMBOL);
+        case TA_GRAMMAR_interface_declaration:
+            return ta_hint_push_declaration(listing, node);
         case TA_GRAMMAR_object_type: case TA_GRAMMAR_object:
             return ta_hint_object_fields(listing, node);
         case TA_GRAMMAR_class_declaration: case TA_GRAMMAR_class_expression: case TA_GRAMMAR_class_body:
@@ -1789,6 +1903,7 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
             uint32_t count = ta_hint_type_arguments(node, arguments);
             ta_syntax_node decl = name;
             if (ta_hint_find_type_decl(listing->context, &name, &decl)) {
+                if (listing->search->index) return ta_hint_push_declaration(listing, &decl);
                 ta_hint_fields built = {0};
                 ta_ts_summary summary = {0};
                 ta_hint_summary_source source = {listing->context, &decl};
@@ -1798,7 +1913,12 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
                 }
                 return ta_hint_push_type_name(listing, &name);
             }
-            if (count == 2 && ta_equal(text, ta_text("Record"))) return ta_hint_record_fields(listing, arguments);
+            if (count == 2 && ta_equal(text, ta_text("Record"))) {
+                if (!listing->search->index) return ta_hint_record_fields(listing, arguments);
+                ta_hint_index_result arm = ta_hint_index_signature(listing, arguments);
+                ta_hint_index_merge(listing->search->index, &arm);
+                return true;
+            }
             if (count == 1 && ta_shape_utility(text)) {
                 if (ta_equal(text, ta_text("Partial"))) listing->search->optional = true;
                 return ta_hint_push(listing->stack, &arguments[0]);
@@ -1814,11 +1934,15 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
 static void ta_hint_search_node(const ta_hint_context *context, const ta_syntax_node *node, ta_hint_search *search)
 {
     ta_hint_stack stack = {.nodes = {*node}, .depth = 1};
-    const ta_hint_listing listing = {context, search, &stack};
+    const ta_hint_listing listing = {.context = context, .search = search, .stack = &stack};
     for (uint32_t budget = TA_HINT_SHAPE_STEPS; stack.depth != 0 && budget != 0; --budget) {
         ta_syntax_node top = stack.nodes[--stack.depth];
-        if (!ta_hint_shape_step(&listing, &top)) return;
+        if (!ta_hint_shape_step(&listing, &top)) {
+            if (search->index) search->index->overflow = true;
+            return;
+        }
     }
+    if (stack.depth && search->index) search->index->overflow = true;
 }
 
 static void ta_hint_lookup_member(const ta_hint_context *context, const ta_hint_shape *shape, ta_hint_search *search)
@@ -2018,27 +2142,14 @@ static ta_hint_index_key ta_hint_index_domains(const ta_hint_context *context, c
     return result;
 }
 
-static ta_hint_shape ta_hint_index_signature(const ta_hint_context *context, const ta_syntax_node *object_type,
-                                             ta_hint_index_key wanted)
+static ta_hint_shape ta_hint_index_lookup(const ta_hint_context *context, const ta_syntax_node *node,
+                                          ta_hint_index_key wanted)
 {
-    ta_syntax_node item = *object_type;
-    ta_hint_shape fallback = {0};
-    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&item.storage;
-    if (!ta_hint_cursor_first(item.syntax, cursor)) return (ta_hint_shape){0};
-    do {
-        if (ta_node_symbol(&item) != TA_GRAMMAR_object_type_member) continue;
-        ta_syntax_node entry = item;
-        if (!ta_hint_only_child(&entry) || ta_node_symbol(&entry) != TA_GRAMMAR_index_signature) continue;
-        ta_syntax_node arguments[2];
-        if (!ta_hint_index_types(&entry, arguments)) continue;
-        ta_hint_index_key keys = ta_hint_index_domains(context, &arguments[0]);
-        ta_hint_shape shape = {.node = arguments[1], .kind = TA_HINT_NODE,
-            .keyed = (keys & TA_HINT_INDEX_STRING) != 0};
-        if ((keys & wanted) != 0) return shape;
-        if (wanted == TA_HINT_INDEX_NUMBER && (keys & TA_HINT_INDEX_STRING) != 0 && fallback.kind == TA_HINT_NONE)
-            fallback = shape;
-    } while (ta_hint_cursor_next(item.syntax, cursor));
-    return fallback;
+    ta_hint_index_result index = {0};
+    ta_hint_search search = {.index_wanted = wanted, .index = &index};
+    ta_hint_search_node(context, node, &search);
+    if (index.overflow) return (ta_hint_shape){0};
+    return index.exact.kind != TA_HINT_NONE ? index.exact : index.fallback;
 }
 
 static ta_hint_shape ta_hint_tuple_element(ta_hint_context *context, const ta_syntax_node *tuple,
@@ -2087,7 +2198,7 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
     if (shape->kind != TA_HINT_NODE || context->depth >= TA_HINT_MAX_DEPTH) return (ta_hint_shape){0};
     ta_syntax_node node = shape->node;
     uint8_t peeled = shape->peeled;
-    for (uint32_t step = 0; step < 16; ++step) {
+    for (uint32_t step = 0; step < TA_HINT_SHAPE_STEPS; ++step) {
         ta_grammar_symbol symbol = ta_node_symbol(&node);
         if (symbol == TA_GRAMMAR_type || symbol == TA_GRAMMAR_conditional_or_type ||
             symbol == TA_GRAMMAR_primary_type_head) {
@@ -2117,8 +2228,12 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
             return result;
         }
         if (symbol == TA_GRAMMAR_intersection_type) {
-            if (!ta_hint_only_child(&node)) return (ta_hint_shape){0};
-            continue;
+            ta_syntax_node sole = node;
+            if (ta_hint_only_child(&sole)) {
+                node = sole;
+                continue;
+            }
+            return ta_hint_index_lookup(context, &node, wanted);
         }
         if (symbol == TA_GRAMMAR_readonly_type) {
             if (!ta_unwrap_readonly(&node)) return (ta_hint_shape){0};
@@ -2176,9 +2291,8 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
                     node = declaration;
                     continue;
                 }
-                if (declared == TA_GRAMMAR_interface_declaration &&
-                    ta_hint_cursor_field(&declaration, TA_GRAMMAR_FIELD_body))
-                    return ta_hint_index_signature(context, &declaration, wanted);
+                if (declared == TA_GRAMMAR_interface_declaration)
+                    return ta_hint_index_lookup(context, &declaration, wanted);
                 return (ta_hint_shape){0};
             }
             ta_bytes text = ta_hint_text(context, &name);
@@ -2201,7 +2315,7 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
             return (ta_hint_shape){0};
         }
         if (symbol == TA_GRAMMAR_tuple_type) return ta_hint_tuple_element(context, &node, index_node);
-        if (symbol == TA_GRAMMAR_object_type) return ta_hint_index_signature(context, &node, wanted);
+        if (symbol == TA_GRAMMAR_object_type) return ta_hint_index_lookup(context, &node, wanted);
         if (symbol == TA_GRAMMAR_type_identifier) {
             ta_syntax_node decl = node;
             if (ta_hint_find_type_decl(context, &node, &decl)) {
@@ -2210,9 +2324,8 @@ static ta_hint_shape ta_hint_element_node(ta_hint_context *context, const ta_hin
                     node = decl;
                     continue;
                 }
-                if (ta_node_symbol(&decl) == TA_GRAMMAR_interface_declaration &&
-                    ta_hint_cursor_field(&decl, TA_GRAMMAR_FIELD_body))
-                    return ta_hint_index_signature(context, &decl, wanted);
+                if (ta_node_symbol(&decl) == TA_GRAMMAR_interface_declaration)
+                    return ta_hint_index_lookup(context, &decl, wanted);
             }
             ta_syntax_node constraint = node;
             if (ta_hint_type_param_constraint(context, &node, &constraint)) {
