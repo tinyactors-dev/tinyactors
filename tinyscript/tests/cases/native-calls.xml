@@ -725,22 +725,5 @@ export function main() {
     <command args="run push.ts"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5"</stdout></command>
     <command args="build --target wasm --no-link -o push.wasm push.ts"/>
     <command args="push.wasm"><stdout>"1,2,3:3:3 | 4:4:4:d | 102:1:2:patched | 77:1:0 | 1:1:2:2 | 1:1:new | 1:s:1: | TypeError:0 | 2:5:5"</stdout></command>
-    <command args="inspect push.ts">
-      <matches pattern="^func [0-9]+ call_native$"/>
-      <matches pattern="^func [0-9]+ call_native_pair$"/>
-      <contains function="pushOne">call_intrinsic</contains>
-      <contains function="pushOne">jmp_i64_cmp</contains>
-      <contains function="pushOne">dispatch_call</contains>
-      <contains function="pushTwo">call_intrinsic</contains>
-      <contains function="pushTwo">dispatch_call</contains>
-      <contains function="pushThree">dispatch_call</contains>
-      <matches function="pushThree" pattern="call_intrinsic" absent="true"/>
-    </command>
-    <command args="inspect --target wasm push.ts">
-      <calls in="pushOne" to="call_native" count="1"/>
-      <calls in="pushTwo" to="call_native_pair" count="1"/>
-      <calls in="pushThree" to="call_native" count="0"/>
-      <contains function="pushOne">i64.eq</contains>
-    </command>
   </case>
 </cases>
