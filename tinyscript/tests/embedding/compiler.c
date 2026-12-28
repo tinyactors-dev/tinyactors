@@ -2721,6 +2721,16 @@ static int native_multi_source_lifetime(regions memory)
     const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("private-results.ts"),
         {(const uint8_t *)source, sizeof source - 1}});
     if (!program) return 0;
+    ta_tinyscript_module *module = (ta_tinyscript_module *)(void *)program;
+    uint32_t multi_returns = 0, multi_calls = 0;
+    for (uint32_t i = module->import_count; i < module->function_count; ++i) {
+        const ta_prepared_function *fn = &module->functions[i];
+        for (uint32_t k = 0; fn->bc != NULL && k < fn->bc_count; ++k) {
+            if (fn->bc[k].opcode == TA_BC_RETURN_MULTI) ++multi_returns;
+            if (fn->bc[k].opcode == TA_BC_CALL_GUEST_MULTI) ++multi_calls;
+        }
+    }
+    if (!check(multi_returns > 0 && multi_calls > 0, "the source lifetime program compiles to multi-result calls")) return 0;
     static const uint64_t budgets[] = {1, 2, 3, 5, 7, 13, 100000};
     bool ok = true;
     for (size_t budget = 0; budget < sizeof budgets / sizeof budgets[0] && ok; ++budget) {
