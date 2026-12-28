@@ -186,7 +186,7 @@ export function main() { return [total(), changed()]; }
     <command args="run --target wasm rows.ts"><stdout>[415,35]</stdout></command>
   </case>
   <case id="scalar-array-bounded-index">
-    <description>Only an in-bounds index selects a private row. An overwritten index cannot change an earlier selection, and an out-of-range read can see an inherited value.</description>
+    <description>Only an in-bounds index selects a private row. Multiple reads in one loop share the bound proof, an overwritten or offset index keeps the array ordinary, and an out-of-range read can see an inherited value.</description>
     <file name="lines.ts">
 export function total(qty: number, cents: number): number {
   const lines = [{qty, cents}, {qty: 2, cents: 13}];
@@ -211,13 +211,51 @@ export function inherited() {
   for (let i = 0; i &lt;= values.length; i++) sum += values[i];
   return sum;
 }
+export function repeated(): number {
+  const values = [3, 5];
+  let sum = 0;
+  for (let i = 0; i &lt; values.length; i++) {
+    sum += values[i] * 10 + values[i];
+  }
+  return sum;
+}
+export function rows(): number {
+  const rows = [{qty: 2, cents: 5}, {qty: 3, cents: 7}];
+  let sum = 0;
+  for (let i = 0; i &lt; rows.length; i++) {
+    sum += rows[i].qty + rows[i].cents;
+  }
+  return sum;
+}
+export function offset(): number {
+  const values = [3, 5];
+  let sum = 0;
+  for (let i = 1; i &lt; values.length; i++) sum += values[i];
+  return sum;
+}
 export function main() {
   Array.prototype[2] = 42;
-  try { return [total(3, 17), changed(), inherited()]; }
+  try { return [total(3, 17), changed(), inherited(), repeated(), rows(), offset()]; }
   finally { delete Array.prototype[2]; }
 }
 </file>
-    <command args="run lines.ts"><stdout>[77,3,50]</stdout></command>
-    <command args="run --target wasm lines.ts"><stdout>[77,3,50]</stdout></command>
+    <command args="run lines.ts"><stdout>[77,3,50,88,17,5]</stdout></command>
+    <command args="run --target wasm lines.ts"><stdout>[77,3,50,88,17,5]</stdout></command>
+    <command args="inspect lines.ts">
+      <matches function="total" pattern=" array_new " absent="true"/>
+      <matches function="repeated" pattern=" array_new " absent="true"/>
+      <matches function="rows" pattern=" array_new " absent="true"/>
+      <matches function="changed" pattern=" array_new " count="1"/>
+      <matches function="inherited" pattern=" array_new " count="1"/>
+      <matches function="offset" pattern=" array_new " count="1"/>
+    </command>
+    <command args="inspect --target wasm lines.ts">
+      <calls in="total" to="array_new" count="0"/>
+      <calls in="repeated" to="array_new" count="0"/>
+      <calls in="rows" to="array_new" count="0"/>
+      <calls in="changed" to="array_new" count="1"/>
+      <calls in="inherited" to="array_new" count="1"/>
+      <calls in="offset" to="array_new" count="1"/>
+    </command>
   </case>
 </cases>

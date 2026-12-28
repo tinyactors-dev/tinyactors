@@ -1829,6 +1829,10 @@ typedef struct {
 } ta_ir_scalar_pair;
 
 typedef struct {
+    uint32_t body, local; /* A proven loop bound and its induction local. */
+} ta_ir_scalar_bound;
+
+typedef struct {
     ta_ir *ir;
     ta_ir_scalar_pass *pass;
     const ta_image_layout *layout;
@@ -2178,32 +2182,38 @@ static uint32_t ta_ir_scalar_loop_body(const ta_ir *ir, uint32_t node)
     return node;
 }
 
-/* The initial zero dominates the loop. Only the step after the body changes the index,
- * so the exit comparison proves a nonnegative integer below the array length throughout. */
-static bool ta_ir_scalar_array_bound(ta_ir_scalar *scalar, uint32_t read, uint32_t local)
+/* The initial zero dominates the loop, the exit comparison proves the bound and the only other
+ * store is the post-body increment: together they prove 0 <= local < bound on every iteration.
+ * Store facts come from the shared flow graph, and one proof serves every indexed read of the
+ * loop. Any unreachable access to the index local declines the proof rather than risk missing a
+ * mutation outside the reachable store list. */
+static bool ta_ir_scalar_bound_proof(ta_ir_scalar *scalar, const ta_ir_flow *flow, uint32_t body,
+    uint32_t local, ta_ir_scalar_bound *bound)
 {
     const ta_ir *ir = scalar->ir;
-    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 8)) return false;
-    uint32_t body = ta_ir_scalar_loop_body(ir, read);
-    if (!body || ir->nodes[body].kind != TA_IR_BLOCK) return false;
+    if (!ta_ir_scalar_spend(scalar->pass, 32, 1)) return false;
+    if (body == 0 || ir->nodes[body].kind != TA_IR_BLOCK) return false;
     uint32_t loop = ir->nodes[body].parent;
+    if (loop == 0 || ir->nodes[loop].kind != TA_IR_LOOP) return false;
     uint32_t test = ir->nodes[loop].first;
     if (test == 0 || test == body || ir->nodes[test].kind != TA_IR_BR_IF) return false;
     uint32_t condition = ir->nodes[test].first;
     if (condition == 0 || !ta_ir_scalar_bound_test(scalar, condition, local)) return false;
+    if (local >= flow->local_count || flow->unreachable[local]) return false;
     uint32_t init = 0, update = 0, writes = 0;
-    for (uint32_t at = scalar->root; at != 0; at = ta_ir_scalar_next(ir, scalar->root, at)) {
-        const ta_ir_node *entry = &ir->nodes[at];
-        if ((entry->kind != TA_IR_LOCAL_SET && entry->kind != TA_IR_LOCAL_TEE) || entry->index != local) continue;
+    for (uint32_t at = flow->stores[local]; at != 0; at = flow->points[at].next_use) {
+        uint32_t node = at / 3;
+        const ta_ir_node *entry = &ir->nodes[node];
+        if (entry->index != local || (entry->kind != TA_IR_LOCAL_SET && entry->kind != TA_IR_LOCAL_TEE)) continue;
         if (++writes > 2) return false;
-        uint32_t inside = at;
+        uint32_t inside = node;
         while (inside != 0 && inside != loop) inside = ir->nodes[inside].parent;
         if (inside != loop) {
             if (init != 0) return false;
-            init = at;
+            init = node;
         } else {
             if (update != 0) return false;
-            update = at;
+            update = node;
         }
     }
     if (init == 0 || update == 0) return false;
@@ -2224,7 +2234,35 @@ static bool ta_ir_scalar_array_bound(ta_ir_scalar *scalar, uint32_t read, uint32
     if (right == 0 || ir->nodes[right].next != 0) return false;
     bool left_local = ta_ir_scalar_number_local(ir, left, local);
     bool right_local = ta_ir_scalar_number_local(ir, right, local);
-    return (left_local && ta_ir_scalar_one(ir, right)) || (right_local && ta_ir_scalar_one(ir, left));
+    if (!((left_local && ta_ir_scalar_one(ir, right)) || (right_local && ta_ir_scalar_one(ir, left)))) return false;
+    bound->body = body;
+    bound->local = local;
+    return true;
+}
+
+/* Consume the per-loop bound evidence for every dynamic indexed read of the candidate. */
+static bool ta_ir_scalar_array_bounds(ta_ir_scalar *scalar, const ta_ir_flow *flow)
+{
+    const ta_ir *ir = scalar->ir;
+    ta_ir_scalar_bound bounds[TA_IR_SCALAR_ACCESSES];
+    uint32_t bound_count = 0;
+    for (uint32_t at = 0; at < scalar->access_count; ++at) {
+        ta_ir_scalar_pair *access = &scalar->accesses[at];
+        if (access->key == UINT32_MAX) continue;
+        if (access->receiver || scalar->count > TA_IR_SCALAR_SELECTION_ROWS) return false;
+        uint32_t body = ta_ir_scalar_loop_body(ir, access->node);
+        uint32_t local = access->key;
+        bool known = false;
+        for (uint32_t index = 0; index < bound_count && !known; ++index)
+            known = bounds[index].body == body && bounds[index].local == local;
+        if (!known) {
+            if (bound_count == TA_IR_SCALAR_ACCESSES) return false;
+            if (!ta_ir_scalar_bound_proof(scalar, flow, body, local, &bounds[bound_count])) return false;
+            ++bound_count;
+        }
+        access->field = 0;
+    }
+    return true;
 }
 
 /* A constant or proven-bounded own-index read of a private dense array, or its fixed length. */
@@ -2474,12 +2512,16 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
     while (checked < scalar->alias_count)
         if (!ta_ir_scalar_uses(scalar, scalar->stores[checked++])) return false;
     if (scalar->kind == TA_ARRAY) {
-        for (uint32_t at = 0; at < scalar->access_count; ++at) {
-            ta_ir_scalar_pair *access = &scalar->accesses[at];
-            if (access->key == UINT32_MAX) continue;
-            if (access->receiver || scalar->count > TA_IR_SCALAR_SELECTION_ROWS ||
-                !ta_ir_scalar_array_bound(scalar, access->node, access->key)) return false;
-            access->field = 0;
+        bool indexed = false;
+        for (uint32_t at = 0; at < scalar->access_count && !indexed; ++at)
+            indexed = scalar->accesses[at].key != UINT32_MAX;
+        if (indexed) {
+            if (!ta_ir_scalar_spend(scalar->pass, ir->count, 24)) return false;
+            ta_ir_flow flow;
+            if (!ta_ir_flow_begin(&flow, ir, scalar->root)) return false;
+            bool valid = ta_ir_scalar_array_bounds(scalar, &flow);
+            ta_ir_flow_end(&flow);
+            if (!valid) return false;
         }
         ta_ir_scalar_project(scalar);
         /* The field's type is final now; unwrap each write's scalar value once, before any
