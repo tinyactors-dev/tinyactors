@@ -1287,7 +1287,7 @@ export function main(){return select()(37)}
   </command>
 </case>
   <case id="probe-line-total-forms">
-    <description>Semantic probe: the same typed Line {qty:number,cents:number} total written with literal/index, literal/for-of, push/index, push/for-of, aliases and destructuring specializes the field reads to f64 on both targets; a custom iterator, a replaced Array.prototype.push and an own push stay observable, while a violated Line field contract traps without coercion or a catchable exception. Catches array-loop specialization that ignores iterators or replaced methods, treats a JS prototype effect as a type claim, or lowers a broken contract to a defensive fallback.</description>
+    <description>Semantic probe: the same typed Line {qty:number,cents:number} total written with literal/index, literal/for-of, push/index, push/for-of, aliases and destructuring specializes the field reads to f64 on both targets; a custom iterator, a replaced Array.prototype.push, an own push, a push replaced before construction and observed by a for-of loop, and an iterator hook changed between construction and the loop stay observable, while a violated Line field contract traps without coercion or a catchable exception. Catches array-loop specialization that ignores iterators or replaced methods, treats a JS prototype effect as a type claim, reuses a stale shared guard, or lowers a broken contract to a defensive fallback.</description>
     <file name="lines.ts"><![CDATA[
 interface Line { qty: number; cents: number; }
 
@@ -1405,6 +1405,40 @@ export function ownPush(): string {
   return total + ':' + calls;
 }
 
+export function patchedPush(): string {
+  const original = Array.prototype.push;
+  let calls = 0;
+  (Array.prototype as any).push = function (this: any, ...items: any[]) {
+    calls++;
+    return original.call(this, { qty: 1, cents: 999 });
+  };
+  try {
+    const lines: Line[] = [];
+    lines.push({ qty: 2, cents: 17 });
+    lines.push({ qty: 3, cents: 13 });
+    let total = 0;
+    for (const line of lines) total += line.qty * line.cents;
+    return total + ':' + calls + ':' + lines.length;
+  } finally {
+    (Array.prototype as any).push = original;
+  }
+}
+
+export function changedHook(): number {
+  const lines: Line[] = [];
+  lines.push({ qty: 2, cents: 17 });
+  lines.push({ qty: 3, cents: 13 });
+  const original = Array.prototype[Symbol.iterator];
+  (Array.prototype as any)[Symbol.iterator] = function* () { yield { qty: 1, cents: 5 }; };
+  try {
+    let total = 0;
+    for (const line of lines) total += line.qty * line.cents;
+    return total;
+  } finally {
+    (Array.prototype as any)[Symbol.iterator] = original;
+  }
+}
+
 export function main() {
   return [
     literalIndex(),
@@ -1416,6 +1450,8 @@ export function main() {
     customIterator(),
     replacedPush(),
     ownPush(),
+    patchedPush(),
+    changedHook(),
   ];
 }
 ]]></file>
@@ -1436,12 +1472,8 @@ export function main(): number {
   }
 }
 ]]></file>
-    <command args="run --target bytecode lines.ts">
-      <stdout>[377,377,377,377,377,377,"1002:1","999:1:1","370:1"]</stdout>
-    </command>
-    <command args="run --target wasm lines.ts">
-      <stdout>[377,377,377,377,377,377,"1002:1","999:1:1","370:1"]</stdout>
-    </command>
+    <command args="run --target bytecode lines.ts"><stdout>[377,377,377,377,377,377,"1002:1","999:1:1","370:1","1998:2:2",5]</stdout></command>
+    <command args="run --target wasm lines.ts"><stdout>[377,377,377,377,377,377,"1002:1","999:1:1","370:1","1998:2:2",5]</stdout></command>
     <command args="inspect --target bytecode lines.ts">
       <contains function="literalIndex">f64_mul</contains>
       <contains function="literalForOf">f64_mul</contains>
@@ -1732,7 +1764,7 @@ export function main() {
       <stdout>"xy!|6"</stdout>
     </command>
   </case>
-<case id="probe-for-of-array-fast-path"><description>Semantic probe: a private Line[] literal stored in an alias uses the bounded private path on both targets with one array_pristine guard (WebAssembly has no array_length, array_read or array_iterator_at for it; its slow arm keeps the generic protocol), while a pushed array, a readonly array and a tuple keep the checked array fast path on WebAssembly (array_length and array_read each turn) and the compact built-in iterator path on bytecode; generic any inputs stay protocol-only on both targets.</description><file name="rows.ts"><![CDATA[
+<case id="probe-for-of-array-fast-path"><description>Semantic probe: a private Line[] literal stored in an alias and a pushed Line[] both use the bounded private path on both targets with one array_pristine guard (WebAssembly has no array_length, array_read or array_iterator_at for them; their slow arms keep the generic protocol), while a readonly array and a tuple keep the checked array fast path on WebAssembly (array_length and array_read each turn) and the compact built-in iterator path on bytecode; generic any inputs stay protocol-only on both targets.</description><file name="rows.ts"><![CDATA[
 interface Line { qty: number; cents: number; }
 
 export function literal(): number {
@@ -1776,7 +1808,7 @@ export function main() {
   const rows: Line[] = [{ qty: 2, cents: 125 }, { qty: 3, cents: 40 }, { qty: 1, cents: 7 }];
   return [literal(), pushed(), readOnly(rows), tuple([{ qty: 5, cents: 9 }, { qty: 7, cents: 4 }]), generic(rows)];
 }
-]]></file><command args="run rows.ts"><stdout>[377,377,377,73,377]</stdout></command><command args="run --target wasm rows.ts"><stdout>[377,377,377,73,377]</stdout></command><command args="inspect --target bytecode rows.ts"><contains function="literal">iter_step</contains><contains function="literal">property_read</contains><contains function="literal">f64_mul</contains><contains function="literal" absent="true">array_length</contains><contains function="literal" absent="true">array_read</contains><contains function="pushed">iter_step</contains><contains function="pushed">property_read</contains><contains function="pushed">f64_mul</contains><contains function="pushed" absent="true">array_length</contains><contains function="pushed" absent="true">array_read</contains><contains function="readOnly">iter_step</contains><contains function="readOnly">property_read</contains><contains function="readOnly">f64_mul</contains><contains function="readOnly" absent="true">array_length</contains><contains function="readOnly" absent="true">array_read</contains><contains function="tuple">iter_step</contains><contains function="tuple">property_read</contains><contains function="tuple" absent="true">array_length</contains><contains function="tuple" absent="true">array_read</contains><contains function="generic">iter_step</contains><contains function="generic">property_read</contains><contains function="generic" absent="true">array_length</contains><contains function="generic" absent="true">array_read</contains><matches pattern="array_iterator_at" absent="true"/></command><command args="inspect --target wasm rows.ts"><contains function="literal">f64.mul</contains><contains function="pushed">f64.mul</contains><contains function="readOnly">f64.mul</contains></command><command args="build -g --target wasm --no-link -o rows.wasm rows.ts"/><command args="rows.wasm"><stdout>[377,377,377,73,377]</stdout></command><command args="disassemble rows.wasm"><calls in="literal" to="array_pristine" min="1"/><calls in="literal" to="array_length" count="0"/><calls in="literal" to="array_read" count="0"/><calls in="literal" to="iter_make" min="1"/><calls in="literal" to="iter_step" min="1"/><calls in="literal" to="property_read" min="1"/><calls in="literal" to="array_iterator_at" count="0"/><calls in="pushed" to="array_length" min="1"/><calls in="pushed" to="array_read" min="1"/><calls in="pushed" to="iter_step" min="1"/><calls in="readOnly" to="array_length" min="1"/><calls in="readOnly" to="array_read" min="1"/><calls in="tuple" to="array_length" min="1"/><calls in="tuple" to="array_read" min="1"/><calls in="generic" to="array_length" count="0"/><calls in="generic" to="array_read" count="0"/><calls in="generic" to="iter_step" min="1"/><calls in="pushed" to="iter_make" slots="8,7"/><calls in="readOnly" to="iter_make" slots="8,7"/><calls in="tuple" to="iter_make" slots="8,7"/><calls in="generic" to="iter_make" slots="6,7"/><calls in="pushed" to="array_iterator_at" min="1"/><calls in="readOnly" to="array_iterator_at" min="1"/><calls in="tuple" to="array_iterator_at" min="1"/><calls in="generic" to="array_iterator_at" count="0"/></command></case><case id="probe-for-of-array-iterator-controls"><description>Semantic probe: an array's own iterator, a replaced Array.prototype[Symbol.iterator], a replaced %ArrayIteratorPrototype%.next and a next getter are observed on both targets, while a valid Line[] with a custom iterator does not trap and a generic any input keeps the protocol.</description><file name="controls.ts"><![CDATA[
+]]></file><command args="run rows.ts"><stdout>[377,377,377,73,377]</stdout></command><command args="run --target wasm rows.ts"><stdout>[377,377,377,73,377]</stdout></command><command args="inspect --target bytecode rows.ts"><contains function="literal">iter_step</contains><contains function="literal">property_read</contains><contains function="literal">f64_mul</contains><contains function="literal" absent="true">array_length</contains><contains function="literal" absent="true">array_read</contains><contains function="pushed">iter_step</contains><contains function="pushed">property_read</contains><contains function="pushed">f64_mul</contains><contains function="pushed" absent="true">array_length</contains><contains function="pushed" absent="true">array_read</contains><contains function="readOnly">iter_step</contains><contains function="readOnly">property_read</contains><contains function="readOnly">f64_mul</contains><contains function="readOnly" absent="true">array_length</contains><contains function="readOnly" absent="true">array_read</contains><contains function="tuple">iter_step</contains><contains function="tuple">property_read</contains><contains function="tuple" absent="true">array_length</contains><contains function="tuple" absent="true">array_read</contains><contains function="generic">iter_step</contains><contains function="generic">property_read</contains><contains function="generic" absent="true">array_length</contains><contains function="generic" absent="true">array_read</contains><matches pattern="array_iterator_at" absent="true"/></command><command args="inspect --target wasm rows.ts"><contains function="literal">f64.mul</contains><contains function="pushed">f64.mul</contains><contains function="readOnly">f64.mul</contains></command><command args="build -g --target wasm --no-link -o rows.wasm rows.ts"/><command args="rows.wasm"><stdout>[377,377,377,73,377]</stdout></command><command args="disassemble rows.wasm"><calls in="literal" to="array_pristine" min="1"/><calls in="literal" to="array_length" count="0"/><calls in="literal" to="array_read" count="0"/><calls in="literal" to="iter_make" min="1"/><calls in="literal" to="iter_step" min="1"/><calls in="literal" to="property_read" min="1"/><calls in="literal" to="array_iterator_at" count="0"/><calls in="pushed" to="array_pristine" min="1"/><calls in="pushed" to="array_length" count="0"/><calls in="pushed" to="array_read" count="0"/><calls in="pushed" to="iter_make" slots="6,7"/><calls in="pushed" to="iter_step" min="1"/><calls in="pushed" to="property_read" min="1"/><calls in="pushed" to="array_iterator_at" count="0"/><calls in="readOnly" to="array_length" min="1"/><calls in="readOnly" to="array_read" min="1"/><calls in="tuple" to="array_length" min="1"/><calls in="tuple" to="array_read" min="1"/><calls in="generic" to="array_length" count="0"/><calls in="generic" to="array_read" count="0"/><calls in="generic" to="iter_step" min="1"/><calls in="readOnly" to="iter_make" slots="8,7"/><calls in="tuple" to="iter_make" slots="8,7"/><calls in="generic" to="iter_make" slots="6,7"/><calls in="readOnly" to="array_iterator_at" min="1"/><calls in="tuple" to="array_iterator_at" min="1"/><calls in="generic" to="array_iterator_at" count="0"/></command></case><case id="probe-for-of-array-iterator-controls"><description>Semantic probe: an array's own iterator, a replaced Array.prototype[Symbol.iterator], a replaced %ArrayIteratorPrototype%.next and a next getter are observed on both targets, while a valid Line[] with a custom iterator does not trap and a generic any input keeps the protocol.</description><file name="controls.ts"><![CDATA[
 interface Line { qty: number; cents: number; }
 function line(qty: number): Line { return { qty, cents: qty * 10 }; }
 function total(rows: Line[]): number {
