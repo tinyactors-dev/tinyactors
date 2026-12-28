@@ -3543,6 +3543,10 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
             } else {
                 const ta_tree_private_record *private_record = ta_tree_private_record_at(lowering, values.nodes[p]);
                 if (private_record != NULL) {
+                    ta_tree_record_use use;
+                    if (!ta_tree_record_use_for(&(ta_tree_record_use_query){lowering, call->call, p}, &use) ||
+                        use.plan->variant != plan->variant || use.spec != spec || use.variant != variant)
+                        return ta_tree_joint_decline(lowering, call, spec);
                     records[p].literal.count = private_record->count;
                     records[p].literal.layout = private_record->layout;
                     records[p].literal.shape = NULL;
@@ -3573,36 +3577,9 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
                     }
                 }
             }
-            for (uint32_t f = 0; f < shape->count; ++f) {
-                uint32_t ordinal = 0;
-                if (ta_tree_spec_literal_field(&(ta_tree_spec_literal_field_query){
-                        lowering, &records[p].literal, shape, f}, &ordinal))
-                    records[p].summary_to_literal[f] = ordinal;
-            }
-            for (uint32_t ordinal = 0; ordinal < records[p].literal.count; ++ordinal) {
-                uint32_t field = UINT32_MAX;
-                for (uint32_t f = 0; f < shape->count; ++f)
-                    if (records[p].summary_to_literal[f] == ordinal) {
-                        field = f;
-                        break;
-                    }
-                if (field == UINT32_MAX) return ta_tree_joint_decline(lowering, call, spec);
-                if (ir->nodes[records[p].literal.values[ordinal]].type == TA_IR_NEVER)
-                    return ta_tree_joint_decline(lowering, call, spec);
-            }
-            for (uint32_t f = 0; f < shape->count; ++f) {
-                if (records[p].summary_to_literal[f] != UINT32_MAX) continue;
-                /* A missing field could resolve on Object.prototype when read. */
-                if ((spec->record_used[p] & (1u << f)) != 0)
-                    return ta_tree_joint_decline(lowering, call, spec);
-            }
-            for (uint32_t f = 0; f < shape->count; ++f) {
-                uint8_t lane = spec->parameter_types[base + f];
-                if (lane != TA_NUMBER && lane != TA_BOOLEAN) continue;
-                uint32_t ordinal = records[p].summary_to_literal[f];
-                if (ordinal == UINT32_MAX || ir->nodes[records[p].literal.values[ordinal]].type != lane)
-                    return ta_tree_joint_decline(lowering, call, spec);
-            }
+            if (!ta_tree_record_fit(&(ta_tree_record_fit_query){lowering, spec, p, &records[p].literal},
+                    records[p].summary_to_literal))
+                return ta_tree_joint_decline(lowering, call, spec);
             continue;
         }
         uint32_t want = spec->parameter_types[p];
