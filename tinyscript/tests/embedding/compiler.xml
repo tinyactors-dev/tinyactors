@@ -4,7 +4,7 @@
   <test function="small_compile_workspace"/>
   <test function="small_image_module"/>
   <test function="small_image_literal"/>
-  <test function="lowering_workspace"/>
+  <test function="lowering_workspace"/><test function="emission_workspace"/>
   <test function="request_files"/>
   <test function="resumable_compile"/>
   <test function="computed_import_rounds"/>

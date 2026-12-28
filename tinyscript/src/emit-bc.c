@@ -2253,6 +2253,16 @@ typedef struct {
     uint8_t type;
 } ta_bc_result;
 
+/* Register bytecode whose walk or payload did not fit the compile workspace is a LIMIT naming the
+ * workspace, so a caller compiles again in a larger one (d-no-arbitrary-limits); a caller without a
+ * place still sees LIMIT and names the workspace when the compile ends. */
+static void ta_bc_workspace_limit(ta_body *body)
+{
+    if (body == NULL || body->place == NULL) return;
+    ta_fail(body->place->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+        "bytecode emission exceeds compilation workspace", body->place->source_index, body->place->offset, {0}});
+}
+
 /* Writes the function's payload and its call and position sites from what the emitter's walks
  * emitted, at the bottom of the scratch arena; false, with the bottom as it was, if the function
  * declined. */
@@ -2344,6 +2354,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
                        (size_t)emitter.op_count * 8u + (size_t)emitter.arg_count + (size_t)emitter.handler_count * 17u;
     uint8_t *payload = ta_allocate(program->scratch, max_bytes, 1);
     if (payload == NULL) {
+        ta_bc_workspace_limit(emitter.body);
         program->scratch->used = mark;
         return false;
     }
@@ -2412,6 +2423,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         if (!emitter.ops[index].intrinsic) continue;
         ta_call_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_call_site));
         if (site == NULL) {
+            ta_bc_workspace_limit(emitter.body);
             program->scratch->used = mark;
             program->calls = calls_mark;
             return false;
@@ -2429,6 +2441,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     for (uint32_t index = 0; index < emitter.call_count; ++index) {
         ta_call_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_call_site));
         if (site == NULL) {
+            ta_bc_workspace_limit(emitter.body);
             program->scratch->used = mark;
             program->calls = calls_mark;
             return false;
@@ -2445,6 +2458,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     for (uint32_t index = 0; index < emitter.site_count; ++index) {
         ta_bc_position_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_bc_position_site));
         if (site == NULL) {
+            ta_bc_workspace_limit(emitter.body);
             program->scratch->used = mark;
             program->calls = calls_mark;
             program->bc_positions = positions_mark;
@@ -2590,7 +2604,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     }
     uint32_t selected_count = (uint32_t)expanded;
     if (series && !ta_bc_series_reserve(series, selected_count)) {
-        if (body->place) body->place->compilation->status = TA_TINYSCRIPT_LIMIT;
+        ta_bc_workspace_limit(body);
         series->emitter.declined = true;
         return false;
     }
@@ -2622,7 +2636,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     if (block == NULL) {
         /* Register code is what runs the function: a workspace too small for its walk is a limit a
          * larger one meets, never a function left without it. */
-        if (body->place) body->place->compilation->status = TA_TINYSCRIPT_LIMIT;
+        ta_bc_workspace_limit(body);
         if (series) series->emitter.declined = true;
         return false;
     }

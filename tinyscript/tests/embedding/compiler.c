@@ -265,6 +265,53 @@ static int lowering_workspace(regions memory)
     return check(compiled_once, "the lowering sweep's largest workspace compiles");
 }
 
+/* A class whose bytecode emission outgrows the compile workspace is a LIMIT naming the workspace,
+ * which a host meets with a larger one, never a refusal that blames the function's frame; the same
+ * class compiles in a larger workspace and runs. */
+static int emission_workspace(regions memory)
+{
+    static char text[1 << 16];
+    static const uint8_t filename[] = "fields.ts";
+    size_t length = (size_t)snprintf(text, sizeof text, "class Order {\n");
+    for (unsigned field = 1; field <= 1000; ++field)
+        length += (size_t)snprintf(text + length, sizeof text - length, "  #line%u = %u;\n", field, field);
+    length += (size_t)snprintf(text + length, sizeof text - length,
+        "  total(): number { return this.#line1 + this.#line1000; }\n}\n"
+        "export function main(): number { return new Order().total(); }\n");
+    static uint8_t image[1 << 20];
+    ta_tinyscript_source input = {{filename, sizeof filename - 1}, {(const uint8_t *)text, length}};
+    ta_tinyscript_compile_result small = {.image = {image, sizeof image, 0}};
+    ta_tinyscript_status status = ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &input, .source_count = 1,
+        .workspace = {memory.compilation, 8u << 20, 0}}, &small);
+    if (!check(status == TA_TINYSCRIPT_LIMIT && small.diagnostic.message &&
+            strstr(small.diagnostic.message, "workspace") != NULL && strstr(small.diagnostic.message, "frame") == NULL,
+            "register bytecode past the workspace is LIMIT, naming the workspace"))
+        return 0;
+    ta_tinyscript_compile_result large = {.image = {image, sizeof image, 0}};
+    if (!check(ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &input, .source_count = 1,
+            .workspace = {memory.compilation, COMPILE_BYTES, 0}}, &large) == TA_TINYSCRIPT_OK,
+            "the class compiles in a larger workspace"))
+        return 0;
+    ta_tinyscript_program_request prepare = {.image = {large.image.data, large.image.length},
+        .workspace = {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program *program = NULL;
+    ta_tinyscript_session *session = NULL;
+    ta_tinyscript_step out = {0};
+    bool ok = check(ta_tinyscript_program_open(&prepare, &program, NULL) == TA_TINYSCRIPT_OK,
+            "open the class compiled in a larger workspace") &&
+        check(open_call(program, &(call_start){.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}},
+                &session) == TA_TINYSCRIPT_OK, "call the class compiled in a larger workspace");
+    if (ok) {
+        ta_tinyscript_status run = TA_TINYSCRIPT_YIELD;
+        while (run == TA_TINYSCRIPT_YIELD) run = ta_tinyscript_run(session, 1000000, &out);
+        ok = check(run == TA_TINYSCRIPT_DONE && out.has_result && out.number == 1001,
+            "the class compiled in a larger workspace returns its fields");
+    }
+    if (session) ta_tinyscript_session_close(session);
+    if (program) ta_tinyscript_program_close(program);
+    return ok;
+}
+
 /* A compile request's files (d-compile-rounds): an import reads them by name
  * and a name they do not hold is missing (a closed world). Here an extensionless TypeScript import
  * finds tax.js after tax.ts is missing, a package resolves through node_modules/ and its
