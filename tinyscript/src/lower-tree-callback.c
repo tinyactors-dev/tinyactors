@@ -11,8 +11,9 @@ typedef struct {
     uint8_t want;
 } ta_callback_handle_request;
 
-/* Whether every reference to the formal is a plain direct call of a helper's own body. */
-bool ta_callback_target_analyze(const ta_callback_target_request *request)
+/* Whether every reference to the formal is a plain direct call of a helper's own body, or a
+ * direct argument forwarded to a callee formal that is itself callback-capable. */
+static bool ta_callback_target_analyze_at(const ta_callback_target_request *request, uint32_t depth)
 {
     const ta_tree_unit *unit = request->unit;
     ta_program *program = request->program;
@@ -34,20 +35,26 @@ bool ta_callback_target_analyze(const ta_callback_target_request *request)
         return true;
     uint32_t bindings[TA_SOURCE_PARAMETERS], scope = resolved->functions[own].scope;
     bool usable[TA_SOURCE_PARAMETERS], seen[TA_SOURCE_PARAMETERS];
+    const ta_resolved_relations *relations = &resolved->relations;
+    bool resolved_parameters = relations->parameter_first != NULL && relations->parameter_count != NULL &&
+        relations->parameters != NULL && own < resolved->function_count &&
+        relations->parameter_count[own] == callee->parameter_count;
     for (uint32_t parameter = 0; parameter < callee->parameter_count; ++parameter) {
-        bindings[parameter] = TA_RESOLVE_NONE;
+        bindings[parameter] = resolved_parameters ? relations->parameters[relations->parameter_first[own] + parameter] :
+            TA_RESOLVE_NONE;
         usable[parameter] = false;
         seen[parameter] = false;
     }
-    for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE;
-         binding = resolved->bindings[binding].next) {
-        const ta_resolved_binding *entry = &resolved->bindings[binding];
-        if (entry->kind != TA_BIND_PARAMETER) continue;
-        for (uint32_t parameter = 0; parameter < callee->parameter_count; ++parameter) {
-            if (callee->parameters[parameter].length == 0 || !ta_equal(entry->name, callee->parameters[parameter])) continue;
-            bindings[parameter] = binding;
+    if (!resolved_parameters)
+        for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE;
+             binding = resolved->bindings[binding].next) {
+            const ta_resolved_binding *entry = &resolved->bindings[binding];
+            if (entry->kind != TA_BIND_PARAMETER) continue;
+            for (uint32_t parameter = 0; parameter < callee->parameter_count; ++parameter) {
+                if (callee->parameters[parameter].length == 0 || !ta_equal(entry->name, callee->parameters[parameter])) continue;
+                bindings[parameter] = binding;
+            }
         }
-    }
     for (uint32_t parameter = 0; parameter < callee->parameter_count; ++parameter) {
         uint32_t binding = bindings[parameter];
         if (binding == TA_RESOLVE_NONE || callee->parameter_types[parameter] != TA_DYNAMIC) continue;
@@ -72,14 +79,42 @@ bool ta_callback_target_analyze(const ta_callback_target_request *request)
         seen[parameter] = true;
         uint32_t call_index = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
             sizeof *resolved->calls}, reference->start);
-        if (call_index == TA_RESOLVE_NONE || call_index >= resolved->call_count) {
+        if (call_index != TA_RESOLVE_NONE && call_index < resolved->call_count &&
+            resolved->calls[call_index].start == reference->start) {
+            const ta_resolved_call *call = &resolved->calls[call_index];
+            if (call->reference != index || call->function != own || call->first != call->end ||
+                call->construct || call->optional || call->tagged || call->direct_eval || call->spread ||
+                call->argument_count > TA_SOURCE_PARAMETERS) {
+                usable[parameter] = false;
+                continue;
+            }
+            continue;
+        }
+        if (reference->call == TA_RESOLVE_NONE || reference->call >= resolved->call_count || depth >= 8) {
             usable[parameter] = false;
             continue;
         }
-        const ta_resolved_call *call = &resolved->calls[call_index];
-        if (call->start != reference->start || call->reference != index || call->function != own ||
-            call->first != call->end || call->construct || call->optional || call->tagged ||
-            call->direct_eval || call->spread || call->argument_count > TA_SOURCE_PARAMETERS) {
+        const ta_resolved_call *forwarded = &resolved->calls[reference->call];
+        if (forwarded->function != own || forwarded->construct || forwarded->optional || forwarded->tagged ||
+            forwarded->direct_eval || forwarded->spread || forwarded->argument_count > TA_SOURCE_PARAMETERS) {
+            usable[parameter] = false;
+            continue;
+        }
+        uint32_t forwarded_target = forwarded->definition;
+        if (forwarded_target == TA_RESOLVE_NONE || forwarded_target >= program->definitions ||
+            (forwarded->first != forwarded->end && !ta_call_receiver_independent(program, forwarded_target))) {
+            usable[parameter] = false;
+            continue;
+        }
+        ta_callback_target forwarded_info = {0};
+        ta_callback_target_analyze_at(&(ta_callback_target_request){unit, program, forwarded_target, &forwarded_info}, depth + 1);
+        bool callback_formal = false;
+        for (uint32_t at = 0; at < forwarded_info.count; ++at)
+            if (forwarded_info.parameters[at] == reference->argument) {
+                callback_formal = true;
+                break;
+            }
+        if (forwarded_info.state != 1 || !callback_formal) {
             usable[parameter] = false;
             continue;
         }
@@ -91,6 +126,11 @@ bool ta_callback_target_analyze(const ta_callback_target_request *request)
     }
     if (out->count != 0) out->state = 1;
     return true;
+}
+
+bool ta_callback_target_analyze(const ta_callback_target_request *request)
+{
+    return ta_callback_target_analyze_at(request, 0);
 }
 
 /* Collect each call edge's proven inline callback arguments from the resolved facts: the linked
@@ -250,24 +290,42 @@ const ta_callback_specialization *ta_callback_forwarded_formal(const ta_tree_low
     return NULL;
 }
 
+static bool ta_callback_same_arrow(const ta_callback_specialization *left,
+                                   const ta_callback_specialization *right)
+{
+    if (left == right) return true;
+    if (left == NULL || right == NULL || left->callback_source != right->callback_source ||
+        left->callback_start != right->callback_start || left->callback_closure != right->callback_closure ||
+        left->capture_count != right->capture_count) return false;
+    for (uint32_t at = 0; at < left->capture_count; ++at)
+        if (left->captures[at].binding != right->captures[at].binding ||
+            left->captures[at].source != right->captures[at].source) return false;
+    return true;
+}
+
 const ta_tree_callback_env *ta_callback_env_find(const ta_tree_lowering *lowering,
                                                  const ta_callback_specialization *specialization)
 {
     for (uint32_t index = 0; index < lowering->callback_env_count; ++index)
         if (lowering->callback_envs[index].specialization == specialization) return &lowering->callback_envs[index];
+    for (uint32_t index = 0; index < lowering->callback_env_count; ++index)
+        if (ta_callback_same_arrow(lowering->callback_envs[index].specialization, specialization))
+            return &lowering->callback_envs[index];
     return NULL;
 }
 
 void ta_callback_env_release(ta_tree_lowering *lowering, const ta_callback_specialization *specialization)
 {
-    for (uint32_t index = 0; index < lowering->callback_env_count; ++index)
-        if (lowering->callback_envs[index].specialization == specialization) {
-            uint32_t last = lowering->callback_env_count - 1;
-            if (index != last) lowering->callback_envs[index] = lowering->callback_envs[last];
-            lowering->callback_envs[last] = (ta_tree_callback_env){0};
-            --lowering->callback_env_count;
-            return;
-        }
+    for (uint32_t pass = 0; pass < 2; ++pass)
+        for (uint32_t index = 0; index < lowering->callback_env_count; ++index)
+            if (pass != 0 ? ta_callback_same_arrow(lowering->callback_envs[index].specialization, specialization) :
+                    lowering->callback_envs[index].specialization == specialization) {
+                uint32_t last = lowering->callback_env_count - 1;
+                if (index != last) lowering->callback_envs[index] = lowering->callback_envs[last];
+                lowering->callback_envs[last] = (ta_tree_callback_env){0};
+                --lowering->callback_env_count;
+                return;
+            }
 }
 
 static uint32_t ta_callback_undefined(ta_ir *ir)

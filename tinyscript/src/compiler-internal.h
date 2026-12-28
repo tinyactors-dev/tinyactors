@@ -404,6 +404,21 @@ typedef struct {
 } ta_specialization_field_query;
 
 bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, const struct ta_tree_unit *unit);
+/* The callee variant a specialized helper variant's call forwards its callback formal to, if any. */
+typedef struct {
+    const ta_program *program;
+    const ta_function *caller;
+    uint32_t call, target;
+} ta_specialization_forward_request;
+const ta_specialization_variant *ta_specialization_forwarded(const ta_specialization_forward_request *request);
+/* The callback-only callee variant for a joint record+callback plan, if selected. */
+typedef struct {
+    const ta_program *program;
+    uint32_t target;
+    const ta_callback_specialization *callbacks;
+    uint32_t callback_count;
+} ta_specialization_callback_request;
+const ta_specialization_variant *ta_specialization_callback_only(const ta_specialization_callback_request *request);
 const ta_call_specialization *ta_call_specialization_at(const ta_program *program, uint32_t source, uint32_t call);
 const ta_call_specialization *ta_call_specialization_for(const ta_call_specialization_request *request);
 ta_specialization_variant *ta_specialization_variant_create(ta_program *program, uint32_t source, uint32_t cost);

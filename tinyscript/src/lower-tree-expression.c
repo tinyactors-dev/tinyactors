@@ -3267,13 +3267,57 @@ typedef struct {
     uint32_t summary_to_literal[TA_LITERAL_FIELDS];
 } ta_tree_spec_record_arg;
 
+static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
+    const ta_tree_call_selection *call, const ta_call_specialization *plan);
+
 static uint32_t ta_tree_joint_decline(ta_tree_lowering *lowering, const ta_tree_call_selection *call,
                                       const ta_specialization_variant *spec)
 {
+    if (spec->callbacks != NULL && spec->callback_count != 0) {
+        bool joint = false;
+        for (uint32_t p = 0; p < spec->source_parameter_count && !joint; ++p)
+            joint = spec->record_shapes[p] != NULL;
+        if (joint) {
+            const ta_specialization_variant *callback_only = ta_specialization_callback_only(
+                &(ta_specialization_callback_request){lowering->program, call->definition,
+                    spec->callbacks, spec->callback_count});
+            if (callback_only != NULL && callback_only->definition < lowering->program->function_count &&
+                lowering->program->functions[callback_only->definition].result_shape == NULL) {
+                ta_call_specialization retry = {.callbacks = callback_only->callbacks,
+                    .callback_count = callback_only->callback_count, .target = call->definition,
+                    .variant = callback_only->definition, .flags = TA_SPECIALIZATION_CALLBACK};
+                return ta_tree_specialized_call_plan(lowering, call, &retry);
+            }
+        }
+    }
     if (spec->callbacks != NULL)
         for (uint32_t index = 0; index < spec->callback_count; ++index)
             if (!ta_tree_callback_fallback(lowering, call->frame, &spec->callbacks[index])) return 0;
     return 0;
+}
+
+/* A call inside a specialized helper variant that forwards the variant's own callback formal to
+ * a callee: the matching callee variant shares the arrow closure and captures. */
+static const ta_call_specialization *ta_tree_forwarded_plan(ta_tree_lowering *lowering,
+    const ta_tree_call_selection *call, ta_call_specialization *storage)
+{
+    if (call->call == TA_RESOLVE_NONE) return NULL;
+    const ta_specialization_variant *variant = ta_specialization_forwarded(
+        &(ta_specialization_forward_request){lowering->program, lowering->body->function, call->call, call->definition});
+    if (variant == NULL || variant->definition >= lowering->program->function_count) return NULL;
+    if (lowering->program->functions[variant->definition].result_shape != NULL) return NULL;
+    for (uint32_t index = 0; index < variant->callback_count; ++index)
+        if (ta_callback_forwarded_formal(lowering, call->frame, &variant->callbacks[index]) == NULL) return NULL;
+    uint8_t flags = 0;
+    if (variant->callback_count != 0) flags |= TA_SPECIALIZATION_CALLBACK;
+    for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p)
+        if (variant->record_shapes[p] != NULL) {
+            flags |= TA_SPECIALIZATION_RECORD;
+            break;
+        }
+    *storage = (ta_call_specialization){.callbacks = variant->callbacks, .callback_count = variant->callback_count,
+        .target = call->definition, .variant = variant->definition, .flags = flags};
+    return storage;
 }
 
 /* Whether a specialized plan may convert a source value of IR type got to the variant lane want:
@@ -3297,11 +3341,10 @@ static bool ta_tree_spec_convertible(uint8_t got, uint32_t want, bool inferred)
  * decline runs before a literal's children are detached and before a callback environment is
  * released, so a refused plan falls back to the ordinary call path with the original arguments
  * intact (rebuilding the closure in place of the callback sentinel). */
-static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tree_call_selection *call)
+static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
+    const ta_tree_call_selection *call, const ta_call_specialization *plan)
 {
     ta_program *program = lowering->program;
-    const ta_call_specialization *plan = ta_call_specialization_for(&(ta_call_specialization_request){
-        .program = program, .source = lowering->place->source_index, .call = call->call, .target = call->definition});
     if (plan == NULL || plan->variant >= program->function_count) return 0;
     bool callback = (plan->flags & TA_SPECIALIZATION_CALLBACK) != 0;
     bool record = (plan->flags & TA_SPECIALIZATION_RECORD) != 0;
@@ -3586,6 +3629,17 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
         for (uint32_t index = 0; index < spec->callback_count; ++index)
             ta_callback_env_release(lowering, &spec->callbacks[index]);
     return ta_argument_snapshot_wrap(&(ta_argument_snapshot_wrap_request){lowering, &snapshot, made, call->site});
+}
+
+static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tree_call_selection *call)
+{
+    ta_program *program = lowering->program;
+    ta_call_specialization forwarded_plan;
+    const ta_call_specialization *plan = ta_tree_forwarded_plan(lowering, call, &forwarded_plan);
+    if (plan == NULL)
+        plan = ta_call_specialization_for(&(ta_call_specialization_request){
+            .program = program, .source = lowering->place->source_index, .call = call->call, .target = call->definition});
+    return plan == NULL ? 0 : ta_tree_specialized_call_plan(lowering, call, plan);
 }
 
 /* Keeps a member call's receiver evaluation and property read before the call or inlined body

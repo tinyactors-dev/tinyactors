@@ -1303,7 +1303,17 @@ static bool ta_spec_build_wanted(const ta_spec_variant_request *request, ta_spec
     }
     if (request->summary == NULL && request->callbacks == NULL) return false;
     if (request->summary != NULL && !ta_spec_build_record_variant(request->summary, wanted)) return false;
-    if (request->callbacks != NULL && !ta_spec_build_callback_variant(request->callbacks, target, wanted)) return false;
+    if (request->callbacks != NULL) {
+        uint32_t count = request->callbacks->callback_count;
+        if (count == 0) return false;
+        ta_callback_specialization *callbacks = ta_allocate(request->program->scratch,
+            (size_t)count * sizeof *callbacks, _Alignof(ta_callback_specialization));
+        if (callbacks == NULL) return false;
+        ta_copy(callbacks, request->callbacks->callbacks, (size_t)count * sizeof *callbacks);
+        ta_callback_edge edge = *request->callbacks;
+        edge.callbacks = callbacks;
+        if (!ta_spec_build_callback_variant(&edge, target, wanted)) return false;
+    }
     wanted->cost = request->summary != NULL && request->summary->cost != 0 ? request->summary->cost :
         ta_spec_target_cost(request->program, request->target);
     if (wanted->cost == 0 || wanted->cost > TA_SPEC_VARIANT_COST_MAX) return false;
@@ -1487,6 +1497,7 @@ typedef struct {
     ta_spec_context *context;
     ta_spec_summary_cache *summaries;
     const ta_callback_edge_index *callback_index;
+    ta_callback_target_cache *callback_targets;
     ta_program *program;
     ta_specialization_variant variants[TA_SPEC_VARIANTS_MAX];
     uint32_t count;
@@ -1494,10 +1505,12 @@ typedef struct {
 } ta_spec_closure;
 
 typedef struct {
-    uint32_t variant, next;
+    uint32_t variant, next, call, own;
     const ta_resolved_source *resolved;
+    const ta_function *function;
     uint32_t source;
     const ta_spec_record_summary *summary;
+    bool callback_only;
 } ta_spec_closure_frame;
 
 typedef struct {
@@ -1544,7 +1557,9 @@ static bool ta_spec_closure_frame_init(const ta_spec_closure *closure, uint32_t 
     const ta_source_facts *facts = closure->program->sources[function->source];
     if (facts == NULL || facts->tree_facts == NULL) return false;
     frame->resolved = &facts->tree_facts->resolved;
+    frame->function = function;
     frame->source = function->source;
+    frame->own = ta_resolve_function_of(frame->resolved, function->text_start, function->text_end);
     uint32_t index = ta_spec_analysis_index(closure->summaries, wanted->source);
     if (index == UINT32_MAX) return false;
     const ta_spec_record_summary *summary = closure->summaries->entries[index].summary;
@@ -1557,9 +1572,11 @@ static bool ta_spec_closure_frame_init(const ta_spec_closure *closure, uint32_t 
     return true;
 }
 
-/* Add wanted and every variant its body needs for a forwarded split source parameter. The
- * worklist walks the resolved call IDs stored by summary analysis in source call order; an
- * explicit stack keeps traversal iterative, and a cycle stops at the first occurrence. */
+/* Add wanted and every variant its body needs: forwarded split record parameters, the
+ * callback-only variant of a joint record+callback plan, and callback formals forwarded through
+ * helper calls. The worklist walks the resolved call IDs stored by summary analysis in source
+ * call order; an explicit stack keeps traversal iterative, and a cycle stops at the first
+ * occurrence. */
 static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specialization_variant *wanted)
 {
     if (closure->failed || closure->overflow) return;
@@ -1573,23 +1590,139 @@ static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specializatio
     ++depth;
     while (depth != 0) {
         ta_spec_closure_frame *frame = &stack[depth - 1];
-        if (frame->summary == NULL || frame->next >= frame->summary->dependency_count) {
+        const ta_specialization_variant *current = &closure->variants[frame->variant];
+        if (frame->summary != NULL && frame->next < frame->summary->dependency_count) {
+            uint32_t call = frame->summary->dependencies[frame->next++];
+            if (call >= frame->resolved->call_count) {
+                closure->failed = true;
+                return;
+            }
+            ta_spec_candidate dependency;
+            ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){closure->context,
+                frame->resolved, closure->summaries, closure->callback_index, frame->source, call}, &dependency);
+            if (outcome != TA_SPEC_EDGE_WANTED) {
+                closure->failed = true;
+                return;
+            }
+            if (!ta_spec_closure_append(closure, &dependency.wanted)) {
+                if (closure->overflow) return;
+                continue;
+            }
+            if (!ta_spec_closure_frame_init(closure, closure->count - 1, &stack[depth])) {
+                closure->failed = true;
+                return;
+            }
+            ++depth;
+            continue;
+        }
+        bool joint_record = false;
+        for (uint32_t p = 0; p < current->source_parameter_count && !joint_record; ++p)
+            joint_record = current->record_shapes[p] != NULL;
+        if (!frame->callback_only && joint_record && current->callback_count != 0) {
+            frame->callback_only = true;
+            ta_callback_edge edge = {.target = current->source, .callback_count = current->callback_count,
+                .callbacks = current->callbacks};
+            ta_specialization_variant callback_only;
+            if (!ta_spec_build_wanted(&(ta_spec_variant_request){closure->program, current->source, NULL, &edge},
+                    &callback_only)) {
+                closure->failed = true;
+                return;
+            }
+            if (ta_spec_closure_append(closure, &callback_only)) {
+                if (!ta_spec_closure_frame_init(closure, closure->count - 1, &stack[depth])) {
+                    closure->failed = true;
+                    return;
+                }
+                ++depth;
+            } else if (closure->overflow) return;
+            continue;
+        }
+        if (current->callback_count == 0 || frame->own == TA_RESOLVE_NONE ||
+            frame->call >= frame->resolved->call_count) {
             --depth;
             continue;
         }
-        uint32_t call = frame->summary->dependencies[frame->next++];
-        if (call >= frame->resolved->call_count) {
+        uint32_t c = frame->call++;
+        const ta_resolved_call *edge = &frame->resolved->calls[c];
+        if (edge->function != frame->own || edge->construct || edge->optional || edge->tagged ||
+            edge->direct_eval || edge->spread || edge->argument_count > TA_SOURCE_PARAMETERS) continue;
+        uint32_t target = edge->definition;
+        if (target == TA_RESOLVE_NONE || target >= closure->program->definitions) continue;
+        if (edge->first != edge->end && !ta_call_receiver_independent(closure->program, target)) continue;
+        const ta_callback_target *info = ta_callback_target_for(closure->callback_targets, target);
+        if (closure->callback_targets->failed) {
             closure->failed = true;
             return;
         }
-        ta_spec_candidate dependency;
-        ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){closure->context,
-            frame->resolved, closure->summaries, closure->callback_index, frame->source, call}, &dependency);
-        if (outcome != TA_SPEC_EDGE_WANTED) {
+        if (info == NULL || info->state != 1) continue;
+        ta_callback_specialization forwarded[TA_SOURCE_PARAMETERS];
+        uint32_t forwarded_count = 0;
+        for (uint32_t cb = 0; cb < current->callback_count; ++cb) {
+            const ta_callback_specialization *source = &current->callbacks[cb];
+            for (uint32_t r = ta_tree_first_reference(frame->resolved, frame->function->text_start);
+                 r < frame->resolved->reference_count &&
+                 frame->resolved->references[r].start < frame->function->text_end; ++r) {
+                const ta_resolved_reference *reference = &frame->resolved->references[r];
+                if (reference->function != frame->own || reference->call != c ||
+                    reference->binding != source->formal_binding) continue;
+                uint32_t ordinal = reference->argument;
+                if (ordinal >= edge->argument_count || ordinal >= TA_SOURCE_PARAMETERS) break;
+                uint32_t formal = info->count;
+                for (uint32_t i = 0; i < info->count; ++i)
+                    if (info->parameters[i] == ordinal) {
+                        formal = i;
+                        break;
+                    }
+                if (formal == info->count) break;
+                forwarded[forwarded_count++] = (ta_callback_specialization){
+                    .parameter = (uint8_t)(ordinal + 1),
+                    .formal_binding = info->bindings[formal],
+                    .callback_source = source->callback_source,
+                    .callback_start = source->callback_start,
+                    .callback_closure = source->callback_closure,
+                    .callback_parameters = source->callback_parameters,
+                    .environment_count = source->capture_count,
+                    .capture_count = source->capture_count,
+                    .captures = source->captures};
+                break;
+            }
+        }
+        if (forwarded_count == 0) continue;
+        ta_callback_edge callback_edge = {.target = target, .callback_count = (uint8_t)forwarded_count,
+            .callbacks = forwarded};
+        ta_spec_summary_query query = {.target = target};
+        if (!ta_spec_summary_get(closure->context, closure->summaries, &query)) {
             closure->failed = true;
             return;
         }
-        if (!ta_spec_closure_append(closure, &dependency.wanted)) {
+        const ta_resolved_relations *relations = &frame->resolved->relations;
+        if (query.summary != NULL) {
+            bool split_ok = relations->parameter_first != NULL && relations->parameter_count != NULL &&
+                relations->parameters != NULL && frame->own < frame->resolved->function_count;
+            for (uint32_t p = 0; p < query.summary->parameter_count && split_ok; ++p) {
+                if (query.summary->shapes[p] == NULL) continue;
+                bool supplied = false;
+                for (uint32_t r = ta_tree_first_reference(frame->resolved, frame->function->text_start);
+                     r < frame->resolved->reference_count &&
+                     frame->resolved->references[r].start < frame->function->text_end && !supplied; ++r) {
+                    const ta_resolved_reference *reference = &frame->resolved->references[r];
+                    if (reference->function != frame->own || reference->call != c || reference->argument != p) continue;
+                    for (uint32_t q = 0; q < relations->parameter_count[frame->own]; ++q) {
+                        if (relations->parameters[relations->parameter_first[frame->own] + q] != reference->binding)
+                            continue;
+                        supplied = current->record_shapes[q] != NULL &&
+                            ta_spec_shape_equal(current->record_shapes[q], query.summary->shapes[p]);
+                        break;
+                    }
+                }
+                if (!supplied) split_ok = false;
+            }
+            if (!split_ok) query.summary = NULL;
+        }
+        ta_specialization_variant consumer;
+        if (!ta_spec_build_wanted(&(ta_spec_variant_request){closure->program, target, query.summary, &callback_edge},
+                &consumer)) continue;
+        if (!ta_spec_closure_append(closure, &consumer)) {
             if (closure->overflow) return;
             continue;
         }
@@ -1681,7 +1814,7 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
         const ta_specialization_variant *wanted = &selection.variants[at];
         if (ta_spec_find_variant(program, wanted) != NULL) continue;
         ta_spec_closure closure = {.context = &context, .summaries = &summaries,
-            .callback_index = &callback_index, .program = program};
+            .callback_index = &callback_index, .callback_targets = &callback_targets, .program = program};
         ta_spec_closure_add(&closure, wanted);
         if (closure.failed || closure.overflow || closure.count == 0) continue;
         uint32_t block_cost = 0;
@@ -1721,6 +1854,106 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
         }
     }
     return true;
+}
+
+const ta_specialization_variant *ta_specialization_forwarded(const ta_specialization_forward_request *request)
+{
+    if (request == NULL || request->program == NULL || request->caller == NULL) return NULL;
+    const ta_program *program = request->program;
+    const ta_function *caller = request->caller;
+    const ta_specialization_variant *parent = caller->specialization;
+    const ta_specialization_plans *state = program->specializations;
+    if (parent == NULL || parent->callback_count == 0 || state == NULL || state->variants == NULL) return NULL;
+    if (caller->source >= program->source_capacity || program->sources[caller->source] == NULL ||
+        program->sources[caller->source]->tree_facts == NULL) return NULL;
+    const ta_resolved_source *resolved = &program->sources[caller->source]->tree_facts->resolved;
+    if (request->call >= resolved->call_count) return NULL;
+    uint32_t own = ta_resolve_function_of(resolved, caller->text_start, caller->text_end);
+    if (own == TA_RESOLVE_NONE) return NULL;
+    const ta_resolved_call *edge = &resolved->calls[request->call];
+    if (edge->function != own || edge->definition != request->target) return NULL;
+    if (edge->first != edge->end && !ta_call_receiver_independent(program, request->target)) return NULL;
+    if (request->target >= program->definitions) return NULL;
+    const ta_function *target = &program->functions[request->target];
+    if (target->source >= program->source_capacity || program->sources[target->source] == NULL ||
+        program->sources[target->source]->tree_facts == NULL) return NULL;
+    const ta_resolved_source *target_resolved = &program->sources[target->source]->tree_facts->resolved;
+    uint32_t target_own = ta_resolve_function_of(target_resolved, target->text_start, target->text_end);
+    const ta_resolved_relations *relations = &target_resolved->relations;
+    bool has_parameters = target_own != TA_RESOLVE_NONE && relations->parameter_first != NULL &&
+        relations->parameter_count != NULL && relations->parameters != NULL &&
+        target_own < target_resolved->function_count;
+    for (uint32_t at = 0; at < state->variant_count; ++at) {
+        const ta_specialization_variant *variant = state->variants[at];
+        if (variant == NULL || variant->closure != 0 || variant->source != request->target ||
+            variant->callback_count == 0 || variant->callback_count != parent->callback_count) continue;
+        bool match = true;
+        for (uint32_t c = 0; c < variant->callback_count && match; ++c) {
+            const ta_callback_specialization *callee = &variant->callbacks[c];
+            uint32_t ordinal = callee->parameter ? (uint32_t)callee->parameter - 1 : UINT32_MAX;
+            uint32_t formal_binding = TA_RESOLVE_NONE;
+            if (has_parameters && ordinal < relations->parameter_count[target_own])
+                formal_binding = relations->parameters[relations->parameter_first[target_own] + ordinal];
+            bool found = false;
+            for (uint32_t p = 0; p < parent->callback_count && !found; ++p) {
+                const ta_callback_specialization *source = &parent->callbacks[p];
+                if (source->callback_closure != callee->callback_closure ||
+                    source->callback_source != callee->callback_source ||
+                    source->callback_start != callee->callback_start ||
+                    source->capture_count != callee->capture_count ||
+                    formal_binding == TA_RESOLVE_NONE || formal_binding != callee->formal_binding) continue;
+                bool captures = true;
+                for (uint32_t k = 0; k < source->capture_count; ++k)
+                    if (source->captures[k].binding != callee->captures[k].binding ||
+                        source->captures[k].source != callee->captures[k].source) {
+                        captures = false;
+                        break;
+                    }
+                if (!captures) continue;
+                for (uint32_t r = ta_tree_first_reference(resolved, caller->text_start);
+                     r < resolved->reference_count && resolved->references[r].start < caller->text_end; ++r) {
+                    const ta_resolved_reference *reference = &resolved->references[r];
+                    if (reference->function != own || reference->call != request->call ||
+                        reference->argument != ordinal || reference->binding != source->formal_binding) continue;
+                    found = true;
+                    break;
+                }
+            }
+            match = found;
+        }
+        if (match) return variant;
+    }
+    return NULL;
+}
+
+const ta_specialization_variant *ta_specialization_callback_only(const ta_specialization_callback_request *request)
+{
+    if (request == NULL || request->program == NULL || request->callback_count == 0) return NULL;
+    const ta_specialization_plans *state = request->program->specializations;
+    if (state == NULL || state->variants == NULL) return NULL;
+    for (uint32_t at = 0; at < state->variant_count; ++at) {
+        const ta_specialization_variant *variant = state->variants[at];
+        if (variant == NULL || variant->closure != 0 || variant->source != request->target ||
+            variant->callback_count != request->callback_count) continue;
+        bool record = false;
+        for (uint32_t p = 0; p < variant->source_parameter_count && !record; ++p)
+            record = variant->record_shapes[p] != NULL;
+        if (record) continue;
+        bool match = true;
+        for (uint32_t c = 0; c < variant->callback_count && match; ++c) {
+            const ta_callback_specialization *have = &variant->callbacks[c];
+            const ta_callback_specialization *want = &request->callbacks[c];
+            if (have->parameter != want->parameter || have->formal_binding != want->formal_binding ||
+                have->callback_source != want->callback_source || have->callback_start != want->callback_start ||
+                have->callback_closure != want->callback_closure || have->capture_count != want->capture_count)
+                match = false;
+            for (uint32_t k = 0; k < have->capture_count && match; ++k)
+                if (have->captures[k].binding != want->captures[k].binding ||
+                    have->captures[k].source != want->captures[k].source) match = false;
+        }
+        if (match) return variant;
+    }
+    return NULL;
 }
 
 const ta_call_specialization *ta_call_specialization_at(const ta_program *program, uint32_t source, uint32_t call)
