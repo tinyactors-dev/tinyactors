@@ -34,7 +34,7 @@ typedef struct {
 typedef struct ta_ir_deferred {
     struct ta_ir_deferred *next;
     uint32_t entry, start, step, fallback, close_quiet, close_loud;
-    uint32_t loop, body, source_store, binding, close_check;
+    uint32_t loop, body, source_store, binding, close_check, close_iterator;
     uint32_t source_node, source, cursor, iterator, method, value, index, builtin, exit;
     bool claimed; /* A bounded expansion already rewrote this loop; normal expansion skips it. */
     void *private_plan; /* A private scalar projection plan attached by scalar_private, or NULL. */

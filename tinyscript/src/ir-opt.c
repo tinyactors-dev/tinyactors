@@ -5684,6 +5684,19 @@ static uint32_t ta_ir_for_of_close_prepare(ta_ir_for_of *state)
         .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&set, 1}})});
 }
 
+/* The wasm fast path sets builtin to zero, so its close preparation builds the iterator itself. */
+static void ta_ir_for_of_close_drop_iterator(ta_ir *ir, uint32_t prepare)
+{
+    if (prepare == 0 || prepare >= ir->count) return;
+    uint32_t parent = ir->nodes[prepare].parent, next = ir->nodes[prepare].next;
+    if (parent == 0 || parent >= ir->count || ir->nodes[parent].kind != TA_IR_SEQUENCE ||
+        ir->nodes[parent].first != prepare || next == 0) return;
+    ir->nodes[parent].first = next;
+    ir->nodes[next].parent = parent;
+    ir->nodes[prepare].parent = ir->nodes[prepare].next = 0;
+    ta_ir_clear_dead(ir, prepare, 0);
+}
+
 static bool ta_ir_for_of_close_prepend(ta_ir_for_of *state, uint32_t close)
 {
     ta_ir *ir = state->ir;
@@ -6162,6 +6175,7 @@ static bool ta_ir_for_of_expand_one(ta_ir *ir, const ta_ir_deferred *loop)
     uint32_t choose = ta_ir_for_of_start_choose(&state, guard);
     if (choose == 0 || ir->failed || !ta_ir_for_of_start_setup(&state, source_store, choose)) return !ir->failed;
     if (!ta_ir_for_of_step_expand(&state, loop->fallback)) return !ir->failed;
+    ta_ir_for_of_close_drop_iterator(ir, loop->close_iterator);
     if (!ta_ir_for_of_close_prepend(&state, loop->close_quiet)) return !ir->failed;
     if (!ta_ir_for_of_close_prepend(&state, loop->close_loud)) return !ir->failed;
     return !ir->failed;
