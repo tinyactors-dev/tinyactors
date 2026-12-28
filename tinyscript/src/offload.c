@@ -1480,6 +1480,15 @@ static void ta_mark_reloaded_prototypes(ta_tinyscript_executor *state)
             slot->kind == TA_OBJECT_ARRAY ? slot->value.array->prototype : ta_pack_value(TA_VOID, 0);
         if (ta_tag_kind(parent.bits) == TA_ARRAY) ta_mark_prototype(state, parent);
     }
+    /* Array.prototype and the iterator prototypes are implicit parents, named by no link. */
+    uint32_t array_prototype = state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
+    if (array_prototype) ta_mark_prototype(state, ta_pack_value(TA_ARRAY, array_prototype));
+    uint32_t base = state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE];
+    if (base) ta_mark_prototype(state, ta_pack_value(TA_RECORD, base));
+    for (unsigned family = 0; family < 5; ++family) {
+        uint32_t species = state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + family];
+        if (species) ta_mark_prototype(state, ta_pack_value(TA_RECORD, species));
+    }
 }
 
 static void ta_get_object(ta_reload *reload, uint32_t *previous, unsigned rank)

@@ -22,29 +22,6 @@ bool ta_array_number_span(ta_tinyscript_executor *state)
     return ta_push(state, n);
 }
 
-/* Whether a record has an own numeric property, data or accessor: a named index on a prototype
- * intercepts array reads and writes. Reads the record's own storage; no lookup runs guest code. */
-static bool ta_record_has_numeric_key(const ta_record *record)
-{
-    if (record->indices != TA_INDICES_NONE) return true;
-    if (record->field_count == TA_RECORD_SHAPED) {
-        const ta_record_shape *shape = record->compact.shape;
-        for (uint32_t i = 0; i < shape->count; ++i)
-            if (ta_numeric_key(&shape->keys[i])) return true;
-        return false;
-    }
-    if (record->field_count == TA_RECORD_TABLE) {
-        const ta_ordered_table *table = record->table;
-        if (table->dense) return table->size != 0;
-        for (uint32_t i = 0; i < table->used; ++i)
-            if (table->entries[i].key.type && ta_numeric_key(&table->entries[i].key)) return true;
-        return false;
-    }
-    for (uint32_t i = 0; i < record->field_count; ++i)
-        if (ta_numeric_key(&ta_record_pairs(record)[i].key)) return true;
-    return false;
-}
-
 /* Whether an array has an own numeric property: its dense elements, or a sparse table's indices. */
 static bool ta_array_has_numeric_key(const ta_array *array)
 {
@@ -56,15 +33,6 @@ static bool ta_array_has_numeric_key(const ta_array *array)
     return false;
 }
 
-/* The key of the iterator protocol's return method, which has no fixed field slot. */
-static ta_key ta_return_key(void)
-{
-    static const uint8_t units[] = {'r', 0, 'e', 0, 't', 0, 'u', 0, 'r', 0, 'n', 0};
-    ta_key key = {.type = TA_STRING, .tail = {units, sizeof units}};
-    key.hash = ta_key_hash_compute(&key);
-    return key;
-}
-
 /* Whether the running realm's array iteration and native push are pristine, without running guest
  * code, allocating the candidate array or iterator, or performing an observable lookup. The
  * intrinsic Array.prototype, %IteratorPrototype% and %ArrayIteratorPrototype% must still be the
@@ -73,9 +41,9 @@ static ta_key ta_return_key(void)
  * data values. A prototype not materialized is pristine: its future creation is intrinsic. This is
  * a snapshot of the realm only; callers prove the candidate is a fresh private dense array with
  * implicit prototype and no own hooks, and reject user effects before the last dependent operation. */
-static bool ta_array_pristine(ta_tinyscript_executor *state)
+static bool ta_array_pristine_uncached(ta_tinyscript_executor *state)
 {
-    const ta_hot_state *hot = ta_hot_view(state);
+    ta_hot_state *hot = ta_hot(state);
     const ta_record *root = hot->root;
     uint32_t array_handle = ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE);
     uint32_t base_handle = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE);
@@ -105,14 +73,64 @@ static bool ta_array_pristine(ta_tinyscript_executor *state)
     }
     if (array_iterator_handle) {
         const ta_record *array_iterator = ta_record_at(state, array_iterator_handle);
-        if (!base || !array_iterator || array_iterator->prototype.bits != ta_record_ref(base).bits ||
-            array_iterator->indices != TA_INDICES_NONE) return false;
-        ta_key next_key = ta_fixed_key(TA_FIELD_NEXT);
-        if (!ta_record_own(array_iterator, &next_key, &raw) ||
-            raw != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits ||
-            ta_record_own(array_iterator, &return_key, &raw)) return false;
+        if (!base || !array_iterator || array_iterator->prototype.bits != ta_record_ref(base).bits) return false;
+        ta_array_iterator_facts facts;
+        ta_array_iterator_facts_get(state, &facts);
+        if (!facts.next || facts.returning || facts.keyed) return false;
     }
     return true;
+}
+
+/* The objects the array_pristine snapshot reads. */
+typedef struct { const ta_record *root; uint32_t array, base, species; } ta_array_pristine_objects;
+
+/* Whether every object the snapshot reads may be remembered: the image's copy on a write, and a
+ * session record or array must be marked a prototype so a write to it moves field_epoch. */
+static bool ta_array_pristine_cacheable(ta_tinyscript_executor *state, const ta_array_pristine_objects *objects)
+{
+    const ta_record *root = objects->root;
+    if (root && !ta_image_handle(root->identity) && !root->is_prototype) return false;
+    if (objects->array && !ta_image_handle(objects->array)) {
+        const ta_array *prototype = ta_array_at(state, objects->array);
+        if (!prototype || !prototype->is_prototype) return false;
+    }
+    if (objects->base && !ta_image_handle(objects->base)) {
+        const ta_record *prototype = ta_record_at(state, objects->base);
+        if (!prototype || !prototype->is_prototype) return false;
+    }
+    if (objects->species && !ta_image_handle(objects->species)) {
+        const ta_record *prototype = ta_record_at(state, objects->species);
+        if (!prototype || !prototype->is_prototype) return false;
+    }
+    return true;
+}
+
+static bool ta_array_pristine(ta_tinyscript_executor *state)
+{
+    ta_hot_state *hot = ta_hot(state);
+    const ta_record *root = hot->root;
+    uint32_t root_id = root ? root->identity : 0;
+    uint32_t array_handle = ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE);
+    uint32_t base_handle = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE);
+    uint32_t array_iterator_handle = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
+    uint32_t program_array = hot->program_array_prototype;
+    if (hot->array_pristine.root == root_id && hot->array_pristine.array == array_handle &&
+        hot->array_pristine.base == base_handle && hot->array_pristine.species == array_iterator_handle &&
+        hot->array_pristine.program_array == program_array && ta_cache_epoch_valid(hot, hot->array_pristine.epoch))
+        return hot->array_pristine.pristine;
+    bool pristine = ta_array_pristine_uncached(state);
+    if (ta_array_pristine_cacheable(state, &(ta_array_pristine_objects){root, array_handle, base_handle, array_iterator_handle})) {
+        bool shared = (!root || ta_image_handle(root->identity)) && (!array_handle || ta_image_handle(array_handle)) &&
+            (!base_handle || ta_image_handle(base_handle)) && (!array_iterator_handle || ta_image_handle(array_iterator_handle));
+        hot->array_pristine.root = root_id;
+        hot->array_pristine.array = array_handle;
+        hot->array_pristine.base = base_handle;
+        hot->array_pristine.species = array_iterator_handle;
+        hot->array_pristine.program_array = program_array;
+        hot->array_pristine.epoch = shared ? hot->shared_epoch : hot->field_epoch;
+        hot->array_pristine.pristine = pristine;
+    }
+    return pristine;
 }
 
 bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
@@ -164,6 +182,7 @@ bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         }
         if (writable->length_read_only) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array length is read-only");
         if (writable->length) --writable->length;
+        if (writable->is_prototype) ta_invalidate_fields(state);
         return ta_push_slot(state, (ta_binary64){.bits = value});
     }
     if (intrinsic == TA_INTRINSIC_ARRAY_SINGLE) {

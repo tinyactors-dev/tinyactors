@@ -392,6 +392,7 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
             /* A new length removes or adds indices only, which no cache of names holds; a record
              * whose chain reaches the array may have had `i in r` answered (has_fields). */
             bool shrunk = ta_array_resize(array, (uint32_t)n);
+            if (array->is_prototype) ta_invalidate_fields(state);
             ta_zero(ta_hot(state)->has_fields, sizeof ta_hot(state)->has_fields);
             if (!shrunk) return true; /* Higher indices were removed before the first permanent one. */
         } else {
@@ -830,6 +831,7 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
     }
     if (length) {
         bool success = ta_array_resize(writable_array, (uint32_t)(ta_binary64){.bits = pair.value}.number);
+        if (writable_array->is_prototype) ta_invalidate_fields(state);
         if (pair.key.read_only) {
             writable_array->length_read_only = true;
             ta_note_read_only_key(state, &pair.key);

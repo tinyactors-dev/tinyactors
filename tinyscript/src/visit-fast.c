@@ -138,7 +138,7 @@ unsigned ta_visit_typed_mode(uint32_t id)
 
 /* Whether an array's iteration reads its elements in order as the array-like path does: a dense
  * array or a typed array whose @@iterator and %ArrayIteratorPrototype%.next are the intrinsic ones. */
-bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method)
+bool ta_visit_plain_iteration(ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method)
 {
     if (ta_byte_array_at(state, source)) {
         if (method.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_TYPEDARRAY_VALUES).bits) return false;
@@ -147,12 +147,9 @@ bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 s
         const ta_array *array = ta_array_at(state, ta_unpack_scalar(source));
         if (!array || array->sparse || array->length != array->count) return false;
     }
-    uint32_t species = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
-    if (!species) return true;
-    const ta_record *prototype = ta_record_at(state, species);
-    ta_key next = ta_fixed_key(TA_FIELD_NEXT);
-    uint64_t found = 0;
-    return prototype && ta_record_own(prototype, &next, &found) && found == ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits;
+    ta_array_iterator_facts facts;
+    ta_array_iterator_facts_get(state, &facts);
+    return facts.next;
 }
 
 /* A callback method's loop: the receiver O, the callback, thisArg, len and k; the result A (a typed

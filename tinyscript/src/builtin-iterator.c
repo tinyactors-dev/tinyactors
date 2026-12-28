@@ -2,23 +2,107 @@
  * prototypes. */
 #include "builtin.h"
 
+/* Whether a chain's parent may be remembered by ta_array_iterator_chain_native: the image's objects
+ * copy on a write, and a session record or array must be marked a prototype so a write to it moves
+ * field_epoch. */
+static bool ta_array_iterator_parent_cacheable(ta_tinyscript_executor *state, uint64_t parent)
+{
+    uint32_t ref = (uint32_t)parent;
+    if (ta_image_handle(ref)) return true;
+    uint8_t kind = ta_tag_kind(parent);
+    if (kind == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ref);
+        return array && array->is_prototype;
+    }
+    if (kind == TA_RECORD) {
+        const ta_record *record = ta_record_at(state, ref);
+        return record && record->is_prototype;
+    }
+    return false;
+}
+
+/* Whether the chain from parent gives the intrinsic Array.prototype.values as @@iterator and
+ * %ArrayIteratorPrototype%.next is the intrinsic step, cached while no prototype has been written
+ * since (field_epoch, or shared_epoch when the chain and the iterator prototype are the image's). */
+static bool ta_array_iterator_chain_native(ta_tinyscript_executor *state, uint64_t parent)
+{
+    ta_hot_state *hot = ta_hot(state);
+    if (hot->array_iterator_chain.parent == parent && ta_cache_epoch_valid(hot, hot->array_iterator_chain.epoch))
+        return hot->array_iterator_chain.native;
+    ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    ta_binary64 holder = {.bits = parent};
+    bool found = ta_chain_lookup(state, (ta_key_query){holder, &key}, &method) || ta_proxy_parent(state, holder, &method);
+    bool native = found && method == ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits;
+    if (native) {
+        ta_array_iterator_facts facts;
+        ta_array_iterator_facts_get(state, &facts);
+        native = facts.next;
+    }
+    if (ta_array_iterator_parent_cacheable(state, parent)) {
+        uint32_t species = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
+        bool shared = ta_image_handle((uint32_t)parent) && species && ta_image_handle(species);
+        hot->array_iterator_chain.parent = parent;
+        hot->array_iterator_chain.epoch = shared ? hot->shared_epoch : hot->field_epoch;
+        hot->array_iterator_chain.native = native;
+    }
+    return native;
+}
+
+/* The running realm's %ArrayIteratorPrototype% facts, shared by guarded array iteration and
+ * array_pristine: its own next is the intrinsic step, it has an own return and an own numeric key.
+ * Not materialized means all intrinsic (next, no return, keyless); a handle with no record answers
+ * all false. Remembered while no prototype has been written since (field_epoch, or shared_epoch when
+ * the prototype is an image's); a session record is remembered only once marked a prototype. */
+void ta_array_iterator_facts_get(ta_tinyscript_executor *state, ta_array_iterator_facts *facts)
+{
+    uint32_t species = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
+    if (!species) {
+        *facts = (ta_array_iterator_facts){true, false, false};
+        return;
+    }
+    ta_hot_state *hot = ta_hot(state);
+    if (hot->array_iterator.prototype == species && ta_cache_epoch_valid(hot, hot->array_iterator.epoch)) {
+        *facts = (ta_array_iterator_facts){hot->array_iterator.next, hot->array_iterator.returning, hot->array_iterator.keyed};
+        return;
+    }
+    const ta_record *prototype = ta_record_at(state, species);
+    if (!prototype) {
+        *facts = (ta_array_iterator_facts){false, false, false};
+        return;
+    }
+    ta_key next = ta_fixed_key(TA_FIELD_NEXT), returning = ta_return_key();
+    uint64_t raw = 0;
+    bool next_native = ta_record_own(prototype, &next, &raw) && raw == ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits;
+    bool has_return = ta_record_own(prototype, &returning, &raw);
+    bool keyed = ta_record_has_numeric_key(prototype);
+    *facts = (ta_array_iterator_facts){next_native, has_return, keyed};
+    if (ta_image_handle(species) || prototype->is_prototype) {
+        hot->array_iterator.prototype = species;
+        hot->array_iterator.epoch = ta_chain_epoch(hot, species);
+        hot->array_iterator.next = next_native;
+        hot->array_iterator.returning = has_return;
+        hot->array_iterator.keyed = keyed;
+    }
+}
+
 /* Whether an array's iteration is the native one: its @@iterator resolves to
  * %Array.prototype.values%, and %ArrayIteratorPrototype%.next is still the intrinsic step. No
  * guest code runs: an accessor, a proxy or a replaced method fails the comparison and takes the
- * ordinary protocol. */
-static bool ta_iterator_native_array(const ta_tinyscript_executor *state, const ta_array *array)
+ * ordinary protocol. A dense array has no own @@iterator; a sparse array's own is read first. */
+bool ta_array_native_iteration(ta_tinyscript_executor *state, const ta_array *array)
 {
-    ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
-    uint64_t method = ta_tag_prefix(TA_VOID);
-    ta_array_lookup(state, (ta_array_key){array, &key}, &method);
-    if (method != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits) return false;
-    uint32_t species = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
-    if (!species) return true;
-    const ta_record *prototype = ta_record_at(state, species);
-    ta_key next = ta_fixed_key(TA_FIELD_NEXT);
-    uint64_t found = 0;
-    return prototype && ta_record_own(prototype, &next, &found) &&
-        found == ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits;
+    if (__builtin_expect(array->sparse != NULL, 0)) {
+        ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        if (ta_array_own(array, &key, &method)) {
+            if (method != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits) return false;
+            ta_array_iterator_facts facts;
+            ta_array_iterator_facts_get(state, &facts);
+            return facts.next;
+        }
+    }
+    return ta_array_iterator_chain_native(state, ta_array_parent(state, array));
 }
 
 bool ta_string_iter_element(ta_tinyscript_executor *state)
@@ -49,7 +133,7 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
         if (kind != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         const ta_array *array = ta_array_at(state, ref);
         if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        return ta_push(state, ta_iterator_native_array(state, array) ? 1 : 0);
+        return ta_push(state, ta_array_native_iteration(state, array) ? 1 : 0);
     }
     if (mode == TA_ITER_FOR_OF) {
         if (kind == TA_RECORD) {
@@ -73,7 +157,7 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
         if (kind == TA_ARRAY) {
             const ta_array *array = ta_array_at(state, ref);
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            if (!ta_iterator_native_array(state, array)) return ta_push(state, 0);
+            if (!ta_array_native_iteration(state, array)) return ta_push(state, 0);
         }
         mode = TA_ITER_DEFAULT;
     }
@@ -345,6 +429,7 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
             !ta_hidden_field(state, ta_new_record_at(state, base_id), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}))
             return false;
         ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base_id);
+        ta_mark_prototype(state, ta_pack_value(TA_RECORD, base_id));
     }
     if (ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)) return true;
     static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator", "RegExp String Iterator"};
@@ -357,6 +442,7 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
     tag.read_only = true;
     if (!ta_hidden_field(state, species, (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
     ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family, species->identity);
+    ta_mark_prototype(state, ta_pack_value(TA_RECORD, species->identity));
     return true;
 }
 

@@ -229,6 +229,29 @@ bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value)
     return false;
 }
 
+/* Whether a record has an own numeric property, data or accessor: a named index on a prototype
+ * intercepts array reads and writes. Reads the record's own storage; no lookup runs guest code. */
+bool ta_record_has_numeric_key(const ta_record *record)
+{
+    if (record->indices != TA_INDICES_NONE) return true;
+    if (record->field_count == TA_RECORD_SHAPED) {
+        const ta_record_shape *shape = record->compact.shape;
+        for (uint32_t i = 0; i < shape->count; ++i)
+            if (ta_numeric_key(&shape->keys[i])) return true;
+        return false;
+    }
+    if (record->field_count == TA_RECORD_TABLE) {
+        const ta_ordered_table *table = record->table;
+        if (table->dense) return table->size != 0;
+        for (uint32_t i = 0; i < table->used; ++i)
+            if (table->entries[i].key.type && ta_numeric_key(&table->entries[i].key)) return true;
+        return false;
+    }
+    for (uint32_t i = 0; i < record->field_count; ++i)
+        if (ta_numeric_key(&ta_record_pairs(record)[i].key)) return true;
+    return false;
+}
+
 bool ta_record_take_table(ta_record *r, const ta_ordered_table *table, ta_arena *arena)
 {
     ta_ordered_table *own = ta_allocate(arena, sizeof *own, _Alignof(ta_ordered_table));
@@ -716,7 +739,10 @@ bool ta_array_put(ta_tinyscript_executor *state, ta_array *array, const ta_map_p
     const ta_key *stored = ta_array_stored_key(array, &pair->key);
     if (stored && stored->read_only)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only array property");
-    return ta_array_store(array, pair, (ta_store_mode){&state->hot.managed, false}) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_array_store(array, pair, (ta_store_mode){&state->hot.managed, false}))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (array->is_prototype) ta_invalidate_fields(state);
+    return true;
 }
 
 /* ArraySetLength deletes from the highest index down. The highest permanent
@@ -755,6 +781,7 @@ bool ta_array_set_length(ta_tinyscript_executor *state, ta_array *array, double 
     if (!ta_array_length_number(value)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
     if (!ta_array_resize(array, (uint32_t)value))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot delete a permanent array element");
+    if (array->is_prototype) ta_invalidate_fields(state);
     return ta_push(state, value);
 }
 
@@ -869,6 +896,15 @@ ta_key ta_protocol_key(int id)
 {
     uint32_t bits = (uint32_t)id;
     return (ta_key){.type = TA_SYMBOL, .bits = bits, .value = id, .hash = ta_key_hash_scalar(TA_SYMBOL, bits)};
+}
+
+/* The key of the iterator protocol's return method, which has no fixed field slot. */
+ta_key ta_return_key(void)
+{
+    static const uint8_t units[] = {'r', 0, 'e', 0, 't', 0, 'u', 0, 'r', 0, 'n', 0};
+    ta_key key = {.type = TA_STRING, .tail = {units, sizeof units}};
+    key.hash = ta_key_hash_compute(&key);
+    return key;
 }
 
 bool ta_is_native_name(const ta_key *key, unsigned id)

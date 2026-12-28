@@ -2025,62 +2025,80 @@ static double array_pristine_result(ta_tinyscript_engine *state)
 /* array_pristine reports the running realm's pristine array iteration and push built-ins from own
  * storage only: it fails on replaced @@iterator/next/push, own numeric properties, a return hook
  * and a changed prototype link, never runs getters or setters, allocates nothing, and reflects
- * mutations without caching. */
+ * each mutation after a cached answer (its cache is keyed by the field epoch that prototype,
+ * element, return-hook and realm/session/collection changes move). */
 static int array_pristine_realm(regions memory)
 {
     static const char source[] =
-        "const proto: any = Array.prototype;\n"
-        "const root: any = Object.prototype;\n"
-        "const arrayIterator: any = Object.getPrototypeOf([].values());\n"
-        "const iterator: any = Object.getPrototypeOf(arrayIterator);\n"
-        "const nativePush = proto.push;\n"
-        "const nativeIterator = proto[Symbol.iterator];\n"
-        "let probes = 0;\n"
-        "export function replaceIterator(): number { proto[Symbol.iterator] = function () { return { next: function () { return { done: true }; } }; }; return 0; }\n"
-        "export function replacePush(): number { proto.push = function () { return 0; }; return 0; }\n"
-        "export function restorePush(): number { proto.push = nativePush; return 0; }\n"
-        "export function deletePush(): number { delete proto.push; return 0; }\n"
-        "export function arrayIndexData(): number { proto[3] = 4; return 0; }\n"
-        "export function arrayIndexGetter(): number { Object.defineProperty(proto, '2', { get: function () { probes++; return 5; }, configurable: true }); return 0; }\n"
-        "export function objectIndexSetter(): number { Object.defineProperty(root, '2', { set: function (v: any) { probes++; }, configurable: true }); return 0; }\n"
-        "export function objectIndexData(): number { root[4] = 6; return 0; }\n"
-        "export function objectReturn(): number { root['return'] = function () { return {}; }; return 0; }\n"
-        "export function objectReturnGetter(): number { Object.defineProperty(root, 'return', { get: function () { probes++; return undefined; }, configurable: true }); return 0; }\n"
-        "export function iteratorReturn(): number { iterator['return'] = function () { return {}; }; return 0; }\n"
-        "export function arrayIteratorReturn(): number { arrayIterator['return'] = function () { return {}; }; return 0; }\n"
-        "export function arrayIteratorNext(): number { arrayIterator.next = function () { return { done: true }; }; return 0; }\n"
-        "export function deleteNext(): number { delete arrayIterator.next; return 0; }\n"
-        "export function arrayProtoLink(): number { Object.setPrototypeOf(proto, null); return 0; }\n"
-        "export function iteratorProtoLink(): number { Object.setPrototypeOf(iterator, null); return 0; }\n"
-        "export function arrayIteratorProtoLink(): number { Object.setPrototypeOf(arrayIterator, null); return 0; }\n"
-        "export function accessorIterator(): number { Object.defineProperty(proto, Symbol.iterator, { get: function () { probes++; return nativeIterator; }, configurable: true }); return 0; }\n"
-        "export function accessorPush(): number { Object.defineProperty(proto, 'push', { get: function () { probes++; return nativePush; }, configurable: true }); return 0; }\n"
-        "export function accessorNext(): number { Object.defineProperty(arrayIterator, 'next', { get: function () { probes++; return function () { return { done: true }; }; }, configurable: true }); return 0; }\n"
-        "export function probesRun(): number { return probes; }\n";
+        "const proto:any=Array.prototype;\n"
+        "const root:any=Object.prototype;\n"
+        "const arrayIterator:any=Object.getPrototypeOf([].values());\n"
+        "const iterator:any=Object.getPrototypeOf(arrayIterator);\n"
+        "const nativePush=proto.push;\n"
+        "const nativeIterator=proto[Symbol.iterator];\n"
+        "const nativeNext=arrayIterator.next;\n"
+        "let probes=0;\n"
+        "export function replaceIterator():number{proto[Symbol.iterator]=function(){return{next:function(){return{done:true};}};};return 0;}\n"
+        "export function restoreIterator():number{proto[Symbol.iterator]=nativeIterator;return 0;}\n"
+        "export function replacePush():number{proto.push=function(){return 0;};return 0;}\n"
+        "export function restorePush():number{proto.push=nativePush;return 0;}\n"
+        "export function deletePush():number{delete proto.push;return 0;}\n"
+        "export function arrayIndexData():number{proto[3]=4;return 0;}\n"
+        "export function deleteArrayIndex():number{delete proto[3];return 0;}\n"
+        "export function arrayIndexGetter():number{Object.defineProperty(proto,'2',{get:function(){probes++;return 5;},configurable:true});return 0;}\n"
+        "export function deleteArrayIndexGetter():number{delete proto[2];return 0;}\n"
+        "export function objectIndexSetter():number{Object.defineProperty(root,'2',{set:function(v:any){probes++;},configurable:true});return 0;}\n"
+        "export function objectIndexData():number{root[4]=6;return 0;}\n"
+        "export function deleteObjectIndex():number{delete root[4];return 0;}\n"
+        "export function objectReturn():number{root['return']=function(){return {};};return 0;}\n"
+        "export function deleteObjectReturn():number{delete root['return'];return 0;}\n"
+        "export function objectReturnGetter():number{Object.defineProperty(root,'return',{get:function(){probes++;return undefined;},configurable:true});return 0;}\n"
+        "export function iteratorReturn():number{iterator['return']=function(){return {};};return 0;}\n"
+        "export function deleteIteratorReturn():number{delete iterator['return'];return 0;}\n"
+        "export function arrayIteratorReturn():number{arrayIterator['return']=function(){return {};};return 0;}\n"
+        "export function deleteArrayIteratorReturn():number{delete arrayIterator['return'];return 0;}\n"
+        "export function arrayIteratorNext():number{arrayIterator.next=function(){return{done:true};};return 0;}\n"
+        "export function restoreArrayIteratorNext():number{arrayIterator.next=nativeNext;return 0;}\n"
+        "export function deleteNext():number{delete arrayIterator.next;return 0;}\n"
+        "export function arrayProtoLink():number{Object.setPrototypeOf(proto,null);return 0;}\n"
+        "export function restoreArrayProtoLink():number{Object.setPrototypeOf(proto,root);return 0;}\n"
+        "export function iteratorProtoLink():number{Object.setPrototypeOf(iterator,null);return 0;}\n"
+        "export function restoreIteratorProtoLink():number{Object.setPrototypeOf(iterator,root);return 0;}\n"
+        "export function arrayIteratorProtoLink():number{Object.setPrototypeOf(arrayIterator,null);return 0;}\n"
+        "export function restoreArrayIteratorProtoLink():number{Object.setPrototypeOf(arrayIterator,iterator);return 0;}\n"
+        "export function accessorIterator():number{Object.defineProperty(proto,Symbol.iterator,{get:function(){probes++;return nativeIterator;},configurable:true});return 0;}\n"
+        "export function restoreIteratorData():number{Object.defineProperty(proto,Symbol.iterator,{value:nativeIterator,writable:true,configurable:true});return 0;}\n"
+        "export function accessorPush():number{Object.defineProperty(proto,'push',{get:function(){probes++;return nativePush;},configurable:true});return 0;}\n"
+        "export function restorePushData():number{Object.defineProperty(proto,'push',{value:nativePush,writable:true,configurable:true});return 0;}\n"
+        "export function accessorNext():number{Object.defineProperty(arrayIterator,'next',{get:function(){probes++;return function(){return{done:true};};},configurable:true});return 0;}\n"
+        "export function restoreNextData():number{Object.defineProperty(arrayIterator,'next',{value:nativeNext,writable:true,configurable:true});return 0;}\n"
+        "export function probesRun():number{return probes;}\n";
     const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("array-pristine.ts"),
         {(const uint8_t *)source, sizeof source - 1}});
     if (!module) return 0;
     static const struct { const char *mutation, *restore; double expected, restored; bool quiet; } cases[] = {
         {NULL, NULL, 1, 1, false},
-        {"replaceIterator", NULL, 0, 0, false},
+        {"replaceIterator", "restoreIterator", 0, 1, false},
         {"replacePush", "restorePush", 0, 1, false},
-        {"deletePush", NULL, 0, 0, false},
+        {"deletePush", "restorePush", 0, 1, false},
         {"arrayIndexData", NULL, 0, 0, false},
+        {"arrayIndexData", "deleteArrayIndex", 0, 1, false},
         {"arrayIndexGetter", NULL, 0, 0, true},
+        {"arrayIndexGetter", "deleteArrayIndexGetter", 0, 1, true},
         {"objectIndexSetter", NULL, 0, 0, true},
-        {"objectIndexData", NULL, 0, 0, false},
-        {"objectReturn", NULL, 0, 0, false},
+        {"objectIndexData", "deleteObjectIndex", 0, 1, false},
+        {"objectReturn", "deleteObjectReturn", 0, 1, false},
         {"objectReturnGetter", NULL, 0, 0, true},
-        {"iteratorReturn", NULL, 0, 0, false},
-        {"arrayIteratorReturn", NULL, 0, 0, false},
-        {"arrayIteratorNext", NULL, 0, 0, false},
-        {"deleteNext", NULL, 0, 0, false},
-        {"arrayProtoLink", NULL, 0, 0, false},
-        {"iteratorProtoLink", NULL, 0, 0, false},
-        {"arrayIteratorProtoLink", NULL, 0, 0, false},
-        {"accessorIterator", NULL, 0, 0, true},
-        {"accessorPush", NULL, 0, 0, true},
-        {"accessorNext", NULL, 0, 0, true},
+        {"iteratorReturn", "deleteIteratorReturn", 0, 1, false},
+        {"arrayIteratorReturn", "deleteArrayIteratorReturn", 0, 1, false},
+        {"arrayIteratorNext", "restoreArrayIteratorNext", 0, 1, false},
+        {"deleteNext", "restoreArrayIteratorNext", 0, 1, false},
+        {"arrayProtoLink", "restoreArrayProtoLink", 0, 1, false},
+        {"iteratorProtoLink", "restoreIteratorProtoLink", 0, 1, false},
+        {"arrayIteratorProtoLink", "restoreArrayIteratorProtoLink", 0, 1, false},
+        {"accessorIterator", "restoreIteratorData", 0, 1, true},
+        {"accessorPush", "restorePushData", 0, 1, true},
+        {"accessorNext", "restoreNextData", 0, 1, true},
     };
     int ok = 1;
     for (uint32_t i = 0; ok && i < sizeof cases / sizeof cases[0]; ++i) {
@@ -2089,8 +2107,14 @@ static int array_pristine_realm(regions memory)
                 .program = module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK,
                 "open a session for array_pristine")) return 0;
         ta_tinyscript_step out;
-        if (cases[i].mutation)
-            ok = run_whole(realm, cases[i].mutation, &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+        if (cases[i].mutation) {
+            double before = -1;
+            ta_tinyscript_engine *state = ta_enter(realm);
+            ok = state && !state->session.frame_count && !state->hot.value_count;
+            if (ok) before = array_pristine_result(state);
+            ok = ok && check(before == 1, "array_pristine starts pristine") &&
+                run_whole(realm, cases[i].mutation, &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+        }
         double result = -1;
         if (ok) {
             ta_tinyscript_engine *state = ta_enter(realm);
@@ -2110,7 +2134,7 @@ static int array_pristine_realm(regions memory)
                 ok = state && !state->session.frame_count && !state->hot.value_count;
                 if (ok) restored = array_pristine_result(state);
             }
-            ok = ok && check(restored == cases[i].restored, "array_pristine reflects a restored push without caching");
+            ok = ok && check(restored == cases[i].restored, "array_pristine reflects a restored mutation");
         }
         if (realm) ta_tinyscript_session_close(realm);
     }

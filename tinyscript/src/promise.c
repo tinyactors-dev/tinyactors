@@ -1664,22 +1664,12 @@ static bool ta_promise_default_then(const ta_tinyscript_executor *state, ta_bina
         method.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_PROMISE_THEN).bits;
 }
 
-static bool ta_promise_default_array_iter(const ta_tinyscript_executor *state, ta_binary64 iterable)
+static bool ta_promise_default_array_iter(ta_tinyscript_executor *state, ta_binary64 iterable)
 {
     if (ta_tag_kind(iterable.bits) != TA_ARRAY) return false;
     const ta_array *array = ta_array_at(state, ta_unpack_scalar(iterable));
     if (!array || array->sparse || array->length != array->count) return false;
-    ta_key sym = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
-    uint64_t method = ta_tag_prefix(TA_VOID);
-    ta_array_lookup(state, (ta_array_key){array, &sym}, &method);
-    if (method != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits) return false;
-    uint32_t species = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
-    if (!species) return true;
-    const ta_record *proto = ta_record_at(state, species);
-    ta_key next = ta_fixed_key(TA_FIELD_NEXT);
-    uint64_t next_value = 0;
-    return proto && ta_record_own(proto, &next, &next_value) &&
-        next_value == ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits;
+    return ta_array_native_iteration(state, array);
 }
 
 

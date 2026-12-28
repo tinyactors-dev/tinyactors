@@ -763,6 +763,22 @@ typedef struct {
      * methods, for a string hint and for the others, while no prototype has been written since
      * (field_epoch): ta_conversion_methods reads it, ta_builtin_conversion fills it. */
     struct { uint64_t parent; uint32_t epoch; bool string, other; } array_methods;
+    /* The running realm's guarded array iteration facts, while no prototype has been written since
+     * (field_epoch, or shared_epoch when the object is the image's): %ArrayIteratorPrototype%'s
+     * well-known handle (0 when not materialized), whether its own next is the intrinsic step, and
+     * whether it has an own return and an own numeric key. ta_array_native_iteration and
+     * ta_array_pristine share them (ta_array_iterator_facts_get). */
+    struct { uint32_t prototype, epoch; bool next, returning, keyed; } array_iterator;
+    /* An array's prototype chain from parent whose @@iterator is the intrinsic Array.prototype.values
+     * and whose %ArrayIteratorPrototype%.next is the intrinsic step, while no prototype has been
+     * written since (field_epoch, or shared_epoch when the chain and the iterator prototype are the
+     * image's): arrays with no own @@iterator answer from it (ta_array_native_iteration). */
+    struct { uint64_t parent; uint32_t epoch; bool native; } array_iterator_chain;
+    /* The running realm's array_pristine answer and the inputs that select it: Object.prototype's
+     * identity, the well-known handles of Array.prototype, %IteratorPrototype% and
+     * %ArrayIteratorPrototype%, the program realm's implicit Array.prototype, and the epoch while no
+     * prototype has been written since (field_epoch, or shared_epoch when the objects are the image's). */
+    struct { uint32_t root, array, base, species, program_array, epoch; bool pristine; } array_pristine;
     /* A read a record of the layout with the prototype finds on its chain, not on itself (the layout
      * holds no such key), while no prototype has been written since (field_epoch, or shared_epoch):
      * two ways a set, the fallback of a site whose ways another layout took. */
@@ -832,10 +848,17 @@ static inline void ta_note_builtins_patched(ta_tinyscript_executor *state)
     ta_refresh_shared_epoch(state);
 }
 
-/* Whether a cache's answer of the epoch holds now: the session's, or the program's (shared_epoch). */
+/* Whether a cache's answer of the epoch holds now: the session's, or the program's (shared_epoch).
+ * Always false under TA_DEBUG_CACHE_ORACLE, so the oracle's run checks every cached run uncached. */
 static inline bool ta_cache_epoch_valid(const ta_hot_state *hot, uint32_t epoch)
 {
+#ifdef TA_DEBUG_CACHE_ORACLE
+    (void)hot;
+    (void)epoch;
+    return false;
+#else
     return epoch == hot->field_epoch || epoch == hot->shared_epoch;
+#endif
 }
 
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
@@ -1067,6 +1090,8 @@ const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_r
 ta_binary64 ta_unit_value(ta_bytes units, size_t index);
 const ta_key *ta_own_key(const ta_record *record, const ta_key *key);
 bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value);
+/* Whether a record holds an own numeric key (an index, or a string key that is one). */
+bool ta_record_has_numeric_key(const ta_record *record);
 /* Where a record's storage grows, and whether a store defines its key's attributes too (a
  * [[DefineOwnProperty]]) or keeps the existing ones (a [[Set]]). */
 typedef struct { ta_arena *arena; bool define; } ta_store_mode;
@@ -1137,6 +1162,8 @@ bool ta_array_length_number(double value);
 bool ta_array_set_length(ta_tinyscript_executor *state, ta_array *array, double value);
 bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key);
 ta_key ta_protocol_key(int id);
+/* The key of the iterator protocol's return method, which has no fixed field slot. */
+ta_key ta_return_key(void);
 ta_key ta_fixed_attributes(int32_t reference, bool writable, bool configurable);
 bool ta_new_record(ta_tinyscript_executor *state, const ta_record *proto, const ta_map_pair *first);
 bool ta_new_boxed_record(ta_tinyscript_executor *state, const ta_record *proto, ta_binary64 primitive);
@@ -1531,6 +1558,15 @@ bool ta_typed_copy_intrinsic(ta_tinyscript_executor *state);
 bool ta_view_check_intrinsic(ta_tinyscript_executor *state);
 bool ta_view_copy_intrinsic(ta_tinyscript_executor *state);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* builtin-iterator.c: the running realm's %ArrayIteratorPrototype% facts (its own next is the
+ * intrinsic step, it has an own return, it has an own numeric key), cached while no prototype has
+ * been written since; next is true and the others false when the prototype is not materialized. */
+typedef struct { bool next, returning, keyed; } ta_array_iterator_facts;
+void ta_array_iterator_facts_get(ta_tinyscript_executor *state, ta_array_iterator_facts *facts);
+/* builtin-iterator.c: whether an array's iteration is the native one: its @@iterator resolves to
+ * %Array.prototype.values% and %ArrayIteratorPrototype%.next is the intrinsic step, with no guest
+ * code. */
+bool ta_array_native_iteration(ta_tinyscript_executor *state, const ta_array *array);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
 /* An iterator a guest realm makes, its handle on top of the stack, names that realm's prototype of
@@ -2109,7 +2145,7 @@ bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exempla
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source);
 /* visit-fast.c: whether iterating source with method reads its elements in order as the array-like
  * path does (a dense array or a typed array with the intrinsic @@iterator and next). */
-bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method);
+bool ta_visit_plain_iteration(ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method);
 /* A BigInt of an element's 64 bits, read as two's complement for BigInt64 (type), pushed. */
 bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type);
 /* The Uint8Array a value is, or NULL. */
@@ -3081,6 +3117,9 @@ static inline void ta_zero_epoch_caches(ta_hot_state *hot)
     hot->collection_plain[0] = hot->collection_plain[1] = 0;
     hot->plain_chain.parent = 0;
     hot->array_methods.parent = 0;
+    ta_zero(&hot->array_iterator, sizeof hot->array_iterator);
+    ta_zero(&hot->array_iterator_chain, sizeof hot->array_iterator_chain);
+    ta_zero(&hot->array_pristine, sizeof hot->array_pristine);
 }
 
 static inline void ta_invalidate_fields(ta_tinyscript_executor *state)

@@ -577,6 +577,7 @@ bool ta_array_prototype(ta_tinyscript_executor *state)
     constructor.key.hidden = true;
     if (!ta_array_store(array, &constructor, (ta_store_mode){&state->hot.managed, false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     array->prototype = ta_record_ref(state->hot.root);
+    ta_mark_prototype(state, ta_pack_value(TA_ARRAY, handle));
     state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE] = handle;
     return ta_push(state, handle);
 }
