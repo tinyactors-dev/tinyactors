@@ -5609,40 +5609,6 @@ static uint8_t ta_ir_for_of_value_type(const ta_ir *ir, uint32_t node)
     return ir->nodes[node].type;
 }
 
-static bool ta_ir_for_of_copyable(const ta_ir *ir, uint32_t node)
-{
-    if (node == 0 || node >= ir->count) return false;
-    uint8_t kind = ir->nodes[node].kind;
-    return kind == TA_IR_LOCAL_GET || kind == TA_IR_F64_CONST || kind == TA_IR_I64_CONST || kind == TA_IR_I32_CONST;
-}
-
-static uint32_t ta_ir_for_of_copy_value(ta_ir *ir, uint32_t node)
-{
-    if (!ta_ir_for_of_copyable(ir, node)) return 0;
-    const ta_ir_node *entry = &ir->nodes[node];
-    switch (entry->kind) {
-    case TA_IR_LOCAL_GET:
-        return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = entry->index, .type = entry->type});
-    case TA_IR_F64_CONST:
-        return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = ((ta_binary64){.bits = entry->bits}).number});
-    case TA_IR_I64_CONST:
-        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = entry->bits, .type = entry->type});
-    case TA_IR_I32_CONST:
-        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(uint32_t)entry->bits, .type = entry->type});
-    default:
-        return 0;
-    }
-}
-
-/* A caller-supplied guard or fallback may be a detached expression, which the expansion takes,
- * or a local read/constant still in the tree, which is copied. */
-static uint32_t ta_ir_for_of_take_value(ta_ir *ir, uint32_t node)
-{
-    if (node == 0 || node >= ir->count) return 0;
-    if (ir->nodes[node].parent == 0) return ir->nodes[node].next == 0 ? node : 0;
-    return ta_ir_for_of_copy_value(ir, node);
-}
-
 static bool ta_ir_for_of_reads(const ta_ir *ir, uint32_t root, uint32_t local)
 {
     for (uint32_t at = root; at != 0;) {
@@ -5657,77 +5623,15 @@ static bool ta_ir_for_of_reads(const ta_ir *ir, uint32_t root, uint32_t local)
     return false;
 }
 
-static void ta_ir_for_of_unlink(ta_ir *ir, uint32_t node)
-{
-    uint32_t parent = ir->nodes[node].parent;
-    if (parent != 0) {
-        uint32_t previous = 0, at = ir->nodes[parent].first;
-        while (at != 0 && at != node) {
-            previous = at;
-            at = ir->nodes[at].next;
-        }
-        if (at == node) {
-            uint32_t next = ir->nodes[node].next;
-            if (previous != 0) ir->nodes[previous].next = next;
-            else ir->nodes[parent].first = next;
-            if (next != 0) ir->nodes[next].parent = parent;
-            if (ir->nodes[parent].last == node) ir->nodes[parent].last = previous;
-        }
-    }
-    ir->nodes[node].parent = 0;
-    ir->nodes[node].next = 0;
-    ta_ir_clear_dead(ir, node, 0);
-}
-
-static uint32_t ta_ir_for_of_element(ta_ir *ir, uint32_t node)
-{
-    uint32_t copy = ta_ir_for_of_copy_value(ir, node);
-    if (copy == 0 || ir->nodes[copy].type == TA_IR_NEVER) return 0;
-    return ir->nodes[copy].type == TA_DYNAMIC ? copy : ta_ir_box(ir, copy, 0);
-}
-
-static uint32_t ta_ir_for_of_select(ta_ir *ir, uint32_t index, const ta_ir_for_of_elements *elements)
-{
-    if (elements->count == 0 || elements->values == NULL) return 0;
-    uint32_t result = ta_ir_for_of_element(ir, elements->values[0]);
-    if (result == 0) return 0;
-    for (uint32_t at = elements->count; at-- > 1;) {
-        uint32_t key = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index, .type = TA_NUMBER});
-        uint32_t constant = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)at});
-        uint32_t test = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_EQ, .type = TA_BOOLEAN,
-            .left = key, .right = constant});
-        uint32_t arm = ta_ir_for_of_element(ir, elements->values[at]);
-        if (test == 0 || arm == 0) return 0;
-        uint32_t consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&arm, 1}});
-        uint32_t alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&result, 1}});
-        result = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = test,
-            .consequent = consequent, .alternative = alternative});
-        if (result == 0) return 0;
-    }
-    return result;
-}
-
-static uint32_t ta_ir_for_of_bounded_step(ta_ir *ir, const ta_ir_deferred *loop, const ta_ir_for_of_elements *elements)
+static uint32_t ta_ir_for_of_bounded_step(ta_ir *ir, const ta_ir_deferred *loop, uint32_t count)
 {
     uint32_t index = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = loop->index, .type = TA_NUMBER});
-    uint32_t limit = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)elements->count});
+    uint32_t limit = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)count});
     uint32_t exhausted = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_GE, .type = TA_BOOLEAN,
         .left = index, .right = limit});
     uint32_t leave = ta_ir_br(ir, (ta_ir_br_fields){.label = loop->exit});
     uint32_t leave_then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&leave, 1}});
-    uint32_t check = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = exhausted, .consequent = leave_then});
-    if (check == 0) return 0;
-    uint32_t steps[2];
-    uint32_t count = 0;
-    steps[count++] = check;
-    if (elements->values != NULL && elements->count != 0) {
-        uint32_t selected = ta_ir_for_of_select(ir, loop->index, elements);
-        if (selected == 0) return 0;
-        uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = loop->value, .variable = TA_DYNAMIC, .value = selected});
-        if (set == 0) return 0;
-        steps[count++] = set;
-    }
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, count}});
+    return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = exhausted, .consequent = leave_then});
 }
 
 static uint32_t ta_ir_for_of_index_start(ta_ir *ir, const ta_ir_deferred *loop)
@@ -5740,14 +5644,6 @@ static uint32_t ta_ir_for_of_cursor_start(ta_ir *ir, const ta_ir_deferred *loop)
 {
     return ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = loop->cursor, .variable = TA_ITERATOR,
         .value = ta_ir_for_of_integer(ir, 0, TA_ITERATOR)});
-}
-
-static uint32_t ta_ir_for_of_bounded_start(ta_ir *ir, const ta_ir_deferred *loop)
-{
-    uint32_t index = ta_ir_for_of_index_start(ir, loop);
-    uint32_t cursor = ta_ir_for_of_cursor_start(ir, loop);
-    uint32_t steps[] = {index, cursor};
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}});
 }
 
 static uint32_t ta_ir_for_of_increment(ta_ir *ir, uint32_t index)
@@ -5784,8 +5680,10 @@ static uint32_t ta_ir_for_of_clone_list(ta_ir_for_of_clone *clone, uint32_t firs
         }
     }
     if (!ta_ir_reserve(ir, count + 1)) return 0;
+    ta_arena scratch = *ir->arena;
+    scratch.spill = NULL;
     uint32_t *order = count == 0 ? NULL :
-        ta_allocate(ir->arena, (size_t)count * sizeof *order, _Alignof(uint32_t));
+        ta_allocate(&scratch, (size_t)count * sizeof *order, _Alignof(uint32_t));
     if (count != 0 && order == NULL) return 0;
     uint32_t filled = 0;
     for (uint32_t root = first; root != 0; root = ir->nodes[root].next) {
@@ -5883,6 +5781,13 @@ static uint32_t ta_ir_for_of_take_binding(ta_ir *ir, uint32_t step_choose, uint3
     return ir->failed ? 0 : sequence;
 }
 
+static bool ta_ir_for_of_local_has(const ta_function *function, uint32_t local, uint8_t type)
+{
+    return function != NULL && local >= function->parameter_count &&
+        local < function->parameter_count + function->local_count &&
+        ta_local_type(function, local - function->parameter_count) == type;
+}
+
 static bool ta_ir_for_of_descriptor_ready(const ta_ir *ir, const ta_ir_deferred *loop)
 {
     if (loop->claimed || loop->loop == 0 || loop->body == 0 || loop->start == 0 || loop->step == 0 ||
@@ -5899,222 +5804,123 @@ static bool ta_ir_for_of_descriptor_ready(const ta_ir *ir, const ta_ir_deferred 
     return loop->binding == 0 || (loop->binding < ir->count && loop->binding == ir->nodes[loop->fallback].next);
 }
 
-/* Rewrites a deferred synchronous for-of to bounded iteration over a known private element list,
- * reusing the original body block and binding statements. With a guard, one local stores the
- * snapshot before the loop: true runs bounded iteration with no array, iterator or close, false
- * runs the original source/protocol fallback with the same body. When slow_body and slow_binding
- * are supplied, the false arm runs those unprojected copies instead, so a replaced iterator's
- * values reach the original body. Without a guard the bounded path is unconditional and the
- * protocol setup and close check are removed. values == NULL keeps only the iteration count and
- * requires the caller to have removed every read of the loop value. */
+/* Rewrites a deferred synchronous for-of to bounded private iteration over count rows. The guard
+ * local holds the pre-loop snapshot: true runs bounded iteration with no array, iterator or close,
+ * false stores fallback in the loop source and runs the original protocol through the unprojected
+ * slow_body and slow_binding copies. The caller must have removed every read of the loop value
+ * from the fast body and binding; guard, fallback, slow_body and slow_binding are detached. */
 bool ta_ir_for_of_expand_elements(ta_ir *ir, ta_ir_deferred *loop, const ta_ir_for_of_elements *elements)
 {
     if (ir == NULL || ir->failed || loop == NULL || elements == NULL) return false;
-    if (!ta_ir_for_of_descriptor_ready(ir, loop) || elements->count > (uint32_t)TA_IR_SCALAR_SELECTION_ROWS) return false;
-    bool guarded = elements->guard_ready || elements->guard != 0;
-    if (!guarded && elements->fallback != 0) return false;
+    if (!ta_ir_for_of_descriptor_ready(ir, loop) ||
+        elements->count == 0 || elements->count > (uint32_t)TA_IR_SCALAR_SELECTION_ROWS) return false;
     if (elements->guard_ready) {
-        if (ir->function == NULL || elements->guard_local < ir->function->parameter_count ||
-            elements->guard_local >= ir->function->parameter_count + ir->function->local_count) return false;
-        if (ta_local_type(ir->function, elements->guard_local - ir->function->parameter_count) != TA_BOOLEAN) return false;
+        if (elements->guard != 0 || !ta_ir_for_of_local_has(ir->function, elements->guard_local, TA_BOOLEAN)) return false;
+    } else {
+        if (elements->guard == 0 || elements->guard >= ir->count ||
+            ir->nodes[elements->guard].type != TA_BOOLEAN ||
+            ir->nodes[elements->guard].parent != 0 || ir->nodes[elements->guard].next != 0 ||
+            ir->function == NULL || ir->function->parameter_count + ir->function->local_count >= (uint32_t)TA_MAX_LOCALS) return false;
     }
-    if ((elements->slow_body == 0) != (elements->slow_binding == 0)) return false;
-    if (elements->slow_body != 0) {
-        if (!guarded || elements->slow_body >= ir->count || elements->slow_binding >= ir->count ||
-            elements->slow_body == elements->slow_binding) return false;
-        if (ir->nodes[elements->slow_body].kind != TA_IR_SEQUENCE || ir->nodes[elements->slow_body].type != TA_VOID ||
-            ir->nodes[elements->slow_body].parent != 0 || ir->nodes[elements->slow_body].next != 0) return false;
-        if (ir->nodes[elements->slow_binding].kind != TA_IR_SEQUENCE || ir->nodes[elements->slow_binding].type != TA_VOID ||
-            ir->nodes[elements->slow_binding].parent != 0 || ir->nodes[elements->slow_binding].next != 0) return false;
-    }
-    if (elements->init != 0 && (elements->init >= ir->count || ir->nodes[elements->init].parent != 0 ||
-        ir->nodes[elements->init].next != 0)) return false;
-    if (guarded && !elements->guard_ready) {
-        if (elements->guard >= ir->count || ir->nodes[elements->guard].type != TA_BOOLEAN) return false;
-        if (ir->nodes[elements->guard].parent != 0 && !ta_ir_for_of_copyable(ir, elements->guard)) return false;
-        if (ir->function == NULL || ir->function->parameter_count + ir->function->local_count >= (uint32_t)TA_MAX_LOCALS) return false;
-    }
-    if (elements->fallback != 0) {
-        if (elements->fallback >= ir->count) return false;
-        if (ir->nodes[elements->fallback].parent != 0 && !ta_ir_for_of_copyable(ir, elements->fallback)) return false;
-        if (ir->nodes[elements->fallback].parent == 0 && ir->nodes[elements->fallback].next != 0) return false;
-    }
-    if (elements->values != NULL) {
-        for (uint32_t at = 0; at < elements->count; ++at)
-            if (!ta_ir_for_of_copyable(ir, elements->values[at])) return false;
-    } else if (elements->count != 0) {
-        if (ta_ir_for_of_reads(ir, loop->body, loop->value)) return false;
-        for (uint32_t at = loop->binding; at != 0; at = ir->nodes[at].next)
-            if (ta_ir_for_of_reads(ir, at, loop->value)) return false;
-    }
-    uint32_t init = elements->init;
-    uint32_t salvage = 0;
-    if (init == 0 && !elements->guard_ready && (!guarded || elements->fallback != 0)) {
-        uint32_t source_store = loop->source_store;
-        uint32_t value = ir->nodes[source_store].first;
-        if (value != 0 && ir->nodes[source_store].last == value && ir->nodes[value].next == 0 &&
-            ir->nodes[value].kind == TA_IR_SEQUENCE && ir->nodes[value].type == TA_VOID) {
-            salvage = value;
-            init = value;
-        }
-    }
-    if (!ta_ir_reserve(ir, 192 + 16 * elements->count + (elements->slow_body != 0 ? 16 : 0))) {
+    if (elements->fallback == 0 || elements->fallback >= ir->count ||
+        ir->nodes[elements->fallback].parent != 0 || ir->nodes[elements->fallback].next != 0) return false;
+    if (elements->slow_body == 0 || elements->slow_binding == 0 ||
+        elements->slow_body >= ir->count || elements->slow_binding >= ir->count ||
+        elements->slow_body == elements->slow_binding ||
+        ir->nodes[elements->slow_body].kind != TA_IR_SEQUENCE || ir->nodes[elements->slow_body].type != TA_VOID ||
+        ir->nodes[elements->slow_body].parent != 0 || ir->nodes[elements->slow_body].next != 0 ||
+        ir->nodes[elements->slow_binding].kind != TA_IR_SEQUENCE || ir->nodes[elements->slow_binding].type != TA_VOID ||
+        ir->nodes[elements->slow_binding].parent != 0 || ir->nodes[elements->slow_binding].next != 0) return false;
+    if (ta_ir_for_of_reads(ir, loop->body, loop->value)) return false;
+    for (uint32_t at = loop->binding; at != 0; at = ir->nodes[at].next)
+        if (ta_ir_for_of_reads(ir, at, loop->value)) return false;
+    if (!ta_ir_reserve(ir, 192 + 16 * elements->count)) {
         ir->failed = ir->exhausted = true;
         return false;
     }
-    uint32_t guard_slot = UINT32_MAX;
-    if (guarded) {
-        if (elements->guard_ready) {
-            guard_slot = elements->guard_local;
-        } else {
-            guard_slot = ir->function->parameter_count + ir->function->local_count;
-            if (!ta_append_local_type(ir->arena, ir->function, TA_BOOLEAN)) return false;
-        }
-    }
-    uint32_t guard_value = !guarded || elements->guard_ready ? 0 : ta_ir_for_of_take_value(ir, elements->guard);
-    uint32_t fallback_value = elements->fallback == 0 ? 0 : ta_ir_for_of_take_value(ir, elements->fallback);
-    if ((!elements->guard_ready && elements->guard != 0 && (guard_value == 0 || ir->nodes[guard_value].type != TA_BOOLEAN)) ||
-        (elements->fallback != 0 && fallback_value == 0)) return false;
-    if (fallback_value != 0) {
-        fallback_value = ta_ir_box(ir, fallback_value, 0);
-        if (fallback_value == 0) return false;
-    }
-    uint32_t bounded = ta_ir_for_of_bounded_step(ir, loop, elements);
+    uint32_t guard_slot = elements->guard_ready ? elements->guard_local :
+        ir->function->parameter_count + ir->function->local_count;
+    if (!elements->guard_ready && !ta_append_local_type(ir->arena, ir->function, TA_BOOLEAN)) return false;
+    uint32_t guard_value = elements->guard_ready ? 0 : elements->guard;
+    uint32_t fallback_value = ta_ir_box(ir, elements->fallback, 0);
+    if (fallback_value == 0) return false;
+    uint32_t bounded = ta_ir_for_of_bounded_step(ir, loop, elements->count);
     uint32_t increment = ta_ir_for_of_increment(ir, loop->index);
-    uint32_t fast_setup = !guarded ? ta_ir_for_of_bounded_start(ir, loop) : 0;
-    uint32_t index_start = !guarded ? 0 : ta_ir_for_of_index_start(ir, loop);
-    uint32_t cursor_start = !guarded ? 0 : ta_ir_for_of_cursor_start(ir, loop);
-    if (bounded == 0 || increment == 0 ||
-        (!guarded ? fast_setup == 0 : (index_start == 0 || cursor_start == 0))) return false;
-    if (salvage != 0) {
-        uint32_t source_store = loop->source_store;
-        ir->nodes[source_store].first = 0;
-        ir->nodes[source_store].last = 0;
-        ir->nodes[salvage].parent = 0;
-        ir->nodes[salvage].next = 0;
-    }
-    ta_ir_for_of state = {.ir = ir, .loop = loop};
+    uint32_t index_start = ta_ir_for_of_index_start(ir, loop);
+    uint32_t cursor_start = ta_ir_for_of_cursor_start(ir, loop);
+    if (bounded == 0 || increment == 0 || index_start == 0 || cursor_start == 0) return false;
     uint32_t fallback = loop->fallback;
     uint32_t binding = ir->nodes[fallback].next;
-    if (!guarded) {
-        uint32_t setup = fast_setup;
-        if (init != 0) {
-            uint32_t setup_body[] = {init, fast_setup};
-            setup = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {setup_body, 2}});
-            if (setup == 0) return false;
-            uint32_t source_store = loop->source_store;
-            uint32_t old = ir->nodes[source_store].next;
-            ir->nodes[source_store].next = 0;
-            ir->nodes[loop->start].first = 0;
-            ir->nodes[loop->start].last = 0;
-            ir->nodes[source_store].parent = 0;
-            ta_ir_clear_dead(ir, source_store, 0);
-            for (uint32_t at = old; at != 0;) {
-                uint32_t next = ir->nodes[at].next;
-                ta_ir_clear_dead(ir, at, 0);
-                at = next;
-            }
-            ta_ir_attach(ir, loop->start, setup);
-            loop->source_store = 0;
-        } else if (!ta_ir_for_of_start_setup(&state, loop->source_store, setup)) return false;
-        if (loop->close_check != 0) {
-            if (loop->close_check < ir->count) ta_ir_for_of_unlink(ir, loop->close_check);
-            loop->close_check = 0;
-            loop->close_quiet = 0;
-            loop->close_loud = 0;
-        }
-        ir->nodes[fallback].parent = 0;
-        ir->nodes[fallback].next = 0;
-        ir->nodes[loop->step].first = binding;
-        if (binding != 0) ir->nodes[binding].parent = loop->step;
-        else ir->nodes[loop->step].last = 0;
-        ta_ir_clear_dead(ir, fallback, 0);
-        ir->nodes[bounded].parent = loop->step;
-        ir->nodes[bounded].next = binding;
-        if (binding != 0) ir->nodes[binding].parent = loop->step;
-        else ir->nodes[loop->step].last = bounded;
-        ir->nodes[loop->step].first = bounded;
-        loop->fallback = 0;
-    } else {
-        uint32_t source_store = loop->source_store;
-        uint32_t old = ir->nodes[source_store].next;
-        ir->nodes[source_store].next = 0;
-        uint32_t slow = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
-        if (slow == 0) return false;
-        if (fallback_value != 0) {
-            uint32_t set_source = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = loop->source,
-                .variable = TA_DYNAMIC, .value = fallback_value});
-            ta_ir_attach(ir, slow, set_source);
-        }
-        for (uint32_t at = old; at != 0;) {
-            uint32_t next = ir->nodes[at].next;
-            ir->nodes[at].parent = 0;
-            ir->nodes[at].next = 0;
-            ta_ir_attach(ir, slow, at);
-            at = next;
-        }
-        uint32_t fast_arm = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&cursor_start, 1}});
-        uint32_t guard_get = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = guard_slot, .type = TA_BOOLEAN});
-        uint32_t set_guard = elements->guard_ready ? 0 :
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = guard_slot, .variable = TA_BOOLEAN, .value = guard_value});
-        if (!elements->guard_ready && set_guard == 0) return false;
-        uint32_t fast_then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&fast_arm, 1}});
-        uint32_t slow_else = ta_ir_else(ir, (ta_ir_else_fields){.body = {&slow, 1}});
-        uint32_t choose = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = guard_get,
-            .consequent = fast_then, .alternative = slow_else});
-        uint32_t setup_body[4];
-        uint32_t setup_count = 0;
-        if (init != 0) setup_body[setup_count++] = init;
-        setup_body[setup_count++] = index_start;
-        if (set_guard != 0) setup_body[setup_count++] = set_guard;
-        setup_body[setup_count++] = choose;
-        uint32_t setup = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {setup_body, setup_count}});
-        if (setup == 0) return false;
-        if (fallback_value != 0) {
-            ir->nodes[loop->start].first = 0;
-            ir->nodes[loop->start].last = 0;
-            ir->nodes[source_store].parent = 0;
-            ta_ir_clear_dead(ir, source_store, 0);
-            ta_ir_attach(ir, loop->start, setup);
-            loop->source_store = 0;
-        } else {
-            ir->nodes[loop->start].last = source_store;
-            if (!ta_ir_for_of_start_setup(&state, source_store, setup)) return false;
-        }
-        ir->nodes[fallback].parent = 0;
-        ir->nodes[fallback].next = 0;
-        ir->nodes[loop->step].first = binding;
-        if (binding != 0) ir->nodes[binding].parent = loop->step;
-        else ir->nodes[loop->step].last = 0;
-        uint32_t step_get = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = guard_slot, .type = TA_BOOLEAN});
-        uint32_t step_then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&bounded, 1}});
-        uint32_t step_else = ta_ir_else(ir, (ta_ir_else_fields){.body = {&fallback, 1}});
-        uint32_t step_choose = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = step_get,
-            .consequent = step_then, .alternative = step_else});
-        ir->nodes[step_choose].parent = loop->step;
-        ir->nodes[step_choose].next = binding;
-        if (binding != 0) ir->nodes[binding].parent = loop->step;
-        else ir->nodes[loop->step].last = step_choose;
-        ir->nodes[loop->step].first = step_choose;
-        if (elements->slow_body != 0) {
-            uint32_t fast_body = ta_ir_for_of_take_children(ir, loop->body);
-            if (fast_body == 0) return false;
-            uint32_t body_choose = ta_ir_for_of_choose(ir, &(ta_ir_for_of_choice){
-                .slot = guard_slot, .fast = fast_body, .slow = elements->slow_body});
-            if (body_choose == 0) return false;
-            ta_ir_attach(ir, loop->body, body_choose);
-            if (ir->failed) return false;
-            if (binding != 0) {
-                uint32_t fast_binding = ta_ir_for_of_take_binding(ir, step_choose, binding);
-                if (fast_binding == 0) return false;
-                uint32_t binding_choose = ta_ir_for_of_choose(ir, &(ta_ir_for_of_choice){
-                    .slot = guard_slot, .fast = fast_binding, .slow = elements->slow_binding});
-                if (binding_choose == 0) return false;
-                ta_ir_attach(ir, loop->step, binding_choose);
-                if (ir->failed) return false;
-                loop->binding = binding_choose;
-            }
-        }
+    uint32_t source_store = loop->source_store;
+    uint32_t old = ir->nodes[source_store].next;
+    ir->nodes[source_store].next = 0;
+    uint32_t slow = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    uint32_t set_source = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = loop->source,
+        .variable = TA_DYNAMIC, .value = fallback_value});
+    if (slow == 0 || set_source == 0) return false;
+    ta_ir_attach(ir, slow, set_source);
+    for (uint32_t at = old; at != 0;) {
+        uint32_t next = ir->nodes[at].next;
+        ir->nodes[at].parent = 0;
+        ir->nodes[at].next = 0;
+        ta_ir_attach(ir, slow, at);
+        at = next;
+    }
+    uint32_t fast_arm = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&cursor_start, 1}});
+    uint32_t guard_get = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = guard_slot, .type = TA_BOOLEAN});
+    uint32_t set_guard = elements->guard_ready ? 0 :
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = guard_slot, .variable = TA_BOOLEAN, .value = guard_value});
+    if (fast_arm == 0 || guard_get == 0 || (!elements->guard_ready && set_guard == 0)) return false;
+    uint32_t fast_then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&fast_arm, 1}});
+    uint32_t slow_else = ta_ir_else(ir, (ta_ir_else_fields){.body = {&slow, 1}});
+    uint32_t choose = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = guard_get,
+        .consequent = fast_then, .alternative = slow_else});
+    if (fast_then == 0 || slow_else == 0 || choose == 0) return false;
+    uint32_t setup_body[3];
+    uint32_t setup_count = 0;
+    setup_body[setup_count++] = index_start;
+    if (set_guard != 0) setup_body[setup_count++] = set_guard;
+    setup_body[setup_count++] = choose;
+    uint32_t setup = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {setup_body, setup_count}});
+    if (setup == 0) return false;
+    ir->nodes[loop->start].first = 0;
+    ir->nodes[loop->start].last = 0;
+    ir->nodes[source_store].parent = 0;
+    ta_ir_clear_dead(ir, source_store, 0);
+    ta_ir_attach(ir, loop->start, setup);
+    loop->source_store = 0;
+    ir->nodes[fallback].parent = 0;
+    ir->nodes[fallback].next = 0;
+    ir->nodes[loop->step].first = binding;
+    if (binding != 0) ir->nodes[binding].parent = loop->step;
+    else ir->nodes[loop->step].last = 0;
+    uint32_t step_get = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = guard_slot, .type = TA_BOOLEAN});
+    uint32_t step_then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&bounded, 1}});
+    uint32_t step_else = ta_ir_else(ir, (ta_ir_else_fields){.body = {&fallback, 1}});
+    uint32_t step_choose = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = step_get,
+        .consequent = step_then, .alternative = step_else});
+    if (step_get == 0 || step_then == 0 || step_else == 0 || step_choose == 0) return false;
+    ir->nodes[step_choose].parent = loop->step;
+    ir->nodes[step_choose].next = binding;
+    if (binding != 0) ir->nodes[binding].parent = loop->step;
+    else ir->nodes[loop->step].last = step_choose;
+    ir->nodes[loop->step].first = step_choose;
+    uint32_t fast_body = ta_ir_for_of_take_children(ir, loop->body);
+    if (fast_body == 0) return false;
+    uint32_t body_choose = ta_ir_for_of_choose(ir, &(ta_ir_for_of_choice){
+        .slot = guard_slot, .fast = fast_body, .slow = elements->slow_body});
+    if (body_choose == 0) return false;
+    ta_ir_attach(ir, loop->body, body_choose);
+    if (ir->failed) return false;
+    if (binding != 0) {
+        uint32_t fast_binding = ta_ir_for_of_take_binding(ir, step_choose, binding);
+        if (fast_binding == 0) return false;
+        uint32_t binding_choose = ta_ir_for_of_choose(ir, &(ta_ir_for_of_choice){
+            .slot = guard_slot, .fast = fast_binding, .slow = elements->slow_binding});
+        if (binding_choose == 0) return false;
+        ta_ir_attach(ir, loop->step, binding_choose);
+        if (ir->failed) return false;
+        loop->binding = binding_choose;
     }
     uint32_t after = ir->nodes[loop->body].next;
     ir->nodes[increment].parent = loop->loop;
@@ -6138,31 +5944,15 @@ static bool ta_ir_for_of_project_private(ta_ir *ir)
     for (ta_ir_deferred *loop = ir->deferred; loop != NULL; loop = loop->next) {
         if (loop->private_plan == NULL || loop->claimed) continue;
         const ta_ir_scalar_plan *plan = ta_ir_scalar_plan_for(loop);
-        if (plan == NULL || plan->rows == 0 || plan->rows > (uint32_t)TA_IR_SCALAR_SELECTION_ROWS) return false;
-        if (ir->function == NULL) continue;
+        if (plan == NULL || ir->function == NULL) continue;
         ta_function *function = ir->function;
         bool shared = plan->guard_local != UINT32_MAX;
         if (shared) {
             if (plan->array_local == UINT32_MAX ||
-                plan->guard_local < function->parameter_count ||
-                plan->guard_local >= function->parameter_count + function->local_count ||
-                ta_local_type(function, plan->guard_local - function->parameter_count) != TA_BOOLEAN ||
-                plan->array_local < function->parameter_count ||
-                plan->array_local >= function->parameter_count + function->local_count ||
-                ta_local_type(function, plan->array_local - function->parameter_count) != TA_ARRAY) return false;
-        } else {
-            if (function->parameter_count + function->local_count >= (uint32_t)TA_MAX_LOCALS) continue;
-            uint32_t uses = 0;
-            for (const ta_ir_deferred *other = ir->deferred; other != NULL; other = other->next)
-                if (other->private_plan == loop->private_plan) ++uses;
-            if (uses > 1) continue;
-            bool repeated = false;
-            for (uint32_t at = ir->nodes[loop->loop].parent; at != 0; at = ir->nodes[at].parent)
-                if (ir->nodes[at].kind == TA_IR_LOOP) {
-                    repeated = true;
-                    break;
-                }
-            if (repeated) continue;
+                !ta_ir_for_of_local_has(function, plan->guard_local, TA_BOOLEAN) ||
+                !ta_ir_for_of_local_has(function, plan->array_local, TA_ARRAY)) return false;
+        } else if (function->parameter_count + function->local_count >= (uint32_t)TA_MAX_LOCALS) {
+            continue;
         }
         uint32_t old_count = ir->count;
         uint32_t *map = ta_allocate(ir->arena, (size_t)old_count * sizeof *map, _Alignof(uint32_t));

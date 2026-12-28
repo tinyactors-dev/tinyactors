@@ -70,26 +70,17 @@ typedef struct {
     uint32_t count;
 } ta_ir_children;
 
-/* A bounded element source for a deferred synchronous for-of loop. values are element value nodes
- * (local_get or constants) copied for the selected arm, or NULL when the caller has rewritten every
- * use of the loop value and only the iteration count is needed. guard is an optional boolean node
- * evaluated once before the loop: nonzero takes the bounded path, zero the ordinary source and
- * protocol fallback; 0 makes the bounded path unconditional. fallback is the array source node for
- * the guarded slow path; when it is nonzero the original source store is removed and the fallback
- * materialization runs only in the false arm (0 keeps the source store before the guard). init is
- * an optional detached statement sequence run once before the loop for projected element
- * initialization. slow_body and slow_binding are optional detached statement sequences for the
- * guard's false arm: when both are nonzero the fast body and binding run for a true guard, while
- * the unprojected copies run for the ordinary protocol, so a replaced iterator's values reach the
- * original body. They require a guard. guard_ready takes an already evaluated boolean guard from
- * guard_local instead of evaluating guard; the caller sets it once before the loop so construction
- * and consumption share one array_pristine check. */
+/* A bounded private element source for a deferred synchronous for-of loop. count is the number of
+ * projected rows; the caller has rewritten every read of the loop value to selections keyed by
+ * loop->index. guard is a detached boolean node evaluated once before the loop when guard_ready
+ * is false; guard_ready uses guard_local already set by the caller. fallback is the detached array
+ * source stored in the slow arm. slow_body and slow_binding are detached unprojected statement
+ * sequences run with the ordinary protocol on that arm. */
 typedef struct {
-    uint32_t guard, count, fallback, init;
+    uint32_t guard, count, fallback;
     uint32_t slow_body, slow_binding;
     uint32_t guard_local;
     bool guard_ready;
-    const uint32_t *values;
 } ta_ir_for_of_elements;
 bool ta_ir_for_of_expand_elements(ta_ir *ir, ta_ir_deferred *loop, const ta_ir_for_of_elements *elements);
 

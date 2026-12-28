@@ -1048,15 +1048,14 @@ static bool ta_test_for_of_elements_build(ta_test_pair *pair, uint32_t mode, ta_
         .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ITER_STEP,
             .type = TA_DYNAMIC, .arguments = {step_arguments, 1}})});
     uint32_t fallback = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&value_store, 1}});
-    uint32_t binding = 0;
-    if (mode < 2)
-        binding = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC,
-            .value = ta_test_local(ir, 4, TA_DYNAMIC)});
+    uint32_t binding = mode == 0
+        ? ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER, .value = ta_test_local(ir, 5, TA_NUMBER)})
+        : ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC, .value = ta_test_local(ir, 4, TA_DYNAMIC)});
     uint32_t step_body[2] = {fallback, binding};
-    uint32_t step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {step_body, binding != 0 ? 2 : 1}});
-    uint32_t body_statement = mode == 3
-        ? ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC, .value = ta_test_local(ir, 4, TA_DYNAMIC)})
-        : ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER, .value = ta_test_local(ir, 5, TA_NUMBER)});
+    uint32_t step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {step_body, 2}});
+    uint32_t body_statement = mode == 0
+        ? ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER, .value = ta_test_local(ir, 5, TA_NUMBER)})
+        : ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC, .value = ta_test_local(ir, 4, TA_DYNAMIC)});
     uint32_t body = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
     ta_ir_attach(ir, body, body_statement);
     uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_IR_NEVER});
@@ -1095,50 +1094,28 @@ static bool ta_test_for_of_elements(ta_test_pair *pair)
     ta_test_for_of_elements_fixture fixture;
     if (!ta_test_for_of_elements_build(pair, 0, &fixture)) return false;
     ta_ir *ir = &pair->ir;
-    uint32_t values[3] = {
-        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1}),
-        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2}),
-        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 3}),
-    };
-    uint32_t init_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
+    uint32_t slow_body_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
         .value = ta_test_local(ir, 5, TA_NUMBER)});
-    ta_ir_for_of_elements elements = {.count = 3, .values = values, .init = init_statement};
-    bool expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &elements);
-    passed &= expanded && fixture.deferred.claimed && ir->nodes[init_statement].parent != 0;
-    passed &= fixture.deferred.source_store == 0;
-    passed &= ir->nodes[fixture.body].parent == fixture.loop && ir->nodes[fixture.body_statement].parent == fixture.body;
-    passed &= ir->nodes[fixture.step].first != fixture.binding && ir->nodes[ir->nodes[fixture.step].first].next == fixture.binding;
-    passed &= ir->nodes[fixture.body].next != 0 && ir->nodes[ir->nodes[fixture.body].next].kind == TA_IR_LOCAL_SET &&
-        ir->nodes[ir->nodes[fixture.body].next].index == 5;
-    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 0;
-    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 0;
-    passed &= ir->nodes[fixture.close_check].parent == 0 && fixture.deferred.close_check == 0;
-    passed &= ta_ir_prepare(ir, &fixture.root, false);
-    ta_ir_end(ir);
-
-    if (!ta_test_for_of_elements_build(pair, 1, &fixture)) return false;
-    ir = &pair->ir;
-    values[0] = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 4});
-    values[1] = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 5});
+    uint32_t slow_body = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&slow_body_statement, 1}});
+    uint32_t slow_binding_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 4, TA_DYNAMIC)});
+    uint32_t slow_binding = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&slow_binding_statement, 1}});
     uint32_t guard = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN});
     uint32_t fallback_source = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
         .intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY});
-    uint32_t init_guarded = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
-        .value = ta_test_local(ir, 5, TA_NUMBER)});
-    uint32_t init_sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&init_guarded, 1}});
-    uint32_t old_value = ir->nodes[fixture.deferred.source_store].first;
-    ir->nodes[fixture.deferred.source_store].first = 0;
-    ir->nodes[fixture.deferred.source_store].last = 0;
-    ir->nodes[old_value].parent = 0;
-    ir->nodes[old_value].next = 0;
-    ta_ir_attach(ir, fixture.deferred.source_store, init_sequence);
     uint32_t local_before = pair->function.local_count;
-    ta_ir_for_of_elements guarded = {.guard = guard, .count = 2, .values = values, .fallback = fallback_source};
-    expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &guarded);
+    ta_ir_for_of_elements elements = {.guard = guard, .count = 2, .fallback = fallback_source,
+        .slow_body = slow_body, .slow_binding = slow_binding};
+    bool expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &elements);
     passed &= expanded && fixture.deferred.claimed && pair->function.local_count == local_before + 1;
-    passed &= ir->nodes[fixture.body].parent == fixture.loop && ir->nodes[init_guarded].parent != 0;
     passed &= fixture.deferred.source_store == 0;
-    passed &= ir->nodes[fixture.step].first != fixture.binding && ir->nodes[ir->nodes[fixture.step].first].next == fixture.binding;
+    passed &= ir->nodes[fixture.body].parent == fixture.loop &&
+        ir->nodes[fixture.body].first != 0 && ir->nodes[ir->nodes[fixture.body].first].kind == TA_IR_IF;
+    passed &= ir->nodes[fixture.body_statement].parent != 0 && ir->nodes[slow_body].parent != 0 &&
+        ir->nodes[slow_binding].parent != 0;
+    passed &= ir->nodes[fixture.step].first != fixture.binding &&
+        ir->nodes[ir->nodes[fixture.step].first].kind == TA_IR_IF &&
+        ir->nodes[fixture.binding].parent != fixture.step;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 1;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 1;
     passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ARRAY_NEW) == 1;
@@ -1146,24 +1123,51 @@ static bool ta_test_for_of_elements(ta_test_pair *pair)
     passed &= ta_ir_prepare(ir, &fixture.root, false);
     ta_ir_end(ir);
 
-    if (!ta_test_for_of_elements_build(pair, 2, &fixture)) return false;
+    if (!ta_test_for_of_elements_build(pair, 0, &fixture)) return false;
     ir = &pair->ir;
-    ta_ir_for_of_elements index_only = {.count = 2};
-    expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &index_only);
-    passed &= expanded && fixture.deferred.claimed;
-    passed &= ir->nodes[fixture.body].parent == fixture.loop;
-    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 0;
-    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 0;
+    uint32_t guard_local = pair->function.parameter_count + pair->function.local_count;
+    if (!ta_append_local_type(ir->arena, &pair->function, TA_BOOLEAN)) return false;
+    uint32_t array_local = pair->function.parameter_count + pair->function.local_count;
+    if (!ta_append_local_type(ir->arena, &pair->function, TA_ARRAY)) return false;
+    slow_body_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
+        .value = ta_test_local(ir, 5, TA_NUMBER)});
+    slow_body = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&slow_body_statement, 1}});
+    slow_binding_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 4, TA_DYNAMIC)});
+    slow_binding = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&slow_binding_statement, 1}});
+    uint32_t fallback_local = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = array_local, .type = TA_ARRAY});
+    local_before = pair->function.local_count;
+    ta_ir_for_of_elements shared = {.count = 2, .fallback = fallback_local,
+        .slow_body = slow_body, .slow_binding = slow_binding, .guard_local = guard_local, .guard_ready = true};
+    expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &shared);
+    passed &= expanded && fixture.deferred.claimed && pair->function.local_count == local_before;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ARRAY_PRISTINE) == 0;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 1;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 1;
+    passed &= ir->nodes[fixture.body].first != 0 && ir->nodes[ir->nodes[fixture.body].first].kind == TA_IR_IF;
+    passed &= ir->nodes[slow_body].parent != 0 && ir->nodes[slow_binding].parent != 0;
+    passed &= ir->nodes[fixture.close_check].parent != 0 && fixture.deferred.close_check == fixture.close_check;
     passed &= ta_ir_prepare(ir, &fixture.root, false);
     ta_ir_end(ir);
 
-    if (!ta_test_for_of_elements_build(pair, 3, &fixture)) return false;
+    if (!ta_test_for_of_elements_build(pair, 1, &fixture)) return false;
     ir = &pair->ir;
+    slow_body_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
+        .value = ta_test_local(ir, 5, TA_NUMBER)});
+    slow_body = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&slow_body_statement, 1}});
+    slow_binding_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC,
+        .value = ta_test_local(ir, 4, TA_DYNAMIC)});
+    slow_binding = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&slow_binding_statement, 1}});
+    guard = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN});
+    fallback_source = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY});
     uint32_t step_first = ir->nodes[fixture.step].first;
-    ta_ir_for_of_elements rejected = {.count = 2};
+    uint32_t body_first = ir->nodes[fixture.body].first;
+    ta_ir_for_of_elements rejected = {.guard = guard, .count = 2, .fallback = fallback_source,
+        .slow_body = slow_body, .slow_binding = slow_binding};
     expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &rejected);
     passed &= !expanded && !fixture.deferred.claimed && ir->nodes[fixture.step].first == step_first &&
-        fixture.deferred.close_check == fixture.close_check;
+        ir->nodes[fixture.body].first == body_first && fixture.deferred.close_check == fixture.close_check;
     ta_ir_end(ir);
     if (!passed) fprintf(stderr, "ir-test: bounded for-of element expansion failed\n");
     return passed;
