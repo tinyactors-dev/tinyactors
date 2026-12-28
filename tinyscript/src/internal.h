@@ -337,15 +337,16 @@ typedef struct ta_ts_summary {
     bool optional; /* The alias, scalar or collection admits undefined. */
 } ta_ts_summary;
 
-/* A parameter or result annotation that waits on a loaded type summary: its function's
- * text_start, its parameter index (TA_TS_ANNOTATION_RESULT for its result) and the imported
- * type name, in source-owned bytes. */
+/* A parameter or result annotation that waits on a loaded type summary: its owner function
+ * (an index in program->functions, or a one-based closure id when closure is set), its parameter
+ * index (TA_TS_ANNOTATION_RESULT for its result) and the imported type name, in source-owned bytes. */
 enum { TA_TS_ANNOTATION_RESULT = UINT8_MAX };
 typedef struct ta_ts_annotation {
     struct ta_ts_annotation *next;
     ta_bytes name;
-    uint32_t function;
+    uint32_t owner;
     uint8_t parameter;
+    bool closure;
 } ta_ts_annotation;
 
 /* A type-only import binding, and the value-import edge it follows when one exists. */
@@ -400,7 +401,7 @@ static const uint8_t TA_FAMILIES_KNOWN[TA_FAMILIES_VERSION + 1] = {0, 3u, 7u, 15
 
 typedef struct {
     ta_ts_declaration *type_names;
-    ta_ts_annotation *annotations; /* Functions whose parameter or result annotation waits for type links. */
+    ta_ts_annotation *annotations; /* Owners whose parameter or result annotation waits for type links. */
     struct ta_tree_facts *tree_facts;
     ta_literal_site *literals;
     bool names_search, names_regexp;

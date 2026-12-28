@@ -73,7 +73,8 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
     function->async_generator = async && generator;
     function->async = async;
     function->generator = generator || async;
-    if (!ta_signature(&(ta_signature_request){reader->compilation, reader->tree, node}, function)) return false;
+    if (!ta_signature(&(ta_signature_request){.compilation = reader->compilation, .tree = reader->tree, .node = node,
+        .owner = program->function_count}, function)) return false;
     function->text_end = ta_node_end(node);
     uint32_t source = reader->tree->source;
     if (ta_equal(function->name, ta_text("console"))) return ta_error(&place, "a module function named console is not supported");
@@ -170,7 +171,8 @@ static bool ta_module_lifted(const ta_module_reader *reader)
         ta_function *function = &program->functions[program->function_count];
         *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .rebound = true,
             .name = value ? binding->name : (ta_bytes){0}};
-        if (!ta_signature(&(ta_signature_request){reader->compilation, reader->tree, &node}, function)) return false;
+        if (!ta_signature(&(ta_signature_request){.compilation = reader->compilation, .tree = reader->tree, .node = &node,
+            .owner = program->function_count}, function)) return false;
         function->text_end = ta_node_end(&node);
         ++program->function_count;
     }
@@ -1245,7 +1247,8 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
         ta_syntax_node name = *node;
         if (ta_node_field(&name, TA_GRAMMAR_FIELD_name)) fn.source.name = ta_node_text(walk->tree, &name);
     }
-    if (!ta_closure_signature(&(ta_signature_request){scan->compilation, walk->tree, node}, &fn)) return false;
+    if (!ta_closure_signature(&(ta_signature_request){.compilation = scan->compilation, .tree = walk->tree, .node = node,
+        .owner = program->closure_count + 1, .closure = true}, &fn)) return false;
     uint32_t id;
     if (!ta_add_closure(walk, &fn, &id)) return false;
     if (plan) plan->constructor = id;

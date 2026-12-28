@@ -23,8 +23,6 @@ typedef struct {
     uint8_t depth;
 } ta_hint_context;
 
-static ta_bytes ta_hint_text(const ta_hint_context *context, const ta_syntax_node *node);
-
 typedef struct {
     ta_ts_field fields[TA_LITERAL_FIELDS];
     uint32_t count;
@@ -86,76 +84,19 @@ static const ta_hint_collection_entry *ta_hint_collection_named(ta_bytes name)
     return NULL;
 }
 
-/* The local name an import binding node writes: an identifier, or the last identifier a default
- * or namespace binding wraps. */
-static bool ta_hint_import_binding(const ta_hint_context *context, ta_syntax_node node, ta_bytes *name)
-{
-    ta_grammar_symbol symbol = ta_node_symbol(&node);
-    if (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_identifier_name) {
-        *name = ta_hint_text(context, &node);
-        return name->length != 0;
-    }
-    if (symbol != TA_GRAMMAR_import_default_name && symbol != TA_GRAMMAR_namespace_import) return false;
-    ta_syntax_node child = node;
-    ta_bytes found = {0};
-    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child))
-        if (ta_node_symbol(&child) == TA_GRAMMAR_identifier || ta_node_symbol(&child) == TA_GRAMMAR_identifier_name)
-            found = ta_hint_text(context, &child);
-    if (found.length == 0) return false;
-    *name = found;
-    return true;
-}
-
-/* The name a named import specifier binds: its alias, or the imported name itself. */
-static bool ta_hint_import_specifier(const ta_hint_context *context, ta_syntax_node specifier, ta_bytes *name)
-{
-    ta_syntax_node binding = specifier, alias = specifier;
-    if (ta_node_field(&alias, TA_GRAMMAR_FIELD_alias)) return ta_hint_import_binding(context, alias, name);
-    if (!ta_node_field(&binding, TA_GRAMMAR_FIELD_name)) return false;
-    if (ta_hint_import_binding(context, binding, name)) return true;
-    ta_syntax_node inner = binding;
-    if (!ta_node_first(&inner)) return false;
-    return ta_hint_import_binding(context, inner, name);
-}
-
-/* Whether an import statement of the source binds this name, read from the syntax when the
- * resolved source facts are not made yet (the resolve pass). */
-static bool ta_hint_syntax_imports_name(const ta_hint_context *context, ta_bytes name)
-{
-    if (context->syntax == NULL) return false;
-    ta_syntax_node statement = {context->syntax, {0}};
-    tinyparse_tree_cursor_init(&statement.storage, context->syntax->tree);
-    if (!ta_node_first(&statement)) return false;
-    do {
-        if (ta_node_symbol(&statement) != TA_GRAMMAR_import_statement) continue;
-        ta_syntax_node child = statement;
-        for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
-            if (ta_node_symbol(&child) != TA_GRAMMAR_import_clause) continue;
-            ta_syntax_node part = child;
-            for (bool parts = ta_node_first(&part); parts; parts = ta_node_next(&part)) {
-                ta_grammar_symbol kind = ta_node_symbol(&part);
-                if (kind == TA_GRAMMAR_identifier || kind == TA_GRAMMAR_import_default_name ||
-                    kind == TA_GRAMMAR_namespace_import) {
-                    ta_bytes bound = {0};
-                    if (ta_hint_import_binding(context, part, &bound) && ta_resolve_same_name(bound, name)) return true;
-                } else if (kind == TA_GRAMMAR_named_imports) {
-                    ta_syntax_node specifier = part;
-                    for (bool names = ta_node_first(&specifier); names; names = ta_node_next(&specifier)) {
-                        if (ta_node_symbol(&specifier) != TA_GRAMMAR_import_specifier) continue;
-                        ta_bytes bound = {0};
-                        if (ta_hint_import_specifier(context, specifier, &bound) && ta_resolve_same_name(bound, name)) return true;
-                    }
-                }
-            }
-        }
-    } while (ta_node_next(&statement));
-    return false;
-}
-
-/* Whether a type-only or plain TypeScript import binds this name in the source. */
+/* Whether an import binds this name in the source: the resolved source's module import bindings
+ * when resolve has run, else the type-only imports its facts carry. */
 static bool ta_hint_imported_name(const ta_hint_context *context, ta_bytes name)
 {
-    if (context->facts == NULL) return ta_hint_syntax_imports_name(context, name);
+    if (context->resolved != NULL) {
+        const ta_resolved_source *resolved = context->resolved;
+        for (uint32_t index = 0; index < resolved->import_count; ++index) {
+            const ta_resolved_binding *binding = &resolved->bindings[resolved->import_bindings[index]];
+            if (ta_resolve_same_name(binding->name, name)) return true;
+        }
+        return false;
+    }
+    if (context->facts == NULL) return false;
     for (const ta_ts_declaration *decl = context->facts->type_names; decl; decl = decl->next)
         if (decl->kind == TA_TYPE_NAME_IMPORT && ta_resolve_same_name(decl->name, name)) return true;
     return false;
@@ -576,22 +517,16 @@ static bool ta_in_constructor(const ta_source_tree *tree, const ta_syntax_node *
     return false;
 }
 
-typedef struct {
-    const ta_function *function;
-    ta_bytes name;
-    uint8_t parameter;
-} ta_signature_annotation;
-
-/* Records an annotation name to resolve after loaded type summaries link: its function's
- * text_start and parameter index (TA_TS_ANNOTATION_RESULT for its result). */
-static bool ta_annotate_signature(const ta_signature_request *request, const ta_signature_annotation *annotation)
+/* Records an annotation name to resolve after loaded type summaries link, against its owner
+ * function or closure and parameter index (TA_TS_ANNOTATION_RESULT for its result). */
+static bool ta_annotate_signature(const ta_signature_request *request, ta_bytes name, uint8_t parameter)
 {
     ta_source_facts *facts = request->tree->facts;
     if (facts == NULL) return true;
     ta_ts_annotation *entry = ta_allocate(&request->compilation->arena, sizeof *entry, _Alignof(ta_ts_annotation));
     if (entry == NULL) return false;
-    *entry = (ta_ts_annotation){.next = facts->annotations, .name = annotation->name,
-        .function = annotation->function->text_start, .parameter = annotation->parameter};
+    *entry = (ta_ts_annotation){.next = facts->annotations, .name = name, .owner = request->owner,
+        .parameter = parameter, .closure = request->closure};
     facts->annotations = entry;
     return true;
 }
@@ -676,8 +611,7 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
         waiting = false;
         function->inferred_parameters &= ~(1u << index);
     }
-    if (waiting && type == TA_DYNAMIC &&
-        !ta_annotate_signature(request, &(ta_signature_annotation){function, annotation.deferred, (uint8_t)index}))
+    if (waiting && type == TA_DYNAMIC && !ta_annotate_signature(request, annotation.deferred, (uint8_t)index))
         return ta_limit(&place, "parameter annotations exceed workspace");
     function->parameter_types[index] = type;
     ++function->parameter_count;
@@ -921,8 +855,7 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
     else if (function->result_optional) function->result_type = TA_DYNAMIC;
     if (result_annotation.deferred.length != 0 && function->result_type == TA_DYNAMIC &&
         function->result_contract == 0 && function->result_optional == 0 &&
-        !ta_annotate_signature(request, &(ta_signature_annotation){function, result_annotation.deferred,
-            TA_TS_ANNOTATION_RESULT}))
+        !ta_annotate_signature(request, result_annotation.deferred, TA_TS_ANNOTATION_RESULT))
         return ta_limit(&place, "result annotations exceed workspace");
     function->infer_result = function->result_type == 0 && !function->generator;
     if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
@@ -2442,20 +2375,6 @@ typedef struct {
     uint8_t kind;
 } ta_hint_collection_arguments;
 
-/* Whether an imported binding of the resolved source names a built-in collection type. Resolve
- * reads binding annotations before the facts' type imports are populated, so check the resolved
- * module bindings as well as the facts. */
-static bool ta_hint_resolved_import(const ta_hint_context *context, ta_bytes name)
-{
-    if (context->resolved == NULL) return false;
-    for (uint32_t index = 0; index < context->resolved->binding_count; ++index) {
-        const ta_resolved_binding *binding = &context->resolved->bindings[index];
-        if (binding->kind == TA_BIND_IMPORT && context->resolved->scopes[binding->scope].kind == TA_SCOPE_MODULE &&
-            ta_resolve_same_name(binding->name, name)) return true;
-    }
-    return false;
-}
-
 /* The kind of a built-in collection generic type, its type arguments and their count, when the
  * name is not shadowed by a lexical declaration, type parameter or imported type. */
 static bool ta_hint_builtin_collection(const ta_hint_context *context, ta_syntax_node generic,
@@ -2468,7 +2387,7 @@ static bool ta_hint_builtin_collection(const ta_hint_context *context, ta_syntax
     if (collection == NULL) return false;
     if (ta_hint_lexical_type_name(context, &name).kind != TA_HINT_TYPE_NONE) return false;
     /* Imports shadow built-ins even before their summaries have been linked. */
-    if (ta_hint_imported_name(context, text) || ta_hint_resolved_import(context, text)) return false;
+    if (ta_hint_imported_name(context, text)) return false;
     uint32_t given = ta_hint_type_arguments(&generic, result->arguments);
     if (given != collection->arguments) return false;
     result->kind = collection->kind;

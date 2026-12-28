@@ -290,6 +290,10 @@ typedef struct {
     uint32_t scope_count, binding_count, reference_count, function_count, class_count, element_count,
         call_count, shape_count, member_count;
     uint32_t member_capacity; /* The entries members has room for. */
+    /* Module-scope import bindings, collected once after the declaration walk, for shadow checks
+     * before the type facts exist: indices into bindings. */
+    uint32_t *import_bindings;
+    uint32_t import_count;
     ta_resolved_flow flow; /* ta_resolve_relate's first step; zero when it did not run. */
     ta_resolved_relations relations; /* ta_resolve_relate's; zero when it did not run. */
     /* The symbols of the nodes the walks enter (an erased type's own, not its contents'), a bit

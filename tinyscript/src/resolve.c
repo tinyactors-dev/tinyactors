@@ -2052,9 +2052,30 @@ static bool ta_walk(ta_resolve_walk *walk)
     }
 }
 
+/* Whether the node under node is a module import binding: the nodes ta_declares and ta_import_name
+ * bind as TA_BIND_IMPORT. */
+static bool ta_import_binding_node(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage probe = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&probe;
+    ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+    if (symbol != TA_GRAMMAR_identifier && symbol != TA_GRAMMAR_identifier_name) return false;
+    ta_grammar_field field = ta_field(syntax, cursor);
+    if (!tinyparse_tree_cursor_goto_parent(cursor)) return false;
+    ta_grammar_symbol parent = ta_symbol(syntax, cursor);
+    if (symbol == TA_GRAMMAR_identifier)
+        return parent == TA_GRAMMAR_import_clause || parent == TA_GRAMMAR_import_default_name ||
+            parent == TA_GRAMMAR_import_statement;
+    if (parent == TA_GRAMMAR_namespace_import) return true;
+    if (parent == TA_GRAMMAR_import_specifier) return field == TA_GRAMMAR_FIELD_alias;
+    if (parent != TA_GRAMMAR_import_name || ta_field(syntax, cursor) != TA_GRAMMAR_FIELD_name) return false;
+    if (!tinyparse_tree_cursor_goto_parent(cursor) || ta_symbol(syntax, cursor) != TA_GRAMMAR_import_specifier) return false;
+    return !ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_alias);
+}
+
 /* The counts the tables need: identifier-like nodes (a binding, a reference and a call each at
  * most), the scopes, functions, classes and class elements the nodes may open, and the tree's depth. */
-typedef struct { uint32_t names, scopes, functions, classes, elements, types, depth, calls, steps; } ta_resolve_counts;
+typedef struct { uint32_t names, scopes, functions, classes, elements, types, depth, calls, steps, imports; } ta_resolve_counts;
 
 static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *out)
 {
@@ -2065,6 +2086,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
     uint32_t depth = 0;
     for (;;) {
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (ta_import_binding_node(syntax, &storage)) ++counts.imports;
         if (symbol < TA_GRAMMAR_SYMBOL_COUNT) out->symbols[symbol / 64] |= (uint64_t)1 << (symbol % 64);
         else out->missing = true; /* No case lowers it: the coverage check refuses it. */
         if (tinyparse_tree_cursor_flags(cursor) & TINYPARSE_NODE_MISSING) out->missing = true;
@@ -2172,6 +2194,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     out->shapes = ta_table(compilation, walk.shape_capacity, sizeof *out->shapes);
     out->members = ta_table(compilation, counts.names, sizeof *out->members);
     out->member_capacity = counts.names;
+    out->import_bindings = counts.imports ? ta_table(compilation, counts.imports, sizeof *out->import_bindings) : NULL;
     walk.types = ta_table(compilation, counts.types, sizeof *walk.types);
     /* The frames and the name index last, above the tables, so they are given back when the walks end. */
     size_t frame_bytes = (size_t)walk.frame_capacity * sizeof *walk.frames + 1;
@@ -2185,12 +2208,22 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     walk.chain = walk.buckets ? walk.buckets + (size_t)buckets * 2 : NULL;
     if (walk.buckets) for (uint32_t i = 0; i < buckets * 2; ++i) walk.buckets[i] = TA_RESOLVE_NONE;
     if (!walk.frames || !walk.buckets || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
-        !out->references || !out->calls || !out->steps || !out->shapes || !out->members || !walk.types) {
+        !out->references || !out->calls || !out->steps || !out->shapes || !out->members || !walk.types ||
+        (counts.imports && !out->import_bindings)) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
         return false;
     }
     walk.phase = TA_WALK_DECLARE;
     bool good = ta_walk(&walk);
+    if (good) {
+        uint32_t imports = 0;
+        for (uint32_t binding = 0; binding < out->binding_count; ++binding) {
+            const ta_resolved_binding *entry = &out->bindings[binding];
+            if (entry->kind == TA_BIND_IMPORT && out->scopes[entry->scope].kind == TA_SCOPE_MODULE &&
+                imports < counts.imports) out->import_bindings[imports++] = binding;
+        }
+        out->import_count = imports;
+    }
     walk.phase = TA_WALK_RESOLVE;
     good = good && ta_walk(&walk);
     if (good) ta_share_captures(out);

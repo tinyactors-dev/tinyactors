@@ -535,7 +535,13 @@ typedef struct { const ta_source_tree *tree; const ta_syntax_node *annotation; b
 uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *request);
 /* A function's signature read from its node: name, parameters, their types and forms, its result
  * type, body and end. */
-typedef struct { ta_compilation *compilation; const ta_source_tree *tree; const ta_syntax_node *node; } ta_signature_request;
+typedef struct {
+    ta_compilation *compilation;
+    const ta_source_tree *tree;
+    const ta_syntax_node *node;
+    uint32_t owner; /* Function index in program->functions, or one-based closure id when closure is set. */
+    bool closure;
+} ta_signature_request;
 bool ta_signature(const ta_signature_request *request, ta_function *function);
 /* A nested function's signature: parameters dynamic unless annotated, its form's flags. */
 bool ta_closure_signature(const ta_signature_request *request, ta_lexical *fn);

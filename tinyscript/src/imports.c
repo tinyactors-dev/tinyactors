@@ -2898,32 +2898,35 @@ static uint8_t ta_linked_collection_kind(const ta_source_facts *facts, ta_bytes 
     return summary->collection;
 }
 
-/* Applies linked imported collection kinds to a function's deferred annotations. */
-static void ta_link_function_annotations(const ta_program *program, ta_function *function)
-{
-    if (function == NULL || function->source >= program->source_capacity) return;
-    const ta_source_facts *facts = program->sources[function->source];
-    if (facts == NULL) return;
-    for (const ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
-        if (entry->function != function->text_start) continue;
-        if (entry->parameter == TA_TS_ANNOTATION_RESULT) {
-            if (function->result_type != TA_DYNAMIC || function->result_contract != 0 || function->result_optional != 0) continue;
-            uint8_t kind = ta_linked_collection_kind(facts, entry->name);
-            if (kind != 0) function->result_type = kind;
-        } else if (entry->parameter < function->parameter_count && function->parameter_types[entry->parameter] == TA_DYNAMIC) {
-            uint8_t kind = ta_linked_collection_kind(facts, entry->name);
-            if (kind != 0) function->parameter_types[entry->parameter] = kind;
-        }
-    }
-}
-
+/* Applies linked imported collection kinds to deferred annotations in one pass over the
+ * sparse lists; each entry names its owner function or closure directly. */
 static void ta_link_annotations(ta_program *program)
 {
-    for (uint32_t index = 0; index < program->function_count; ++index)
-        ta_link_function_annotations(program, &program->functions[index]);
-    for (uint32_t index = 0; index < program->closure_count; ++index)
-        if (program->closures[index] != NULL)
-            ta_link_function_annotations(program, &program->closures[index]->source);
+    for (uint32_t source = 0; source < program->source_capacity; ++source) {
+        const ta_source_facts *facts = program->sources[source];
+        if (facts == NULL) continue;
+        for (const ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
+            ta_function *function;
+            if (entry->closure) {
+                if (entry->owner == 0 || entry->owner > program->closure_count) continue;
+                ta_lexical *closure = program->closures[entry->owner - 1];
+                if (closure == NULL) continue;
+                function = &closure->source;
+            } else {
+                if (entry->owner >= program->function_count) continue;
+                function = &program->functions[entry->owner];
+            }
+            if (entry->parameter == TA_TS_ANNOTATION_RESULT) {
+                if (function->result_type != TA_DYNAMIC || function->result_contract != 0 || function->result_optional != 0) continue;
+                uint8_t kind = ta_linked_collection_kind(facts, entry->name);
+                if (kind != 0) function->result_type = kind;
+            } else if (entry->parameter < function->parameter_count &&
+                       function->parameter_types[entry->parameter] == TA_DYNAMIC) {
+                uint8_t kind = ta_linked_collection_kind(facts, entry->name);
+                if (kind != 0) function->parameter_types[entry->parameter] = kind;
+            }
+        }
+    }
 }
 
 void ta_link_type_summaries(ta_program *program)
