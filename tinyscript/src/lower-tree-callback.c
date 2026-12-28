@@ -6,135 +6,10 @@
  * No closure object or generic dispatch is made, and mutable cells stay the same cells. */
 #include "lower-tree.h"
 
-/* One call's argument expressions, in source order, up to the language's parameter limit. */
-typedef struct {
-    uint32_t starts[TA_SOURCE_PARAMETERS];
-    uint32_t ends[TA_SOURCE_PARAMETERS];
-    uint16_t symbols[TA_SOURCE_PARAMETERS];
-    uint32_t total;
-    bool spread;
-} ta_callback_arguments;
-
-typedef struct {
-    const ta_resolved_source *resolved;
-    uint32_t caller_function;
-    uint32_t start, end;
-} ta_callback_region;
-
-typedef struct {
-    ta_callback_capture entries[TA_SOURCE_PARAMETERS];
-    uint8_t count;
-} ta_callback_capture_list;
-
-typedef struct {
-    const ta_tree_unit *unit;
-    ta_program *program;
-    const ta_resolved_source *resolved;
-    uint32_t source, caller_function;
-    uint32_t argument_start, argument_end;
-    uint16_t argument_symbol;
-    uint8_t parameter;
-    uint32_t formal_binding;
-} ta_callback_candidate_request;
-
-typedef struct {
-    ta_callback_specialization specialization;
-    ta_callback_capture_list captures;
-} ta_callback_candidate;
-
 typedef struct {
     uint32_t slot;
     uint8_t want;
 } ta_callback_handle_request;
-
-static bool ta_callback_field(const ta_syntax_node *node, ta_grammar_field field, ta_syntax_node *out)
-{
-    ta_syntax_node child = *node;
-    if (!ta_node_field(&child, field)) return false;
-    while (ta_trivia_symbol(ta_node_symbol(&child)))
-        if (!ta_node_next(&child)) return false;
-    *out = child;
-    return true;
-}
-
-/* The direct call expression whose bare callee identifier starts at offset, or false. */
-static bool ta_callback_call_node_at(const ta_syntax *syntax, uint32_t offset, ta_syntax_node *out)
-{
-    ta_syntax_node at = {syntax, {0}};
-    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&at.storage;
-    tinyparse_tree_cursor_init(&at.storage, syntax->tree);
-    for (;;) {
-        if (ta_node_symbol(&at) == TA_GRAMMAR_member_or_call) {
-            ta_syntax_node head = at;
-            if (ta_callback_field(&at, TA_GRAMMAR_FIELD_head, &head) && ta_node_symbol(&head) == TA_GRAMMAR_identifier &&
-                ta_node_start(&head) == offset) {
-                *out = at;
-                return true;
-            }
-        }
-        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
-        ta_syntax_node holder = at;
-        bool held = false;
-        do {
-            if (ta_node_start(&at) > offset) break;
-            if (ta_node_end(&at) > offset) {
-                holder = at;
-                held = true;
-                break;
-            }
-        } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
-        if (!held) return false;
-        at = holder;
-    }
-}
-
-static bool ta_callback_argument_symbol(ta_grammar_symbol symbol)
-{
-    return symbol != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS && symbol != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS &&
-        symbol != TA_GRAMMAR_TOKEN_COMMA && !ta_trivia_symbol(symbol);
-}
-
-/* The argument expressions of a direct call, up to TA_SOURCE_PARAMETERS; spread and wider calls
- * are marked so the proof refuses them rather than truncating. */
-static bool ta_callback_call_arguments(const ta_syntax_node *call, ta_callback_arguments *out)
-{
-    *out = (ta_callback_arguments){0};
-    ta_syntax_node child = *call;
-    if (!ta_node_first(&child)) return false;
-    ta_syntax_node tail = child;
-    while (ta_node_symbol(&tail) != TA_GRAMMAR_call_tail)
-        if (!ta_node_next(&tail)) return false;
-    ta_syntax_node arguments = tail;
-    if (!ta_node_first(&arguments)) return false;
-    while (ta_node_symbol(&arguments) != TA_GRAMMAR_arguments)
-        if (!ta_node_next(&arguments)) return false;
-    ta_syntax_node item = arguments;
-    if (!ta_node_first(&item)) return true;
-    do {
-        ta_grammar_symbol symbol = ta_node_symbol(&item);
-        if (!ta_callback_argument_symbol(symbol)) continue;
-        if (symbol == TA_GRAMMAR_spread_element) {
-            out->spread = true;
-            return true;
-        }
-        uint32_t index = out->total++;
-        if (index < TA_SOURCE_PARAMETERS) {
-            out->starts[index] = ta_node_start(&item);
-            out->ends[index] = ta_node_end(&item);
-            out->symbols[index] = (uint16_t)symbol;
-        }
-    } while (ta_node_next(&item));
-    return true;
-}
-
-static uint32_t ta_callback_resolved_function(const ta_resolved_source *resolved, uint32_t start, uint16_t symbol)
-{
-    uint32_t index = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
-        sizeof *resolved->functions}, start);
-    for (; index != TA_RESOLVE_NONE && index < resolved->function_count && resolved->functions[index].start == start; ++index)
-        if (resolved->functions[index].symbol == symbol) return index;
-    return TA_RESOLVE_NONE;
-}
 
 /* Whether every reference to the formal is a plain direct call of a helper's own body. */
 bool ta_callback_target_analyze(const ta_callback_target_request *request)
@@ -157,9 +32,6 @@ bool ta_callback_target_analyze(const ta_callback_target_request *request)
     uint32_t own = ta_resolve_function_of(resolved, callee->text_start, callee->text_end);
     if (own == TA_RESOLVE_NONE || resolved->functions[own].form != TA_FORM_DECLARATION || resolved->functions[own].sees_eval)
         return true;
-    if (!ta_tree_hold(unit, callee->source))
-        return unit->compilation->status == TA_TINYSCRIPT_OK;
-    const ta_syntax *syntax = &ta_tree_held(unit)->syntax;
     uint32_t bindings[TA_SOURCE_PARAMETERS], scope = resolved->functions[own].scope;
     bool usable[TA_SOURCE_PARAMETERS], seen[TA_SOURCE_PARAMETERS];
     for (uint32_t parameter = 0; parameter < callee->parameter_count; ++parameter) {
@@ -198,26 +70,16 @@ bool ta_callback_target_analyze(const ta_callback_target_request *request)
             continue;
         }
         seen[parameter] = true;
-        ta_syntax_node call_node;
-        if (!ta_callback_call_node_at(syntax, reference->start, &call_node)) {
-            usable[parameter] = false;
-            continue;
-        }
         uint32_t call_index = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
             sizeof *resolved->calls}, reference->start);
-        if (call_index == TA_RESOLVE_NONE) {
+        if (call_index == TA_RESOLVE_NONE || call_index >= resolved->call_count) {
             usable[parameter] = false;
             continue;
         }
         const ta_resolved_call *call = &resolved->calls[call_index];
         if (call->start != reference->start || call->reference != index || call->function != own ||
-            call->first != call->end || call->construct || call->optional || call->tagged || call->direct_eval) {
-            usable[parameter] = false;
-            continue;
-        }
-        ta_callback_arguments arguments;
-        if (!ta_callback_call_arguments(&call_node, &arguments) || arguments.spread ||
-            arguments.total > TA_SOURCE_PARAMETERS) {
+            call->first != call->end || call->construct || call->optional || call->tagged ||
+            call->direct_eval || call->spread || call->argument_count > TA_SOURCE_PARAMETERS) {
             usable[parameter] = false;
             continue;
         }
@@ -231,167 +93,101 @@ bool ta_callback_target_analyze(const ta_callback_target_request *request)
     return true;
 }
 
-/* The outer bindings a callback body captures, in reference order, as the closure path binds them. */
-static bool ta_callback_collect_captures(const ta_callback_region *region, ta_callback_capture_list *out)
-{
-    const ta_resolved_source *resolved = region->resolved;
-    out->count = 0;
-    for (uint32_t index = ta_tree_first_reference(resolved, region->start);
-         index < resolved->reference_count && resolved->references[index].start < region->end; ++index) {
-        const ta_resolved_reference *reference = &resolved->references[index];
-        uint32_t binding = reference->binding;
-        if (binding == TA_RESOLVE_NONE || binding >= resolved->binding_count) continue;
-        const ta_resolved_binding *entry = &resolved->bindings[binding];
-        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
-        if (scope->kind == TA_SCOPE_MODULE) continue;
-        bool inside = scope->start >= region->start && scope->start < region->end &&
-            (scope->function != region->caller_function ||
-             (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].start >= region->start));
-        if (inside) continue;
-        if (!entry->captured) return false;
-        bool seen = false;
-        for (uint32_t at = 0; at < out->count && !seen; ++at) seen = out->entries[at].binding == binding;
-        if (seen) continue;
-        if (out->count == TA_SOURCE_PARAMETERS) return false;
-        out->entries[out->count++] = (ta_callback_capture){.binding = binding, .source = 0};
-    }
-    return true;
-}
-
-static bool ta_callback_candidate_make(const ta_callback_candidate_request *request, ta_callback_candidate *out)
-{
-    ta_compilation *compilation = request->unit->compilation;
-    *out = (ta_callback_candidate){0};
-    uint32_t function = ta_callback_resolved_function(request->resolved, request->argument_start,
-        request->argument_symbol);
-    if (function == TA_RESOLVE_NONE) return true;
-    const ta_resolved_function *resolved_function = &request->resolved->functions[function];
-    if (resolved_function->parent != request->caller_function || resolved_function->start != request->argument_start ||
-        resolved_function->end != request->argument_end ||
-        (resolved_function->form != TA_FORM_ARROW && resolved_function->form != TA_FORM_FUNCTION) ||
-        resolved_function->reads_receiver || resolved_function->sees_eval || resolved_function->nests) return true;
-    uint32_t closure = ta_closure_made_at(request->program, &(ta_closure_site){request->source,
-        request->argument_start, UINT32_MAX});
-    if (closure == 0 || closure > request->program->closure_count) return true;
-    const ta_lexical *lexical = request->program->closures[closure - 1];
-    if (lexical->method || lexical->home || lexical->initializer || lexical->static_block || lexical->implicit_derived ||
-        lexical->auto_accessor || lexical->fields != NULL || lexical->frame_uses != 0 || lexical->names_this ||
-        lexical->arrow_arguments || lexical->eval_frame) return true;
-    if (!lexical->arrow && lexical->source.callable_kind != TA_JS_CONSTRUCTOR) return true;
-    if (!lexical->arrow && lexical->source.name.length != 0) return true;
-    const ta_function *callback = &lexical->source;
-    if (callback->generator || callback->async || callback->async_generator || callback->names_arguments ||
-        callback->parameter_count > TA_SOURCE_PARAMETERS || !ta_plain_parameters(callback) ||
-        callback->text_start != request->argument_start || callback->text_end != request->argument_end) return true;
-    ta_callback_region region = {request->resolved, request->caller_function, request->argument_start,
-        request->argument_end};
-    if (!ta_callback_collect_captures(&region, &out->captures)) return compilation->status == TA_TINYSCRIPT_OK;
-    if (callback->parameter_count + out->captures.count > TA_SOURCE_PARAMETERS) return true;
-    for (uint32_t at = 0; at < out->captures.count; ++at) out->captures.entries[at].source = request->source;
-    out->specialization = (ta_callback_specialization){.parameter = (uint8_t)(request->parameter + 1),
-        .formal_binding = request->formal_binding, .callback_source = request->source,
-        .callback_start = request->argument_start, .callback_closure = closure,
-        .callback_parameters = (uint8_t)callback->parameter_count,
-        .environment_count = out->captures.count, .capture_count = out->captures.count};
-    return true;
-}
-
-/* Walk each source once and collect the call edges whose arguments pass a proven inline callback. */
+/* Collect each call edge's proven inline callback arguments from the resolved facts: the linked
+ * target definition, each inline arrow/function-expression argument's resolved function, closure
+ * and deduped captures, and the target formal binding. */
 bool ta_callback_plan_edges(const ta_callback_plan_request *plan)
 {
     if (plan == NULL || plan->targets == NULL || plan->edges == NULL) return false;
     ta_callback_target_cache *targets = plan->targets;
     ta_callback_edge **edges = plan->edges;
     if (targets->unit == NULL || targets->program == NULL) return false;
-    const ta_tree_unit *unit = targets->unit;
     ta_program *program = targets->program;
-    /* Fill the sparse target cache before holding any source tree for the walk: analyzing a target
-     * holds its source's tree, which would replace the tree a live cursor walks. */
-    for (uint32_t source = 0; source < unit->compilation->source_count; ++source) {
+    for (uint32_t source = 0; source < targets->unit->compilation->source_count; ++source) {
         const ta_source_facts *facts = program->sources[source];
         if (facts == NULL || facts->tree_facts == NULL) continue;
         const ta_resolved_source *resolved = &facts->tree_facts->resolved;
-        if (resolved->flow.call_target == NULL) continue;
         for (uint32_t call_index = 0; call_index < resolved->call_count; ++call_index) {
             const ta_resolved_call *call = &resolved->calls[call_index];
-            if (call->construct || call->optional || call->tagged || call->direct_eval || call->first != call->end) continue;
-            uint32_t binding = resolved->flow.call_target[call_index];
-            if (binding == TA_RESOLVE_NONE) continue;
-            uint32_t target = ta_callable_definition((ta_callable_source){program, source, resolved}, binding);
-            if (target == UINT32_MAX || target >= program->definitions) continue;
-            ta_callback_target_for(targets, target);
-            if (targets->failed) return false;
-        }
-    }
-    for (uint32_t source = 0; source < unit->compilation->source_count; ++source) {
-        const ta_source_facts *facts = program->sources[source];
-        if (facts == NULL || facts->tree_facts == NULL) continue;
-        const ta_resolved_source *resolved = &facts->tree_facts->resolved;
-        if (resolved->flow.call_target == NULL) continue;
-        if (!ta_tree_hold(unit, source)) {
-            if (unit->compilation->status != TA_TINYSCRIPT_OK) return false;
-            continue;
-        }
-        ta_syntax_node root = {&ta_tree_held(unit)->syntax, {0}};
-        tinyparse_tree_cursor_init(&root.storage, root.syntax->tree);
-        ta_node_walk walk;
-        ta_walk_begin(&walk, &root);
-        for (bool skip = false; ta_walk_next(&walk, skip);) {
-            skip = false;
-            if (ta_node_symbol(&walk.node) != TA_GRAMMAR_member_or_call) continue;
-            ta_syntax_node head;
-            if (!ta_callback_field(&walk.node, TA_GRAMMAR_FIELD_head, &head) ||
-                ta_node_symbol(&head) != TA_GRAMMAR_identifier) continue;
-            uint32_t call_start = ta_node_start(&head);
-            uint32_t call_index = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count,
-                sizeof *resolved->calls}, call_start);
-            if (call_index == TA_RESOLVE_NONE || resolved->calls[call_index].start != call_start) continue;
-            const ta_resolved_call *call = &resolved->calls[call_index];
-            if (call->construct || call->optional || call->tagged || call->direct_eval || call->first != call->end) continue;
-            uint32_t binding = resolved->flow.call_target[call_index];
-            if (binding == TA_RESOLVE_NONE) continue;
-            uint32_t target = ta_callable_definition((ta_callable_source){program, source, resolved}, binding);
-            if (target == UINT32_MAX || target >= program->definitions) continue;
+            if (call->callback_count == 0 || call->spread || call->construct || call->optional ||
+                call->tagged || call->direct_eval || call->argument_count > TA_SOURCE_PARAMETERS ||
+                call->argument_count > program->arity) continue;
+            uint32_t target = call->definition;
+            if (target == TA_RESOLVE_NONE || target >= program->definitions) continue;
             const ta_callback_target *info = ta_callback_target_for(targets, target);
             if (targets->failed) return false;
             if (info == NULL || info->state != 1) continue;
-            ta_callback_arguments arguments;
-            if (!ta_callback_call_arguments(&walk.node, &arguments) || arguments.spread ||
-                arguments.total > TA_SOURCE_PARAMETERS || arguments.total > program->arity) continue;
-            ta_callback_candidate candidates[TA_SOURCE_PARAMETERS];
+            ta_callback_specialization candidates[TA_SOURCE_PARAMETERS];
+            const ta_resolved_callback_argument *accepted[TA_SOURCE_PARAMETERS];
             uint32_t candidate_count = 0, environment = 0;
-            for (uint32_t index = 0; index < info->count; ++index) {
-                uint8_t parameter = info->parameters[index];
-                if (parameter >= arguments.total) continue;
-                uint16_t symbol = arguments.symbols[parameter];
-                if (symbol != TA_GRAMMAR_arrow_function && symbol != TA_GRAMMAR_function_expression) continue;
-                ta_callback_candidate_request request = {unit, program, resolved, source, call->function,
-                    arguments.starts[parameter], arguments.ends[parameter], symbol, parameter, info->bindings[index]};
-                ta_callback_candidate *candidate = &candidates[candidate_count];
-                if (!ta_callback_candidate_make(&request, candidate)) return false;
-                if (candidate->specialization.callback_closure == 0) continue;
-                if (program->functions[target].parameter_count + environment + candidate->captures.count > TA_SOURCE_PARAMETERS)
+            for (uint32_t at = 0; at < call->callback_count; ++at) {
+                const ta_resolved_callback_argument *entry =
+                    &resolved->callback_arguments[call->callback_first + at];
+                if (entry->closure == 0 || entry->closure > program->closure_count) continue;
+                if (entry->function == TA_RESOLVE_NONE || entry->function >= resolved->function_count) continue;
+                if (entry->parameters > TA_SOURCE_PARAMETERS || entry->capture_count > TA_SOURCE_PARAMETERS) continue;
+                if (entry->kind != TA_RESOLVED_CALLBACK_ARROW && entry->kind != TA_RESOLVED_CALLBACK_FUNCTION) continue;
+                uint32_t formal = info->count;
+                for (uint32_t index = 0; index < info->count; ++index)
+                    if (info->parameters[index] == entry->formal) {
+                        formal = index;
+                        break;
+                    }
+                if (formal == info->count || info->bindings[formal] != entry->formal_binding) continue;
+                const ta_resolved_function *resolved_function = &resolved->functions[entry->function];
+                if (resolved_function->parent != call->function ||
+                    resolved_function->start != entry->start || resolved_function->end != entry->end ||
+                    (resolved_function->form != TA_FORM_ARROW && resolved_function->form != TA_FORM_FUNCTION) ||
+                    resolved_function->reads_receiver || resolved_function->sees_eval || resolved_function->nests) continue;
+                const ta_lexical *lexical = program->closures[entry->closure - 1];
+                if (lexical->method || lexical->home || lexical->initializer || lexical->static_block ||
+                    lexical->implicit_derived || lexical->auto_accessor || lexical->fields != NULL ||
+                    lexical->frame_uses != 0 || lexical->names_this || lexical->arrow_arguments ||
+                    lexical->eval_frame) continue;
+                if (!lexical->arrow && lexical->source.callable_kind != TA_JS_CONSTRUCTOR) continue;
+                if (!lexical->arrow && lexical->source.name.length != 0) continue;
+                const ta_function *callback = &lexical->source;
+                if (callback->generator || callback->async || callback->async_generator || callback->names_arguments ||
+                    callback->parameter_count > TA_SOURCE_PARAMETERS || !ta_plain_parameters(callback) ||
+                    callback->parameter_count != entry->parameters ||
+                    callback->text_start != entry->start || callback->text_end != entry->end) continue;
+                if (callback->parameter_count + entry->capture_count > TA_MAX_PARAMETERS) continue;
+                if (entry->capture_count != 0 &&
+                    (resolved->callback_captures == NULL ||
+                     entry->capture_first + entry->capture_count > resolved->callback_capture_count)) continue;
+                if (program->functions[target].parameter_count + environment + entry->capture_count > TA_MAX_PARAMETERS)
                     continue;
-                environment += candidate->captures.count;
-                ++candidate_count;
+                accepted[candidate_count] = entry;
+                candidates[candidate_count++] = (ta_callback_specialization){
+                    .parameter = (uint8_t)(entry->formal + 1),
+                    .formal_binding = entry->formal_binding,
+                    .callback_source = entry->source,
+                    .callback_start = entry->start,
+                    .callback_closure = entry->closure,
+                    .callback_parameters = entry->parameters,
+                    .environment_count = entry->capture_count,
+                    .capture_count = entry->capture_count};
+                environment += entry->capture_count;
             }
             if (candidate_count == 0) continue;
             ta_callback_edge *edge = ta_allocate(program->scratch, sizeof *edge, _Alignof(ta_callback_edge));
             ta_callback_specialization *callbacks = ta_allocate(program->scratch,
                 (size_t)candidate_count * sizeof *callbacks, _Alignof(ta_callback_specialization));
-            if (edge == NULL || callbacks == NULL) return true;
-            *edge = (ta_callback_edge){.next = *edges, .source = source, .call = call_index, .target = target,
-                .callback_count = (uint8_t)candidate_count, .callbacks = callbacks};
+            if (edge == NULL || callbacks == NULL) return false;
             for (uint32_t index = 0; index < candidate_count; ++index) {
-                callbacks[index] = candidates[index].specialization;
+                callbacks[index] = candidates[index];
                 if (callbacks[index].capture_count == 0) continue;
+                const ta_resolved_callback_argument *entry = accepted[index];
                 ta_callback_capture *captures = ta_allocate(program->scratch,
                     (size_t)callbacks[index].capture_count * sizeof *captures, _Alignof(ta_callback_capture));
-                if (captures == NULL) return true;
-                ta_copy(captures, candidates[index].captures.entries,
-                    (size_t)callbacks[index].capture_count * sizeof *captures);
+                if (captures == NULL) return false;
+                for (uint32_t k = 0; k < callbacks[index].capture_count; ++k)
+                    captures[k] = (ta_callback_capture){.binding = resolved->callback_captures[entry->capture_first + k].binding,
+                        .source = resolved->callback_captures[entry->capture_first + k].source};
                 callbacks[index].captures = captures;
             }
+            *edge = (ta_callback_edge){.next = *edges, .source = source, .call = call_index, .target = target,
+                .callback_count = (uint8_t)candidate_count, .callbacks = callbacks};
             *edges = edge;
         }
     }
@@ -591,7 +387,7 @@ uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_
     for (uint32_t index = 0; index < values.count; ++index)
         if (ta_argument_snapshot_add(&(ta_argument_snapshot_request){.lowering = lowering, .snapshot = &snapshot,
                 .value = values.nodes[index], .slot = UINT32_MAX}) == UINT32_MAX) return 0;
-    uint32_t arguments[TA_SOURCE_PARAMETERS], count = 0;
+    uint32_t arguments[TA_MAX_PARAMETERS], count = 0;
     for (uint32_t parameter = 0; parameter < specialization->callback_parameters; ++parameter) {
         uint32_t value = parameter < snapshot.count ? ta_argument_snapshot_read(&snapshot, lowering, parameter) :
             ta_callback_undefined(&lowering->ir);
@@ -602,7 +398,7 @@ uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_
         arguments[count++] = value;
     }
     for (uint32_t capture = 0; capture < specialization->capture_count; ++capture) {
-        if (count == TA_SOURCE_PARAMETERS) return 0;
+        if (count == TA_MAX_PARAMETERS) return 0;
         uint32_t slot = (uint32_t)specialization->environment_base + capture;
         if (slot >= lowering->body->function->parameter_count) return 0;
         arguments[count++] = ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = slot, .type = TA_BOOLEAN});
