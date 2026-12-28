@@ -192,6 +192,23 @@ const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts)
     return facts ? &facts->resolved : NULL;
 }
 
+/* A stable alias holds the value its target held, so the target's explicit scalar element
+ * contract applies to reads through the alias. ta_resolve_lift has already cleared aliases of
+ * written or eval-visible bindings. */
+static void ta_tree_element_aliases(ta_resolved_source *resolved)
+{
+    for (uint32_t index = 0; index < resolved->binding_count; ++index) {
+        ta_resolved_binding *binding = &resolved->bindings[index];
+        if (binding->element_contract != 0 || binding->alias == TA_RESOLVE_NONE) continue;
+        uint32_t target = ta_resolve_alias_target(resolved, index);
+        if (target == TA_RESOLVE_NONE || target == index) continue;
+        const ta_resolved_binding *source = &resolved->bindings[target];
+        if (source->element_contract == 0) continue;
+        binding->element_contract = source->element_contract;
+        binding->element_optional = source->element_optional;
+    }
+}
+
 bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
 {
     struct ta_tree_facts *facts = ta_allocate(&request->compilation->arena, sizeof *facts, _Alignof(struct ta_tree_facts));
@@ -222,6 +239,7 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
     ta_tree_eval_zones(&facts->resolved);
     ta_resolve_value_captures(&facts->resolved);
     ta_resolve_lift(&facts->resolved);
+    ta_tree_element_aliases(&facts->resolved);
     return ta_resolve_relate(request, &facts->resolved);
 }
 

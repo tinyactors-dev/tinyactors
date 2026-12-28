@@ -3148,6 +3148,55 @@ static uint32_t ta_tree_member_read(ta_tree_lowering *lowering, ta_tree_frame *c
     return read;
 }
 
+/* The explicit scalar element contract the resolver recorded on a binding (stable aliases
+ * inherit it in ta_tree_scan); none when the binding has no explicit element annotation. */
+static ta_tree_field_contract ta_tree_binding_element(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    ta_tree_field_contract none = {.slot = UINT32_MAX};
+    const ta_resolved_source *resolved = lowering->resolved;
+    if (resolved == NULL || binding >= resolved->binding_count) return none;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (entry->element_contract == 0) return none;
+    return (ta_tree_field_contract){.slot = UINT32_MAX, .value_type = entry->element_contract, .optional = entry->element_optional};
+}
+
+ta_tree_field_contract ta_tree_element_contract(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    ta_tree_field_contract none = {.slot = UINT32_MAX};
+    if (lowering == NULL || lowering->resolved == NULL || node == NULL) return none;
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) == TA_GRAMMAR_identifier) {
+        uint32_t binding = ta_tree_binding_at(lowering, node);
+        if (binding != TA_RESOLVE_NONE) {
+            ta_tree_field_contract contract = ta_tree_binding_element(lowering, binding);
+            if (contract.value_type != 0) return contract;
+        }
+    }
+    ta_hint_field field = ta_hint_expression_element(&(ta_hint_node_query){.syntax = lowering->syntax,
+        .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .node = node});
+    if (field.value_type == 0) return none;
+    return (ta_tree_field_contract){.slot = UINT32_MAX, .value_type = field.value_type, .optional = field.optional};
+}
+
+/* A member query's field: the resolver binding fact supplies a collection binding's scalar
+ * element contract for a numeric index instead of re-walking its annotation; other members ask
+ * the hints. */
+static ta_hint_field ta_tree_member_field(const ta_tree_lowering *lowering, const ta_hint_member_query *query)
+{
+    if (query != NULL && query->numeric_index && query->chain != NULL) {
+        tinyparse_tree_cursor_storage head = *query->chain;
+        if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) &&
+            ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&head) == TA_GRAMMAR_identifier) {
+            uint32_t binding = ta_tree_binding_at(lowering, &head);
+            if (binding != TA_RESOLVE_NONE) {
+                ta_tree_field_contract contract = ta_tree_binding_element(lowering, binding);
+                if (contract.value_type != 0)
+                    return (ta_hint_field){.slot = UINT32_MAX, .value_type = contract.value_type, .optional = contract.optional};
+            }
+        }
+    }
+    return ta_hint_member_field(query);
+}
+
 /* A member's key and its independently predicted slot and explicit value contract. */
 typedef struct { uint32_t key; ta_hint_field field; } ta_tree_member_key;
 
@@ -3901,7 +3950,7 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         }
         return ta_tree_member(lowering, frame, (ta_tree_member_key){
             .key = ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}),
-            .field = ta_hint_member_field(&(ta_hint_member_query){.syntax = lowering->syntax,
+            .field = ta_tree_member_field(lowering, &(ta_hint_member_query){.syntax = lowering->syntax,
                 .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .chain = &chain->node,
                 .tail = &frame->node, .property = &property})});
     }
@@ -4562,7 +4611,7 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         tinyparse_tree_cursor_storage index = frame->node;
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &index)) return false;
         return ta_tree_scalar(lowering->ir.nodes[key].type) && ta_tree_member(lowering, frame, (ta_tree_member_key){
-            .key = key, .field = ta_hint_member_field(&(ta_hint_member_query){.syntax = lowering->syntax,
+            .key = key, .field = ta_tree_member_field(lowering, &(ta_hint_member_query){.syntax = lowering->syntax,
                 .resolved = lowering->resolved, .facts = lowering->place->source, .text = lowering->text, .chain = &chain->node,
                 .tail = &frame->node, .property = &index, .numeric_index = lowering->ir.nodes[key].type == TA_NUMBER})});
     }

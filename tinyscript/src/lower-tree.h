@@ -118,6 +118,9 @@ typedef struct {
     uint32_t site; /* A global's: its identifier's site, where a write's ReferenceError is reported; 0 for others. */
 } ta_tree_name;
 
+/* A member's explicit field contract and predicted slot (lower-tree-expression.c). */
+typedef struct { uint32_t slot; uint8_t value_type; bool optional; bool uninitialized; } ta_tree_field_contract;
+
 /* A binding of the function held in a frame local: the resolve pass's binding, the slot and its
  * type. A binding that has none yet is not bound yet (a lexical one in its temporal dead zone). A
  * binding a nested function captures is a cell: its slot holds the cell's handle (an i32), and its
@@ -288,6 +291,10 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
 ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding);
 /* The resolve pass's binding the identifier at node refers to, or TA_RESOLVE_NONE. */
 uint32_t ta_tree_binding_at(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The explicit scalar element contract of the collection expression at node: the resolver
+ * binding fact for a name (through stable aliases), else the unified hints query. slot is
+ * UINT32_MAX; value_type 0 when the expression has no explicit scalar element contract. */
+ta_tree_field_contract ta_tree_element_contract(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* The program, source and resolved tables a callable binding lookup reads. */
 typedef struct {
     const ta_program *program;
@@ -879,7 +886,6 @@ typedef struct {
 /* The callee's kept body grafted at the call, its parameters bound to fresh locals; 0 when it has none. */
 uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *callee, ta_tree_inline_site site);
 
-typedef struct { uint32_t slot; uint8_t value_type; bool optional; bool uninitialized; } ta_tree_field_contract;
 /* Checks a retrieved field value. uninitialized permits undefined only here, not on writes. */
 uint32_t ta_tree_check_field(ta_tree_lowering *lowering, uint32_t value, ta_tree_field_contract field);
 /* Checks a value written to a field: the declared contract, without the read-only uninitialized allowance. */

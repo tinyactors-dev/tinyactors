@@ -1053,8 +1053,12 @@ static void ta_binding_scalar(const ta_resolve_walk *walk, const ta_node_view *v
     if (declaration != TA_GRAMMAR_variable_declarator && declaration != TA_GRAMMAR_formal_parameter) return;
     ta_hint_field contract = ta_hint_annotation_scalar(&(ta_hint_node_query){.syntax = syntax,
         .resolved = walk->out, .text = walk->text, .node = &storage});
+    ta_hint_field element = ta_hint_annotation_element(&(ta_hint_node_query){.syntax = syntax,
+        .resolved = walk->out, .text = walk->text, .node = &storage});
     binding->scalar_contract = contract.value_type;
     binding->scalar_optional = contract.value_type != 0 && contract.optional;
+    binding->element_contract = element.value_type;
+    binding->element_optional = element.value_type != 0 && element.optional;
     if (binding->scalar_contract == 0) return;
     if (declaration == TA_GRAMMAR_variable_declarator) {
         binding->scalar_initializer = ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_value);

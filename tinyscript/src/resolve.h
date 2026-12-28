@@ -79,6 +79,11 @@ typedef struct {
     uint8_t scalar_contract; /* Explicit scalar annotation (ta_hint_annotation_scalar); 0 otherwise. */
     bool scalar_optional; /* Its contract also accepts undefined: an optional parameter, or `| undefined`. */
     bool scalar_initializer; /* A scalar declaration has an initializer, so its cell does not start undefined. */
+    /* Explicit scalar element contract of a collection annotation (ta_hint_annotation_element):
+     * T[], Array<T>, ReadonlyArray<T>, through aliases; 0 otherwise. The collection itself is not
+     * checked; an element read, bound or iterated is. */
+    uint8_t element_contract;
+    bool element_optional; /* The element contract also accepts undefined. */
     bool pattern; /* Declared inside a destructuring pattern. */
     bool for_head; /* Declared by a for-in or for-of head. */
     bool captured; /* A function other than its own refers to it. */

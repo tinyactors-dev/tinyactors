@@ -1008,4 +1008,175 @@ export function main() { const lines = [{qty: 2, cents: 3}, {qty: 4, cents: 5}];
     <command args="run --target bytecode bad-computed-forof.ts"><exit>failure</exit></command>
     <command args="run --target wasm bad-computed-forof.ts"><exit>failure</exit></command>
   </case>
+  <case id="element-contract-iteration-and-index">
+    <description>An explicit scalar element contract of a typed collection checks the element read by for-of (fast array and generic Set paths), indexed reads, stable aliases, typed parameters and loaded imported aliases; optional elements admit undefined, an unannotated mutable alias keeps no contract while an annotated one does, sibling block slot reuse does not leak a contract, and shadowed Array declarations stay distinct.</description>
+    <file name="good.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+function sum(nums: number[]): number { let total = 0; for (const n of nums) total += n + 1; return total; }
+function setSum(nums: Set<number>): number { let total = 0; for (const n of nums) total += n; return total; }
+export function main() {
+  const nums: number[] = [1, 2];
+  const rows = nums;
+  const optional: (number | undefined)[] = [1, undefined, 2];
+  let opt = 0;
+  for (const n of optional) opt += n === undefined ? 0 : n + 1;
+  const box: Array<number> = [3, 4];
+  let boxed = 0;
+  for (const n of box) boxed += n;
+  let alias = 0;
+  for (const n of rows) alias += n;
+  return [sum(nums), alias, opt, boxed, nums[1] + 1, setSum(new Set([5, 6]))];
+}
+]]></file>
+    <command args="run good.ts"><stdout>[5,3,5,7,3,11]</stdout></command>
+    <command args="run --target wasm good.ts"><stdout>[5,3,5,7,3,11]</stdout></command>
+    <file name="bad-forof.ts"><![CDATA[
+export function main() {
+  const nums: number[] = [1, 'bad' as any];
+  let total = 0;
+  for (const n of nums) total += n + 1;
+  return total;
+}
+]]></file>
+    <command args="run bad-forof.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-forof.ts"><exit>failure</exit></command>
+    <file name="bad-index.ts"><![CDATA[
+export function main() {
+  const nums: number[] = [1, 'bad' as any];
+  return nums[1] + 1;
+}
+]]></file>
+    <command args="run bad-index.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-index.ts"><exit>failure</exit></command>
+    <file name="bad-alias.ts"><![CDATA[
+export function main() {
+  const nums: number[] = [1, 'bad' as any];
+  const rows = nums;
+  let total = 0;
+  for (const n of rows) total += n + 1;
+  return total;
+}
+]]></file>
+    <command args="run bad-alias.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-alias.ts"><exit>failure</exit></command>
+    <file name="bad-param.ts"><![CDATA[
+function sum(nums: number[]) {
+  let total = 0;
+  for (const n of nums) total += n + 1;
+  return total;
+}
+export function main() {
+  const nums: number[] = [1, 'bad' as any];
+  return sum(nums);
+}
+]]></file>
+    <command args="run bad-param.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-param.ts"><exit>failure</exit></command>
+    <file name="bad-optional.ts"><![CDATA[
+export function main() {
+  const nums: (number | undefined)[] = [1, 'bad' as any];
+  let total = 0;
+  for (const n of nums) total += n === undefined ? 0 : 1;
+  return total;
+}
+]]></file>
+    <command args="run bad-optional.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-optional.ts"><exit>failure</exit></command>
+    <file name="bad-set.ts"><![CDATA[
+export function main() {
+  const nums: Set<number> = new Set([1, 'bad' as any]);
+  let total = 0;
+  for (const n of nums) total += n + 1;
+  return total;
+}
+]]></file>
+    <command args="run bad-set.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-set.ts"><exit>failure</exit></command>
+    <file name="bad-annotated-mutable.ts"><![CDATA[
+export function main() {
+  const nums: number[] = [1, 2];
+  let rows: number[] = nums;
+  rows = ['bad'] as any;
+  let total = 0;
+  for (const n of rows) total += n + 1;
+  return total;
+}
+]]></file>
+    <command args="run bad-annotated-mutable.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-annotated-mutable.ts"><exit>failure</exit></command>
+    <file name="mutable.ts"><![CDATA[
+export function main() {
+  const nums: number[] = [1, 2];
+  let rows = nums;
+  rows = ['bad', 'worse'] as any;
+  let seen = '';
+  for (const n of rows) seen += typeof n;
+  return seen + ':' + (rows[0] + 1);
+}
+]]></file>
+    <command args="run mutable.ts"><stdout>"stringstring:bad1"</stdout></command>
+    <command args="run --target wasm mutable.ts"><stdout>"stringstring:bad1"</stdout></command>
+    <file name="reuse.ts"><![CDATA[
+export function main() {
+  let out = 0;
+  {
+    const nums: number[] = [1, 2];
+    for (const n of nums) out += n;
+  }
+  {
+    const words = ['a', 'b'];
+    for (const w of words) out += w.length;
+  }
+  return out;
+}
+]]></file>
+    <command args="run reuse.ts"><stdout>5</stdout></command>
+    <command args="run --target wasm reuse.ts"><stdout>5</stdout></command>
+    <file name="shadow-local.ts"><![CDATA[
+type Array<T> = { 0: string };
+export function main() {
+  const box: Array<number> = { 0: 'ok' };
+  return box[0] + 1;
+}
+]]></file>
+    <command args="run shadow-local.ts"><stdout>"ok1"</stdout></command>
+    <command args="run --target wasm shadow-local.ts"><stdout>"ok1"</stdout></command>
+    <file name="shadow-box.ts"><![CDATA[
+export type Array<T> = { 0: string };
+export const marker = 1;
+]]></file>
+    <file name="shadow-imported.ts"><![CDATA[
+import { marker, type Array } from './shadow-box.ts';
+export function main() {
+  const box: Array<number> = { 0: marker ? 'ok' : 'no' };
+  return box[0] + 1;
+}
+]]></file>
+    <command args="run shadow-imported.ts"><stdout>"ok1"</stdout></command>
+    <command args="run --target wasm shadow-imported.ts"><stdout>"ok1"</stdout></command>
+    <file name="amounts.ts"><![CDATA[
+export type Amounts = number[];
+export function numbers(): Amounts { return [2, 4]; }
+]]></file>
+    <file name="imported.ts"><![CDATA[
+import { numbers, type Amounts } from './amounts.ts';
+function total(rows: Amounts) { let sum = 0; for (const n of rows) sum += n + 1; return sum; }
+export function main() { return total(numbers()) + numbers().length; }
+]]></file>
+    <command args="run imported.ts"><stdout>10</stdout></command>
+    <command args="run --target wasm imported.ts"><stdout>10</stdout></command>
+    <file name="bad-imported-index.ts"><![CDATA[
+import { numbers, type Amounts } from './amounts.ts';
+function first(rows: Amounts) { return rows[1]; }
+export function main() { return first([1, 'bad' as any]) + numbers().length; }
+]]></file>
+    <command args="run bad-imported-index.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-imported-index.ts"><exit>failure</exit></command>
+    <file name="bad-imported-forof.ts"><![CDATA[
+import { numbers, type Amounts } from './amounts.ts';
+export function main() { const rows: Amounts = [1, 'bad' as any]; let sum = 0; for (const n of rows) sum += n + 1; return sum + numbers().length; }
+]]></file>
+    <command args="run bad-imported-forof.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-imported-forof.ts"><exit>failure</exit></command>
+  </case>
 </cases>

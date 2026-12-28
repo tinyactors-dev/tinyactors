@@ -2085,7 +2085,17 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
     }
     /* The binding joins the step. */
     uint32_t step = lowering->values[lowering->value_count - 1];
-    if (!ta_tree_head_bind(lowering, &frame->node, ta_tree_get(ir, bound, TA_DYNAMIC))) return false;
+    uint32_t element = ta_tree_get(ir, bound, TA_DYNAMIC);
+    if (!ta_tree_for_in(lowering, &frame->node)) {
+        /* An explicit collection element contract checks the yielded value once, before any
+         * declaration, assignment or pattern binds it; an untyped iterable has none. */
+        ta_tree_field_contract contract = ta_tree_element_contract(lowering, &right);
+        if (contract.value_type != 0) {
+            element = ta_tree_check_field(lowering, element, contract);
+            if (element == 0) return false;
+        }
+    }
+    if (!ta_tree_head_bind(lowering, &frame->node, element)) return false;
     ta_ir_attach(ir, step, lowering->values[--lowering->value_count]);
     return true;
 }

@@ -2362,6 +2362,20 @@ typedef struct {
     uint8_t kind;
 } ta_hint_collection_arguments;
 
+/* Whether an imported binding of the resolved source names a built-in collection type. Resolve
+ * reads binding annotations before the facts' type imports are populated, so check the resolved
+ * module bindings as well as the facts. */
+static bool ta_hint_resolved_import(const ta_hint_context *context, ta_bytes name)
+{
+    if (context->resolved == NULL) return false;
+    for (uint32_t index = 0; index < context->resolved->binding_count; ++index) {
+        const ta_resolved_binding *binding = &context->resolved->bindings[index];
+        if (binding->kind == TA_BIND_IMPORT && context->resolved->scopes[binding->scope].kind == TA_SCOPE_MODULE &&
+            ta_resolve_same_name(binding->name, name)) return true;
+    }
+    return false;
+}
+
 /* The kind of a built-in collection generic type, its type arguments and their count, when the
  * name is not shadowed by a lexical declaration, type parameter or imported type. */
 static bool ta_hint_builtin_collection(const ta_hint_context *context, ta_syntax_node generic,
@@ -2374,7 +2388,7 @@ static bool ta_hint_builtin_collection(const ta_hint_context *context, ta_syntax
     if (collection == NULL) return false;
     if (ta_hint_lexical_type_name(context, &name).kind != TA_HINT_TYPE_NONE) return false;
     /* Imports shadow built-ins even before their summaries have been linked. */
-    if (ta_hint_imported_name(context->facts, text)) return false;
+    if (ta_hint_imported_name(context->facts, text) || ta_hint_resolved_import(context, text)) return false;
     uint32_t given = ta_hint_type_arguments(&generic, result->arguments);
     if (given != collection->arguments) return false;
     result->kind = collection->kind;
