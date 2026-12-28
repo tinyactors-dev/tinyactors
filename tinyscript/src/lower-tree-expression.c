@@ -2974,27 +2974,6 @@ typedef struct {
 } ta_tree_call_selection;
 
 typedef struct {
-    ta_tree_lowering *lowering;
-    uint32_t value;
-    uint8_t want;
-    uint32_t site;
-} ta_tree_spec_value_fields;
-
-static uint32_t ta_tree_spec_value(ta_tree_spec_value_fields fields)
-{
-    if (fields.value == 0) return 0;
-    ta_ir *ir = &fields.lowering->ir;
-    uint8_t type = ir->nodes[fields.value].type;
-    if (type == fields.want) return fields.value;
-    if (fields.want == TA_DYNAMIC) {
-        if (type == TA_IR_NEVER) return 0;
-        return ta_ir_box(ir, fields.value, fields.site);
-    }
-    if (fields.want != TA_NUMBER && fields.want != TA_BOOLEAN && fields.want != TA_STRING) return 0;
-    return ta_tree_assert_scalar(fields.lowering, fields.value, fields.want);
-}
-
-typedef struct {
     uint32_t count;
     const ta_image_layout *layout;
     uint32_t values[TA_LITERAL_FIELDS];
@@ -3221,13 +3200,24 @@ typedef struct {
     uint32_t summary_to_literal[TA_LITERAL_FIELDS];
 } ta_tree_spec_record_arg;
 
-/* A direct call to a known helper whose call-site plan splits record parameters. Arguments are
- * evaluated in source order; each record literal's fields become hidden dynamic arguments in
- * the helper variant's ABI, and a literal field is never boxed into a record allocation. Every
- * validation runs before a literal's children are detached, so a refused plan falls back to the
- * ordinary call path with the arguments intact. When a split literal precedes a later plain
- * argument, the hidden lanes would move the literal's field evaluation after that argument, so
- * the source values are kept in temporaries first. */
+static uint32_t ta_tree_joint_decline(ta_tree_lowering *lowering, const ta_tree_call_selection *call,
+                                      const ta_specialization_variant *spec)
+{
+    if (spec->callbacks != NULL)
+        for (uint32_t index = 0; index < spec->callback_count; ++index)
+            if (!ta_tree_callback_fallback(lowering, call->frame, &spec->callbacks[index])) return 0;
+    return 0;
+}
+
+/* A direct call to a known helper whose call-site plan specializes callbacks, split record
+ * parameters, or both. Every argument value is snapshotted once in source order (a plain
+ * argument, or each field of a split record literal in literal order), so evaluation order,
+ * side effects and throws stay in source order whatever the physical variant lanes are. The
+ * physical arguments are then arranged from the snapshot: source slots, record hidden field
+ * lanes and presence booleans, then callback environment slots. Every validation and every
+ * decline runs before a literal's children are detached and before a callback environment is
+ * released, so a refused plan falls back to the ordinary call path with the original arguments
+ * intact (rebuilding the closure in place of the callback sentinel). */
 static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tree_call_selection *call)
 {
     ta_program *program = lowering->program;
@@ -3240,70 +3230,15 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
     const ta_function *variant = &program->functions[plan->variant];
     const ta_specialization_variant *spec = variant->specialization;
     if (spec == NULL || spec->source_parameter_count > TA_MAX_PARAMETERS) return 0;
+    if (callback && (spec->callbacks == NULL || spec->callback_count == 0))
+        return ta_tree_joint_decline(lowering, call, spec);
     if (variant->result_shape != NULL) {
-        if (callback) lowering->ir.failed = true;
+        if (callback) return ta_tree_joint_decline(lowering, call, spec);
         return 0;
     }
+    if (!callback && call->arguments.count > spec->source_parameter_count) return 0;
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = call->arguments;
-    if (callback) {
-        if (spec->callbacks == NULL || spec->callback_count == 0) {
-            ir->failed = true;
-            return 0;
-        }
-        ta_callback_snapshot snapshot;
-        if (!ta_callback_snapshot_take(lowering, values, &snapshot)) {
-            ir->failed = true;
-            return 0;
-        }
-        uint32_t arguments[TA_MAX_OPERANDS] = {0};
-        for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
-            if (spec->record_shapes[p] != NULL) {
-                ir->failed = true;
-                return 0;
-            }
-            uint32_t value = p < snapshot.count ? ta_callback_snapshot_read(&snapshot, lowering, p) : ta_tree_undefined(ir);
-            uint8_t got = p < snapshot.count ? snapshot.types[p] : TA_DYNAMIC;
-            arguments[p] = ta_tree_callback_value(&(ta_callback_value_request){lowering, value, got,
-                spec->parameter_types[p], call->site});
-            if (arguments[p] == 0) {
-                ir->failed = true;
-                return 0;
-            }
-        }
-        for (uint32_t index = 0; index < spec->callback_count; ++index) {
-            const ta_callback_specialization *specialization = &spec->callbacks[index];
-            const ta_tree_callback_env *environment = ta_callback_env_find(lowering, specialization);
-            if (environment == NULL || environment->count != specialization->capture_count) {
-                ir->failed = true;
-                return 0;
-            }
-            uint32_t base = specialization->environment_base;
-            if (base + specialization->capture_count > spec->parameter_count) {
-                ir->failed = true;
-                return 0;
-            }
-            for (uint32_t capture = 0; capture < specialization->capture_count; ++capture) {
-                arguments[base + capture] = ta_ir_local_get(ir, (ta_ir_local_get_fields){
-                    .local = environment->slots[capture], .type = TA_BOOLEAN});
-                if (arguments[base + capture] == 0) {
-                    ir->failed = true;
-                    return 0;
-                }
-            }
-            ta_callback_env_release(lowering, specialization);
-        }
-        uint32_t made = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->variant,
-            .type = variant->result_type, .site = call->site, .arguments = {arguments, spec->parameter_count}});
-        if (made == 0) return 0;
-        uint8_t contract = variant->result_contract;
-        if (contract == TA_NUMBER || contract == TA_BOOLEAN || contract == TA_STRING) {
-            made = ta_tree_assert_scalar(lowering, made, contract);
-            if (made == 0) return 0;
-        }
-        return ta_callback_snapshot_wrap(&(ta_callback_snapshot_wrap_request){lowering, &snapshot, made, call->site});
-    }
-    if (values.count > spec->source_parameter_count) return 0;
     uint32_t inferred = spec->source < program->function_count ? program->functions[spec->source].inferred_parameters : 0;
     ta_tree_spec_record_arg records[TA_MAX_PARAMETERS];
     bool present[TA_MAX_PARAMETERS] = {0}, split[TA_MAX_PARAMETERS] = {0}, inline_literal[TA_MAX_PARAMETERS] = {0};
@@ -3312,24 +3247,30 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
         split[p] = spec->record_shapes[p] != NULL;
         if (split[p]) {
             const ta_ts_summary *shape = spec->record_shapes[p];
+            uint32_t base = spec->record_bases[p];
+            if (base == TA_SPECIALIZATION_NO_SLOT || base + shape->count > spec->parameter_count)
+                return ta_tree_joint_decline(lowering, call, spec);
             for (uint32_t f = 0; f < shape->count; ++f) records[p].summary_to_literal[f] = UINT32_MAX;
             if (!present[p]) {
-                if (!spec->record_optional[p] || spec->record_needs_present[p]) return 0;
+                if (!spec->record_optional[p] || spec->record_needs_present[p])
+                    return ta_tree_joint_decline(lowering, call, spec);
                 continue;
             }
             if (ta_tree_spec_literal_read(lowering, values.nodes[p], &records[p].literal)) {
                 inline_literal[p] = true;
-            } else {
+            } else if (!callback) {
                 const ta_tree_private_record *private_record = ta_tree_private_record_at(lowering, values.nodes[p]);
-                if (private_record == NULL) return 0;
+                if (private_record == NULL) return ta_tree_joint_decline(lowering, call, spec);
                 records[p].literal.count = private_record->count;
                 records[p].literal.layout = private_record->layout;
                 for (uint32_t ordinal = 0; ordinal < private_record->count; ++ordinal) {
                     uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){
                         .local = private_record->fields[ordinal], .type = private_record->types[ordinal]});
-                    if (value == 0) return 0;
+                    if (value == 0) return ir->failed ? 0 : ta_tree_joint_decline(lowering, call, spec);
                     records[p].literal.values[ordinal] = value;
                 }
+            } else {
+                return ta_tree_joint_decline(lowering, call, spec);
             }
             for (uint32_t f = 0; f < shape->count; ++f) {
                 uint32_t ordinal = 0;
@@ -3337,7 +3278,6 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
                         records[p].literal.layout, shape->fields[f].name}, &ordinal))
                     records[p].summary_to_literal[f] = ordinal;
             }
-            int32_t last = -1;
             for (uint32_t ordinal = 0; ordinal < records[p].literal.count; ++ordinal) {
                 uint32_t field = UINT32_MAX;
                 for (uint32_t f = 0; f < shape->count; ++f)
@@ -3345,138 +3285,103 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
                         field = f;
                         break;
                     }
-                if (field == UINT32_MAX || (int32_t)field <= last) return 0;
-                last = (int32_t)field;
-                if (ir->nodes[records[p].literal.values[ordinal]].type == TA_IR_NEVER) return 0;
+                if (field == UINT32_MAX) return ta_tree_joint_decline(lowering, call, spec);
+                if (ir->nodes[records[p].literal.values[ordinal]].type == TA_IR_NEVER)
+                    return ta_tree_joint_decline(lowering, call, spec);
             }
             for (uint32_t f = 0; f < shape->count; ++f) {
                 if (records[p].summary_to_literal[f] != UINT32_MAX) continue;
                 /* A missing field could resolve on Object.prototype when read. */
-                if ((spec->record_used[p] & (1u << f)) != 0) return 0;
+                if ((spec->record_used[p] & (1u << f)) != 0)
+                    return ta_tree_joint_decline(lowering, call, spec);
             }
-            uint32_t base = spec->record_bases[p];
-            if (base == TA_SPECIALIZATION_NO_SLOT || base + shape->count > spec->parameter_count) return 0;
             for (uint32_t f = 0; f < shape->count; ++f) {
                 uint8_t lane = spec->parameter_types[base + f];
                 if (lane != TA_NUMBER && lane != TA_BOOLEAN) continue;
                 uint32_t ordinal = records[p].summary_to_literal[f];
-                if (ordinal == UINT32_MAX) return 0;
-                if (ir->nodes[records[p].literal.values[ordinal]].type != lane) return 0;
+                if (ordinal == UINT32_MAX || ir->nodes[records[p].literal.values[ordinal]].type != lane)
+                    return ta_tree_joint_decline(lowering, call, spec);
             }
             continue;
         }
         uint32_t want = spec->parameter_types[p];
         if (!present[p]) {
             if (want == TA_DYNAMIC) continue;
-            if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING) return 0;
-            if (p < 32u && (inferred & (1u << p))) return 0;
+            if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING)
+                return ta_tree_joint_decline(lowering, call, spec);
+            if (p < 32u && (inferred & (1u << p)) != 0) return ta_tree_joint_decline(lowering, call, spec);
             continue;
         }
         uint32_t value = values.nodes[p];
-        if (value == 0 || value >= ir->count) return 0;
+        if (value == 0 || value >= ir->count) return ta_tree_joint_decline(lowering, call, spec);
         uint8_t got = ir->nodes[value].type;
-        if (got == TA_IR_NEVER) return 0;
+        if (got == TA_IR_NEVER) return ta_tree_joint_decline(lowering, call, spec);
         if (got == want || want == TA_DYNAMIC) continue;
-        if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING) return 0;
-        if (got != TA_DYNAMIC || (p < 32u && (inferred & (1u << p)))) return 0;
+        if (want != TA_NUMBER && want != TA_BOOLEAN && want != TA_STRING)
+            return ta_tree_joint_decline(lowering, call, spec);
+        if (got != TA_DYNAMIC || (p < 32u && (inferred & (1u << p)) != 0))
+            return ta_tree_joint_decline(lowering, call, spec);
     }
-    bool sequence = false;
-    for (uint32_t p = 0; p < spec->source_parameter_count && !sequence; ++p)
-        if (present[p] && split[p] && inline_literal[p])
-            for (uint32_t later = p + 1; later < spec->source_parameter_count; ++later)
-                if (present[later] && !split[later]) {
-                    sequence = true;
-                    break;
-                }
-    uint32_t sequenced[TA_MAX_PARAMETERS] = {0}, steps[TA_MAX_OPERANDS], step_count = 0;
-    for (uint32_t p = 0; p < spec->source_parameter_count; ++p)
-        if (present[p]) sequenced[p] = values.nodes[p];
-    if (sequence) {
-        uint32_t kept_values[TA_MAX_OPERANDS], kept_slots[TA_MAX_OPERANDS];
-        uint8_t kept_types[TA_MAX_OPERANDS], kept_parameters[TA_MAX_OPERANDS], kept_ordinals[TA_MAX_OPERANDS];
-        uint32_t kept_count = 0;
-        for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
-            if (!present[p]) continue;
-            if (split[p] && !inline_literal[p]) continue;
-            uint32_t count = split[p] ? records[p].literal.count : 1;
-            for (uint32_t ordinal = 0; ordinal < count; ++ordinal) {
-                uint32_t value = split[p] ? records[p].literal.values[ordinal] : sequenced[p];
-                uint8_t type = ir->nodes[value].type;
-                if (kept_count >= TA_MAX_OPERANDS || type == TA_IR_NEVER || !ta_tree_operand(type)) return 0;
-                uint8_t local_type = type == TA_VOID ? TA_DYNAMIC : type;
-                uint32_t slot = ta_tree_temporary(lowering, local_type);
-                if (slot == UINT32_MAX) return 0;
-                kept_values[kept_count] = value;
-                kept_slots[kept_count] = slot;
-                kept_types[kept_count] = local_type;
-                kept_parameters[kept_count] = (uint8_t)p;
-                kept_ordinals[kept_count] = split[p] ? (uint8_t)ordinal : UINT8_MAX;
-                ++kept_count;
-            }
+    uint32_t snapshot_count = 0;
+    for (uint32_t p = 0; p < values.count; ++p)
+        snapshot_count += p < spec->source_parameter_count && split[p] ? records[p].literal.count : 1;
+    if (snapshot_count > TA_ARGUMENT_SNAPSHOT_MAX) return ta_tree_joint_decline(lowering, call, spec);
+    if (callback)
+        for (uint32_t index = 0; index < spec->callback_count; ++index) {
+            const ta_callback_specialization *specialization = &spec->callbacks[index];
+            const ta_tree_callback_env *environment = ta_callback_env_find(lowering, specialization);
+            uint32_t base = specialization->environment_base;
+            if (environment == NULL || environment->count != specialization->capture_count ||
+                base + specialization->capture_count > spec->parameter_count ||
+                base + specialization->capture_count > TA_MAX_OPERANDS)
+                return ta_tree_joint_decline(lowering, call, spec);
         }
-        for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
-            if (!present[p] || !split[p] || !inline_literal[p]) continue;
-            uint32_t literal_node = values.nodes[p];
-            for (uint32_t child = ir->nodes[literal_node].first; child != 0;) {
-                uint32_t next = ir->nodes[child].next;
-                ir->nodes[child].parent = 0;
-                ir->nodes[child].next = 0;
-                child = next;
-            }
-            ir->nodes[literal_node].first = ir->nodes[literal_node].last = 0;
-        }
-        for (uint32_t at = 0; at < kept_count; ++at) {
-            uint32_t value = kept_values[at];
-            uint8_t type = kept_types[at];
-            if (ir->nodes[value].type == TA_VOID) {
-                value = ta_ir_box(ir, value, ir->nodes[value].site);
-                if (value == 0) {
-                    ir->failed = true;
-                    return 0;
-                }
-            }
-            uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept_slots[at], .variable = type, .value = value});
-            uint32_t read = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept_slots[at], .type = type});
-            if (set == 0 || read == 0) {
-                ir->failed = true;
-                return 0;
-            }
-            steps[step_count++] = set;
-            if (kept_ordinals[at] == UINT8_MAX)
-                sequenced[kept_parameters[at]] = read;
-            else
-                records[kept_parameters[at]].literal.values[kept_ordinals[at]] = read;
-        }
-    }
-    uint32_t arguments[TA_MAX_OPERANDS] = {0};
+    bool covered[TA_MAX_PARAMETERS] = {0};
     for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
-        if (split[p]) continue;
-        uint32_t value = present[p] ? sequenced[p] : ta_tree_undefined(ir);
-        arguments[p] = ta_tree_spec_value((ta_tree_spec_value_fields){lowering, value,
-            spec->parameter_types[p], call->site});
-        if (arguments[p] == 0) return 0;
-    }
-    for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
+        covered[p] = true;
         if (!split[p]) continue;
         const ta_ts_summary *shape = spec->record_shapes[p];
         uint32_t base = spec->record_bases[p];
-        if (base == TA_SPECIALIZATION_NO_SLOT || base + shape->count > spec->parameter_count) return 0;
-        arguments[p] = ta_tree_undefined(ir);
-        if (arguments[p] == 0) return 0;
-        if (spec->record_presence[p] != TA_SPECIALIZATION_NO_SLOT) {
-            uint32_t presence = spec->record_presence[p];
-            if (presence >= spec->parameter_count) return 0;
-            arguments[presence] = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = present[p] ? 1 : 0,
-                .type = TA_BOOLEAN});
-            if (arguments[presence] == 0) return 0;
-        }
-        if (!present[p]) {
-            for (uint32_t f = 0; f < shape->count; ++f) {
-                arguments[base + f] = ta_tree_undefined(ir);
-                if (arguments[base + f] == 0) return 0;
+        for (uint32_t f = 0; f < shape->count; ++f) covered[base + f] = true;
+        if (spec->record_presence[p] != TA_SPECIALIZATION_NO_SLOT) covered[spec->record_presence[p]] = true;
+    }
+    if (callback)
+        for (uint32_t index = 0; index < spec->callback_count; ++index)
+            for (uint32_t capture = 0; capture < spec->callbacks[index].capture_count; ++capture)
+                covered[spec->callbacks[index].environment_base + capture] = true;
+    for (uint32_t p = 0; p < spec->parameter_count; ++p)
+        if (!covered[p]) return ta_tree_joint_decline(lowering, call, spec);
+    const ta_function *frame_function = lowering->body->function;
+    uint32_t available = TA_MAX_LOCALS - (uint32_t)frame_function->parameter_count - frame_function->local_count;
+    if (available < snapshot_count + (uint32_t)spec->parameter_count + 1u)
+        return ta_tree_joint_decline(lowering, call, spec);
+    uint32_t preallocated[TA_ARGUMENT_SNAPSHOT_MAX], preallocated_count = 0;
+    for (uint32_t p = 0; p < values.count; ++p) {
+        if (p < spec->source_parameter_count && split[p]) {
+            for (uint32_t ordinal = 0; ordinal < records[p].literal.count; ++ordinal) {
+                uint32_t value = records[p].literal.values[ordinal];
+                if (value == 0 || value >= ir->count) return ta_tree_joint_decline(lowering, call, spec);
+                uint8_t type = ir->nodes[value].type;
+                if (type == TA_IR_NEVER || type == TA_F32 || type == TA_I64)
+                    return ta_tree_joint_decline(lowering, call, spec);
+                uint32_t slot = ta_tree_take_temporary(lowering, type == TA_VOID ? TA_DYNAMIC : type);
+                if (slot == UINT32_MAX) return ta_tree_joint_decline(lowering, call, spec);
+                preallocated[preallocated_count++] = slot;
             }
             continue;
         }
+        uint32_t value = values.nodes[p];
+        if (value == 0 || value >= ir->count) return ta_tree_joint_decline(lowering, call, spec);
+        uint8_t type = ir->nodes[value].type;
+        if (type == TA_IR_NEVER || type == TA_F32 || type == TA_I64)
+            return ta_tree_joint_decline(lowering, call, spec);
+        uint32_t slot = ta_tree_take_temporary(lowering, type == TA_VOID ? TA_DYNAMIC : type);
+        if (slot == UINT32_MAX) return ta_tree_joint_decline(lowering, call, spec);
+        preallocated[preallocated_count++] = slot;
+    }
+    if (preallocated_count != snapshot_count) return ta_tree_joint_decline(lowering, call, spec);
+    for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
+        if (!split[p] || !present[p] || !inline_literal[p]) continue;
         uint32_t literal_node = values.nodes[p];
         for (uint32_t child = ir->nodes[literal_node].first; child != 0;) {
             uint32_t next = ir->nodes[child].next;
@@ -3485,21 +3390,92 @@ static uint32_t ta_tree_specialized_call(ta_tree_lowering *lowering, const ta_tr
             child = next;
         }
         ir->nodes[literal_node].first = ir->nodes[literal_node].last = 0;
-        for (uint32_t f = 0; f < shape->count; ++f) {
-            uint32_t ordinal = records[p].summary_to_literal[f];
-            uint32_t value = ordinal == UINT32_MAX ? ta_tree_undefined(ir) : records[p].literal.values[ordinal];
+    }
+    ta_argument_snapshot snapshot = {0};
+    uint32_t plain_index[TA_MAX_PARAMETERS];
+    for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p) plain_index[p] = UINT32_MAX;
+    uint32_t preallocated_at = 0;
+    for (uint32_t p = 0; p < values.count; ++p) {
+        if (p < spec->source_parameter_count && split[p]) {
+            for (uint32_t ordinal = 0; ordinal < records[p].literal.count; ++ordinal) {
+                uint32_t index = ta_argument_snapshot_add(&(ta_argument_snapshot_request){.lowering = lowering,
+                    .snapshot = &snapshot, .value = records[p].literal.values[ordinal],
+                    .slot = preallocated[preallocated_at++]});
+                if (index == UINT32_MAX) return 0;
+                records[p].literal.values[ordinal] = index;
+            }
+            continue;
+        }
+        uint32_t index = ta_argument_snapshot_add(&(ta_argument_snapshot_request){.lowering = lowering,
+            .snapshot = &snapshot, .value = values.nodes[p], .slot = preallocated[preallocated_at++]});
+        if (index == UINT32_MAX) return 0;
+        if (p < spec->source_parameter_count) plain_index[p] = index;
+    }
+    uint32_t arguments[TA_MAX_OPERANDS] = {0};
+    for (uint32_t p = 0; p < spec->source_parameter_count; ++p) {
+        if (!split[p]) {
+            uint32_t value = present[p] ? ta_argument_snapshot_read(&snapshot, lowering, plain_index[p]) :
+                ta_tree_undefined(ir);
+            uint8_t got = present[p] ? snapshot.types[plain_index[p]] : TA_DYNAMIC;
             if (value == 0) return 0;
-            arguments[base + f] = ta_tree_spec_value((ta_tree_spec_value_fields){lowering, value,
-                spec->parameter_types[base + f], call->site});
+            arguments[p] = ta_tree_callback_value(&(ta_callback_value_request){lowering, value, got,
+                spec->parameter_types[p], call->site});
+            if (arguments[p] == 0) return 0;
+            continue;
+        }
+        const ta_ts_summary *shape = spec->record_shapes[p];
+        uint32_t base = spec->record_bases[p];
+        arguments[p] = ta_tree_undefined(ir);
+        if (arguments[p] == 0) return 0;
+        if (spec->record_presence[p] != TA_SPECIALIZATION_NO_SLOT) {
+            uint32_t presence = spec->record_presence[p];
+            arguments[presence] = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = present[p] ? 1 : 0,
+                .type = TA_BOOLEAN});
+            if (arguments[presence] == 0) return 0;
+        }
+        for (uint32_t f = 0; f < shape->count; ++f) {
+            uint8_t want = spec->parameter_types[base + f];
+            uint32_t ordinal = records[p].summary_to_literal[f];
+            uint32_t value;
+            uint8_t got;
+            if (!present[p] || ordinal == UINT32_MAX) {
+                value = ta_tree_undefined(ir);
+                got = TA_DYNAMIC;
+            } else {
+                uint32_t index = records[p].literal.values[ordinal];
+                value = ta_argument_snapshot_read(&snapshot, lowering, index);
+                got = snapshot.types[index];
+            }
+            if (value == 0) return 0;
+            arguments[base + f] = ta_tree_callback_value(&(ta_callback_value_request){lowering, value, got,
+                want, call->site});
             if (arguments[base + f] == 0) return 0;
+        }
+    }
+    if (callback) {
+        for (uint32_t index = 0; index < spec->callback_count; ++index) {
+            const ta_callback_specialization *specialization = &spec->callbacks[index];
+            const ta_tree_callback_env *environment = ta_callback_env_find(lowering, specialization);
+            for (uint32_t capture = 0; capture < specialization->capture_count; ++capture) {
+                uint32_t base = specialization->environment_base + capture;
+                arguments[base] = ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                    .local = environment->slots[capture], .type = TA_BOOLEAN});
+                if (arguments[base] == 0) return 0;
+            }
         }
     }
     uint32_t made = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->variant,
         .type = variant->result_type, .site = call->site, .arguments = {arguments, spec->parameter_count}});
-    if (made == 0 || step_count == 0) return made;
-    if (step_count >= TA_MAX_OPERANDS) return 0;
-    steps[step_count++] = made;
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[made].type, .body = {steps, step_count}});
+    if (made == 0) return 0;
+    uint8_t contract = variant->result_contract;
+    if (contract == TA_NUMBER || contract == TA_BOOLEAN || contract == TA_STRING) {
+        made = ta_tree_assert_scalar(lowering, made, contract);
+        if (made == 0) return 0;
+    }
+    if (callback)
+        for (uint32_t index = 0; index < spec->callback_count; ++index)
+            ta_callback_env_release(lowering, &spec->callbacks[index]);
+    return ta_argument_snapshot_wrap(&(ta_argument_snapshot_wrap_request){lowering, &snapshot, made, call->site});
 }
 
 /* Keeps a member call's receiver evaluation and property read before the call or inlined body

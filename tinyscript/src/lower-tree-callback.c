@@ -453,44 +453,49 @@ uint32_t ta_tree_callback_expression(ta_tree_lowering *lowering, const ta_callba
     return ir->failed ? 0 : sequence;
 }
 
-bool ta_callback_snapshot_take(ta_tree_lowering *lowering, ta_ir_children values, ta_callback_snapshot *out)
+uint32_t ta_argument_snapshot_add(const ta_argument_snapshot_request *request)
 {
-    if (values.count > TA_SOURCE_PARAMETERS) return false;
-    *out = (ta_callback_snapshot){.count = values.count};
+    ta_tree_lowering *lowering = request->lowering;
+    ta_argument_snapshot *snapshot = request->snapshot;
     ta_ir *ir = &lowering->ir;
-    for (uint32_t index = 0; index < values.count; ++index) {
-        uint32_t value = values.nodes[index];
-        if (value == 0 || value >= ir->count) return false;
-        uint8_t type = ir->nodes[value].type;
-        if (type == TA_IR_NEVER || type == TA_F32 || type == TA_I64) return false;
-        if (type == TA_VOID) {
-            value = ta_ir_box(ir, value, 0);
-            type = TA_DYNAMIC;
-        }
-        uint32_t slot = ta_tree_take_temporary(lowering, type);
-        if (slot == UINT32_MAX) return false;
-        out->slots[index] = slot;
-        out->types[index] = type;
-        out->steps[out->step_count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot,
-            .variable = type, .value = value});
+    uint32_t value = request->value;
+    if (value == 0 || value >= ir->count) return UINT32_MAX;
+    uint8_t type = ir->nodes[value].type;
+    if (type == TA_IR_NEVER || type == TA_F32 || type == TA_I64) return UINT32_MAX;
+    if (type == TA_VOID) {
+        value = ta_ir_box(ir, value, 0);
+        type = TA_DYNAMIC;
+        if (value == 0) return UINT32_MAX;
     }
-    return !ir->failed;
+    if (snapshot->count >= TA_ARGUMENT_SNAPSHOT_MAX) return UINT32_MAX;
+    uint32_t slot = request->slot;
+    if (slot == UINT32_MAX) {
+        slot = ta_tree_take_temporary(lowering, type);
+        if (slot == UINT32_MAX) return UINT32_MAX;
+    }
+    uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = value});
+    if (set == 0 || ir->failed) return UINT32_MAX;
+    snapshot->steps[snapshot->step_count++] = set;
+    uint32_t index = snapshot->count++;
+    snapshot->slots[index] = slot;
+    snapshot->types[index] = type;
+    return index;
 }
 
-uint32_t ta_callback_snapshot_read(const ta_callback_snapshot *snapshot, ta_tree_lowering *lowering, uint32_t index)
+uint32_t ta_argument_snapshot_read(const ta_argument_snapshot *snapshot, ta_tree_lowering *lowering, uint32_t index)
 {
     return ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = snapshot->slots[index],
         .type = snapshot->types[index]});
 }
 
-uint32_t ta_callback_snapshot_wrap(const ta_callback_snapshot_wrap_request *request)
+uint32_t ta_argument_snapshot_wrap(const ta_argument_snapshot_wrap_request *request)
 {
     ta_tree_lowering *lowering = request->lowering;
-    const ta_callback_snapshot *snapshot = request->snapshot;
+    const ta_argument_snapshot *snapshot = request->snapshot;
     uint32_t call = request->call;
     if (call == 0 || lowering->ir.failed) return 0;
     if (snapshot->step_count == 0) return call;
-    uint32_t steps[TA_SOURCE_PARAMETERS + 1];
+    uint32_t steps[TA_ARGUMENT_SNAPSHOT_MAX + 1];
     for (uint32_t index = 0; index < snapshot->step_count; ++index) steps[index] = snapshot->steps[index];
     steps[snapshot->step_count] = call;
     return ta_ir_sequence(&lowering->ir, (ta_ir_sequence_fields){.type = lowering->ir.nodes[call].type,
@@ -560,11 +565,13 @@ uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_
     const ta_function *entry = &program->functions[specialization->callback_entry];
     ta_ir_children values = ta_tree_values(lowering, frame);
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    ta_callback_snapshot snapshot;
-    if (!ta_callback_snapshot_take(lowering, values, &snapshot)) return 0;
+    ta_argument_snapshot snapshot = {0};
+    for (uint32_t index = 0; index < values.count; ++index)
+        if (ta_argument_snapshot_add(&(ta_argument_snapshot_request){.lowering = lowering, .snapshot = &snapshot,
+                .value = values.nodes[index], .slot = UINT32_MAX}) == UINT32_MAX) return 0;
     uint32_t arguments[TA_SOURCE_PARAMETERS], count = 0;
     for (uint32_t parameter = 0; parameter < specialization->callback_parameters; ++parameter) {
-        uint32_t value = parameter < snapshot.count ? ta_callback_snapshot_read(&snapshot, lowering, parameter) :
+        uint32_t value = parameter < snapshot.count ? ta_argument_snapshot_read(&snapshot, lowering, parameter) :
             ta_callback_undefined(&lowering->ir);
         uint8_t got = parameter < snapshot.count ? snapshot.types[parameter] : TA_DYNAMIC;
         uint8_t want = parameter < TA_MAX_PARAMETERS ? entry->parameter_types[parameter] : TA_DYNAMIC;
@@ -588,5 +595,57 @@ uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_
         made = ta_tree_assert_scalar(lowering, made, contract);
         if (made == 0) return 0;
     }
-    return ta_callback_snapshot_wrap(&(ta_callback_snapshot_wrap_request){lowering, &snapshot, made, site});
+    return ta_argument_snapshot_wrap(&(ta_argument_snapshot_wrap_request){lowering, &snapshot, made, site});
+}
+
+uint32_t ta_tree_callback_closure(ta_tree_lowering *lowering, const ta_callback_specialization *specialization)
+{
+    ta_program *program = lowering->program;
+    if (specialization == NULL || specialization->callback_closure == 0 ||
+        specialization->callback_closure > program->closure_count) return 0;
+    ta_lexical *fn = program->closures[specialization->callback_closure - 1];
+    uint32_t definition = program->definitions + specialization->callback_closure - 1;
+    if (!ta_address_definition(lowering->body, definition)) return 0;
+    if (specialization->capture_count > fn->capture_capacity ||
+        (specialization->capture_count != 0 && fn->captures == NULL)) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t count = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.type = TA_BOOLEAN});
+    uint32_t arguments[2] = {
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(TA_FIRST_GUEST_SLOT + definition), .type = TA_BOOLEAN}),
+        count};
+    uint32_t closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW,
+        .type = TA_FUNCTION, .arguments = {arguments, 2}});
+    if (closure == 0 || count == 0) return 0;
+    const ta_resolved_source *resolved = lowering->resolved;
+    for (uint32_t index = 0; index < specialization->capture_count; ++index) {
+        uint32_t binding = specialization->captures[index].binding;
+        if (binding >= resolved->binding_count) return 0;
+        uint32_t cell = ta_tree_capture_cell_for(lowering, binding);
+        if (cell == 0) return 0;
+        fn->captures[index] = (ta_capture){.name = resolved->bindings[binding].name, .binding = binding};
+        uint32_t captured[2] = {closure, cell};
+        closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {captured, 2}});
+        if (closure == 0) return 0;
+    }
+    fn->capture_count = specialization->capture_count;
+    ir->nodes[count].bits = fn->capture_count + (fn->home ? 1u : 0u);
+    return closure;
+}
+
+bool ta_tree_callback_fallback(ta_tree_lowering *lowering, const ta_tree_frame *frame,
+                               const ta_callback_specialization *specialization)
+{
+    if (ta_callback_env_find(lowering, specialization) == NULL) return true;
+    if (specialization->parameter == 0 || frame == NULL) return false;
+    uint32_t index = (uint32_t)specialization->parameter - 1;
+    if (frame->values + index >= lowering->value_count) return false;
+    uint32_t closure = ta_tree_callback_closure(lowering, specialization);
+    if (closure == 0) {
+        lowering->ir.failed = true;
+        return false;
+    }
+    lowering->values[frame->values + index] = closure;
+    ta_callback_env_release(lowering, specialization);
+    return true;
 }

@@ -920,27 +920,38 @@ uint32_t ta_tree_make_closure(ta_tree_lowering *lowering, const tinyparse_tree_c
 uint32_t ta_tree_capture_cell_for(ta_tree_lowering *lowering, uint32_t binding);
 
 /* lower-tree-callback.c: known nonescaping callbacks across non-inlined helpers. */
+/* One call's source values, each stored once in a temporary local in source order: a plain
+ * argument, or each field of a split record literal. Physical variant arguments are arranged
+ * from these slots afterward. */
+enum { TA_ARGUMENT_SNAPSHOT_MAX = TA_MAX_PARAMETERS };
 typedef struct {
-    uint32_t slots[TA_SOURCE_PARAMETERS];
-    uint8_t types[TA_SOURCE_PARAMETERS];
-    uint32_t steps[TA_SOURCE_PARAMETERS + 1];
+    uint32_t slots[TA_ARGUMENT_SNAPSHOT_MAX];
+    uint8_t types[TA_ARGUMENT_SNAPSHOT_MAX];
+    uint32_t steps[TA_ARGUMENT_SNAPSHOT_MAX];
     uint32_t step_count;
     uint32_t count;
-} ta_callback_snapshot;
+} ta_argument_snapshot;
 typedef struct {
     ta_tree_lowering *lowering;
-    const ta_callback_snapshot *snapshot;
+    const ta_argument_snapshot *snapshot;
     uint32_t call, site;
-} ta_callback_snapshot_wrap_request;
+} ta_argument_snapshot_wrap_request;
 typedef struct {
     ta_tree_lowering *lowering;
     uint32_t value;
     uint8_t got, want;
     uint32_t site;
 } ta_callback_value_request;
-bool ta_callback_snapshot_take(ta_tree_lowering *lowering, ta_ir_children values, ta_callback_snapshot *out);
-uint32_t ta_callback_snapshot_read(const ta_callback_snapshot *snapshot, ta_tree_lowering *lowering, uint32_t index);
-uint32_t ta_callback_snapshot_wrap(const ta_callback_snapshot_wrap_request *request);
+typedef struct {
+    ta_tree_lowering *lowering;
+    ta_argument_snapshot *snapshot;
+    uint32_t value;
+    uint32_t slot; /* A preallocated temporary, or UINT32_MAX to take one. */
+} ta_argument_snapshot_request;
+/* Appends value to the snapshot in source order; returns its snapshot index, or UINT32_MAX. */
+uint32_t ta_argument_snapshot_add(const ta_argument_snapshot_request *request);
+uint32_t ta_argument_snapshot_read(const ta_argument_snapshot *snapshot, ta_tree_lowering *lowering, uint32_t index);
+uint32_t ta_argument_snapshot_wrap(const ta_argument_snapshot_wrap_request *request);
 uint32_t ta_tree_callback_value(const ta_callback_value_request *request);
 const ta_callback_specialization *ta_callback_expression_for(const ta_tree_lowering *lowering, uint32_t start);
 const ta_callback_specialization *ta_callback_formal_for(const ta_tree_lowering *lowering, uint32_t binding);
@@ -950,6 +961,10 @@ const ta_tree_callback_env *ta_callback_env_find(const ta_tree_lowering *lowerin
 void ta_callback_env_release(ta_tree_lowering *lowering, const ta_callback_specialization *specialization);
 uint32_t ta_tree_callback_formal_call(ta_tree_lowering *lowering, const ta_tree_frame *frame,
                                       const ta_callback_specialization *specialization);
+/* Rebuild the ordinary closure for a specialized callback argument when the call declines. */
+uint32_t ta_tree_callback_closure(ta_tree_lowering *lowering, const ta_callback_specialization *specialization);
+bool ta_tree_callback_fallback(ta_tree_lowering *lowering, const ta_tree_frame *frame,
+                               const ta_callback_specialization *specialization);
 
 /* Leaf inlining (lower-tree-inline.c, d-inline-leaves). */
 /* Keeps a copy of the function's body when it is a leaf small enough to inline; clears it otherwise. */
