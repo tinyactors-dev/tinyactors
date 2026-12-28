@@ -2015,4 +2015,77 @@ export function unknown(rows: any): number {
 export function main() {
   return [lateCall(), lateAlias(), unknown(makeLines())];
 }
-]]></file><command args="run --target bytecode late.ts"><stdout>[370,370,370]</stdout></command><command args="run --target wasm late.ts"><stdout>[370,370,370]</stdout></command><command args="inspect --target bytecode late.ts"><contains function="lateCall">iter_step</contains><contains function="lateCall" absent="true">array_length</contains><contains function="lateCall" absent="true">array_read</contains><contains function="lateAlias">iter_step</contains><contains function="lateAlias" absent="true">array_length</contains><contains function="lateAlias" absent="true">array_read</contains><contains function="unknown">iter_step</contains><contains function="unknown" absent="true">array_length</contains><contains function="unknown" absent="true">array_read</contains><matches pattern="array_iterator_at" absent="true"/></command><command args="build -g --target wasm --no-link -o late.wasm late.ts"/><command args="late.wasm"><stdout>[370,370,370]</stdout></command><command args="disassemble late.wasm"><calls in="lateCall" to="array_length" min="1"/><calls in="lateCall" to="array_read" min="1"/><calls in="lateCall" to="array_iterator_at" min="1"/><calls in="lateCall" to="iter_step" min="1"/><calls in="lateAlias" to="array_length" min="1"/><calls in="lateAlias" to="array_read" min="1"/><calls in="lateAlias" to="array_iterator_at" min="1"/><calls in="lateAlias" to="iter_step" min="1"/><calls in="unknown" to="array_length" count="0"/><calls in="unknown" to="array_read" count="0"/><calls in="unknown" to="array_iterator_at" count="0"/><calls in="unknown" to="iter_step" min="1"/></command></case></cases>
+]]></file><command args="run --target bytecode late.ts"><stdout>[370,370,370]</stdout></command><command args="run --target wasm late.ts"><stdout>[370,370,370]</stdout></command><command args="inspect --target bytecode late.ts"><contains function="lateCall">iter_step</contains><contains function="lateCall" absent="true">array_length</contains><contains function="lateCall" absent="true">array_read</contains><contains function="lateAlias">iter_step</contains><contains function="lateAlias" absent="true">array_length</contains><contains function="lateAlias" absent="true">array_read</contains><contains function="unknown">iter_step</contains><contains function="unknown" absent="true">array_length</contains><contains function="unknown" absent="true">array_read</contains><matches pattern="array_iterator_at" absent="true"/></command><command args="build -g --target wasm --no-link -o late.wasm late.ts"/><command args="late.wasm"><stdout>[370,370,370]</stdout></command><command args="disassemble late.wasm"><calls in="lateCall" to="array_length" min="1"/><calls in="lateCall" to="array_read" min="1"/><calls in="lateCall" to="array_iterator_at" min="1"/><calls in="lateCall" to="iter_step" min="1"/><calls in="lateAlias" to="array_length" min="1"/><calls in="lateAlias" to="array_read" min="1"/><calls in="lateAlias" to="array_iterator_at" min="1"/><calls in="lateAlias" to="iter_step" min="1"/><calls in="unknown" to="array_length" count="0"/><calls in="unknown" to="array_read" count="0"/><calls in="unknown" to="array_iterator_at" count="0"/><calls in="unknown" to="iter_step" min="1"/></command></case><case id="probe-for-of-array-proof-controls"><description>Semantic probe: a dynamic parameter or local with only a conditional array assignment stays on the generic iterator protocol, and self-alias and alias-cycle controls over strings and arrays match Node on both targets. Catches a for-of array proof that ignores control-flow joins, follows a cyclic alias store, or expands a string source as an array.</description><file name="proof.ts"><![CDATA[
+export function conditionalParam(x: any, flag: boolean): string {
+  if (flag) x = [1, 2];
+  let y = '';
+  for (const n of x) y += n;
+  return y;
+}
+
+export function conditionalLocal(flag: boolean): string {
+  let x: any = 'abc';
+  if (flag) x = [1, 2];
+  let y = '';
+  for (const n of x) y += n;
+  return y;
+}
+
+export function selfAliasParam(x: any): string {
+  x = x;
+  let out = '';
+  for (const n of x) out += n;
+  return out;
+}
+
+export function selfAliasString(x: any): string {
+  let y: any = x;
+  y = y;
+  let out = '';
+  for (const n of y) out += n;
+  return out;
+}
+
+export function selfAliasArray(): string {
+  let y: any = [3, 4];
+  y = y;
+  let out = '';
+  for (const n of y) out += n;
+  return out;
+}
+
+export function aliasCycleString(x: any): string {
+  let a: any = x;
+  let b: any = a;
+  a = b;
+  b = a;
+  let out = '';
+  for (const n of a) out += n;
+  return out;
+}
+
+export function aliasCycleArray(): string {
+  let a: any = [5, 6];
+  let b: any = a;
+  a = b;
+  b = a;
+  let out = '';
+  for (const n of b) out += n;
+  return out;
+}
+
+export function main() {
+  return [
+    conditionalParam('abc', false),
+    conditionalParam('xy', true),
+    conditionalParam([7, 8], false),
+    conditionalLocal(false),
+    conditionalLocal(true),
+    selfAliasParam('ef'),
+    selfAliasString('ab'),
+    selfAliasArray(),
+    aliasCycleString('cd'),
+    aliasCycleArray(),
+  ];
+}
+]]></file><command args="run --target bytecode proof.ts"><stdout>["abc","12","78","abc","12","ef","ab","34","cd","56"]</stdout></command><command args="run --target wasm proof.ts"><stdout>["abc","12","78","abc","12","ef","ab","34","cd","56"]</stdout></command><command args="inspect --target bytecode proof.ts"><contains function="conditionalParam">iter_step</contains><contains function="conditionalParam" absent="true">array_length</contains><contains function="conditionalParam" absent="true">array_read</contains><contains function="conditionalLocal">iter_step</contains><contains function="conditionalLocal" absent="true">array_length</contains><contains function="conditionalLocal" absent="true">array_read</contains><contains function="selfAliasParam">iter_step</contains><contains function="selfAliasParam" absent="true">array_length</contains><contains function="selfAliasParam" absent="true">array_read</contains><contains function="selfAliasString">iter_step</contains><contains function="selfAliasString" absent="true">array_length</contains><contains function="selfAliasString" absent="true">array_read</contains><contains function="aliasCycleString">iter_step</contains><contains function="aliasCycleString" absent="true">array_length</contains><contains function="aliasCycleString" absent="true">array_read</contains><matches pattern="array_iterator_at" absent="true"/></command><command args="build -g --target wasm --no-link -o proof.wasm proof.ts"/><command args="proof.wasm"><stdout>["abc","12","78","abc","12","ef","ab","34","cd","56"]</stdout></command><command args="disassemble proof.wasm"><calls in="conditionalParam" to="array_length" count="0"/><calls in="conditionalParam" to="array_read" count="0"/><calls in="conditionalParam" to="array_iterator_at" count="0"/><calls in="conditionalParam" to="iter_step" min="1"/><calls in="conditionalLocal" to="array_length" count="0"/><calls in="conditionalLocal" to="array_read" count="0"/><calls in="conditionalLocal" to="iter_step" min="1"/><calls in="selfAliasParam" to="array_length" count="0"/><calls in="selfAliasParam" to="array_read" count="0"/><calls in="selfAliasParam" to="iter_step" min="1"/><calls in="selfAliasString" to="array_length" count="0"/><calls in="selfAliasString" to="array_read" count="0"/><calls in="selfAliasString" to="iter_step" min="1"/><calls in="aliasCycleString" to="array_length" count="0"/><calls in="aliasCycleString" to="array_read" count="0"/><calls in="aliasCycleString" to="iter_step" min="1"/></command></case></cases>

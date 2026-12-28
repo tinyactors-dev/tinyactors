@@ -32,7 +32,7 @@ typedef struct {
 typedef struct ta_ir_deferred {
     struct ta_ir_deferred *next;
     uint32_t entry, start, step, fallback, close_quiet, close_loud;
-    uint32_t source, cursor, iterator, method, value, index, builtin, exit;
+    uint32_t source_node, source, cursor, iterator, method, value, index, builtin, exit;
 } ta_ir_deferred;
 
 typedef struct {
@@ -54,6 +54,8 @@ typedef struct {
      * check, always gives the same value. */
     uint32_t fixed[TA_IR_FIXED_GLOBALS], fixed_count;
     ta_ir_deferred *deferred; /* Synchronous for-of loops waiting for facts and the target. */
+    uint8_t *value_facts; /* Per-node value type facts published by refinement, or NULL. */
+    uint32_t value_facts_count, value_facts_capacity; /* Valid bytes, allocated capacity. */
     bool failed;
     bool exhausted; /* Failed for the arena: the compilation's workspace ran out (LIMIT, not a refusal). */
 } ta_ir;

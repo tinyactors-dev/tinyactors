@@ -936,8 +936,9 @@ static bool ta_test_for_of_case(ta_test_pair *pair, uint32_t target, bool array_
     uint32_t root_body[] = {start, exit, close_quiet, close_loud};
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {root_body, 4}});
     ta_ir_deferred deferred = {.entry = exit, .start = start, .step = step, .fallback = fallback,
-        .close_quiet = close_quiet, .close_loud = close_loud, .source = 0, .cursor = 1, .iterator = 2,
-        .method = 3, .value = 4, .index = 5, .builtin = 6, .exit = exit};
+        .close_quiet = close_quiet, .close_loud = close_loud, .source_node = source_value,
+        .source = 0, .cursor = 1, .iterator = 2, .method = 3, .value = 4, .index = 5,
+        .builtin = 6, .exit = exit};
     ir->deferred = &deferred;
     bool passed = ta_ir_prepare(ir, &root, true);
     uint32_t lengths = 0, reads = 0, guards = 0, makes = 0, traps = 0, ats = 0;

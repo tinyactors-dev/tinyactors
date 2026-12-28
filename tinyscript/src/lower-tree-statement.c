@@ -2123,7 +2123,8 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
             if (deferred == NULL) return ta_tree_frame_full(lowering);
             *deferred = (ta_ir_deferred){
                 .next = ir->deferred, .entry = owner->state[2], .start = start, .step = step,
-                .fallback = ir->nodes[step].first, .source = base + TA_TREE_OF_SOURCE,
+                .fallback = ir->nodes[step].first, .source_node = value,
+                .source = base + TA_TREE_OF_SOURCE,
                 .cursor = base + TA_TREE_OF_CURSOR, .iterator = base + TA_TREE_OF_ITERATOR,
                 .method = base + TA_TREE_OF_METHOD, .value = base + TA_TREE_OF_VALUE,
                 .index = base + TA_TREE_OF_INDEX, .builtin = base + TA_TREE_OF_BUILTIN,

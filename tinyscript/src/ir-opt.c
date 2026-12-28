@@ -3425,13 +3425,18 @@ typedef struct {
     uint64_t bits;
 } ta_ir_refine_alias;
 
+/* Arrays are objects at runtime, but a proven array needs its own fact bit so a union with a plain
+ * object never looks like an array. typeof "object" tests match both bits. */
+enum { TA_IR_REFINE_ARRAY = 1 << TA_NAME_COUNT };
+
 static uint32_t ta_ir_refine_all(void)
 {
-    return (UINT32_C(1) << TA_NAME_COUNT) - 1;
+    return (UINT32_C(1) << (TA_NAME_COUNT + 1)) - 1;
 }
 
 static uint32_t ta_ir_refine_type(uint8_t type)
 {
+    if (type == TA_ARRAY) return (uint32_t)TA_IR_REFINE_ARRAY;
     if (type == TA_DYNAMIC || type == TA_I64 || type == TA_IR_NEVER) return ta_ir_refine_all();
     unsigned name = ta_type_name(type);
     return name < TA_NAME_COUNT ? UINT32_C(1) << name : ta_ir_refine_all();
@@ -3543,6 +3548,7 @@ static uint32_t ta_ir_refine_test(const ta_ir *ir, ta_ir_refine_condition condit
         if (name == TA_NAME_COUNT || !ta_ir_refine_typeof(ir, value,
             (ta_ir_refine_alias){.local = condition.local, .bits = condition.aliases})) continue;
         uint32_t type = UINT32_C(1) << name;
+        if (name == TA_NAME_OBJECT) type |= (uint32_t)TA_IR_REFINE_ARRAY;
         return truth ? type : ta_ir_refine_all() & ~type;
     }
     return ta_ir_refine_all();
@@ -3798,6 +3804,7 @@ static bool ta_ir_refine_flow(ta_ir_refinement *state, uint32_t root, uint32_t *
 
 static uint8_t ta_ir_refine_known(uint32_t types)
 {
+    if (types == (uint32_t)TA_IR_REFINE_ARRAY) return TA_ARRAY;
     if (types == (UINT32_C(1) << TA_NAME_NUMBER)) return TA_NUMBER;
     if (types == (UINT32_C(1) << TA_NAME_STRING)) return TA_STRING;
     if (types == (UINT32_C(1) << TA_NAME_BOOLEAN)) return TA_BOOLEAN;
@@ -3994,7 +4001,7 @@ static bool ta_ir_refine(ta_ir *ir, uint32_t root)
     uint32_t dynamic[TA_IR_REFINE_LOCALS], dynamic_count = 0;
     uint32_t locals[TA_IR_REFINE_LOCALS], local_count = 0;
     uint8_t alias_slot[TA_IR_REFINE_LOCALS];
-    bool applicable = false;
+    bool applicable = false, publish = ir->deferred != NULL;
     for (uint32_t node = root; node != 0;) {
         const ta_ir_node *entry = &ir->nodes[node];
         uint32_t value = entry->first;
@@ -4024,17 +4031,34 @@ static bool ta_ir_refine(ta_ir *ir, uint32_t root)
         while (node != root && ir->nodes[node].next == 0) node = ir->nodes[node].parent;
         node = node == root ? 0 : ir->nodes[node].next;
     }
-    if (!applicable) return false;
+    if (!applicable && !publish) return false;
     for (uint32_t at = 0; at < tested_count; ++at) ta_ir_refine_add_local(locals, &local_count, tested[at]);
     for (uint32_t at = 0; at < dynamic_count; ++at) ta_ir_refine_add_local(locals, &local_count, dynamic[at]);
-    if (local_count == 0) return false;
+    if (local_count == 0) {
+        if (publish) ir->value_facts_count = 0;
+        return false;
+    }
     for (uint32_t slot = 0; slot < local_count; ++slot) {
         alias_slot[slot] = UINT8_MAX;
         for (uint32_t at = 0; at < tested_count; ++at)
             if (locals[slot] == tested[at]) alias_slot[slot] = (uint8_t)at;
     }
+    bool storing = publish;
+    if (publish && ir->value_facts_capacity < ir->count) {
+        uint8_t *facts = ta_allocate(ir->arena, ir->count, _Alignof(uint8_t));
+        if (facts == NULL) {
+            storing = false;
+            ir->value_facts_count = 0;
+        } else {
+            ir->value_facts = facts;
+            ir->value_facts_capacity = ir->count;
+        }
+    }
     ta_ir_flow flow;
-    if (!ta_ir_flow_begin(&flow, ir, root)) return false;
+    if (!ta_ir_flow_begin(&flow, ir, root)) {
+        if (publish) ir->value_facts_count = 0;
+        return false;
+    }
     ta_arena scratch = *ir->arena;
     scratch.spill = NULL;
     uint8_t *known = ta_ir_flow_array(&scratch, ir->count, sizeof *known);
@@ -4049,11 +4073,16 @@ static bool ta_ir_refine(ta_ir *ir, uint32_t root)
         state.seen = ta_ir_flow_array(&scratch, flow.point_count, sizeof *state.seen);
     }
     if (!fits || state.types == NULL || state.seen == NULL || (tested_count != 0 && state.aliases == NULL)) {
+        if (publish) ir->value_facts_count = 0;
         ta_ir_flow_end(&flow);
         return false;
     }
     uint32_t budget = TA_IR_REFINE_WORK;
-    if (!ta_ir_refine_flow(&state, root, &budget)) { ta_ir_flow_end(&flow); return false; }
+    if (!ta_ir_refine_flow(&state, root, &budget)) {
+        if (publish) ir->value_facts_count = 0;
+        ta_ir_flow_end(&flow);
+        return false;
+    }
     uint8_t retype[TA_IR_REFINE_LOCALS] = {0};
     for (uint32_t slot = 0; slot < local_count; ++slot) {
         uint32_t local = locals[slot];
@@ -4083,6 +4112,10 @@ static bool ta_ir_refine(ta_ir *ir, uint32_t root)
      * No allocation is allowed while the graph and known array borrow the arena gap. */
     bool changed = false;
     for (uint32_t at = flow.count; at-- > 0;) changed |= ta_ir_refine_operation(ir, flow.order[at], known);
+    if (storing) {
+        ta_copy(ir->value_facts, known, ir->count);
+        ir->value_facts_count = ir->count;
+    }
     /* A private local whose every reachable write and read holds one scalar keeps that scalar's
      * representation. The representation pass inserts the box at any dynamic use. Parameters keep
      * the calling convention callers were lowered with; their reads still carry the flow facts. */
@@ -4424,80 +4457,9 @@ static void ta_ir_stack_locals(ta_ir *ir, uint32_t root)
  * stay entirely generic. The expansion runs once, before representation and emission. */
 
 typedef struct {
-    const ta_ir *ir;
-    uint32_t root, depth;
-} ta_ir_for_of_query;
-
-typedef struct {
     ta_ir *ir;
     const ta_ir_deferred *loop;
 } ta_ir_for_of;
-
-/* The original value behind the exact handle boxing ta_ir_box emits. */
-static uint32_t ta_ir_for_of_unbox(const ta_ir *ir, uint32_t node)
-{
-    const ta_ir_node *entry = &ir->nodes[node];
-    if (entry->kind != TA_IR_BINARY || entry->opcode != TA_IR_OP_I64_OR) return node;
-    uint32_t left = entry->first, right = left ? ir->nodes[left].next : 0;
-    if (left == 0 || right == 0 || ir->nodes[right].next != 0 || ir->nodes[right].kind != TA_IR_I64_CONST) return node;
-    const ta_ir_node *extend = &ir->nodes[left];
-    if (extend->kind != TA_IR_UNARY || extend->opcode != TA_IR_OP_I64_EXTEND_I32_U || extend->first == 0 ||
-        ir->nodes[extend->first].next != 0 || ir->nodes[right].bits != ta_tag_prefix(TA_ARRAY)) return node;
-    return extend->first;
-}
-
-static uint8_t ta_ir_for_of_type(ta_ir_for_of_query *query, uint32_t node);
-
-/* Whether every reachable store to a local resolves to an array. Unknown locals and parameters
- * have no stores here and stay dynamic; a parameter's own array type is carried by its reads. */
-static bool ta_ir_for_of_alias_array(ta_ir_for_of_query *query, uint32_t slot)
-{
-    const ta_ir *ir = query->ir;
-    uint32_t stores = 0;
-    for (uint32_t at = query->root; at != 0;) {
-        const ta_ir_node *entry = &ir->nodes[at];
-        if ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) && entry->index == slot) {
-            ++stores;
-            if (ta_ir_for_of_type(query, entry->first) != TA_ARRAY) return false;
-        }
-        if (entry->first != 0) {
-            at = entry->first;
-            continue;
-        }
-        while (at != query->root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
-        at = at == query->root ? 0 : ir->nodes[at].next;
-    }
-    return stores != 0;
-}
-
-static uint8_t ta_ir_for_of_type(ta_ir_for_of_query *query, uint32_t node)
-{
-    const ta_ir *ir = query->ir;
-    if (node == 0 || node >= ir->count || query->depth >= 8) return TA_DYNAMIC;
-    uint32_t original = ta_ir_for_of_unbox(ir, node);
-    if (original != node) {
-        ++query->depth;
-        uint8_t type = ta_ir_for_of_type(query, original);
-        --query->depth;
-        return type;
-    }
-    const ta_ir_node *entry = &ir->nodes[node];
-    if (entry->type == TA_ARRAY) return TA_ARRAY;
-    if (entry->type != TA_DYNAMIC) return TA_DYNAMIC;
-    if (entry->kind == TA_IR_SEQUENCE && entry->last != 0) {
-        ++query->depth;
-        uint8_t type = ta_ir_for_of_type(query, entry->last);
-        --query->depth;
-        return type;
-    }
-    if (entry->kind == TA_IR_LOCAL_GET) {
-        ++query->depth;
-        bool array = ta_ir_for_of_alias_array(query, entry->index);
-        --query->depth;
-        return array ? TA_ARRAY : TA_DYNAMIC;
-    }
-    return TA_DYNAMIC;
-}
 
 static uint32_t ta_ir_for_of_source_store(const ta_ir *ir, const ta_ir_deferred *loop)
 {
@@ -4682,17 +4644,24 @@ static bool ta_ir_for_of_step_expand(ta_ir_for_of *state, uint32_t fallback)
     return true;
 }
 
+static uint8_t ta_ir_for_of_value_type(const ta_ir *ir, uint32_t node)
+{
+    if (node == 0 || node >= ir->count) return TA_DYNAMIC;
+    if (ir->value_facts != NULL && node < ir->value_facts_count && ir->value_facts[node] != 0)
+        return ir->value_facts[node];
+    return ir->nodes[node].type;
+}
+
 /* Expands one deferred loop. A proven array always gets the contract check (trapping a violated
  * annotation on either target); only WebAssembly gets the native array step and close position,
  * because bytecode's iter_step already handles the native iterator compactly. WebAssembly needs
  * the guard's boolean to choose that fast step; bytecode only needs the array contract, so it
  * uses the tag guard and trap without a second native-iterator identity lookup. */
-static bool ta_ir_for_of_expand_one(ta_ir *ir, const ta_ir_deferred *loop, uint32_t root)
+static bool ta_ir_for_of_expand_one(ta_ir *ir, const ta_ir_deferred *loop)
 {
+    if (ta_ir_for_of_value_type(ir, loop->source_node) != TA_ARRAY) return true;
     uint32_t source_store = ta_ir_for_of_source_store(ir, loop);
     if (source_store == 0 || ir->nodes[source_store].first == 0) return true;
-    ta_ir_for_of_query query = {.ir = ir, .root = root};
-    if (ta_ir_for_of_type(&query, ir->nodes[source_store].first) != TA_ARRAY) return true;
     if (!ta_ir_reserve(ir, 128)) {
         ir->failed = ir->exhausted = true;
         return false;
@@ -4728,10 +4697,10 @@ static bool ta_ir_for_of_expand_one(ta_ir *ir, const ta_ir_deferred *loop, uint3
     return !ir->failed;
 }
 
-static bool ta_ir_expand_for_of(ta_ir *ir, uint32_t root)
+static bool ta_ir_expand_for_of(ta_ir *ir)
 {
     for (const ta_ir_deferred *loop = ir->deferred; loop != NULL; loop = loop->next)
-        if (!ta_ir_for_of_expand_one(ir, loop, root)) return false;
+        if (!ta_ir_for_of_expand_one(ir, loop)) return false;
     return !ir->failed;
 }
 
@@ -4753,6 +4722,7 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
      * selection, refinement, truth tests and constant propagation exchange facts: each pass
      * reports whether it changed the tree, and a round without changes stops. The cap declines
      * further rounds, never correctness, and the structural passes below run once. */
+    bool converged = false;
     for (uint32_t round = 0; round < TA_IR_OPT_CONVERGE && !ir->failed; ++round) {
         ta_ir_rewrite_request request = {.stage = TA_REWRITE_FIELDS};
         if (!ta_ir_rewrite_tree(ir, root, &request)) return false;
@@ -4766,9 +4736,13 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
         if (ta_ir_refine(ir, *root)) changed = true;
         if (ta_ir_truth_tests(ir, *root)) changed = true;
         if (ta_ir_const_prop(ir, *root)) changed = true;
-        if (!changed) break;
+        if (!changed) {
+            converged = true;
+            break;
+        }
     }
-    if (!ta_ir_expand_for_of(ir, *root)) return false;
+    if (!converged) ir->value_facts_count = 0;
+    if (!ta_ir_expand_for_of(ir)) return false;
     ta_ir_eliminate_tdz(ir, *root);
     ta_ir_trim_dead(ir, *root);
     ta_ir_fall_through(ir, *root);
