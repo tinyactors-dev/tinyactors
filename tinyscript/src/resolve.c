@@ -56,6 +56,7 @@ typedef struct {
      * as in a scope's list. Above the frames, given back with them. */
     uint32_t *buckets, *chain;
     uint32_t bucket_mask;
+    uint32_t callback_capacity; /* Entries callback_arguments has room for. */
 } ta_resolve_walk;
 
 static tinyparse_tree_cursor *ta_walk_cursor(ta_resolve_walk *walk)
@@ -1440,11 +1441,39 @@ static uint32_t ta_note_reference(ta_resolve_walk *walk, const ta_node_view *vie
     return index;
 }
 
+/* The declared parameter count of a function or arrow expression, skipping TypeScript's `this`
+ * parameter as the signature reader does. */
+static uint8_t ta_resolve_callback_parameters(const ta_syntax *syntax, tinyparse_tree_cursor_storage function)
+{
+    tinyparse_tree_cursor_storage parameters = function;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&parameters;
+    if (!ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_parameters)) return 0;
+    ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+    if (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_formal_parameter || symbol == TA_GRAMMAR_rest_parameter)
+        return 1;
+    if (symbol != TA_GRAMMAR_formal_parameters) return 0;
+    uint32_t count = 0;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    do {
+        symbol = ta_symbol(syntax, cursor);
+        if (symbol != TA_GRAMMAR_formal_parameter && symbol != TA_GRAMMAR_rest_parameter) continue;
+        if (symbol == TA_GRAMMAR_formal_parameter) {
+            tinyparse_tree_cursor_storage pattern = parameters;
+            tinyparse_tree_cursor *inner = (tinyparse_tree_cursor *)&pattern;
+            if (ta_goto_field(syntax, inner, TA_GRAMMAR_FIELD_pattern) &&
+                ta_symbol(syntax, inner) == TA_GRAMMAR_kw_this) continue;
+        }
+        if (count < UINT8_MAX) ++count;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return (uint8_t)count;
+}
+
 /* Record the plain member path once, before choosing how to call its value. */
 static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32_t reference)
 {
     const ta_syntax *syntax = walk->request->syntax;
-    ta_resolved_call call = {.start = view->start, .function = walk->function, .reference = reference};
+    ta_resolved_call call = {.start = view->start, .function = walk->function, .reference = reference,
+        .definition = TA_RESOLVE_NONE, .callback_first = TA_RESOLVE_NONE};
     uint32_t binding = walk->out->references[reference].binding;
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
@@ -1497,18 +1526,51 @@ static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32
         if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&tail, TA_GRAMMAR_FIELD_template)) call.tagged = true;
         else if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&tail, TA_GRAMMAR_FIELD_arguments)) return;
         tinyparse_tree_cursor_storage count = tail;
+        uint32_t callback_first = walk->out->callback_argument_count;
+        uint32_t callback_count = 0;
         if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&count)) {
             do {
                 ta_grammar_symbol symbol = ta_symbol(syntax, (tinyparse_tree_cursor *)&count);
                 if (ta_resolve_trivia(symbol) || symbol == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS ||
                     symbol == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS || symbol == TA_GRAMMAR_TOKEN_COMMA) continue;
-                ++call.argument_count;
+                if (symbol == TA_GRAMMAR_spread_element) {
+                    call.spread = true;
+                    ++call.argument_count;
+                    continue;
+                }
+                uint32_t ordinal = call.argument_count++;
+                if (!call.tagged && ordinal < TA_SOURCE_PARAMETERS &&
+                    (symbol == TA_GRAMMAR_arrow_function || symbol == TA_GRAMMAR_function_expression) &&
+                    walk->out->callback_argument_count < walk->callback_capacity) {
+                    uint32_t at = walk->out->callback_argument_count++;
+                    walk->out->callback_arguments[at] = (ta_resolved_callback_argument){
+                        .formal = ordinal, .formal_binding = TA_RESOLVE_NONE, .source = walk->request->source,
+                        .start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&count),
+                        .end = tinyparse_tree_cursor_end_byte((tinyparse_tree_cursor *)&count),
+                        .function = TA_RESOLVE_NONE, .closure = 0, .capture_first = TA_RESOLVE_NONE,
+                        .parameters = ta_resolve_callback_parameters(syntax, count),
+                        .kind = symbol == TA_GRAMMAR_arrow_function ? TA_RESOLVED_CALLBACK_ARROW :
+                            TA_RESOLVED_CALLBACK_FUNCTION};
+                    ++callback_count;
+                }
             } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&count));
+        }
+        if (call.spread || call.argument_count > TA_SOURCE_PARAMETERS) {
+            walk->out->callback_argument_count = callback_first;
+            callback_count = 0;
         }
         if (tinyparse_tree_cursor_goto_first_child(cursor)) {
             while (ta_resolve_trivia(ta_symbol(syntax, cursor)))
                 if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return;
             call.optional = ta_symbol(syntax, cursor) == TA_GRAMMAR_TOKEN_QUESTION_DOT;
+        }
+        if (call.optional || call.tagged) {
+            walk->out->callback_argument_count = callback_first;
+            callback_count = 0;
+        }
+        if (callback_count != 0) {
+            call.callback_first = callback_first;
+            call.callback_count = (uint8_t)callback_count;
         }
         if (call.first != call.end && (call.optional || call.tagged)) return;
         walk->out->step_count = call.end;
@@ -2134,7 +2196,7 @@ static bool ta_import_binding_node(const ta_syntax *syntax, const tinyparse_tree
 
 /* The counts the tables need: identifier-like nodes (a binding, a reference and a call each at
  * most), the scopes, functions, classes and class elements the nodes may open, and the tree's depth. */
-typedef struct { uint32_t names, scopes, functions, classes, elements, types, depth, calls, steps, imports; } ta_resolve_counts;
+typedef struct { uint32_t names, scopes, functions, classes, elements, types, depth, calls, steps, imports, callbacks; } ta_resolve_counts;
 
 static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *out)
 {
@@ -2153,6 +2215,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         bool erased = ta_erased_node(syntax, &storage);
         ++out->node_count;
         counts.calls += symbol == TA_GRAMMAR_member_or_call || symbol == TA_GRAMMAR_new_expression;
+        counts.callbacks += symbol == TA_GRAMMAR_arrow_function || symbol == TA_GRAMMAR_function_expression;
         counts.steps += symbol == TA_GRAMMAR_identifier_name;
         out->leaf_bound += erased ?
             1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
@@ -2232,6 +2295,112 @@ static void ta_share_captures(ta_resolved_source *out)
     }
 }
 
+typedef struct {
+    const ta_resolved_source *resolved;
+    uint32_t caller_function, start, end;
+} ta_resolve_callback_region;
+
+typedef struct {
+    uint32_t bindings[TA_SOURCE_PARAMETERS];
+    uint8_t count;
+} ta_resolve_capture_list;
+
+/* The outer bindings a callback body captures, in reference order, deduplicated, as
+ * ta_callback_collect_captures reads them. */
+static bool ta_resolve_callback_captures(const ta_resolve_callback_region *region, ta_resolve_capture_list *out)
+{
+    const ta_resolved_source *resolved = region->resolved;
+    out->count = 0;
+    for (uint32_t index = ta_tree_first_reference(resolved, region->start);
+         index < resolved->reference_count && resolved->references[index].start < region->end; ++index) {
+        const ta_resolved_reference *reference = &resolved->references[index];
+        uint32_t binding = reference->binding;
+        if (binding == TA_RESOLVE_NONE || binding >= resolved->binding_count) continue;
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+        if (scope->kind == TA_SCOPE_MODULE) continue;
+        bool inside = scope->start >= region->start && scope->start < region->end &&
+            (scope->function != region->caller_function ||
+             (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].start >= region->start));
+        if (inside) continue;
+        if (!entry->captured) return false;
+        bool seen = false;
+        for (uint32_t at = 0; at < out->count && !seen; ++at) seen = out->bindings[at] == binding;
+        if (seen) continue;
+        if (out->count == TA_SOURCE_PARAMETERS) return false;
+        out->bindings[out->count++] = binding;
+    }
+    return true;
+}
+
+static uint32_t ta_resolve_callback_function(const ta_resolved_source *resolved,
+                                             const ta_resolved_callback_argument *entry)
+{
+    uint32_t index = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+        sizeof *resolved->functions}, entry->start);
+    if (index == TA_RESOLVE_NONE) return TA_RESOLVE_NONE;
+    for (uint32_t at = index; at < resolved->function_count && resolved->functions[at].start == entry->start; ++at) {
+        const ta_resolved_function *function = &resolved->functions[at];
+        bool arrow = entry->kind == TA_RESOLVED_CALLBACK_ARROW;
+        if (function->end == entry->end &&
+            function->symbol == (arrow ? TA_GRAMMAR_arrow_function : TA_GRAMMAR_function_expression)) return at;
+    }
+    return TA_RESOLVE_NONE;
+}
+
+/* Complete each inline callback argument's resolved function and capture range once the source's
+ * references and bindings are final. */
+static bool ta_resolve_callbacks(ta_compilation *compilation, ta_resolved_source *out)
+{
+    uint32_t total = 0;
+    for (uint32_t call = 0; call < out->call_count; ++call) {
+        const ta_resolved_call *edge = &out->calls[call];
+        if (edge->callback_count == 0) continue;
+        for (uint32_t at = 0; at < edge->callback_count; ++at) {
+            ta_resolved_callback_argument *entry = &out->callback_arguments[edge->callback_first + at];
+            entry->function = ta_resolve_callback_function(out, entry);
+            entry->capture_count = 0;
+            entry->capture_first = TA_RESOLVE_NONE;
+            if (entry->function == TA_RESOLVE_NONE) continue;
+            ta_resolve_callback_region region = {out, edge->function, entry->start, entry->end};
+            ta_resolve_capture_list captures = {0};
+            if (!ta_resolve_callback_captures(&region, &captures)) {
+                entry->function = TA_RESOLVE_NONE;
+                continue;
+            }
+            entry->capture_count = captures.count;
+            total += captures.count;
+        }
+    }
+    out->callback_captures = NULL;
+    out->callback_capture_count = 0;
+    if (total == 0) return true;
+    out->callback_captures = ta_table(compilation, total, sizeof *out->callback_captures);
+    if (out->callback_captures == NULL) return false;
+    uint32_t written = 0;
+    for (uint32_t call = 0; call < out->call_count; ++call) {
+        const ta_resolved_call *edge = &out->calls[call];
+        if (edge->callback_count == 0) continue;
+        for (uint32_t at = 0; at < edge->callback_count; ++at) {
+            ta_resolved_callback_argument *entry = &out->callback_arguments[edge->callback_first + at];
+            entry->capture_first = written;
+            if (entry->function == TA_RESOLVE_NONE || entry->capture_count == 0) continue;
+            ta_resolve_callback_region region = {out, edge->function, entry->start, entry->end};
+            ta_resolve_capture_list captures = {0};
+            if (!ta_resolve_callback_captures(&region, &captures) || captures.count != entry->capture_count) {
+                entry->function = TA_RESOLVE_NONE;
+                entry->capture_count = 0;
+                continue;
+            }
+            for (uint32_t captured = 0; captured < entry->capture_count; ++captured)
+                out->callback_captures[written++] = (ta_resolved_capture){
+                    .binding = captures.bindings[captured], .source = entry->source};
+        }
+    }
+    out->callback_capture_count = written;
+    return true;
+}
+
 bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
 {
     ta_compilation *compilation = request->compilation;
@@ -2247,6 +2416,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     out->bindings = ta_table(compilation, counts.names, sizeof *out->bindings);
     out->references = ta_table(compilation, counts.names, sizeof *out->references);
     out->calls = ta_table(compilation, counts.calls, sizeof *out->calls);
+    out->callback_arguments = counts.callbacks ? ta_table(compilation, counts.callbacks, sizeof *out->callback_arguments) : NULL;
     out->steps = ta_table(compilation, counts.steps, sizeof *out->steps);
     /* A shape for each binding and member at most, and one per host layout (ta_add_shape refuses past it). */
     walk.shape_capacity = counts.names + compilation->request->layout_count + 1;
@@ -2262,13 +2432,14 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     uint32_t buckets = 16;
     while (buckets < counts.names && buckets < (UINT32_C(1) << 30)) buckets *= 2;
     walk.bucket_mask = buckets * 2 - 1;
+    walk.callback_capacity = counts.callbacks;
     size_t index_bytes = ((size_t)buckets * 2 + counts.names) * sizeof(uint32_t) + 1;
     walk.buckets = ta_table(compilation, buckets * 2 + counts.names, sizeof(uint32_t));
     walk.chain = walk.buckets ? walk.buckets + (size_t)buckets * 2 : NULL;
     if (walk.buckets) for (uint32_t i = 0; i < buckets * 2; ++i) walk.buckets[i] = TA_RESOLVE_NONE;
     if (!walk.frames || !walk.buckets || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
         !out->references || !out->calls || !out->steps || !out->shapes || !out->members || !walk.types ||
-        (counts.imports && !out->import_bindings)) {
+        (counts.imports && !out->import_bindings) || (counts.callbacks && !out->callback_arguments)) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
         return false;
     }
@@ -2288,6 +2459,10 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     if (good) ta_share_captures(out);
     ta_arena_trim(&compilation->arena, (const uint8_t *)walk.buckets + index_bytes, index_bytes);
     ta_arena_trim(&compilation->arena, (const uint8_t *)walk.frames + frame_bytes, frame_bytes);
+    if (good && !ta_resolve_callbacks(compilation, out)) {
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
+        good = false;
+    }
     return good;
 }
 

@@ -496,10 +496,64 @@ bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *pr
     return reached;
 }
 
+/* Fill each resolved call's canonical definition and each inline callback argument's target formal
+ * binding and closure id, once module linking and closure inventory are final. */
+static void ta_link_call_identities(const ta_compilation *compilation, ta_program *program)
+{
+    uint32_t source_count = compilation->source_count;
+    for (uint32_t s = 0; s < source_count; ++s) {
+        ta_source_facts *facts = program->sources[s];
+        if (facts == NULL || facts->tree_facts == NULL) continue;
+        ta_resolved_source *resolved = &facts->tree_facts->resolved;
+        for (uint32_t call = 0; call < resolved->call_count; ++call) {
+            ta_resolved_call *edge = &resolved->calls[call];
+            uint32_t definition = TA_RESOLVE_NONE;
+            if (!edge->tagged && !edge->direct_eval) {
+                if (edge->first == edge->end) {
+                    if (resolved->flow.call_target != NULL) {
+                        uint32_t binding = resolved->flow.call_target[call];
+                        if (binding != TA_RESOLVE_NONE)
+                            definition = ta_callable_definition((ta_callable_source){program, s, resolved}, binding);
+                    }
+                } else if (edge->end > edge->first && edge->end <= resolved->step_count) {
+                    definition = resolved->steps[edge->end - 1].definition;
+                }
+            }
+            edge->definition = definition;
+            if (edge->callback_count == 0) continue;
+            const ta_function *target = definition < program->function_count ? &program->functions[definition] : NULL;
+            uint32_t target_source = target != NULL && target->source < source_count ? target->source : UINT32_MAX;
+            ta_resolved_source *target_resolved = target_source != UINT32_MAX && program->sources[target_source] != NULL &&
+                program->sources[target_source]->tree_facts != NULL ?
+                &program->sources[target_source]->tree_facts->resolved : NULL;
+            uint32_t target_function = TA_RESOLVE_NONE;
+            if (target != NULL && target_resolved != NULL)
+                target_function = ta_resolve_find((ta_resolve_table){target_resolved->functions, target_resolved->function_count,
+                    sizeof *target_resolved->functions}, target->text_start);
+            for (uint32_t at = 0; at < edge->callback_count; ++at) {
+                ta_resolved_callback_argument *entry = &resolved->callback_arguments[edge->callback_first + at];
+                entry->formal_binding = TA_RESOLVE_NONE;
+                if (target_resolved != NULL && target_function != TA_RESOLVE_NONE &&
+                    target_resolved->relations.parameter_first != NULL && target_resolved->relations.parameter_count != NULL &&
+                    target_resolved->relations.parameters != NULL &&
+                    entry->formal < target_resolved->relations.parameter_count[target_function]) {
+                    uint32_t binding = target_resolved->relations.parameters[
+                        target_resolved->relations.parameter_first[target_function] + entry->formal];
+                    if (binding != TA_RESOLVE_NONE) entry->formal_binding = binding;
+                }
+                entry->closure = 0;
+                if (entry->function != TA_RESOLVE_NONE)
+                    entry->closure = ta_closure_made_at(program, &(ta_closure_site){s, entry->start, UINT32_MAX});
+            }
+        }
+    }
+}
+
 bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
 {
     ta_compilation *compilation = unit->compilation;
     ta_link_member_calls(compilation, program);
+    ta_link_call_identities(compilation, program);
     if (!ta_link_relations(unit, program)) return false;
     ta_arena *arena = program->scratch;
     uint32_t count = program->function_count;

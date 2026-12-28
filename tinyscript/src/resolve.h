@@ -161,6 +161,30 @@ typedef struct {
     uint32_t initializer; /* One past the identifier initializing an own literal field, or zero. */
 } ta_resolved_step;
 
+/* One inline callback argument of a resolved call, recorded during resolution; the linked target
+ * formal and closure identity are filled after module linking and closure inventory. */
+typedef enum {
+    TA_RESOLVED_CALLBACK_ARROW = 1,
+    TA_RESOLVED_CALLBACK_FUNCTION = 2
+} ta_resolved_callback_kind;
+
+typedef struct {
+    uint32_t binding, source;
+} ta_resolved_capture;
+
+typedef struct {
+    uint32_t formal;          /* Zero-based direct argument ordinal. */
+    uint32_t formal_binding;  /* Target formal binding, or TA_RESOLVE_NONE. */
+    uint32_t source;          /* Source containing the callback expression. */
+    uint32_t start, end;      /* Callback expression's span. */
+    uint32_t function;        /* Resolved function index in source, or TA_RESOLVE_NONE. */
+    uint32_t closure;         /* One-based closure id after inventory, or 0. */
+    uint32_t capture_first;   /* First capture in source->callback_captures. */
+    uint8_t capture_count;
+    uint8_t parameters;       /* Declared parameter count. */
+    uint8_t kind;             /* ta_resolved_callback_kind */
+} ta_resolved_callback_argument;
+
 /* A call or construction rooted at a name: the caller, reference and any member path. */
 typedef struct {
     uint32_t start; /* The callee identifier's start. */
@@ -168,8 +192,12 @@ typedef struct {
     uint32_t reference;
     uint32_t first, end; /* Half-open range of steps; empty for a bare name. */
     uint32_t argument_count; /* Direct arguments, spreads included. */
+    uint32_t definition; /* Canonical callable definition after linking, or TA_RESOLVE_NONE. */
+    uint32_t callback_first; /* First callback argument in source->callback_arguments, or TA_RESOLVE_NONE. */
     bool construct, optional, tagged;
     bool direct_eval; /* An unresolved eval identifier, called directly through parentheses only. */
+    bool spread; /* A spread element among the direct arguments. */
+    uint8_t callback_count; /* Inline callback arguments recorded. */
 } ta_resolved_call;
 
 /* Shape sources (d-shape-facts). */
@@ -304,6 +332,9 @@ typedef struct {
     ta_resolved_class *classes;
     ta_resolved_element *elements;
     ta_resolved_call *calls;
+    ta_resolved_callback_argument *callback_arguments;
+    ta_resolved_capture *callback_captures;
+    uint32_t callback_argument_count, callback_capture_count;
     ta_resolved_step *steps;
     uint32_t step_count;
     ta_resolved_shape *shapes;
