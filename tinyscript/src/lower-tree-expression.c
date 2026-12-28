@@ -3257,6 +3257,7 @@ static bool ta_tree_record_use_for(const ta_tree_record_use_query *query, ta_tre
     const ta_function *variant = &program->functions[plan->variant];
     const ta_specialization_variant *spec = variant->specialization;
     if (spec == NULL || query->argument >= spec->source_parameter_count) return false;
+    if (!ta_tree_result_compatible(lowering, plan, variant)) return false;
     if (!(plan->flags & TA_SPECIALIZATION_CALLBACK) && edge->argument_count > spec->source_parameter_count)
         return false;
     const ta_ts_summary *shape = spec->record_shapes[query->argument];
