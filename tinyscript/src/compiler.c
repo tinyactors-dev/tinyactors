@@ -496,6 +496,78 @@ bool *ta_export_surfaces(const ta_compilation *compilation, const ta_program *pr
     return reached;
 }
 
+typedef struct {
+    const ta_program *program;
+    const ta_resolved_source *resolved;
+    const ta_resolved_call *edge;
+    uint32_t source;
+} ta_link_owner_request;
+
+/* The physical code owner of a resolved function node: its definition index, or the code index of
+ * the first closure its node makes. */
+static uint32_t ta_link_function_owner(const ta_program *program, const ta_resolved_source *resolved,
+                                       uint32_t function)
+{
+    if (function >= resolved->function_count) return UINT32_MAX;
+    const ta_resolved_function *entry = &resolved->functions[function];
+    for (uint32_t at = 0; at < entry->closure_count; ++at) {
+        const ta_resolved_closure *link = &resolved->function_closures[entry->closure_first + at];
+        if (link->closure == 0) return link->owner;
+    }
+    for (uint32_t at = 0; at < entry->closure_count; ++at) {
+        const ta_resolved_closure *link = &resolved->function_closures[entry->closure_first + at];
+        if (link->closure != 0) return program->definitions + link->closure - 1;
+    }
+    return UINT32_MAX;
+}
+
+/* The physical code owner that evaluates a source's top-level code. */
+static uint32_t ta_link_top_owner(const ta_program *program, uint32_t source)
+{
+    if (ta_script_source(program, source)) {
+        for (uint32_t index = 0; index < program->definitions; ++index) {
+            const ta_function *function = &program->functions[index];
+            if (function->script && function->source == source && !function->declarations_only) return index;
+        }
+        return UINT32_MAX;
+    }
+    if (program->plans != NULL) {
+        const ta_module_plan *plan = &program->plans[source];
+        if (plan->evaluated) {
+            uint32_t one_based = plan->steps ? plan->steps : plan->evaluator;
+            if (one_based != 0) return one_based - 1;
+        }
+    }
+    uint32_t steps = ta_module_steps(program);
+    return steps != 0 ? steps - 1 : UINT32_MAX;
+}
+
+static uint32_t ta_link_call_owner(const ta_link_owner_request *request)
+{
+    const ta_resolved_call *edge = request->edge;
+    if (edge->function != TA_RESOLVE_NONE && edge->function < request->resolved->function_count)
+        return ta_link_function_owner(request->program, request->resolved, edge->function);
+    return ta_link_top_owner(request->program, request->source);
+}
+
+/* The callback expression's closure for the owner that evaluates the call. A node with closures of
+ * several owners selects the matching owner; one closure is used regardless. */
+static uint32_t ta_link_callback_closure(const ta_resolved_source *resolved,
+                                         const ta_resolved_callback_argument *entry, uint32_t owner)
+{
+    if (entry->function >= resolved->function_count) return 0;
+    const ta_resolved_function *function = &resolved->functions[entry->function];
+    uint32_t only = 0, count = 0;
+    for (uint32_t at = 0; at < function->closure_count; ++at) {
+        const ta_resolved_closure *link = &resolved->function_closures[function->closure_first + at];
+        if (link->closure == 0) continue;
+        only = link->closure;
+        ++count;
+        if (owner != UINT32_MAX && link->owner == owner) return link->closure;
+    }
+    return count == 1 ? only : 0;
+}
+
 /* Fill each resolved call's canonical definition and each inline callback argument's target formal
  * binding and closure id, once module linking and closure inventory are final. */
 static void ta_link_call_identities(const ta_compilation *compilation, ta_program *program)
@@ -530,6 +602,7 @@ static void ta_link_call_identities(const ta_compilation *compilation, ta_progra
             if (target != NULL && target_resolved != NULL)
                 target_function = ta_resolve_find((ta_resolve_table){target_resolved->functions, target_resolved->function_count,
                     sizeof *target_resolved->functions}, target->text_start);
+            uint32_t owner = ta_link_call_owner(&(ta_link_owner_request){program, resolved, edge, s});
             for (uint32_t at = 0; at < edge->callback_count; ++at) {
                 ta_resolved_callback_argument *entry = &resolved->callback_arguments[edge->callback_first + at];
                 entry->formal_binding = TA_RESOLVE_NONE;
@@ -541,9 +614,8 @@ static void ta_link_call_identities(const ta_compilation *compilation, ta_progra
                         target_resolved->relations.parameter_first[target_function] + entry->formal];
                     if (binding != TA_RESOLVE_NONE) entry->formal_binding = binding;
                 }
-                entry->closure = 0;
-                if (entry->function != TA_RESOLVE_NONE)
-                    entry->closure = ta_closure_made_at(program, &(ta_closure_site){s, entry->start, UINT32_MAX});
+                entry->closure = entry->function == TA_RESOLVE_NONE ? 0 :
+                    ta_link_callback_closure(resolved, entry, owner);
             }
         }
     }

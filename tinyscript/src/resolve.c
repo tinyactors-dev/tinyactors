@@ -1250,7 +1250,8 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
                 .form = form, .parameters = ta_field_start(walk, TA_GRAMMAR_FIELD_parameters),
                 .parameters_end = ta_field_end(walk, TA_GRAMMAR_FIELD_parameters),
                 .inferred_name = name.start, .computed_name = name.computed, .has_inferred_name = name.found,
-                .parent = walk->function, .scope = out->scope_count};
+                .parent = walk->function, .scope = out->scope_count, .definition = TA_RESOLVE_NONE,
+                .closure_first = TA_RESOLVE_NONE};
         } else index = walk->functions_seen++;
         frame->function = index;
         walk->function = index;

@@ -139,7 +139,18 @@ typedef struct {
     bool nests; /* A function or a class is inside it (ta_resolve_lift). */
     uint32_t parent; /* The enclosing function; TA_RESOLVE_NONE at the top level. */
     uint32_t scope;
+    uint32_t definition; /* Program definition index after inventory, or TA_RESOLVE_NONE. */
+    uint32_t closure_first; /* First entry in source->function_closures, or TA_RESOLVE_NONE. */
+    uint32_t closure_count; /* Closures and definition entries for this function node. */
 } ta_resolved_function;
+
+/* One closure record attached to a resolved function node by the closure inventory: the owner that
+ * makes the closure and its one-based closure id, or a program definition's index with closure 0.
+ * A node with closures of different owners has one entry per owner, so lookup preserves them. */
+typedef struct {
+    uint32_t owner;
+    uint32_t closure;
+} ta_resolved_closure;
 
 typedef struct {
     uint32_t start, end, body;
@@ -335,6 +346,8 @@ typedef struct {
     ta_resolved_callback_argument *callback_arguments;
     ta_resolved_capture *callback_captures;
     uint32_t callback_argument_count, callback_capture_count;
+    ta_resolved_closure *function_closures;
+    uint32_t function_closure_count;
     ta_resolved_step *steps;
     uint32_t step_count;
     ta_resolved_shape *shapes;

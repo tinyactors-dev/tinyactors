@@ -2303,6 +2303,83 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     return true;
 }
 
+/* Attach each closure to its resolved function node, keeping the owner that makes it; a function
+ * node with closures of several owners gets one entry per owner. Program definitions get an entry
+ * with closure 0 so callers can find their code owner too. */
+static bool ta_bind_function_closures(ta_compilation *compilation, ta_program *program)
+{
+    uint32_t source_count = compilation->source_count;
+    for (uint32_t index = 0; index < program->definitions; ++index) {
+        const ta_function *definition = &program->functions[index];
+        if (definition->script || index + 1 == program->start_function || index + 1 == program->module_body ||
+            definition->source >= source_count) continue;
+        ta_source_facts *facts = program->sources[definition->source];
+        if (facts == NULL || facts->tree_facts == NULL) continue;
+        ta_resolved_source *resolved = &facts->tree_facts->resolved;
+        uint32_t function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count,
+            sizeof *resolved->functions}, definition->text_start);
+        if (function == TA_RESOLVE_NONE || function >= resolved->function_count ||
+            resolved->functions[function].start != definition->text_start ||
+            resolved->functions[function].form != TA_FORM_DECLARATION ||
+            resolved->functions[function].parent != TA_RESOLVE_NONE) continue;
+        if (resolved->functions[function].definition == TA_RESOLVE_NONE)
+            resolved->functions[function].definition = index;
+    }
+    for (uint32_t source = 0; source < source_count; ++source) {
+        ta_source_facts *facts = program->sources[source];
+        if (facts == NULL || facts->tree_facts == NULL) continue;
+        ta_resolved_source *resolved = &facts->tree_facts->resolved;
+        for (uint32_t function = 0; function < resolved->function_count; ++function) {
+            resolved->functions[function].closure_first = TA_RESOLVE_NONE;
+            resolved->functions[function].closure_count = 0;
+        }
+        uint32_t total = 0;
+        for (uint32_t function = 0; function < resolved->function_count; ++function) {
+            if (resolved->functions[function].definition != TA_RESOLVE_NONE) {
+                resolved->functions[function].closure_count = 1;
+                ++total;
+            }
+        }
+        for (uint32_t i = facts->closure_first; i < facts->closure_last && i < program->closure_count; ++i) {
+            uint32_t function = ta_lexical_function(resolved, program->closures[i]);
+            if (function == TA_RESOLVE_NONE || function >= resolved->function_count) continue;
+            ++resolved->functions[function].closure_count;
+            ++total;
+        }
+        if (total == 0) continue;
+        ta_resolved_closure *links = ta_allocate(&compilation->arena, (size_t)total * sizeof *links,
+            _Alignof(ta_resolved_closure));
+        if (links == NULL) {
+            ta_place place = {compilation, program->sources[source], source, 0};
+            return ta_limit(&place, "function closures exceed workspace");
+        }
+        resolved->function_closures = links;
+        resolved->function_closure_count = total;
+        uint32_t at = 0;
+        for (uint32_t function = 0; function < resolved->function_count; ++function) {
+            ta_resolved_function *entry = &resolved->functions[function];
+            if (entry->closure_count != 0) entry->closure_first = at;
+            at += entry->closure_count;
+            entry->closure_count = 0;
+        }
+        for (uint32_t function = 0; function < resolved->function_count; ++function) {
+            ta_resolved_function *entry = &resolved->functions[function];
+            if (entry->definition == TA_RESOLVE_NONE) continue;
+            links[entry->closure_first + entry->closure_count++] = (ta_resolved_closure){
+                .owner = entry->definition, .closure = 0};
+        }
+        for (uint32_t i = facts->closure_first; i < facts->closure_last && i < program->closure_count; ++i) {
+            const ta_lexical *closure = program->closures[i];
+            uint32_t function = ta_lexical_function(resolved, closure);
+            if (function == TA_RESOLVE_NONE || function >= resolved->function_count) continue;
+            ta_resolved_function *entry = &resolved->functions[function];
+            links[entry->closure_first + entry->closure_count++] = (ta_resolved_closure){
+                .owner = closure->owner, .closure = i + 1};
+        }
+    }
+    return true;
+}
+
 /* Every closure's owner made final, and what the program's frame must hold for them. */
 bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
 {
@@ -2324,6 +2401,7 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
         if (fn->home && program->arity < 4) program->arity = 4;
         if (fn->source.parameter_count > program->arity) program->arity = fn->source.parameter_count;
     }
+    if (!ta_bind_function_closures(compilation, program)) return false;
     for (uint32_t source = 0; source < compilation->source_count && !program->linked && !program->builtins; ++source) {
         const ta_source_facts *facts = program->sources[source];
         if (facts != NULL && facts->tree_facts != NULL) ta_stable_closures(program, facts);
