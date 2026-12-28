@@ -11,7 +11,8 @@
 #USAGE     out by hand and checked against node. They cover post-warm mutation, aliases against
 #USAGE     unrelated names, array result shapes, cross-module callers and boolean forms;
 #USAGE   - the case files of the areas the change touches (FOCUS below; the change is what differs
-#USAGE     from the workspace's base, read from the same base export callgrind:compare uses);
+#USAGE     from the workspace's base, read from the same base export callgrind:compare uses, or
+#USAGE     outside a workspace what git reports as staged, unstaged or untracked under tinyscript/);
 #USAGE   - the case files changed or added in the workspace, and every --file named.
 #USAGE
 #USAGE It prints the time of each step and ends with one line, ok or failed. It is not the full
@@ -90,7 +91,8 @@ step = lambda do |name, &block|
 end
 
 # What differs from the base: the files under tinyscript/ whose content is not the base export's,
-# and the base's files the workspace deleted.
+# and the base's files the workspace deleted. Outside a workspace, the files git reports as staged,
+# unstaged or untracked under tinyscript/, and the files a deletion removes.
 workspace = Tinyscript::Workspace.current
 changed = []
 step.call('change') do
@@ -105,6 +107,11 @@ step.call('change') do
         changed += Dir['{src,tools,apps,tests/cases}/**/*'].select { |path| File.file?(path) && !root.join(path).exist? }
       end
     end
+  elsif Tinyscript::Workspace.checkout_repository
+    git = Tinyscript::Git.new(root)
+    tracked = git.run('diff', '--relative', '--name-only', '-z', '--no-renames', 'HEAD', '--', '.').split("\0")
+    untracked = git.run('ls-files', '--others', '--exclude-standard', '-z', '--', '.').split("\0")
+    changed = (tracked + untracked).uniq
   end
   true
 end
