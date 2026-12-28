@@ -64,6 +64,13 @@ ta_hint_field ta_hint_annotation_scalar(const ta_hint_node_query *query);
 /* A class field's explicit scalar annotation, as ta_hint_annotation_scalar reads it, optional
  * also when the field is marked `?`. No annotation or a non-scalar annotation gives value_type 0. */
 ta_hint_field ta_hint_field_annotation(const ta_hint_node_query *query);
+/* The explicit scalar element contract of a collection annotation on a declarator, parameter,
+ * field or function return: number, boolean or string, through T[], Array<T>, ReadonlyArray<T>,
+ * readonly T[] and local or imported aliases; optional admits undefined. Predictions give none. */
+ta_hint_field ta_hint_annotation_element(const ta_hint_node_query *query);
+/* The explicit scalar element contract of an expression's collection type (identifier, alias,
+ * call, field): the same contract and no predictions. */
+ta_hint_field ta_hint_expression_element(const ta_hint_node_query *query);
 /* An object pattern_property: its source's predicted slot and explicit scalar field contract. */
 ta_hint_field ta_hint_pattern_field(const ta_hint_node_query *query);
 

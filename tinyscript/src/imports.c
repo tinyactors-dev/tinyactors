@@ -2851,13 +2851,76 @@ static const ta_ts_summary *ta_type_summary_for(const ta_program *program, const
         const ta_ts_summary *summary = decl->summary;
         if (summary == NULL) return NULL;
         if (optional) *optional |= summary->optional;
-        if (summary->kind == TA_TS_SUMMARY_FIELDS || summary->kind == TA_TS_SUMMARY_SCALAR) return summary;
-        /* Importers retain the summary itself. Its element may link later in this pass. */
-        if (summary->kind == TA_TS_SUMMARY_ARRAY) return summary;
+        if (summary->kind == TA_TS_SUMMARY_FIELDS || summary->kind == TA_TS_SUMMARY_SCALAR ||
+            summary->kind == TA_TS_SUMMARY_COLLECTION) return summary;
         if (summary->kind != TA_TS_SUMMARY_ALIAS || summary->parameter != 0) return NULL;
         decl = ta_resolve_local_type(program, (ta_export_request){.source = decl->source, .name = summary->alias}).type;
     }
     return NULL;
+}
+
+enum { TA_TYPE_LINK_DEPTH = 16 };
+
+typedef struct {
+    const ta_program *program;
+    uint32_t source;
+} ta_type_link;
+
+/* Links a collection summary's element through the source's type namespace, then any nested
+ * collection summary; cyclic aliases stop at the depth bound. */
+static void ta_link_collection_summary(const ta_type_link *link, ta_ts_summary *summary, uint32_t depth)
+{
+    if (summary == NULL || summary->kind != TA_TS_SUMMARY_COLLECTION || depth >= TA_TYPE_LINK_DEPTH) return;
+    if (summary->element == NULL && summary->alias.length != 0) {
+        ta_resolution element = ta_resolve_local_type(link->program, (ta_export_request){.source = link->source, .name = summary->alias});
+        if (element.kind == TA_RESOLVED_TYPE) {
+            const ta_ts_summary *resolved = ta_type_summary_for(link->program, element.type, &summary->optional);
+            if (resolved != NULL && resolved != summary &&
+                (resolved->kind == TA_TS_SUMMARY_FIELDS || resolved->kind == TA_TS_SUMMARY_SCALAR ||
+                 resolved->kind == TA_TS_SUMMARY_COLLECTION))
+                summary->element = (ta_ts_summary *)resolved;
+        }
+    }
+    if (summary->element != NULL && summary->element->kind == TA_TS_SUMMARY_COLLECTION)
+        ta_link_collection_summary(link, summary->element, depth + 1);
+}
+
+/* The collection representation a linked imported summary gives a name, or 0 for any other. */
+static uint8_t ta_linked_collection_kind(const ta_source_facts *facts, ta_bytes name)
+{
+    const ta_ts_summary *summary = ta_imported_type_summary(facts, name);
+    if (summary == NULL || summary->kind != TA_TS_SUMMARY_COLLECTION) return 0;
+    return summary->collection;
+}
+
+/* Applies linked imported collection kinds to a function's deferred annotations. */
+static void ta_link_function_annotations(const ta_program *program, ta_function *function)
+{
+    if (function == NULL || function->source >= program->source_capacity) return;
+    const ta_source_facts *facts = program->sources[function->source];
+    if (facts == NULL) return;
+    if (function->parameter_annotations != NULL) {
+        for (uint32_t index = 0; index < function->parameter_count; ++index) {
+            ta_bytes name = function->parameter_annotations[index].name;
+            if (name.length == 0 || function->parameter_types[index] != TA_DYNAMIC) continue;
+            uint8_t kind = ta_linked_collection_kind(facts, name);
+            if (kind != 0) function->parameter_types[index] = kind;
+        }
+    }
+    if (function->result_annotation != NULL && function->result_annotation->name.length != 0 &&
+        function->result_type == TA_DYNAMIC && function->result_contract == 0 && function->result_optional == 0) {
+        uint8_t kind = ta_linked_collection_kind(facts, function->result_annotation->name);
+        if (kind != 0) function->result_type = kind;
+    }
+}
+
+static void ta_link_annotations(ta_program *program)
+{
+    for (uint32_t index = 0; index < program->function_count; ++index)
+        ta_link_function_annotations(program, &program->functions[index]);
+    for (uint32_t index = 0; index < program->closure_count; ++index)
+        if (program->closures[index] != NULL)
+            ta_link_function_annotations(program, &program->closures[index]->source);
 }
 
 void ta_link_type_summaries(ta_program *program)
@@ -2872,12 +2935,9 @@ void ta_link_type_summaries(ta_program *program)
             }
             if (decl->kind != TA_TYPE_NAME_DECLARATION || decl->summary == NULL) continue;
             ta_ts_summary *summary = decl->summary;
-            if (summary->kind == TA_TS_SUMMARY_ARRAY) {
-                ta_resolution element = ta_resolve_local_type(program, (ta_export_request){.source = source, .name = summary->alias});
-                if (element.kind != TA_RESOLVED_TYPE) continue;
-                const ta_ts_summary *resolved = ta_type_summary_for(program, element.type, &summary->optional);
-                if (resolved && (resolved->kind == TA_TS_SUMMARY_FIELDS || resolved->kind == TA_TS_SUMMARY_SCALAR))
-                    summary->element = resolved;
+            if (summary->kind == TA_TS_SUMMARY_COLLECTION) {
+                ta_type_link link = {.program = program, .source = source};
+                ta_link_collection_summary(&link, summary, 0);
                 continue;
             }
             if (summary->kind != TA_TS_SUMMARY_FIELDS) continue;
@@ -2891,6 +2951,7 @@ void ta_link_type_summaries(ta_program *program)
             }
         }
     }
+    ta_link_annotations(program);
 }
 
 typedef struct {

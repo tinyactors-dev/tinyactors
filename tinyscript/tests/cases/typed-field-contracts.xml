@@ -929,4 +929,78 @@ export function get():Rows{return {0:{qty:String(marker)}};}
 export function read(rows:Rows){return rows[0].qty+1}
 export function main(){return read(get())}
 </file><command args="run main.ts"><stdout>"11"</stdout></command><command args="run --target wasm main.ts"><stdout>"11"</stdout></command></case>
-</cases>
+<case id="array-container-direct-imported"><description>Direct and imported or reexported array annotations (T[], Array&lt;T&gt;, ReadonlyArray&lt;T&gt;, readonly T[] and aliases) keep array_length and array_read on both backends, and a wrong imported element contract traps.</description><file name="line.ts">export interface Line { qty: number; cents: number }
+export function source(): Line[] { return [{qty: 2, cents: 3}, {qty: 4, cents: 5}]; }
+</file><file name="shapes.ts">import {source, type Line} from "./line.ts";
+export type Lines = Line[];
+export type ArrayLines = Array&lt;Line&gt;;
+export type ReadonlyLines = ReadonlyArray&lt;Line&gt;;
+export type ReadonlyArrayLines = readonly Line[];
+export function orders(): Lines { return source(); }
+export function ordersArray(): ArrayLines { return source(); }
+export function ordersReadonly(): ReadonlyLines { return source(); }
+export function ordersReadonlyArray(): ReadonlyArrayLines { return source(); }
+</file><file name="mid.ts">export {orders, ordersArray, ordersReadonly, ordersReadonlyArray, type Lines, type ArrayLines, type ReadonlyLines, type ReadonlyArrayLines} from "./shapes.ts";
+</file><file name="direct.ts">interface Line { qty: number; cents: number }
+type Lines = Line[];
+type ArrayLines = Array&lt;Line&gt;;
+type ReadonlyLines = ReadonlyArray&lt;Line&gt;;
+type ReadonlyArrayLines = readonly Line[];
+export function total(rows: Line[]): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalArray(rows: Array&lt;Line&gt;): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalReadonly(rows: ReadonlyArray&lt;Line&gt;): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalReadonlyArray(rows: readonly Line[]): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalAlias(rows: Lines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalArrayAlias(rows: ArrayLines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalReadonlyAlias(rows: ReadonlyLines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalReadonlyArrayAlias(rows: ReadonlyArrayLines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+function make(): Lines { return [{qty: 2, cents: 3}, {qty: 4, cents: 5}]; }
+export function main() { const rows = make(); return [total(rows), totalArray(rows), totalReadonly(rows), totalReadonlyArray(rows), totalAlias(rows), totalArrayAlias(rows), totalReadonlyAlias(rows), totalReadonlyArrayAlias(rows)]; }
+</file><file name="imported.ts">import {orders, ordersArray, ordersReadonly, ordersReadonlyArray, type Lines, type ArrayLines, type ReadonlyLines, type ReadonlyArrayLines} from "./mid.ts";
+export function total(rows: Lines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalArray(rows: ArrayLines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalReadonly(rows: ReadonlyLines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function totalReadonlyArray(rows: ReadonlyArrayLines): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) { const row = rows[i]; sum += row.qty * row.cents; } return sum; }
+export function main() { return [total(orders()), totalArray(ordersArray()), totalReadonly(ordersReadonly()), totalReadonlyArray(ordersReadonlyArray())]; }
+</file><file name="bad-field.ts">import {type Lines} from "./mid.ts";
+export function first(rows: Lines): number { return rows[0].qty; }
+export function main() { return first([{qty: "bad", cents: 1}] as any); }
+</file><command args="run direct.ts"><stdout>[26,26,26,26,26,26,26,26]</stdout></command><command args="run --target wasm direct.ts"><stdout>[26,26,26,26,26,26,26,26]</stdout></command><command args="run imported.ts"><stdout>[26,26,26,26]</stdout></command><command args="run --target wasm imported.ts"><stdout>[26,26,26,26]</stdout></command><command args="inspect direct.ts"><matches function="total" pattern=" array_length "/><matches function="total" pattern=" array_read "/><matches function="totalArray" pattern=" array_length "/><matches function="totalArray" pattern=" array_read "/><matches function="totalReadonly" pattern=" array_length "/><matches function="totalReadonly" pattern=" array_read "/><matches function="totalReadonlyArray" pattern=" array_length "/><matches function="totalReadonlyArray" pattern=" array_read "/><matches function="totalAlias" pattern=" array_length "/><matches function="totalAlias" pattern=" array_read "/><matches function="totalArrayAlias" pattern=" array_length "/><matches function="totalArrayAlias" pattern=" array_read "/><matches function="totalReadonlyAlias" pattern=" array_length "/><matches function="totalReadonlyAlias" pattern=" array_read "/><matches function="totalReadonlyArrayAlias" pattern=" array_length "/><matches function="totalReadonlyArrayAlias" pattern=" array_read "/></command><command args="inspect --target wasm direct.ts"><calls in="total" to="array_length" min="1"/><calls in="total" to="array_read" min="1"/><calls in="totalArray" to="array_length" min="1"/><calls in="totalArray" to="array_read" min="1"/><calls in="totalReadonly" to="array_length" min="1"/><calls in="totalReadonly" to="array_read" min="1"/><calls in="totalReadonlyArray" to="array_length" min="1"/><calls in="totalReadonlyArray" to="array_read" min="1"/><calls in="totalAlias" to="array_length" min="1"/><calls in="totalAlias" to="array_read" min="1"/><calls in="totalArrayAlias" to="array_length" min="1"/><calls in="totalArrayAlias" to="array_read" min="1"/><calls in="totalReadonlyAlias" to="array_length" min="1"/><calls in="totalReadonlyAlias" to="array_read" min="1"/><calls in="totalReadonlyArrayAlias" to="array_length" min="1"/><calls in="totalReadonlyArrayAlias" to="array_read" min="1"/></command><command args="inspect imported.ts"><matches function="total" pattern=" array_length "/><matches function="total" pattern=" array_read "/><matches function="totalArray" pattern=" array_length "/><matches function="totalArray" pattern=" array_read "/><matches function="totalReadonly" pattern=" array_length "/><matches function="totalReadonly" pattern=" array_read "/><matches function="totalReadonlyArray" pattern=" array_length "/><matches function="totalReadonlyArray" pattern=" array_read "/></command><command args="inspect --target wasm imported.ts"><calls in="total" to="array_length" min="1"/><calls in="total" to="array_read" min="1"/><calls in="totalArray" to="array_length" min="1"/><calls in="totalArray" to="array_read" min="1"/><calls in="totalReadonly" to="array_length" min="1"/><calls in="totalReadonly" to="array_read" min="1"/><calls in="totalReadonlyArray" to="array_length" min="1"/><calls in="totalReadonlyArray" to="array_read" min="1"/></command><command args="run bad-field.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm bad-field.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command></case><case id="array-container-scalar-elements"><description>Imported scalar array aliases keep array_length, array_read and the scalar element contract on both backends, and a wrong element traps.</description><file name="amounts.ts">export type Amounts = number[];
+export type ArrayAmounts = Array&lt;number&gt;;
+export type ReadonlyAmounts = ReadonlyArray&lt;number&gt;;
+export type ReadonlyArrayAmounts = readonly number[];
+export function numbers(): Amounts { return [2, 4]; }
+export function numbersArray(): ArrayAmounts { return [6, 7]; }
+export function numbersReadonly(): ReadonlyAmounts { return [3, 5]; }
+export function numbersReadonlyArray(): ReadonlyArrayAmounts { return [8, 9]; }
+</file><file name="amounts-mid.ts">export {numbers, numbersArray, numbersReadonly, numbersReadonlyArray, type Amounts, type ArrayAmounts, type ReadonlyAmounts, type ReadonlyArrayAmounts} from "./amounts.ts";
+</file><file name="amounts-use.ts">import {numbers, numbersArray, numbersReadonly, numbersReadonlyArray, type Amounts, type ArrayAmounts, type ReadonlyAmounts, type ReadonlyArrayAmounts} from "./amounts-mid.ts";
+export function total(rows: Amounts): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) sum += rows[i]; return sum; }
+export function totalArray(rows: ArrayAmounts): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) sum += rows[i]; return sum; }
+export function totalReadonly(rows: ReadonlyAmounts): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) sum += rows[i]; return sum; }
+export function totalReadonlyArray(rows: ReadonlyArrayAmounts): number { let sum = 0; for (let i = 0; i &lt; rows.length; i++) sum += rows[i]; return sum; }
+export function main() { return [total(numbers()), totalArray(numbersArray()), totalReadonly(numbersReadonly()), totalReadonlyArray(numbersReadonlyArray())]; }
+</file><file name="bad-scalar.ts">import {type Amounts} from "./amounts-mid.ts";
+export function first(rows: Amounts): number { return rows[0] + 1; }
+export function main() { return first(["bad"] as any); }
+</file><command args="run amounts-use.ts"><stdout>[6,13,8,17]</stdout></command><command args="run --target wasm amounts-use.ts"><stdout>[6,13,8,17]</stdout></command><command args="inspect amounts-use.ts"><matches function="total" pattern=" array_length "/><matches function="total" pattern=" array_read "/><matches function="totalArray" pattern=" array_length "/><matches function="totalArray" pattern=" array_read "/><matches function="totalReadonly" pattern=" array_length "/><matches function="totalReadonly" pattern=" array_read "/><matches function="totalReadonlyArray" pattern=" array_length "/><matches function="totalReadonlyArray" pattern=" array_read "/></command><command args="inspect --target wasm amounts-use.ts"><calls in="total" to="array_length" min="1"/><calls in="total" to="array_read" min="1"/><calls in="totalArray" to="array_length" min="1"/><calls in="totalArray" to="array_read" min="1"/><calls in="totalReadonly" to="array_length" min="1"/><calls in="totalReadonly" to="array_read" min="1"/><calls in="totalReadonlyArray" to="array_length" min="1"/><calls in="totalReadonlyArray" to="array_read" min="1"/></command><command args="run bad-scalar.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm bad-scalar.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command></case><case id="array-container-shadowed-builtins"><description>A local or imported declaration of Array or ReadonlyArray stays distinct from the built-in collection, with dynamic property reads and no trap on both backends.</description><file name="shadow.ts">interface Line { qty: number; cents: number }
+type Array&lt;T&gt; = { 0: { qty: string } };
+type ReadonlyArray&lt;T&gt; = { 0: { qty: string } };
+type Rows = Array&lt;Line&gt;;
+type ReadonlyRows = ReadonlyArray&lt;Line&gt;;
+export function read(rows: Rows): string { return rows[0].qty + 1; }
+export function readReadonly(rows: ReadonlyRows): string { return rows[0].qty + 1; }
+export function main() { return [read({0: {qty: "5"}} as any), readReadonly({0: {qty: "6"}} as any)]; }
+</file><file name="box.ts">export type Array&lt;T&gt; = { 0: { qty: string } };
+export type ReadonlyArray&lt;T&gt; = { 0: { qty: string } };
+export const marker = 1;
+</file><file name="imported-shadow.ts">import {marker, type Array, type ReadonlyArray} from "./box.ts";
+interface Line { qty: number }
+export type Rows = Array&lt;Line&gt;;
+export type ReadonlyRows = ReadonlyArray&lt;Line&gt;;
+export function get(): Rows { return {0: {qty: String(marker)}}; }
+export function getReadonly(): ReadonlyRows { return {0: {qty: String(marker)}}; }
+export function read(rows: Rows): string { return rows[0].qty + 1; }
+export function readReadonly(rows: ReadonlyRows): string { return rows[0].qty + 1; }
+export function main() { return [read(get()), readReadonly(getReadonly())]; }
+</file><command args="run shadow.ts"><stdout>["51","61"]</stdout></command><command args="run --target wasm shadow.ts"><stdout>["51","61"]</stdout></command><command args="run imported-shadow.ts"><stdout>["11","11"]</stdout></command><command args="run --target wasm imported-shadow.ts"><stdout>["11","11"]</stdout></command><command args="inspect shadow.ts"><matches function="read" pattern=" value_read_field "/><matches function="read" pattern=" array_length " absent="true"/><matches function="read" pattern=" array_read " absent="true"/><matches function="readReadonly" pattern=" value_read_field "/><matches function="readReadonly" pattern=" array_length " absent="true"/><matches function="readReadonly" pattern=" array_read " absent="true"/></command><command args="inspect --target wasm shadow.ts"><calls in="read" to="value_read_field" min="1"/><calls in="read" to="array_length" count="0"/><calls in="read" to="array_read" count="0"/><calls in="readReadonly" to="value_read_field" min="1"/><calls in="readReadonly" to="array_length" count="0"/><calls in="readReadonly" to="array_read" count="0"/></command><command args="inspect imported-shadow.ts"><matches function="read" pattern=" value_read_field "/><matches function="read" pattern=" array_length " absent="true"/><matches function="read" pattern=" array_read " absent="true"/><matches function="readReadonly" pattern=" value_read_field "/><matches function="readReadonly" pattern=" array_length " absent="true"/><matches function="readReadonly" pattern=" array_read " absent="true"/></command><command args="inspect --target wasm imported-shadow.ts"><calls in="read" to="value_read_field" min="1"/><calls in="read" to="array_length" count="0"/><calls in="read" to="array_read" count="0"/><calls in="readReadonly" to="value_read_field" min="1"/><calls in="readReadonly" to="array_length" count="0"/><calls in="readReadonly" to="array_read" count="0"/></command></case></cases>

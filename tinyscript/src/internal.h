@@ -312,10 +312,10 @@ typedef struct {
     ta_wrapped_function wrapped;
 } ta_compilation;
 
-/* A TypeScript interface's fields, or an alias to a named type or named array, in source-owned
- * bytes: the summary is made while the declaring tree is alive, so an importer never retains a
- * tree node. */
-enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS, TA_TS_SUMMARY_SCALAR, TA_TS_SUMMARY_ARRAY };
+/* A TypeScript interface's fields, an alias to a named type, a scalar, or a collection (array,
+ * set, map, ...) in source-owned bytes: the summary is made while the declaring tree is alive, so
+ * an importer never retains a tree node. */
+enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS, TA_TS_SUMMARY_SCALAR, TA_TS_SUMMARY_COLLECTION };
 typedef struct {
     ta_bytes name;
     ta_bytes alias; /* A scalar alias name retained until loaded modules are linked. */
@@ -325,13 +325,20 @@ typedef struct {
 } ta_ts_field;
 typedef struct ta_ts_summary {
     ta_ts_field *fields;
-    ta_bytes alias;
-    const struct ta_ts_summary *element; /* TA_TS_SUMMARY_ARRAY: the resolved element summary. */
+    ta_bytes alias; /* ALIAS: target type name; COLLECTION: element type name until linked. */
+    struct ta_ts_summary *element; /* COLLECTION: the resolved element summary. */
     uint8_t count, kind;
+    uint8_t collection; /* TA_TS_SUMMARY_COLLECTION: TA_ARRAY, TA_SET, TA_MAP, ... */
     uint8_t type; /* TA_TS_SUMMARY_SCALAR: TA_NUMBER, TA_BOOLEAN or TA_STRING. */
     uint8_t parameter; /* One past the type parameter ordinal, or 0 when the alias is not one. */
-    bool optional; /* The alias or scalar admits undefined. */
+    bool optional; /* The alias, scalar or collection admits undefined. */
 } ta_ts_summary;
+
+/* A type name an annotation waits on until loaded type summaries link: the name is in
+ * source-owned bytes, empty when no annotation waits. */
+typedef struct {
+    ta_bytes name;
+} ta_ts_annotation;
 
 /* A type-only import binding, and the value-import edge it follows when one exists. */
 typedef struct ta_type_import {
@@ -530,6 +537,8 @@ typedef struct {
     ta_bytes parameters[TA_MAX_PARAMETERS];
     uint8_t parameter_types[TA_MAX_PARAMETERS];
     ta_parameter_form *parameter_forms; /* Lazily allocated: patterns and initializers. */
+    ta_ts_annotation *parameter_annotations; /* Lazily allocated: annotations waiting for type links. */
+    ta_ts_annotation *result_annotation; /* An annotation waiting for type links, or NULL. */
     uint8_t rest_parameter; /* One-based index of a rest parameter, 0 for none. */
     bool names_arguments; /* Reads its arguments object: its own code or its arrows' names arguments. */
     /* Its locals' types (ta_append_local_type, ta_local_type): the first TA_INLINE_LOCAL_TYPES here, the
