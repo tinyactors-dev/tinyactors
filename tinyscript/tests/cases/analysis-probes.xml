@@ -1253,16 +1253,16 @@ export function main(): string {
   </case>
 <case id="probe-reachable-values">
   <description>Only the live callback contributes executable arithmetic. An invalid unreachable body still fails compilation.</description>
-  <file name="pricing.ts">export function unused(x:number){return x*123}
+  <file name="pricing.ts"><![CDATA[export function unused(x:number){return x*123}
 export function unusedCallback(){return unused}
 export function fee(x:number){return x+5}
-</file>
-  <file name="index.ts">export * from "./pricing.ts";</file>
-  <file name="order.ts">import {fee} from "./index.ts";
+]]></file>
+  <file name="index.ts"><![CDATA[export * from "./pricing.ts";]]></file>
+  <file name="order.ts"><![CDATA[import {fee} from "./index.ts";
 function select(){return fee}
 export function main(){return select()(37)}
-</file>
-  <file name="invalid.ts">function ignored(){break;} export function main(){return 42}</file>
+]]></file>
+  <file name="invalid.ts"><![CDATA[function ignored(){break;} export function main(){return 42}]]></file>
   <command args="run --target bytecode order.ts">
     <stdout>42</stdout>
   </command>
@@ -1286,4 +1286,189 @@ export function main(){return select()(37)}
     <contains stream="stderr">syntax error</contains>
   </command>
 </case>
+  <case id="probe-line-total-forms">
+    <description>Semantic probe: the same typed Line {qty:number,cents:number} total written with literal/index, literal/for-of, push/index, push/for-of, aliases and destructuring specializes the field reads to f64 on both targets; a custom iterator, a replaced Array.prototype.push and an own push stay observable, while a violated Line field contract traps without coercion or a catchable exception. Catches array-loop specialization that ignores iterators or replaced methods, treats a JS prototype effect as a type claim, or lowers a broken contract to a defensive fallback.</description>
+    <file name="lines.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+
+export function literalIndex(): number {
+  const lines: Line[] = [
+    { qty: 2, cents: 125 },
+    { qty: 3, cents: 40 },
+    { qty: 1, cents: 7 },
+  ];
+  let total = 0;
+  for (let i = 0; i < lines.length; i++) total += lines[i].qty * lines[i].cents;
+  return total;
+}
+
+export function literalForOf(): number {
+  const lines: Line[] = [
+    { qty: 2, cents: 125 },
+    { qty: 3, cents: 40 },
+    { qty: 1, cents: 7 },
+  ];
+  let total = 0;
+  for (const line of lines) total += line.qty * line.cents;
+  return total;
+}
+
+export function pushIndex(): number {
+  const lines: Line[] = [];
+  lines.push({ qty: 2, cents: 125 }, { qty: 3, cents: 40 }, { qty: 1, cents: 7 });
+  let total = 0;
+  for (let i = 0; i < lines.length; i++) total += lines[i].qty * lines[i].cents;
+  return total;
+}
+
+export function pushForOf(): number {
+  const lines: Line[] = [];
+  lines.push({ qty: 2, cents: 125 }, { qty: 3, cents: 40 }, { qty: 1, cents: 7 });
+  let total = 0;
+  for (const line of lines) total += line.qty * line.cents;
+  return total;
+}
+
+export function aliases(): number {
+  const lines: Line[] = [
+    { qty: 2, cents: 125 },
+    { qty: 3, cents: 40 },
+    { qty: 1, cents: 7 },
+  ];
+  const rows = lines;
+  let total = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const line = rows[i];
+    const qty = line.qty;
+    const cents = line.cents;
+    total += qty * cents;
+  }
+  return total;
+}
+
+export function destructuring(): number {
+  const lines: Line[] = [
+    { qty: 2, cents: 125 },
+    { qty: 3, cents: 40 },
+    { qty: 1, cents: 7 },
+  ];
+  let total = 0;
+  for (const { qty, cents } of lines) total += qty * cents;
+  return total;
+}
+
+export function customIterator(): string {
+  const lines: Line[] = [
+    { qty: 2, cents: 125 },
+    { qty: 3, cents: 40 },
+    { qty: 1, cents: 7 },
+  ];
+  let starts = 0;
+  (lines as any)[Symbol.iterator] = function* () {
+    starts++;
+    yield { qty: 1, cents: 1000 };
+    yield { qty: 2, cents: 1 };
+  };
+  let total = 0;
+  for (const line of lines) total += line.qty * line.cents;
+  return total + ':' + starts;
+}
+
+export function replacedPush(): string {
+  const lines: Line[] = [];
+  const original = Array.prototype.push;
+  let calls = 0;
+  (Array.prototype as any).push = function (this: any, ...items: any[]) {
+    calls++;
+    return original.call(this, { qty: 1, cents: 999 });
+  };
+  try {
+    lines.push({ qty: 2, cents: 125 }, { qty: 3, cents: 40 });
+  } finally {
+    (Array.prototype as any).push = original;
+  }
+  let total = 0;
+  for (let i = 0; i < lines.length; i++) total += lines[i].qty * lines[i].cents;
+  return total + ':' + calls + ':' + lines.length;
+}
+
+export function ownPush(): string {
+  const lines: Line[] = [];
+  let calls = 0;
+  (lines as any).push = function (this: any, ...items: any[]) {
+    calls++;
+    return Array.prototype.push.apply(this, items);
+  };
+  lines.push({ qty: 2, cents: 125 }, { qty: 3, cents: 40 });
+  let total = 0;
+  for (let i = 0; i < lines.length; i++) total += lines[i].qty * lines[i].cents;
+  return total + ':' + calls;
+}
+
+export function main() {
+  return [
+    literalIndex(),
+    literalForOf(),
+    pushIndex(),
+    pushForOf(),
+    aliases(),
+    destructuring(),
+    customIterator(),
+    replacedPush(),
+    ownPush(),
+  ];
+}
+]]></file>
+    <file name="bad.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+
+function total(line: Line): number {
+  return line.qty * line.cents;
+}
+
+export function main(): number {
+  console.log('before');
+  try {
+    return total({ qty: '2', cents: 3 } as any);
+  } catch (error) {
+    console.log('CAUGHT');
+    return -1;
+  }
+}
+]]></file>
+    <command args="run --target bytecode lines.ts">
+      <stdout>[377,377,377,377,377,377,"1002:1","999:1:1","370:1"]</stdout>
+    </command>
+    <command args="run --target wasm lines.ts">
+      <stdout>[377,377,377,377,377,377,"1002:1","999:1:1","370:1"]</stdout>
+    </command>
+    <command args="inspect --target bytecode lines.ts">
+      <contains function="literalIndex">f64_mul</contains>
+      <contains function="literalForOf">f64_mul</contains>
+      <contains function="pushIndex">f64_mul</contains>
+      <contains function="pushForOf">f64_mul</contains>
+      <contains function="aliases">f64_mul</contains>
+      <contains function="destructuring">f64_mul</contains>
+    </command>
+    <command args="inspect --target wasm lines.ts">
+      <contains function="literalIndex">f64.mul</contains>
+      <contains function="literalForOf">f64.mul</contains>
+      <contains function="pushIndex">f64.mul</contains>
+      <contains function="pushForOf">f64.mul</contains>
+      <contains function="aliases">f64.mul</contains>
+      <contains function="destructuring">f64.mul</contains>
+    </command>
+    <command args="run --target bytecode bad.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+      <contains stream="output" absent="true">CAUGHT</contains>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm bad.ts">
+      <exit>failure</exit>
+      <stdout>before</stdout>
+      <contains stream="output" absent="true">CAUGHT</contains>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
 </cases>
