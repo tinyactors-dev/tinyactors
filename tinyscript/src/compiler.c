@@ -462,10 +462,8 @@ flattened:
     return true;
 }
 
-/* Per source, whether something other than an import linked to a binding can reach its exports:
- * the host (the entry's exports, which it calls by name with any arguments), a namespace object
- * (import * as, import(), import defer, a computed import()), or a re-export (export ... from,
- * export * from), whose importers are linked through it only when they name the function. */
+/* Only host and namespace consumers see a whole export surface. Follow star exports from
+ * those surfaces. Named exports and imports resolve to individual functions below. */
 static bool *ta_summary_reached(const ta_tree_unit *unit, const ta_program *program, ta_arena *arena)
 {
     const ta_compilation *compilation = unit->compilation;
@@ -477,8 +475,15 @@ static bool *ta_summary_reached(const ta_tree_unit *unit, const ta_program *prog
         reached[s] = every || s == compilation->request->entry_source || (program->namespace_module && program->namespace_module[s]);
     for (uint32_t s = 0; s < count; ++s)
         if (program->plans && program->plans[s].deferred && program->plans[s].deferred <= count) reached[program->plans[s].deferred - 1] = true;
-    for (const ta_export_entry *e = program->exports; e; e = e->next)
-        if (e->target < count) reached[e->target] = true;
+    bool changed;
+    do {
+        changed = false;
+        for (const ta_export_entry *e = program->exports; e; e = e->next) {
+            if (e->type || e->name.length || e->target >= count || !reached[e->source] || reached[e->target]) continue;
+            reached[e->target] = true;
+            changed = true;
+        }
+    } while (changed);
     return reached;
 }
 
@@ -613,6 +618,13 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
     bool *reached = ta_summary_reached(unit, program, arena);
     if (!open || !reached) goto opt_out;
     ta_zero(open, (size_t)count + 1);
+    for (const ta_export_entry *e = program->exports; e; e = e->next) {
+        if (e->type || !e->name.length || !reached[e->source]) continue;
+        ta_resolution resolved = ta_resolve_export(program, e->source, e->name);
+        if (resolved.kind == TA_RESOLVED_LIMIT) goto opt_out;
+        uint32_t function = ta_export_definition(program, resolved);
+        if (function < count) open[function] = true;
+    }
     for (uint32_t i = 0; i < program->import_count; ++i) {
         const ta_import *import = &program->imports[i];
         uint32_t function = ta_export_definition(program, import->resolved);

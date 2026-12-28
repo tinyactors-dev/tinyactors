@@ -79,7 +79,15 @@ export { distinct as H, total };
     <file name="renamed/main.js"><![CDATA[
 import { count } from './entry.js';
 export function main() { return count('abca'); }
-    ]]></file>
+    export { count } from './entry.js';
+]]></file>
+    <file name="renamed/closed.js">
+import { count } from './entry.js';
+export function main() { return count('abca'); }
+    </file>
+    <command args="run renamed/closed.js"><stdout>3</stdout></command>
+    <command args="run --target wasm renamed/closed.js"><stdout>3</stdout></command>
+    <command args="inspect --target wasm renamed/closed.js"><matches function="main" pattern="i32.const" count="1"/><matches function="main" pattern="return_call [0-9]+" count="1"/><matches function="main" pattern="call_native_frame|dispatch_slot" count="0"/></command>
     <command args="run renamed/main.js"><stdout>3</stdout></command>
     <command args="run --target wasm renamed/main.js"><stdout>3</stdout></command>
     <command args="inspect renamed/main.js">
@@ -133,6 +141,56 @@ export function main() { return [subtotal(41), fee(7)().length]; }
   </command>
   <command args="inspect --target wasm totals.js">
     <contains absent="true">value_add</contains>
+  </command>
+</case>
+<case xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" id="summary-private-reexport-visibility">
+  <description>A private sibling export and a dead reexport stay closed, so a string receiver uses the string lane on both backends.</description>
+  <file name="private/producer.js">
+export function api() { return label("abc") + dead("xy"); }
+export function label(text) { return text.length; }
+export function dead(text) { return text.length; }
+    </file>
+  <file name="private/barrel.js">export { api, dead } from './producer.js';</file>
+  <file name="private/main.js">
+import { api } from './barrel.js';
+export function main() { return api(); }
+    </file>
+  <command args="run private/main.js">
+    <stdout>5</stdout>
+  </command>
+  <command args="run --target wasm private/main.js">
+    <stdout>5</stdout>
+  </command>
+  <command args="inspect private/main.js">
+    <matches pattern="^func [0-9]+ string_length$" count="1"/>
+    <matches pattern="^func [0-9]+ value_read_field$" count="0"/>
+  </command>
+  <command args="build -g --target wasm --no-link -o private.wasm private/main.js"/>
+  <command args="disassemble private.wasm">
+    <matches pattern="^func [0-9]+ string_length$" count="1"/>
+    <matches pattern="^func [0-9]+ value_read_field$" count="0"/>
+  </command>
+</case>
+<case xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" id="summary-observable-exports-stay-open">
+  <description>Host exports and escaping namespace objects keep string receivers dynamic instead of using the string lane.</description>
+  <file name="guards/host.js">
+export function label(text) { return text.length; }
+export function main() { return label("abc"); }
+    </file>
+  <file name="guards/producer.js">
+export function label(text) { return text.length; }
+    </file>
+  <file name="guards/namespace.js">
+import * as ns from './producer.js';
+export function main() { return ns.label("abc"); }
+    </file>
+  <command args="inspect guards/host.js">
+    <matches pattern="^func [0-9]+ value_read_field$" count="1"/>
+    <matches pattern="^func [0-9]+ string_length$" count="0"/>
+  </command>
+  <command args="inspect guards/namespace.js">
+    <matches pattern="^func [0-9]+ value_read_field$" count="1"/>
+    <matches pattern="^func [0-9]+ string_length$" count="0"/>
   </command>
 </case>
 </cases>
