@@ -534,4 +534,16 @@ export function main() { return callBRowsGood(); }
       <stdout>"23"</stdout>
     </command>
   </case>
-</cases>
+<case id="imported-record-callback-return-contracts"><description>An imported explicit record return keeps its field contracts for unannotated destructuring and for a callback returned as a value, trapping on both targets while valid record and callback returns keep their values.</description><file name="record.ts">export interface Line { qty: number; cents: number; }
+export function source(): Line { return { qty: "2", cents: 3 } as any; }
+export function valid(): Line { return { qty: 2, cents: 3 }; }
+export function choose(flag: boolean): () =&gt; Line { return flag ? source : valid; }
+</file><file name="trap-record.ts">import { source } from "./record.ts";
+export function main() { const { qty, cents } = source(); return qty * cents; }
+</file><file name="sound-record.ts">import { valid } from "./record.ts";
+export function main() { const { qty, cents } = valid(); return qty * cents; }
+</file><file name="trap-callback.ts">import { choose } from "./record.ts";
+export function main() { const fn = choose(true); const alias = fn; const { qty, cents } = alias(); return qty * cents; }
+</file><file name="sound-callback.ts">import { choose } from "./record.ts";
+export function main() { const fn = choose(false); const { qty, cents } = fn(); return qty * cents; }
+</file><command args="run --target bytecode trap-record.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap-record.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound-record.ts"><stdout>6</stdout></command><command args="run --target wasm --runtime full sound-record.ts"><stdout>6</stdout></command><command args="run --target bytecode trap-callback.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap-callback.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound-callback.ts"><stdout>6</stdout></command><command args="run --target wasm --runtime full sound-callback.ts"><stdout>6</stdout></command></case></cases>

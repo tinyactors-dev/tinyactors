@@ -3053,6 +3053,37 @@ static bool ta_link_declared_summaries(ta_program *program)
     return true;
 }
 
+enum { TA_RESULT_LINK_DEPTH = 12 };
+typedef struct {
+    const ta_program *program;
+    uint32_t source;
+    uint32_t depth;
+} ta_result_link;
+
+/* Resolves a result summary's named record or function return type once module type summaries
+ * link; nested function return summaries resolve recursively in the declaring source. */
+static bool ta_link_result_summary(const ta_result_link *link, ta_ts_summary **slot)
+{
+    if (slot == NULL || *slot == NULL || link->depth >= TA_RESULT_LINK_DEPTH) return true;
+    ta_ts_summary *summary = *slot;
+    if (summary->kind == TA_TS_SUMMARY_ALIAS && summary->parameter == 0 && summary->alias.length != 0) {
+        const ta_ts_summary *resolved = ta_type_summary_at(link->program, link->source, summary->alias);
+        if (resolved == NULL || resolved == summary) return true;
+        if (resolved->kind != TA_TS_SUMMARY_FIELDS && resolved->kind != TA_TS_SUMMARY_COLLECTION &&
+            resolved->kind != TA_TS_SUMMARY_FUNCTION) return true;
+        *slot = (ta_ts_summary *)resolved;
+        summary = *slot;
+    }
+    if (summary->kind == TA_TS_SUMMARY_FUNCTION) {
+        if (summary->element == NULL) return true;
+        ta_ts_summary *returned = summary->element;
+        ta_result_link nested = {.program = link->program, .source = link->source, .depth = link->depth + 1};
+        if (!ta_link_result_summary(&nested, &returned)) return false;
+        summary->element = returned;
+    }
+    return true;
+}
+
 static bool ta_link_result_shapes(ta_program *program)
 {
     for (uint32_t source = 0; source < program->source_capacity; ++source) {
@@ -3106,7 +3137,10 @@ bool ta_link_type_summaries(ta_program *program)
         ta_type_link link = {.program = program, .source = source};
         for (ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
             if (entry->imported || entry->summary == NULL) continue;
-            ta_link_collection_summary(&link, entry->summary);
+            ta_result_link result = {.program = program, .source = source, .depth = 0};
+            if (!ta_link_result_summary(&result, &entry->summary)) return false;
+            if (entry->summary != NULL && entry->summary->kind == TA_TS_SUMMARY_COLLECTION)
+                ta_link_collection_summary(&link, entry->summary);
         }
     }
     ta_ts_annotation *links = NULL;

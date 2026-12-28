@@ -318,11 +318,13 @@ typedef struct {
 } ta_compilation;
 
 /* A TypeScript interface's fields, an alias to a named type, a scalar, a collection (array,
- * set, map, ...), an alias application whose target summary waits for module linking, or a
- * reference to an enclosing alias's type parameter, in source-owned bytes: the summary is made
- * while the declaring tree is alive, so an importer never retains a tree node. */
+ * set, map, ...), an alias application whose target summary waits for module linking, a
+ * reference to an enclosing alias's type parameter, or a function type's result contract, in
+ * source-owned bytes: the summary is made while the declaring tree is alive, so an importer
+ * never retains a tree node. */
 enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS, TA_TS_SUMMARY_SCALAR,
-       TA_TS_SUMMARY_COLLECTION, TA_TS_SUMMARY_APPLICATION, TA_TS_SUMMARY_PARAMETER };
+       TA_TS_SUMMARY_COLLECTION, TA_TS_SUMMARY_APPLICATION, TA_TS_SUMMARY_PARAMETER,
+       TA_TS_SUMMARY_FUNCTION };
 typedef struct {
     ta_bytes name;
     ta_bytes alias; /* A scalar alias name retained until loaded modules are linked. */
@@ -334,7 +336,8 @@ typedef struct ta_ts_summary {
     ta_ts_field *fields;
     ta_bytes alias; /* ALIAS: target type name; COLLECTION: element type name until linked;
                      * APPLICATION: the applied alias name. */
-    struct ta_ts_summary *element; /* COLLECTION: the resolved element summary. */
+    struct ta_ts_summary *element; /* COLLECTION: the resolved element summary;
+                                    * FUNCTION: the resolved result summary. */
     struct ta_ts_summary *arguments[2]; /* APPLICATION: retained argument summaries. */
     uint8_t count, kind;
     uint8_t collection; /* TA_TS_SUMMARY_COLLECTION: TA_ARRAY, TA_SET, TA_MAP, ... */
@@ -348,13 +351,15 @@ typedef struct ta_ts_summary {
 /* A parameter or result annotation that waits on a loaded type summary: its owner function
  * (an index in program->functions, or a one-based closure id when closure is set), its parameter
  * index (TA_TS_ANNOTATION_RESULT for its result) and the imported type name, in source-owned bytes.
- * A retained collection result shape has its summary here instead, and once modules link an
- * importing source has that summary on an entry whose owner is the import binding's start. */
+ * A retained result shape has its summary here instead, and once modules link an importing source
+ * has that summary on an entry whose owner is the import binding's start. site is the start byte
+ * of the annotated function node, so a local call reads the same retained summary by node. */
 enum { TA_TS_ANNOTATION_RESULT = UINT8_MAX };
 typedef struct ta_ts_annotation {
     struct ta_ts_annotation *next;
     ta_bytes name;
     uint32_t owner;
+    uint32_t site;
     uint8_t parameter;
     bool closure;
     bool imported;

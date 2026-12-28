@@ -225,4 +225,14 @@
       <matches stream="output" pattern="trap|unreachable|type check|contract"/>
     </command>
   </case>
-</cases>
+<case id="returned-callback-record-contract"><description>A function returning a callback typed as returning a record preserves the record field contract at an unannotated call site and through an alias, while a valid callback returns its value on both targets.</description><file name="trap.ts">interface Line { qty: number; cents: number; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+function good(): Line { return { qty: 4, cents: 5 }; }
+function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
+export function main() { const fn = choose(true); const alias = fn; const { qty, cents } = alias(); return qty * cents; }
+</file><file name="sound.ts">interface Line { qty: number; cents: number; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+function good(): Line { return { qty: 4, cents: 5 }; }
+function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
+export function main() { const fn = choose(false); const { qty, cents } = fn(); return qty * cents; }
+</file><command args="run --target bytecode trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>20</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>20</stdout></command></case></cases>
