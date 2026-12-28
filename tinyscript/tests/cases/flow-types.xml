@@ -754,4 +754,76 @@ export function main() {
       <contains function="mixedWrite" absent="true">f64.abs</contains>
     </command>
   </case>
+  <case id="flow-types-refine-order">
+    <description>Refinement repeats on its own node-type and local-type changes before field, truth and constant consumers run: nested sequences and branch joins retype to scalar arithmetic and scalar truth tests, while mixed number/string writes keep the dynamic truth test and generic addition on both targets.</description>
+    <file name="refine-order.ts">export function nestedSeq(x: any): number {
+  if (typeof x !== 'number') return 0;
+  let y: any;
+  y = (x + 1, (x + 2, x + 3));
+  return y + 4;
+}
+export function branchValue(x: any, flag: boolean): number {
+  if (typeof x !== 'number') return 0;
+  let y: any;
+  if (flag) y = x + 1; else y = x + 2;
+  return y + 3;
+}
+export function branchTruth(x: any, flag: boolean): number {
+  if (typeof x !== 'number') return 0;
+  let y: any;
+  if (flag) y = x + 1; else y = x + 2;
+  return y ? 1 : 0;
+}
+export function mixedTruth(flag: boolean): number {
+  let y: any;
+  if (flag) y = 2; else y = '';
+  return y ? 1 : 0;
+}
+export function mixedAdd(flag: boolean): any {
+  let y: any;
+  if (flag) y = 2; else y = '';
+  return y + 1;
+}
+export function main() {
+  return [nestedSeq(2), branchValue(2, true), branchValue(2, false),
+    branchTruth(2, true), branchTruth(0, false), mixedTruth(true), mixedTruth(false),
+    mixedAdd(true), mixedAdd(false)];
+}</file>
+    <command args="run refine-order.ts"><stdout>[9,6,7,1,1,1,0,3,"1"]</stdout></command>
+    <command args="run --target wasm refine-order.ts"><stdout>[9,6,7,1,1,1,0,3,"1"]</stdout></command>
+    <command args="inspect refine-order.ts">
+      <matches function="nestedSeq" pattern=" value_truth " absent="true"/>
+      <matches function="nestedSeq" pattern=" value_add " absent="true"/>
+      <matches function="nestedSeq" pattern=" value_number " absent="true"/>
+      <matches function="nestedSeq" pattern=" f64_add " count="4"/>
+      <matches function="branchValue" pattern=" value_truth " absent="true"/>
+      <matches function="branchValue" pattern=" value_add " absent="true"/>
+      <matches function="branchValue" pattern=" f64_add " count="3"/>
+      <matches function="branchTruth" pattern=" value_truth " absent="true"/>
+      <matches function="branchTruth" pattern=" value_add " absent="true"/>
+      <matches function="branchTruth" pattern=" jmp_f64_cmp " count="1"/>
+      <matches function="mixedTruth" pattern=" value_truth " count="1"/>
+      <matches function="mixedTruth" pattern=" jmp_f64_cmp " absent="true"/>
+      <matches function="mixedAdd" pattern=" value_add " count="1"/>
+      <matches function="mixedAdd" pattern=" f64_add " absent="true"/>
+      <matches function="mixedAdd" pattern=" value_number " absent="true"/>
+    </command>
+    <command args="inspect --target wasm refine-order.ts">
+      <calls in="nestedSeq" to="value_truth" count="0"/>
+      <calls in="nestedSeq" to="value_add" count="0"/>
+      <calls in="nestedSeq" to="value_number" count="0"/>
+      <contains function="nestedSeq">f64.add</contains>
+      <calls in="branchValue" to="value_truth" count="0"/>
+      <calls in="branchValue" to="value_add" count="0"/>
+      <contains function="branchValue">f64.add</contains>
+      <calls in="branchTruth" to="value_truth" count="0"/>
+      <calls in="branchTruth" to="value_add" count="0"/>
+      <contains function="branchTruth">f64.gt</contains>
+      <calls in="mixedTruth" to="value_truth" count="1"/>
+      <contains function="mixedTruth" absent="true">f64.abs</contains>
+      <calls in="mixedAdd" to="value_add" count="1"/>
+      <calls in="mixedAdd" to="value_truth" count="0"/>
+      <contains function="mixedAdd" absent="true">f64.add</contains>
+    </command>
+  </case>
 </cases>

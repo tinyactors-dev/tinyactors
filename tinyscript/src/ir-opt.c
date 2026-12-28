@@ -5231,170 +5231,190 @@ typedef struct {
     uint8_t type;
 } ta_ir_refine_truth;
 
-static bool ta_ir_refine(ta_ir *ir, uint32_t root)
+/* Refinement changes node kinds and types and retypes locals after computing its flow facts.
+ * Those changes can feed the same analysis (a sequence's last operation, or a retyped local
+ * read by another sequence), so repeat while it changes, bounded by the caller's budget. */
+static bool ta_ir_refine(ta_ir *ir, uint32_t root, uint32_t *budget)
 {
-    uint32_t tested[TA_IR_REFINE_LOCALS], tested_count = 0;
-    uint32_t dynamic[TA_IR_REFINE_LOCALS], dynamic_count = 0;
-    uint32_t locals[TA_IR_REFINE_LOCALS], local_count = 0;
-    uint8_t alias_slot[TA_IR_REFINE_LOCALS];
-    bool applicable = false, publish = ir->deferred != NULL;
-    for (uint32_t node = root; node != 0;) {
-        const ta_ir_node *entry = &ir->nodes[node];
-        uint32_t value = entry->first;
-        if (entry->kind == TA_IR_CALL_INTRINSIC &&
-            (entry->index == TA_INTRINSIC_VALUE_ADD || entry->index == TA_INTRINSIC_VALUE_ARITHMETIC ||
-                entry->index == TA_INTRINSIC_VALUE_RELATIONAL || entry->index == TA_INTRINSIC_VALUE_EQUAL ||
-                entry->index == TA_INTRINSIC_VALUE_LOOSE_EQUAL || entry->index == TA_INTRINSIC_VALUE_NUMERIC_PLUS ||
-                entry->index == TA_INTRINSIC_VALUE_TO_NUMBER || entry->index == TA_INTRINSIC_VALUE_TRUTH ||
-                entry->index == TA_INTRINSIC_VALUE_TYPEOF ||
-                entry->index == TA_INTRINSIC_STRING_PART_DEFAULT || entry->index == TA_INTRINSIC_STRING_PART_TEXT ||
-                entry->index == TA_INTRINSIC_STRING_CONCAT ||
-                (entry->index >= TA_INTRINSIC_STRING_JOIN_2 && entry->index <= TA_INTRINSIC_STRING_JOIN_8))) applicable = true;
-        if (entry->kind == TA_IR_SEQUENCE && entry->opcode == TA_IR_ASSERT_SCALAR_MARK) applicable = true;
-        if (ir->function != NULL && (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) &&
-            entry->variable == TA_DYNAMIC && (entry->index < ir->function->parameter_count ||
-                entry->index - ir->function->parameter_count < ir->function->local_count) &&
-            entry->first != 0 && (ir->nodes[entry->first].type == TA_NUMBER ||
-                ir->nodes[entry->first].type == TA_STRING || ir->nodes[entry->first].type == TA_BOOLEAN)) applicable = true;
-        uint32_t tested_node = entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_TYPEOF ?
-            value : ta_ir_refine_numeric_test(ir, node);
-        if (tested_node != 0 && ir->nodes[tested_node].kind == TA_IR_LOCAL_GET && ir->nodes[tested_node].type == TA_DYNAMIC)
-            ta_ir_refine_add_local(tested, &tested_count, ir->nodes[tested_node].index);
-        if ((entry->kind == TA_IR_LOCAL_GET && entry->type == TA_DYNAMIC) ||
-            ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) && entry->variable == TA_DYNAMIC))
-            ta_ir_refine_add_local(dynamic, &dynamic_count, entry->index);
-        if (value != 0) { node = value; continue; }
-        while (node != root && ir->nodes[node].next == 0) node = ir->nodes[node].parent;
-        node = node == root ? 0 : ir->nodes[node].next;
-    }
-    if (!applicable && !publish) return false;
-    for (uint32_t at = 0; at < tested_count; ++at) ta_ir_refine_add_local(locals, &local_count, tested[at]);
-    for (uint32_t at = 0; at < dynamic_count; ++at) ta_ir_refine_add_local(locals, &local_count, dynamic[at]);
-    if (local_count == 0) {
-        if (publish) ir->value_facts_count = 0;
-        return false;
-    }
-    for (uint32_t slot = 0; slot < local_count; ++slot) {
-        alias_slot[slot] = UINT8_MAX;
-        for (uint32_t at = 0; at < tested_count; ++at)
-            if (locals[slot] == tested[at]) alias_slot[slot] = (uint8_t)at;
-    }
-    bool storing = publish;
-    if (publish && ir->value_facts_capacity < ir->count) {
-        uint8_t *facts = ta_allocate(ir->arena, ir->count, _Alignof(uint8_t));
-        if (facts == NULL) {
-            storing = false;
-            ir->value_facts_count = 0;
-        } else {
-            ir->value_facts = facts;
-            ir->value_facts_capacity = ir->count;
+    bool changed = false, converged = false;
+    while (*budget != 0 && !ir->failed) {
+        --*budget;
+        uint32_t tested[TA_IR_REFINE_LOCALS], tested_count = 0;
+        uint32_t dynamic[TA_IR_REFINE_LOCALS], dynamic_count = 0;
+        uint32_t locals[TA_IR_REFINE_LOCALS], local_count = 0;
+        uint8_t alias_slot[TA_IR_REFINE_LOCALS];
+        bool applicable = false, publish = ir->deferred != NULL;
+        for (uint32_t node = root; node != 0;) {
+            const ta_ir_node *entry = &ir->nodes[node];
+            uint32_t value = entry->first;
+            if (entry->kind == TA_IR_CALL_INTRINSIC &&
+                (entry->index == TA_INTRINSIC_VALUE_ADD || entry->index == TA_INTRINSIC_VALUE_ARITHMETIC ||
+                    entry->index == TA_INTRINSIC_VALUE_RELATIONAL || entry->index == TA_INTRINSIC_VALUE_EQUAL ||
+                    entry->index == TA_INTRINSIC_VALUE_LOOSE_EQUAL || entry->index == TA_INTRINSIC_VALUE_NUMERIC_PLUS ||
+                    entry->index == TA_INTRINSIC_VALUE_TO_NUMBER || entry->index == TA_INTRINSIC_VALUE_TRUTH ||
+                    entry->index == TA_INTRINSIC_VALUE_TYPEOF ||
+                    entry->index == TA_INTRINSIC_STRING_PART_DEFAULT || entry->index == TA_INTRINSIC_STRING_PART_TEXT ||
+                    entry->index == TA_INTRINSIC_STRING_CONCAT ||
+                    (entry->index >= TA_INTRINSIC_STRING_JOIN_2 && entry->index <= TA_INTRINSIC_STRING_JOIN_8))) applicable = true;
+            if (entry->kind == TA_IR_SEQUENCE && entry->opcode == TA_IR_ASSERT_SCALAR_MARK) applicable = true;
+            if (ir->function != NULL && (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) &&
+                entry->variable == TA_DYNAMIC && (entry->index < ir->function->parameter_count ||
+                    entry->index - ir->function->parameter_count < ir->function->local_count) &&
+                entry->first != 0 && (ir->nodes[entry->first].type == TA_NUMBER ||
+                    ir->nodes[entry->first].type == TA_STRING || ir->nodes[entry->first].type == TA_BOOLEAN)) applicable = true;
+            uint32_t tested_node = entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_TYPEOF ?
+                value : ta_ir_refine_numeric_test(ir, node);
+            if (tested_node != 0 && ir->nodes[tested_node].kind == TA_IR_LOCAL_GET && ir->nodes[tested_node].type == TA_DYNAMIC)
+                ta_ir_refine_add_local(tested, &tested_count, ir->nodes[tested_node].index);
+            if ((entry->kind == TA_IR_LOCAL_GET && entry->type == TA_DYNAMIC) ||
+                ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) && entry->variable == TA_DYNAMIC))
+                ta_ir_refine_add_local(dynamic, &dynamic_count, entry->index);
+            if (value != 0) { node = value; continue; }
+            while (node != root && ir->nodes[node].next == 0) node = ir->nodes[node].parent;
+            node = node == root ? 0 : ir->nodes[node].next;
         }
-    }
-    ta_ir_flow flow;
-    if (!ta_ir_flow_begin(&flow, ir, root)) {
-        if (publish) ir->value_facts_count = 0;
-        return false;
-    }
-    ta_arena scratch = *ir->arena;
-    scratch.spill = NULL;
-    uint8_t *known = ta_ir_flow_array(&scratch, ir->count, sizeof *known);
-    ta_ir_refinement state = {.flow = &flow, .locals = locals, .tested = tested, .alias_slot = alias_slot,
-        .local_count = local_count, .tested_count = tested_count};
-    bool fits = known != NULL && flow.point_count <= UINT32_MAX / local_count;
-    if (fits && tested_count != 0) fits = flow.point_count <= UINT32_MAX / tested_count;
-    if (fits) {
-        state.types = ta_ir_flow_array(&scratch, flow.point_count * local_count, sizeof *state.types);
-        if (tested_count != 0)
-            state.aliases = ta_ir_flow_array(&scratch, flow.point_count * tested_count, sizeof *state.aliases);
-        state.seen = ta_ir_flow_array(&scratch, flow.point_count, sizeof *state.seen);
-    }
-    if (!fits || state.types == NULL || state.seen == NULL || (tested_count != 0 && state.aliases == NULL)) {
-        if (publish) ir->value_facts_count = 0;
-        ta_ir_flow_end(&flow);
-        return false;
-    }
-    uint32_t budget = TA_IR_REFINE_WORK;
-    if (!ta_ir_refine_flow(&state, root, &budget)) {
-        if (publish) ir->value_facts_count = 0;
-        ta_ir_flow_end(&flow);
-        return false;
-    }
-    uint8_t retype[TA_IR_REFINE_LOCALS] = {0};
-    for (uint32_t slot = 0; slot < local_count; ++slot) {
-        uint32_t local = locals[slot];
-        if (local >= flow.local_count) continue;
-        bool candidate = ir->function != NULL && local >= ir->function->parameter_count &&
-            local - ir->function->parameter_count < ir->function->local_count &&
-            ta_local_type(ir->function, local - ir->function->parameter_count) == TA_DYNAMIC &&
-            !flow.unreachable[local] && flow.reads[local] && flow.stores[local];
-        uint8_t scalar = 0;
-        for (uint32_t point = flow.reads[local]; point != 0; point = flow.points[point].next_use) {
-            uint32_t types = state.types[(size_t)point * local_count + slot];
-            known[point / 3] = ta_ir_refine_known(types);
-            if (!candidate) continue;
-            uint8_t value = known[point / 3];
-            if ((value != TA_NUMBER && value != TA_STRING && value != TA_BOOLEAN) ||
-                (scalar != 0 && scalar != value)) candidate = false;
-            else scalar = value;
+        if (!applicable && !publish) {
+            converged = true;
+            break;
         }
-        if (candidate && scalar != 0) {
-            uint32_t want = ta_ir_refine_type(scalar);
-            for (uint32_t point = flow.stores[local]; point != 0; point = flow.points[point].next_use)
-                if (ta_ir_refine_value(&state, ir->nodes[point / 3].first) != want) { candidate = false; break; }
-            if (candidate) retype[slot] = scalar;
+        for (uint32_t at = 0; at < tested_count; ++at) ta_ir_refine_add_local(locals, &local_count, tested[at]);
+        for (uint32_t at = 0; at < dynamic_count; ++at) ta_ir_refine_add_local(locals, &local_count, dynamic[at]);
+        if (local_count == 0) {
+            if (publish) ir->value_facts_count = 0;
+            converged = true;
+            break;
         }
-    }
-    /* Reverse breadth-first order is bottom-up; children provide facts for their consumers.
-     * No allocation is allowed while the graph and known array borrow the arena gap. */
-    bool changed = false;
-    for (uint32_t at = flow.count; at-- > 0;) changed |= ta_ir_refine_operation(ir, flow.order[at], known);
-    if (storing) {
-        ta_copy(ir->value_facts, known, ir->count);
-        ir->value_facts_count = ir->count;
-    }
-    /* A private local whose every reachable write and read holds one scalar keeps that scalar's
-     * representation. The representation pass inserts the box at any dynamic use. Parameters keep
-     * the calling convention callers were lowered with; their reads still carry the flow facts. */
-    if (ir->function != NULL) {
         for (uint32_t slot = 0; slot < local_count; ++slot) {
-            uint8_t type = retype[slot];
-            if (type == 0) continue;
-            changed = true;
-            uint32_t local = locals[slot];
-            ta_ir_refine_local_type(ir->function, local, type);
-            for (uint32_t point = flow.reads[local]; point != 0; point = flow.points[point].next_use)
-                ir->nodes[point / 3].type = type;
-            for (uint32_t point = flow.stores[local]; point != 0; point = flow.points[point].next_use) {
-                ta_ir_node *entry = &ir->nodes[point / 3];
-                entry->variable = type;
-                if (entry->kind == TA_IR_LOCAL_TEE) entry->type = type;
+            alias_slot[slot] = UINT8_MAX;
+            for (uint32_t at = 0; at < tested_count; ++at)
+                if (locals[slot] == tested[at]) alias_slot[slot] = (uint8_t)at;
+        }
+        bool storing = publish;
+        if (publish && ir->value_facts_capacity < ir->count) {
+            uint8_t *facts = ta_allocate(ir->arena, ir->count, _Alignof(uint8_t));
+            if (facts == NULL) {
+                storing = false;
+                ir->value_facts_count = 0;
+            } else {
+                ir->value_facts = facts;
+                ir->value_facts_capacity = ir->count;
             }
         }
+        ta_ir_flow flow;
+        if (!ta_ir_flow_begin(&flow, ir, root)) {
+            if (publish) ir->value_facts_count = 0;
+            converged = true;
+            break;
+        }
+        ta_arena scratch = *ir->arena;
+        scratch.spill = NULL;
+        uint8_t *known = ta_ir_flow_array(&scratch, ir->count, sizeof *known);
+        ta_ir_refinement state = {.flow = &flow, .locals = locals, .tested = tested, .alias_slot = alias_slot,
+            .local_count = local_count, .tested_count = tested_count};
+        bool fits = known != NULL && flow.point_count <= UINT32_MAX / local_count;
+        if (fits && tested_count != 0) fits = flow.point_count <= UINT32_MAX / tested_count;
+        if (fits) {
+            state.types = ta_ir_flow_array(&scratch, flow.point_count * local_count, sizeof *state.types);
+            if (tested_count != 0)
+                state.aliases = ta_ir_flow_array(&scratch, flow.point_count * tested_count, sizeof *state.aliases);
+            state.seen = ta_ir_flow_array(&scratch, flow.point_count, sizeof *state.seen);
+        }
+        if (!fits || state.types == NULL || state.seen == NULL || (tested_count != 0 && state.aliases == NULL)) {
+            if (publish) ir->value_facts_count = 0;
+            ta_ir_flow_end(&flow);
+            converged = true;
+            break;
+        }
+        uint32_t work = TA_IR_REFINE_WORK;
+        if (!ta_ir_refine_flow(&state, root, &work)) {
+            if (publish) ir->value_facts_count = 0;
+            ta_ir_flow_end(&flow);
+            converged = true;
+            break;
+        }
+        uint8_t retype[TA_IR_REFINE_LOCALS] = {0};
+        for (uint32_t slot = 0; slot < local_count; ++slot) {
+            uint32_t local = locals[slot];
+            if (local >= flow.local_count) continue;
+            bool candidate = ir->function != NULL && local >= ir->function->parameter_count &&
+                local - ir->function->parameter_count < ir->function->local_count &&
+                ta_local_type(ir->function, local - ir->function->parameter_count) == TA_DYNAMIC &&
+                !flow.unreachable[local] && flow.reads[local] && flow.stores[local];
+            uint8_t scalar = 0;
+            for (uint32_t point = flow.reads[local]; point != 0; point = flow.points[point].next_use) {
+                uint32_t types = state.types[(size_t)point * local_count + slot];
+                known[point / 3] = ta_ir_refine_known(types);
+                if (!candidate) continue;
+                uint8_t value = known[point / 3];
+                if ((value != TA_NUMBER && value != TA_STRING && value != TA_BOOLEAN) ||
+                    (scalar != 0 && scalar != value)) candidate = false;
+                else scalar = value;
+            }
+            if (candidate && scalar != 0) {
+                uint32_t want = ta_ir_refine_type(scalar);
+                for (uint32_t point = flow.stores[local]; point != 0; point = flow.points[point].next_use)
+                    if (ta_ir_refine_value(&state, ir->nodes[point / 3].first) != want) { candidate = false; break; }
+                if (candidate) retype[slot] = scalar;
+            }
+        }
+        /* Reverse breadth-first order is bottom-up; children provide facts for their consumers.
+         * No allocation is allowed while the graph and known array borrow the arena gap. */
+        bool round_changed = false;
+        for (uint32_t at = flow.count; at-- > 0;) round_changed |= ta_ir_refine_operation(ir, flow.order[at], known);
+        if (storing) {
+            ta_copy(ir->value_facts, known, ir->count);
+            ir->value_facts_count = ir->count;
+        }
+        /* A private local whose every reachable write and read holds one scalar keeps that scalar's
+         * representation. The representation pass inserts the box at any dynamic use. Parameters keep
+         * the calling convention callers were lowered with; their reads still carry the flow facts. */
+        if (ir->function != NULL) {
+            for (uint32_t slot = 0; slot < local_count; ++slot) {
+                uint8_t type = retype[slot];
+                if (type == 0) continue;
+                round_changed = true;
+                uint32_t local = locals[slot];
+                ta_ir_refine_local_type(ir->function, local, type);
+                for (uint32_t point = flow.reads[local]; point != 0; point = flow.points[point].next_use)
+                    ir->nodes[point / 3].type = type;
+                for (uint32_t point = flow.stores[local]; point != 0; point = flow.points[point].next_use) {
+                    ta_ir_node *entry = &ir->nodes[point / 3];
+                    entry->variable = type;
+                    if (entry->kind == TA_IR_LOCAL_TEE) entry->type = type;
+                }
+            }
+        }
+        /* Carry proven operand types to the existing truth consumer after the graph releases its
+         * scratch. The fact is per operand, not per storage lane, so guarded parameters and field
+         * temporaries keep their dynamic representation while their truth test becomes scalar. */
+        ta_ir_refine_truth truths[TA_IR_REFINE_TRUTH];
+        uint32_t truth_count = 0;
+        for (uint32_t at = 0; at < flow.count; ++at) {
+            uint32_t node = flow.order[at];
+            const ta_ir_node *entry = &ir->nodes[node];
+            if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_TRUTH) continue;
+            uint32_t operand = entry->first;
+            if (operand == 0 || ir->nodes[operand].next != 0) continue;
+            uint8_t type = known[operand];
+            if (type != TA_NUMBER && type != TA_STRING && type != TA_BOOLEAN && type != TA_VOID && type != TA_BIGINT) continue;
+            if (truth_count < TA_IR_REFINE_TRUTH)
+                truths[truth_count++] = (ta_ir_refine_truth){.node = node, .type = type};
+        }
+        ta_ir_flow_end(&flow);
+        for (uint32_t at = 0; at < truth_count && !ir->failed; ++at) {
+            uint32_t node = truths[at].node;
+            if (node >= ir->count) continue;
+            const ta_ir_node *entry = &ir->nodes[node];
+            if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_TRUTH) continue;
+            if (ta_ir_truth_simplify(ir, node, truths[at].type) != 0) round_changed = true;
+        }
+        if (!round_changed) {
+            converged = true;
+            break;
+        }
+        changed = true;
     }
-    /* Carry proven operand types to the existing truth consumer after the graph releases its
-     * scratch. The fact is per operand, not per storage lane, so guarded parameters and field
-     * temporaries keep their dynamic representation while their truth test becomes scalar. */
-    ta_ir_refine_truth truths[TA_IR_REFINE_TRUTH];
-    uint32_t truth_count = 0;
-    for (uint32_t at = 0; at < flow.count; ++at) {
-        uint32_t node = flow.order[at];
-        const ta_ir_node *entry = &ir->nodes[node];
-        if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_TRUTH) continue;
-        uint32_t operand = entry->first;
-        if (operand == 0 || ir->nodes[operand].next != 0) continue;
-        uint8_t type = known[operand];
-        if (type != TA_NUMBER && type != TA_STRING && type != TA_BOOLEAN && type != TA_VOID && type != TA_BIGINT) continue;
-        if (truth_count < TA_IR_REFINE_TRUTH)
-            truths[truth_count++] = (ta_ir_refine_truth){.node = node, .type = type};
-    }
-    ta_ir_flow_end(&flow);
-    for (uint32_t at = 0; at < truth_count && !ir->failed; ++at) {
-        uint32_t node = truths[at].node;
-        if (node >= ir->count) continue;
-        const ta_ir_node *entry = &ir->nodes[node];
-        if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_TRUTH) continue;
-        if (ta_ir_truth_simplify(ir, node, truths[at].type) != 0) changed = true;
-    }
+    if (!converged && ir->deferred != NULL) ir->value_facts_count = 0;
     return changed;
 }
 
@@ -6353,24 +6373,59 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
     if (!ta_ir_for_of_project_private(ir)) return false;
     if (replaced) ta_ir_const_prop(ir, *root);
     /* Select calls before checking their consumers, including annotated returns. Field and call
-     * selection, refinement, truth tests and constant propagation exchange facts: each pass
-     * reports whether it changed the tree, and a round without changes stops. The cap declines
-     * further rounds, never correctness, and the structural passes below run once. */
+     * selection, refinement, truth tests and constant propagation exchange facts: a pass runs
+     * only after a change that it consumes, and refinement repeats until its own node-type and
+     * local-type changes stop feeding it. The caps decline further rounds, never correctness, and
+     * the structural passes below run once. */
+    bool dirty_fields = true, dirty_refine = true, dirty_truth = true, dirty_const = true;
     bool converged = false;
+    /* Refinement iterations share the outer round cap, so a self-feeding chain stays bounded. */
+    uint32_t refine_budget = TA_IR_OPT_CONVERGE;
     for (uint32_t round = 0; round < TA_IR_OPT_CONVERGE && !ir->failed; ++round) {
-        ta_ir_rewrite_request request = {.stage = TA_REWRITE_FIELDS};
-        if (!ta_ir_rewrite_tree(ir, root, &request)) return false;
-        bool changed = request.changed;
+        if (dirty_fields) {
+            dirty_fields = false;
+            ta_ir_rewrite_request request = {.stage = TA_REWRITE_FIELDS};
+            if (!ta_ir_rewrite_tree(ir, root, &request)) return false;
+            if (request.changed) {
+                dirty_refine = true;
+                dirty_truth = true;
+                dirty_const = true;
+            }
+        }
         if (round == 0 && replaced && ir->function && ta_ir_dead_stores(ir, *root)) {
             if (!ta_ir_rewrite(ir, root)) return false;
-            changed = true;
+            dirty_fields = true;
+            dirty_refine = true;
+            dirty_truth = true;
+            dirty_const = true;
         }
         /* Private writable fields and array elements are now ordinary locals. Include them in the
          * same flow analysis as source locals, before lowering typeof predicates to tag tests. */
-        if (ta_ir_refine(ir, *root)) changed = true;
-        if (ta_ir_truth_tests(ir, *root)) changed = true;
-        if (ta_ir_const_prop(ir, *root)) changed = true;
-        if (!changed) {
+        if (dirty_refine) {
+            dirty_refine = false;
+            if (ta_ir_refine(ir, *root, &refine_budget)) {
+                dirty_fields = true;
+                dirty_truth = true;
+                dirty_const = true;
+            }
+        }
+        if (dirty_truth) {
+            dirty_truth = false;
+            if (ta_ir_truth_tests(ir, *root)) {
+                dirty_fields = true;
+                dirty_refine = true;
+                dirty_const = true;
+            }
+        }
+        if (dirty_const) {
+            dirty_const = false;
+            if (ta_ir_const_prop(ir, *root)) {
+                dirty_fields = true;
+                dirty_refine = true;
+                dirty_truth = true;
+            }
+        }
+        if (!dirty_fields && !dirty_refine && !dirty_truth && !dirty_const) {
             converged = true;
             break;
         }
