@@ -1,6 +1,12 @@
 #include "compiler-internal.h"
 #include "lower-tree.h"
 
+/* Propagates relation facts across linked modules (resolve.c): a call to a function whose callers
+ * are all known across the program, and that another source defines, joins its arguments into
+ * that function's parameters and refreshes the member predictions of the sources whose facts grew.
+ * Call after member-call linking, before lowering. */
+bool ta_link_relations(const ta_tree_unit *unit, ta_program *program);
+
 /* The block comes from the arena's top, below every earlier one: restoring
  * an emission lowers the arena's used bytes, never its top, so a table
  * grown inside a speculative emission keeps its block. The old block stays
@@ -494,6 +500,7 @@ bool ta_analyze_functions(const ta_tree_unit *unit, ta_program *program)
 {
     ta_compilation *compilation = unit->compilation;
     ta_link_member_calls(compilation, program);
+    if (!ta_link_relations(unit, program)) return false;
     ta_arena *arena = program->scratch;
     uint32_t count = program->function_count;
     if (program->script_entries || program->linked || compilation->source_count > TA_SUMMARY_SOURCES) return true;
@@ -1625,4 +1632,361 @@ bool ta_address_namespace(const ta_body *body, ta_namespace_plan *plan)
         body->program->addressed[target] = true;
     }
     return ta_record_value_use(body, (ta_value_use){.namespace_plan = plan});
+}
+
+/* A function whose callers the source's flow knows: every reference calls it by name (new passes
+ * its arguments as a call does). */
+static bool ta_link_callers_known(const ta_resolved_flow *flow, uint32_t function)
+{
+    return (flow->escape[function] & ~(uint32_t)TA_ESCAPE_CONSTRUCTED) == 0;
+}
+
+static bool ta_link_closed_function(const ta_relation_link *link, uint32_t source, uint32_t function)
+{
+    return source < link->source_count && function < link->source_function_count[source] &&
+        link->closed_resolved[link->source_offset[source] + function];
+}
+
+/* The program definition a binding names for good, following stable aliases and imports: the
+ * resolved definition a function binding maps to, or the export definition an import resolves to. */
+typedef struct {
+    const ta_program *program;
+    const uint32_t *resolved_definition;
+    const uint32_t *source_offset;
+    uint32_t function_count;
+    uint32_t source;
+    const ta_resolved_source *resolved;
+    uint32_t binding;
+} ta_link_target_request;
+
+static uint32_t ta_link_binding_target(const ta_link_target_request *request)
+{
+    const ta_resolved_source *resolved = request->resolved;
+    if (resolved->binding_count == 0 || request->binding >= resolved->binding_count) return UINT32_MAX;
+    uint32_t target = ta_resolve_alias_target(resolved, request->binding);
+    if (target == TA_RESOLVE_NONE || target >= resolved->binding_count) return UINT32_MAX;
+    const ta_resolved_binding *entry = &resolved->bindings[target];
+    const ta_resolved_flow *flow = &resolved->flow;
+    if (flow->binding_function != NULL && flow->binding_function[target] != TA_RESOLVE_NONE) {
+        uint32_t own = flow->binding_function[target];
+        if (own < resolved->function_count) {
+            uint32_t definition = request->resolved_definition[request->source_offset[request->source] + own];
+            if (definition < request->function_count) return definition;
+        }
+    }
+    if (entry->kind == TA_BIND_IMPORT && resolved->scopes[entry->scope].kind == TA_SCOPE_MODULE) {
+        uint32_t definition = ta_callable_definition((ta_callable_source){request->program, request->source, resolved}, target);
+        return definition < request->function_count ? definition : UINT32_MAX;
+    }
+    return UINT32_MAX;
+}
+
+/* Sources whose whole export surface a host or a namespace consumer can see. A namespace import
+ * whose every use is a resolved static member call does not open every export of its module: the
+ * call sites name their definitions directly. Dynamic, computed and deferred imports keep the
+ * whole surface open. */
+static bool *ta_link_surfaces(const ta_compilation *compilation, const ta_program *program)
+{
+    uint32_t count = compilation->source_count;
+    if (program->computed_imports || program->eval_imports || program->computed_defers ||
+        program->dynamic_imports != NULL) return ta_export_surfaces(compilation, program, true);
+    bool *reached = ta_export_surfaces(compilation, program, false);
+    if (reached == NULL) return NULL;
+    ta_arena *scratch = program->scratch;
+    bool *namespace_static = ta_allocate(scratch, (size_t)count + 1, 1);
+    bool *namespace_dynamic = ta_allocate(scratch, (size_t)count + 1, 1);
+    if (namespace_static == NULL || namespace_dynamic == NULL) return NULL;
+    ta_zero(namespace_static, (size_t)count + 1);
+    ta_zero(namespace_dynamic, (size_t)count + 1);
+    for (uint32_t s = 0; s < count; ++s) {
+        ta_source_facts *facts = program->sources[s];
+        const ta_resolved_source *resolved = facts != NULL && facts->tree_facts != NULL ? &facts->tree_facts->resolved : NULL;
+        if (resolved == NULL || resolved->binding_count == 0 || resolved->flow.binding_escape == NULL) continue;
+        bool *static_call = ta_allocate(scratch, (size_t)resolved->reference_count + 1, 1);
+        if (static_call == NULL) return NULL;
+        ta_zero(static_call, (size_t)resolved->reference_count + 1);
+        for (uint32_t call = 0; call < resolved->call_count; ++call) {
+            const ta_resolved_call *edge = &resolved->calls[call];
+            if (edge->construct || edge->optional || edge->tagged || edge->direct_eval) continue;
+            if (edge->first == edge->end || edge->end > resolved->step_count || edge->reference >= resolved->reference_count) continue;
+            if (resolved->steps[edge->end - 1].definition == UINT32_MAX) continue;
+            static_call[edge->reference] = true;
+        }
+        for (uint32_t b = 0; b < resolved->binding_count; ++b) {
+            const ta_resolved_binding *binding = &resolved->bindings[b];
+            if (binding->kind != TA_BIND_IMPORT || resolved->scopes[binding->scope].kind != TA_SCOPE_MODULE) continue;
+            const ta_import *item = ta_import_named(program, s, binding->name);
+            if (item == NULL || item->binding != binding->start) continue;
+            if (item->target >= count || program->namespace_target == NULL || program->namespace_target[item->target] == 0) continue;
+            uint32_t target = program->namespace_target[item->target] - 1;
+            if (target >= count) continue;
+            namespace_static[target] = true;
+            uint16_t reasons = resolved->flow.binding_escape[b];
+            bool dynamic = binding->exported || (reasons & ~(uint16_t)TA_ESCAPE_VALUE_USE) != 0;
+            for (uint32_t r = 0; !dynamic && r < resolved->reference_count; ++r)
+                if (resolved->references[r].binding == b && !static_call[r]) dynamic = true;
+            if (dynamic) namespace_dynamic[target] = true;
+        }
+    }
+    for (uint32_t s = 0; s < count; ++s) {
+        if (program->namespace_module != NULL && program->namespace_module[s] != 0 &&
+            (namespace_dynamic[s] || !namespace_static[s])) reached[s] = true;
+        if (program->plans != NULL && program->plans[s].deferred && program->plans[s].deferred <= count)
+            reached[program->plans[s].deferred - 1] = true;
+    }
+    bool changed;
+    do {
+        changed = false;
+        for (const ta_export_entry *e = program->exports; e != NULL; e = e->next) {
+            if (e->type || e->name.length || e->target >= count || !reached[e->source] || reached[e->target]) continue;
+            reached[e->target] = true;
+            changed = true;
+        }
+    } while (changed);
+    return reached;
+}
+
+bool ta_link_relations(const ta_tree_unit *unit, ta_program *program)
+{
+    ta_compilation *compilation = unit->compilation;
+    if (program->linked || program->script_entries || compilation->trees == NULL) return true;
+    uint32_t source_count = compilation->source_count;
+    if (source_count == 0 || program->source_capacity < source_count) return true;
+    ta_arena *scratch = program->scratch;
+    if (scratch == NULL) return true;
+    bool any = false;
+    for (uint32_t s = 0; s < source_count && !any; ++s) {
+        ta_source_facts *facts = program->sources[s];
+        if (facts == NULL || facts->tree_facts == NULL) continue;
+        const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+        any = resolved->relations.sites != NULL && resolved->flow.binding_function != NULL;
+    }
+    if (!any) return true;
+    uint32_t function_count = program->function_count;
+    uint32_t *definition_source = ta_allocate(scratch, ((size_t)function_count + 1) * sizeof *definition_source, _Alignof(uint32_t));
+    uint32_t *definition_function = ta_allocate(scratch, ((size_t)function_count + 1) * sizeof *definition_function, _Alignof(uint32_t));
+    uint32_t *source_function_count = ta_allocate(scratch, ((size_t)source_count + 1) * sizeof *source_function_count, _Alignof(uint32_t));
+    uint32_t *source_offset = ta_allocate(scratch, ((size_t)source_count + 1) * sizeof *source_offset, _Alignof(uint32_t));
+    ta_resolved_source **resolved_sources = ta_allocate(scratch, ((size_t)source_count + 1) * sizeof *resolved_sources, _Alignof(ta_resolved_source *));
+    if (definition_source == NULL || definition_function == NULL || source_function_count == NULL ||
+        source_offset == NULL || resolved_sources == NULL) {
+        return true;
+    }
+    uint32_t total_functions = 0;
+    for (uint32_t s = 0; s < source_count; ++s) {
+        ta_source_facts *facts = program->sources[s];
+        ta_resolved_source *resolved = facts != NULL && facts->tree_facts != NULL ? &facts->tree_facts->resolved : NULL;
+        resolved_sources[s] = resolved;
+        source_offset[s] = total_functions;
+        source_function_count[s] = resolved != NULL ? resolved->function_count : 0;
+        if (source_function_count[s] > UINT32_MAX - total_functions) {
+            return true;
+        }
+        total_functions += source_function_count[s];
+    }
+    uint32_t *resolved_definition = ta_allocate(scratch, ((size_t)total_functions + 1) * sizeof *resolved_definition, _Alignof(uint32_t));
+    if (resolved_definition == NULL) {
+        return true;
+    }
+    for (uint32_t i = 0; i <= total_functions; ++i) resolved_definition[i] = UINT32_MAX;
+    for (uint32_t function = 0; function < function_count; ++function) {
+        definition_source[function] = UINT32_MAX;
+        definition_function[function] = UINT32_MAX;
+        uint32_t s = program->functions[function].source;
+        if (s >= source_count || resolved_sources[s] == NULL || resolved_sources[s]->flow.escape == NULL) continue;
+        uint32_t own = ta_resolve_find((ta_resolve_table){resolved_sources[s]->functions, resolved_sources[s]->function_count,
+            sizeof *resolved_sources[s]->functions}, program->functions[function].text_start);
+        if (own == TA_RESOLVE_NONE) continue;
+        definition_source[function] = s;
+        definition_function[function] = own;
+        uint32_t at = source_offset[s] + own;
+        uint32_t previous = resolved_definition[at];
+        if (previous == UINT32_MAX || (program->functions[previous].rebound && !program->functions[function].rebound))
+            resolved_definition[at] = function;
+    }
+    uint32_t **targets = ta_allocate(scratch, (size_t)source_count * sizeof *targets, _Alignof(uint32_t *));
+    bool *dirty = ta_allocate(scratch, (size_t)source_count + 1, 1);
+    bool *next = ta_allocate(scratch, (size_t)source_count + 1, 1);
+    bool *predict = ta_allocate(scratch, (size_t)source_count + 1, 1);
+    bool *open = ta_allocate(scratch, (size_t)function_count + 1, 1);
+    bool *closed = ta_allocate(scratch, (size_t)function_count + 1, 1);
+    bool *eligible = ta_allocate(scratch, (size_t)function_count + 1, 1);
+    if (targets == NULL || dirty == NULL || next == NULL || predict == NULL || open == NULL || closed == NULL || eligible == NULL) {
+        return true;
+    }
+    ta_zero(dirty, (size_t)source_count + 1);
+    ta_zero(next, (size_t)source_count + 1);
+    ta_zero(predict, (size_t)source_count + 1);
+    ta_zero(open, (size_t)function_count + 1);
+    ta_zero(closed, (size_t)function_count + 1);
+    ta_zero(eligible, (size_t)function_count + 1);
+    for (uint32_t s = 0; s < source_count; ++s) {
+        targets[s] = NULL;
+        const ta_resolved_source *resolved = resolved_sources[s];
+        if (resolved == NULL || resolved->flow.binding_function == NULL || resolved->binding_count == 0) continue;
+        uint32_t *map = ta_allocate(scratch, ((size_t)resolved->binding_count + 1) * sizeof *map, _Alignof(uint32_t));
+        if (map == NULL) {
+            return true;
+        }
+        for (uint32_t b = 0; b <= resolved->binding_count; ++b) map[b] = UINT32_MAX;
+        targets[s] = map;
+        for (uint32_t b = 0; b < resolved->binding_count; ++b) {
+            uint32_t target = ta_link_binding_target(&(ta_link_target_request){program, resolved_definition, source_offset,
+                function_count, s, resolved, b});
+            map[b] = target;
+        }
+    }
+    bool *reached = ta_link_surfaces(compilation, program);
+    if (reached == NULL) {
+        return true;
+    }
+    /* Exports a reached surface can call are open; named imports are followed through the bindings
+     * and references below, so a clean re-export or stable alias does not open the function. */
+    for (const ta_export_entry *e = program->exports; e != NULL; e = e->next) {
+        if (e->type || !e->name.length || e->source >= source_count || !reached[e->source]) continue;
+        ta_resolution resolved = ta_resolve_export(program, e->source, e->name);
+        if (resolved.kind == TA_RESOLVED_LIMIT) {
+            return true;
+        }
+        uint32_t function = ta_export_definition(program, resolved);
+        if (function < function_count) open[function] = true;
+    }
+    for (uint32_t s = 0; s < source_count; ++s) {
+        const ta_resolved_source *resolved = resolved_sources[s];
+        const uint32_t *map = targets[s];
+        if (resolved == NULL || resolved->flow.binding_function == NULL || map == NULL) continue;
+        uint8_t *reference_kind = ta_allocate(scratch, (size_t)resolved->reference_count + 1, 1);
+        if (reference_kind == NULL) {
+            return true;
+        }
+        ta_zero(reference_kind, (size_t)resolved->reference_count + 1);
+        for (uint32_t call = 0; call < resolved->call_count; ++call) {
+            const ta_resolved_call *edge = &resolved->calls[call];
+            if (edge->first == edge->end && !edge->tagged && !edge->direct_eval && edge->reference < resolved->reference_count)
+                reference_kind[edge->reference] |= 1;
+        }
+        for (uint32_t b = 0; b < resolved->binding_count; ++b) {
+            uint32_t alias = resolved->bindings[b].alias;
+            if (alias != TA_RESOLVE_NONE && alias < resolved->reference_count) reference_kind[alias] |= 2;
+        }
+        for (uint32_t b = 0; b < resolved->binding_count; ++b) {
+            uint32_t target = map[b];
+            if (target >= function_count) continue;
+            eligible[target] = true;
+            uint16_t reasons = resolved->flow.binding_escape ? resolved->flow.binding_escape[b] : 0;
+            if (reasons & ~(uint16_t)(TA_ESCAPE_EXPORTED | TA_ESCAPE_VALUE_USE | TA_ESCAPE_CONSTRUCTED)) open[target] = true;
+            if (reached[s] && (resolved->bindings[b].exported || (reasons & TA_ESCAPE_EXPORTED))) open[target] = true;
+        }
+        for (uint32_t r = 0; r < resolved->reference_count; ++r) {
+            if (reference_kind[r] & 3) continue;
+            uint32_t binding = resolved->references[r].binding;
+            if (binding == TA_RESOLVE_NONE || binding >= resolved->binding_count) continue;
+            uint32_t target = map[binding];
+            if (target < function_count) open[target] = true;
+        }
+    }
+    for (uint32_t function = 0; function < function_count; ++function) {
+        if (definition_source[function] == UINT32_MAX) continue;
+        const ta_resolved_source *resolved = resolved_sources[definition_source[function]];
+        uint16_t reasons = resolved->flow.escape[definition_function[function]];
+        if (reasons & ~(uint16_t)(TA_ESCAPE_EXPORTED | TA_ESCAPE_VALUE_USE | TA_ESCAPE_CONSTRUCTED)) open[function] = true;
+        if (program->functions[function].exported && reached[definition_source[function]]) open[function] = true;
+        closed[function] = eligible[function] && !open[function];
+    }
+    bool *closed_resolved = ta_allocate(scratch, (size_t)total_functions + 1, 1);
+    if (closed_resolved == NULL) {
+        return true;
+    }
+    ta_zero(closed_resolved, (size_t)total_functions + 1);
+    for (uint32_t function = 0; function < function_count; ++function)
+        if (closed[function] && definition_source[function] != UINT32_MAX)
+            closed_resolved[source_offset[definition_source[function]] + definition_function[function]] = true;
+    ta_relation_link link = {.compilation = compilation, .scratch = scratch, .source_count = source_count,
+        .sources = resolved_sources, .closed = closed, .definition_source = definition_source,
+        .definition_function = definition_function, .definition_count = function_count,
+        .source_function_count = source_function_count, .source_offset = source_offset,
+        .closed_resolved = closed_resolved, .targets = (const uint32_t *const *)targets,
+        .dirty_next = next, .predict = predict, .propagate = true};
+    /* A function whose callers the source did not know but which is closed across the linked
+     * program takes exactly what its callers pass: clear the unknown its initial pass left. */
+    for (uint32_t s = 0; s < source_count; ++s) {
+        ta_resolved_source *resolved = resolved_sources[s];
+        if (resolved == NULL || resolved->relations.sites == NULL || resolved->flow.escape == NULL) continue;
+        for (uint32_t function = 0; function < resolved->function_count; ++function) {
+            if (!ta_link_closed_function(&link, s, function) || ta_link_callers_known(&resolved->flow, function)) continue;
+            for (uint32_t p = 0; p < resolved->relations.parameter_count[function]; ++p) {
+                uint32_t binding = resolved->relations.parameters[resolved->relations.parameter_first[function] + p];
+                if (binding != TA_RESOLVE_NONE) resolved->relations.bindings[binding] = (ta_relation_value){0};
+            }
+        }
+    }
+    for (uint32_t s = 0; s < source_count; ++s) {
+        const ta_resolved_source *resolved = resolved_sources[s];
+        if (resolved == NULL || resolved->relations.sites == NULL || resolved->flow.call_target == NULL) continue;
+        for (uint32_t call = 0; call < resolved->call_count; ++call) {
+            const ta_resolved_call *edge = &resolved->calls[call];
+            uint32_t target = UINT32_MAX;
+            if (edge->first == edge->end) {
+                if (edge->tagged || edge->direct_eval) continue;
+                uint32_t binding = resolved->flow.call_target[call];
+                if (binding != TA_RESOLVE_NONE && binding < resolved->binding_count && targets[s] != NULL) target = targets[s][binding];
+            } else if (edge->end > edge->first && edge->end <= resolved->step_count) {
+                target = resolved->steps[edge->end - 1].definition;
+            }
+            if (target >= function_count || !closed[target]) continue;
+            uint32_t target_source = definition_source[target], target_function = definition_function[target];
+            if (target_source == UINT32_MAX || target_function == UINT32_MAX) continue;
+            if (target_source != s || !ta_link_callers_known(&resolved->flow, target_function)) {
+                dirty[s] = true;
+                predict[s] = true;
+            }
+        }
+    }
+    uint32_t rounds = 0;
+    bool pending = false;
+    for (uint32_t s = 0; s < source_count; ++s) pending = pending || dirty[s];
+    while (pending && rounds < TA_RELATE_PASSES) {
+        for (uint32_t s = 0; s < source_count; ++s) next[s] = false;
+        for (uint32_t s = 0; s < source_count; ++s) {
+            if (!dirty[s]) continue;
+            dirty[s] = false;
+            ta_resolved_source *resolved = resolved_sources[s];
+            if (resolved == NULL || resolved->relations.sites == NULL) continue;
+            if (!ta_tree_hold(unit, s)) {
+                return false;
+            }
+            const ta_tree_source *tree = ta_tree_held(unit);
+            ta_relation_refresh_request refresh = {.compilation = compilation,
+                .syntax = tree != NULL ? &tree->syntax : NULL, .source = s, .out = resolved,
+                .link = &link, .predict = false};
+            if (!ta_relate_refresh(&refresh)) {
+                return true;
+            }
+            predict[s] = true;
+        }
+        for (uint32_t s = 0; s < source_count; ++s) {
+            dirty[s] = next[s];
+            next[s] = false;
+        }
+        pending = false;
+        for (uint32_t s = 0; s < source_count; ++s) pending = pending || dirty[s];
+        ++rounds;
+    }
+    link.propagate = false;
+    for (uint32_t s = 0; s < source_count; ++s) {
+        if (!predict[s]) continue;
+        ta_resolved_source *resolved = resolved_sources[s];
+        if (resolved == NULL || resolved->relations.sites == NULL) continue;
+        if (!ta_tree_hold(unit, s)) {
+            return false;
+        }
+        const ta_tree_source *tree = ta_tree_held(unit);
+        ta_relation_refresh_request refresh = {.compilation = compilation,
+            .syntax = tree != NULL ? &tree->syntax : NULL, .source = s, .out = resolved,
+            .link = &link, .predict = true};
+        if (!ta_relate_refresh(&refresh)) {
+            return true;
+        }
+    }
+    return true;
 }

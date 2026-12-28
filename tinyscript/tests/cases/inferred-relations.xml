@@ -1,14 +1,14 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="Inferred relations across calls">
   <case id="relation-factory-result">
     <description>A factory's returned literal predicts the slots of its result's fields in the caller and in a function its result is passed to, with no annotation; a write of an existing field stays a predicted slot write.</description>
-    <file name="order.js"><![CDATA[
+    <file name="order.js">
 function makeOrder(id, total, notes) {
   const order = {id: id, total: total, status: 'open', notes: notes};
   return order;
 }
 function describe(order) {
   let text = '';
-  for (let i = 0; i < 2; ++i) text += order.id + ':' + order.total + ':' + order.status + ';';
+  for (let i = 0; i &lt; 2; ++i) text += order.id + ':' + order.total + ':' + order.status + ';';
   return text;
 }
 export function main() {
@@ -17,7 +17,7 @@ export function main() {
   const other = makeOrder('B2', 7, []);
   return describe(order) + describe(other) + order.total;
 }
-]]></file>
+</file>
     <command args="run order.js"><stdout>"A1:42:paid;A1:42:paid;B2:7:open;B2:7:open;42"</stdout></command>
     <command args="inspect order.js">
       <contains count="4">shape_read d=</contains>
@@ -32,16 +32,16 @@ export function main() {
   </case>
   <case id="relation-argument-identity">
     <description>A closure's returned literal holds its third argument, itself a literal its caller built: el.props.x in a closure whose only callers are calls reads both steps by predicted slot.</description>
-    <file name="element.js"><![CDATA[
+    <file name="element.js">
 export function main() {
   function element(type, key, props) { return {type: type, key: key, props: props}; }
   function create(type, key, x) { const props = {x: x, children: null}; return element(type, key, props); }
   function render(el) { return el.type + ':' + el.key + ':' + el.props.x; }
   let out = '';
-  for (let i = 0; i < 3; ++i) out += render(create('div', i, i * 2)) + ';';
+  for (let i = 0; i &lt; 3; ++i) out += render(create('div', i, i * 2)) + ';';
   return out;
 }
-]]></file>
+</file>
     <command args="run element.js"><stdout>"div:0:0;div:1:2;div:2:4;"</stdout></command>
     <command args="inspect element.js"><contains>shape_read d=</contains></command>
     <command args="build -g --target wasm --no-link -o element.wasm element.js"/>
@@ -52,7 +52,7 @@ export function main() {
   </case>
   <case id="relation-alternatives">
     <description>A factory returns one of two literals by a flag: a field both list at one slot is predicted, a field only one lists is predicted for reads, and a write of that field is an ordinary write, never a slot write into a field the other literal lacks.</description>
-    <file name="payment.js"><![CDATA[
+    <file name="payment.js">
 function make(card, amount) {
   if (card) return {kind: 'card', amount: amount, last4: '4242'};
   return {kind: 'cash', amount: amount};
@@ -64,7 +64,7 @@ export function main() {
   const before = label(card) + ' ' + label(cash);
   return before + ' ' + mark(card) + mark(cash) + ' ' + label(cash);
 }
-]]></file>
+</file>
     <command args="run payment.js"><stdout>"card:10:4242 cash:20:undefined seenseen cash:20:seen"</stdout></command>
     <command args="inspect payment.js">
       <contains count="4">shape_read d=</contains>
@@ -79,7 +79,7 @@ export function main() {
   </case>
   <case id="relation-unknown-callers">
     <description>A function also reachable from an unknown place gets no parameter facts: one stored in a property, one exported, one passed as a callback, one called through call; their receivers read by name. Only the method read on the known api object has a predicted slot.</description>
-    <file name="callers.js"><![CDATA[
+    <file name="callers.js">
 function stored(o) { return o.a + o.b; }
 const api = {stored: stored};
 export function exported(o) { return o.a + o.b; }
@@ -90,7 +90,7 @@ export function main() {
   return [stored({a: 1, b: 2}), api.stored({b: 30, a: 40}), exported({a: 5, b: 6}),
     callback({a: 7, b: 8}), each([{b: 1, a: 2}], callback), viaCall({a: 1, b: 1}), viaCall.call(null, {b: 2, a: 3})];
 }
-]]></file>
+</file>
     <command args="run callers.js"><stdout>[3,70,11,15,3,2,5]</stdout></command>
     <command args="inspect callers.js">
       <contains count="1">shape_read d=</contains>
@@ -103,7 +103,7 @@ export function main() {
   </case>
   <case id="relation-stable-callee-as-value">
     <description>A function declaration nested in a function body, never written, names its function for good, but a reference that passes it as a callback makes its callers unknown: its parameter gets no facts though every other reference is a plain call.</description>
-    <file name="callback.js"><![CDATA[
+    <file name="callback.js">
 export function main() {
   function total(order) { return order.amount + order.fee; }
   function each(list, f) { let sum = 0; for (const item of list) sum += f(item); return sum; }
@@ -111,7 +111,7 @@ export function main() {
   const mapped = each([{fee: 3, amount: 30}, {note: 'x', amount: 40, fee: 4}], total);
   return direct + ':' + mapped;
 }
-]]></file>
+</file>
     <command args="run callback.js"><stdout>"33:77"</stdout></command>
     <command args="build -g --target wasm --no-link -o callback.wasm callback.js"/>
     <command args="callback.wasm"><stdout>"33:77"</stdout></command>
@@ -121,7 +121,7 @@ export function main() {
   </case>
   <case id="relation-stable-callee-reassigned">
     <description>A nested function declaration that nested code assigns later is not named for good: its parameter gets no facts from the plain calls, and the call after the assignment reaches the new function.</description>
-    <file name="reassigned.js"><![CDATA[
+    <file name="reassigned.js">
 export function main() {
   function price(order) { return order.amount + order.fee; }
   function swap() { price = function (order) { return order.amount * 2; }; }
@@ -130,7 +130,7 @@ export function main() {
   const after = price({amount: 7, fee: 5});
   return before + ':' + after;
 }
-]]></file>
+</file>
     <command args="run reassigned.js"><stdout>"11:14"</stdout></command>
     <command args="build -g --target wasm --no-link -o reassigned.wasm reassigned.js"/>
     <command args="reassigned.wasm"><stdout>"11:14"</stdout></command>
@@ -140,7 +140,7 @@ export function main() {
   </case>
   <case id="relation-getter-defined-later">
     <description>A getter defined with Object.defineProperty on a returned object after construction runs where the field is read through a predicted slot.</description>
-    <file name="getter.js"><![CDATA[
+    <file name="getter.js">
 function make(total) { return {total: total, tax: 1}; }
 function sum(o) { return o.total + o.tax; }
 export function main() {
@@ -148,7 +148,7 @@ export function main() {
   Object.defineProperty(o, 'total', {get() { console.log('getter'); return 100; }});
   return sum(o) + sum(make(1));
 }
-]]></file>
+</file>
     <command args="run getter.js"><stdout>getter
 103</stdout></command>
     <command args="build -g --target wasm --no-link -o getter.wasm getter.js"/>
@@ -158,7 +158,7 @@ export function main() {
   </case>
   <case id="relation-fields-deleted-added">
     <description>A field deleted and a field added after construction, and a field written with a value of another type, read correctly through predicted slots.</description>
-    <file name="fields.js"><![CDATA[
+    <file name="fields.js">
 function make(n) { return {a: n, b: n + 1, c: n + 2}; }
 function read(o) { return [o.a, o.b, o.c, o.d]; }
 export function main() {
@@ -169,7 +169,7 @@ export function main() {
   p.b = 'B';
   return JSON.stringify([read(o), read(p), Object.keys(o)]);
 }
-]]></file>
+</file>
     <command args="run fields.js"><stdout>"[[null,2,3,9],[10,\"B\",12,null],[\"b\",\"c\",\"d\"]]"</stdout></command>
     <command args="build -g --target wasm --no-link -o fields.wasm fields.js"/>
     <command args="fields.wasm"><stdout>"[[null,2,3,9],[10,\"B\",12,null],[\"b\",\"c\",\"d\"]]"</stdout></command>
@@ -177,7 +177,7 @@ export function main() {
   </case>
   <case id="relation-proxy-argument">
     <description>A Proxy reaches a receiver whose facts predict a literal (written through a computed key the relations do not follow): its get trap runs for each predicted read.</description>
-    <file name="proxy.js"><![CDATA[
+    <file name="proxy.js">
 function make(n) { return {total: n, tax: 2}; }
 function read(o) { return o.total + o.tax; }
 export function main() {
@@ -185,7 +185,7 @@ export function main() {
   box['item'] = new Proxy(make(5), {get(target, key) { console.log('trap ' + String(key)); return target[key] * 10; }});
   return [read(make(3)), read(box.item)];
 }
-]]></file>
+</file>
     <command args="run proxy.js"><stdout>trap total
 trap tax
 [5,70]</stdout></command>
@@ -197,7 +197,7 @@ trap tax
   </case>
   <case id="relation-recursive-records">
     <description>A recursive builder nests its own literals; the walk over the nested records reads every level by predicted slot, through a binding reassigned from a field.</description>
-    <file name="tree.js"><![CDATA[
+    <file name="tree.js">
 function build(depth, label) {
   if (depth === 0) return {label: label, child: null, size: 1};
   const child = build(depth - 1, label + '.');
@@ -209,7 +209,7 @@ function walk(node) {
   return text;
 }
 export function main() { return walk(build(3, 'n')); }
-]]></file>
+</file>
     <command args="run tree.js"><stdout>"n4n.3n..2n...1"</stdout></command>
     <command args="build -g --target wasm --no-link -o tree.wasm tree.js"/>
     <command args="tree.wasm"><stdout>"n4n.3n..2n...1"</stdout></command>
@@ -219,7 +219,7 @@ export function main() { return walk(build(3, 'n')); }
   </case>
   <case id="relation-contracts-stay-explicit">
     <description>An inferred field never traps whatever it holds, while a field with an explicit scalar annotation still traps on a value of the wrong type.</description>
-    <file name="contract.ts"><![CDATA[
+    <file name="contract.ts">
 function make(total: any) { return {total: total, label: 'x'}; }
 function loose(o) { return o.total; }
 function priced(o: {total: number}): number { return o.total; }
@@ -229,7 +229,7 @@ export function main() {
   console.log('before');
   try { return priced(make('bad')); } catch (error) { console.log('CAUGHT'); }
 }
-]]></file>
+</file>
     <command args="run contract.ts">
       <exit>failure</exit><stdout>seven
 8
@@ -244,7 +244,7 @@ before</stdout><matches stream="stderr" pattern="trap|unreachable"/>
   </case>
   <case id="relation-closure-environments">
     <description>Two closures made from one function expression, each capturing its own state, are fields of two literals of one site passed through the same calls, interleaved: each call reaches its own environment.</description>
-    <file name="destinations.js"><![CDATA[
+    <file name="destinations.js">
 export function main() {
   function makeDestination() {
     let text = '';
@@ -253,10 +253,10 @@ export function main() {
   function flush(destination, chunk) { return destination.push(chunk); }
   function relay(destination, chunk) { return flush(destination, chunk); }
   const first = makeDestination(), second = makeDestination();
-  for (let i = 0; i < 3; ++i) { relay(first, 'a' + i); relay(second, 'b' + i); }
+  for (let i = 0; i &lt; 3; ++i) { relay(first, 'a' + i); relay(second, 'b' + i); }
   return first.read() + '|' + second.read();
 }
-]]></file>
+</file>
     <command args="run destinations.js"><stdout>"a0a1a2|b0b1b2"</stdout></command>
     <command args="build -g -o destinations.tsb destinations.js"/>
     <command args="destinations.tsb"><stdout>"a0a1a2|b0b1b2"</stdout></command>
@@ -265,7 +265,7 @@ export function main() {
   </case>
   <case id="relation-for-of-producers">
     <description>Elements of arrays of records reach for-of bindings from both literal and push producers, through a function parameter and an alias; reads and writes of a field lower to predicted slots on both backends.</description>
-    <file name="producers.js"><![CDATA[
+    <file name="producers.js">
 function buildOrders() {
   const orders = [];
   orders.push({id: 'A1', total: 10, customer: {name: 'Ada'}});
@@ -291,7 +291,7 @@ export function main() {
   for (const order of alias) sum += order.total;
   return sum;
 }
-]]></file>
+</file>
     <command args="run producers.js"><stdout>132</stdout></command>
     <command args="inspect producers.js">
       <contains count="4">shape_read d=</contains>
@@ -306,7 +306,7 @@ export function main() {
   </case>
   <case id="relation-for-of-destructuring">
     <description>Destructuring a loop binding carries each record field to the name it binds: nested object patterns, defaults, rest, an array pattern over a pushed array of records, and an assignment pattern writing an existing binding all predict the fields they read.</description>
-    <file name="destructuring.js"><![CDATA[
+    <file name="destructuring.js">
 function buildOrders() {
   const orders = [];
   orders.push({id: 'A1', total: 10, customer: {name: 'Ada', tier: {rank: 1}}});
@@ -330,7 +330,7 @@ export function main() {
   for ({customer} of alias) sum += customer.name.length;
   return sum;
 }
-]]></file>
+</file>
     <command args="run destructuring.js"><stdout>28</stdout></command>
     <command args="inspect destructuring.js">
       <contains count="4">shape_read d=</contains>
@@ -345,7 +345,7 @@ export function main() {
   </case>
   <case id="relation-for-of-conservative">
     <description>Custom iteration, for-in keys and for-await over an array of records bind anything: no field read or write is predicted, while the program keeps ordinary JavaScript results.</description>
-    <file name="conservative.js"><![CDATA[
+    <file name="conservative.js">
 function buildOrders() {
   const orders = [];
   orders.push({id: 'A1', total: 10});
@@ -356,7 +356,7 @@ export function custom() {
     [Symbol.iterator]() {
       const rows = [{id: 1, total: 2}, {id: 3, total: 4}];
       let i = 0;
-      return {next() { return i < rows.length ? {value: rows[i++], done: false} : {done: true}; }};
+      return {next() { return i &lt; rows.length ? {value: rows[i++], done: false} : {done: true}; }};
     }
   };
   let sum = 0;
@@ -377,7 +377,7 @@ export async function awaited() {
 export async function main() {
   return custom() + ':' + keys() + ':' + await awaited();
 }
-]]></file>
+</file>
     <command args="run conservative.js"><stdout>"10:1:10"</stdout></command>
     <command args="inspect conservative.js">
       <contains count="0">shape_read d=</contains>
@@ -395,7 +395,7 @@ export async function main() {
   </case>
   <case id="relation-for-of-escaped-closure-zero">
     <description>A loop over an escaped array predicts reads but not writes; a loop over an empty array predicts nothing; a closure over a loop binding predicts its reads; zero iterations leave an outer binding's value unchanged.</description>
-    <file name="escaped.js"><![CDATA[
+    <file name="escaped.js">
 function buildOrders() {
   const orders = [];
   orders.push({id: 'A1', total: 10});
@@ -425,7 +425,7 @@ export function closures() {
   return text;
 }
 export function main() { return escaped() + ':' + zero() + ':' + closures(); }
-]]></file>
+</file>
     <command args="run escaped.js"><stdout>"112:100:A1:10;B2:20;"</stdout></command>
     <command args="inspect escaped.js">
       <contains count="4">shape_read d=</contains>
@@ -445,7 +445,7 @@ export function main() { return escaped() + ':' + zero() + ':' + closures(); }
   </case>
   <case id="relation-for-of-prediction-guards">
     <description>Predicted slots from a loop binding stay predictions: a getter and setter installed after construction, a Proxy element, and a mixed array fall back to ordinary property access and writes.</description>
-    <file name="guards.js"><![CDATA[
+    <file name="guards.js">
 function buildOrders() {
   const orders = [];
   orders.push({id: 'A1', total: 10});
@@ -478,7 +478,7 @@ export function main() {
   }
   return sum + '|' + log + '|' + orders[0].total + '|' + mixed[1].total;
 }
-]]></file>
+</file>
     <command args="run guards.js"><stdout>"190|GGS101gtgtst|100|31"</stdout></command>
     <command args="inspect guards.js">
       <contains count="6">shape_read d=</contains>
@@ -490,5 +490,101 @@ export function main() {
       <calls to="shape_read" slots="1,1,1,1,1,1"/>
       <calls to="shape_write" slots="1"/>
     </command>
-  </case>
-</cases>
+  </case><case id="relation-linked-helpers"><description>Non-inlined record helpers across ESM: local, imported, re-exported, aliased and forwarded helpers all read row.qty and row.cents by predicted slot, and the calls keep their resolved target identity.</description><file name="linked/helper.ts">
+export function read(row) {
+  const a = row.qty;
+  const b = row.cents;
+  const c = a + b;
+  const d = a * b;
+  const e = c + d;
+  return e + 1;
+}
+</file><file name="linked/alias.ts">
+import { read } from './helper.ts';
+export const rowRead = read;
+</file><file name="linked/barrel.ts">
+export { read } from './helper.ts';
+export { rowRead } from './alias.ts';
+</file><file name="linked/forward.ts">
+import { read } from './helper.ts';
+export function forward(row) {
+  const a = row.qty;
+  const b = row.cents;
+  const c = a + b;
+  const d = a * b;
+  const e = c + d;
+  return read(row) + e;
+}
+</file><file name="linked/main.ts">
+import { read } from './helper.ts';
+import { read as scan, rowRead } from './barrel.ts';
+import { forward } from './forward.ts';
+function localRead(row) {
+  const a = row.qty;
+  const b = row.cents;
+  const c = a + b;
+  const d = a * b;
+  const e = c + d;
+  return e + 1;
+}
+export function main() {
+  return localRead({ qty: 2, cents: 3 }) + read({ qty: 4, cents: 5 }) +
+    scan({ qty: 6, cents: 7 }) + rowRead({ qty: 8, cents: 9 }) +
+    forward({ qty: 10, cents: 11 });
+}
+</file><command args="run linked/main.ts"><stdout>451</stdout></command><command args="run --target wasm linked/main.ts"><stdout>451</stdout></command><command args="inspect linked/main.ts"><contains count="8">shape_read d=</contains><contains count="0">value_read_field</contains><matches function="main" pattern=" call_guest " count="5"/><matches function="main" pattern=" dispatch_call | call_indirect " absent="true"/></command><command args="build -g --target wasm --no-link -o linked.wasm linked/main.ts"/><command args="linked.wasm"><stdout>451</stdout></command><command args="disassemble linked.wasm"><calls to="shape_read" min="8"/><matches function="main" pattern="call_indirect|dispatch" absent="true"/></command></case><case id="relation-linked-cycle"><description>A cycle of imported record helpers still propagates each caller's record sites and reads both fields by predicted slot.</description><file name="cycle/a.ts">
+import { readB } from './b.ts';
+export function readA(row) {
+  const a = row.qty;
+  const b = row.cents;
+  const c = a + b;
+  const d = a * b;
+  const e = c + d;
+  return e + readB(row);
+}
+</file><file name="cycle/b.ts">
+import { readA } from './a.ts';
+export function readB(row) {
+  const a = row.qty;
+  const b = row.cents;
+  const c = a + b;
+  const d = a * b;
+  const e = c + d;
+  return row.qty &gt; 100 ? 0 : readA({ qty: row.qty + 1, cents: row.cents });
+}
+</file><file name="cycle/main.ts">
+import { readA } from './a.ts';
+export function main() { return readA({ qty: 2, cents: 3 }); }
+</file><command args="run cycle/main.ts"><stdout>20900</stdout></command><command args="run --target wasm cycle/main.ts"><stdout>20900</stdout></command><command args="inspect cycle/main.ts"><contains count="9">shape_read d=</contains><contains count="0">value_read_field</contains><matches function="main" pattern=" call_guest " count="1"/><matches function="main" pattern=" dispatch_call | call_indirect " absent="true"/></command><command args="build -g --target wasm --no-link -o cycle.wasm cycle/main.ts"/><command args="cycle.wasm"><stdout>20900</stdout></command><command args="disassemble cycle.wasm"><calls to="shape_read" min="9"/><matches function="main" pattern="call_indirect|dispatch" absent="true"/></command></case><case id="relation-linked-reassignment"><description>Reassigned local, alias and imported helpers keep their callers unknown: the calls dispatch, no field read is predicted, and the reassigned values run on both backends.</description><file name="mutable/helper.ts">
+export function read(row) { return row.qty * row.cents; }
+function other(row) { return row.qty + row.cents; }
+export function swap() { read = other; }
+</file><file name="mutable/main.ts">
+import { read, swap } from './helper.ts';
+let alias = read;
+function local(row) { return row.qty * row.cents; }
+function otherLocal(row) { return row.qty + row.cents; }
+export function main() {
+  const before = alias({ qty: 2, cents: 3 });
+  alias = otherLocal;
+  local = otherLocal;
+  swap();
+  return before + alias({ qty: 4, cents: 5 }) + local({ qty: 6, cents: 7 }) + read({ qty: 8, cents: 9 });
+}
+</file><command args="run mutable/main.ts"><stdout>45</stdout></command><command args="run --target wasm mutable/main.ts"><stdout>45</stdout></command><command args="inspect mutable/main.ts"><contains count="0">shape_read d=</contains><contains>value_read_field</contains><matches function="main" pattern=" dispatch_call " count="4"/><matches function="main" pattern=" call_guest " count="1"/></command><command args="build -g --target wasm --no-link -o mutable.wasm mutable/main.ts"/><command args="mutable.wasm"><stdout>45</stdout></command><command args="disassemble mutable.wasm"><calls to="shape_read" count="0"/></command></case>
+<case id="relation-linked-namespace"><description>A namespace import used only through a resolved static member call links its record helper: row.qty and row.cents read by predicted slot with a direct call. Reading the member as a value keeps the helper's callers unknown.</description><file name="namespace/helper.ts">
+export function read(row) {
+  const a = row.qty;
+  const b = row.cents;
+  const c = a + b;
+  const d = a * b;
+  const e = c + d;
+  return e + 1;
+}
+</file><file name="namespace/main.ts">
+import * as ns from './helper.ts';
+export function main() { return ns.read({ qty: 2, cents: 3 }); }
+</file><file name="namespace/dynamic.ts">
+import * as ns from './helper.ts';
+export function main() { const f = ns.read; return f({ qty: 2, cents: 3 }); }
+</file><command args="run namespace/main.ts"><stdout>12</stdout></command><command args="run --target wasm namespace/main.ts"><stdout>12</stdout></command><command args="inspect namespace/main.ts"><contains count="4">shape_read d=</contains><contains count="1">value_read_field d=</contains><matches function="main" pattern=" call_guest " count="1"/><matches function="main" pattern=" dispatch_call | call_indirect " absent="true"/></command><command args="run namespace/dynamic.ts"><stdout>12</stdout></command><command args="run --target wasm namespace/dynamic.ts"><stdout>12</stdout></command><command args="inspect namespace/dynamic.ts"><contains count="0">shape_read d=</contains><contains count="3">value_read_field d=</contains><matches function="main" pattern=" dispatch_call " count="1"/></command><command args="build -g --target wasm --no-link -o namespace-main.wasm namespace/main.ts"/><command args="namespace-main.wasm"><stdout>12</stdout></command><command args="disassemble namespace-main.wasm"><calls to="shape_read" min="4"/><matches function="main" pattern="call_indirect|dispatch" absent="true"/></command><command args="build -g --target wasm --no-link -o namespace-dynamic.wasm namespace/dynamic.ts"/><command args="namespace-dynamic.wasm"><stdout>12</stdout></command><command args="disassemble namespace-dynamic.wasm"><calls to="shape_read" count="0"/></command></case></cases>

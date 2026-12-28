@@ -2532,8 +2532,6 @@ uint32_t ta_resolve_canonical_binding(const ta_resolved_source *resolved, uint32
  * changes, those are the members' entries. Nothing here is a contract: a
  * predicted slot is checked where it is used, and a getter, a Proxy, a deleted or an added field
  * only miss the prediction. */
-enum { TA_RELATE_PASSES = 16 };
-
 typedef enum { TA_RELATE_LIST, TA_RELATE_FLOW, TA_RELATE_PREDICT } ta_relate_phase;
 
 /* A node's value, left on the walk's stack for its parent. */
@@ -2616,6 +2614,7 @@ typedef struct {
     const ta_resolve_request *request;
     ta_resolved_source *out;
     ta_resolved_relations *relations;
+    ta_relation_link *link;
     ta_resolve_walk names; /* Its request and text: what ta_object_fields and ta_shape_key read. */
     ta_bytes text;
     tinyparse_tree_cursor_storage storage;
@@ -3707,15 +3706,350 @@ static void ta_relate_pass(ta_relate_walk *walk, uint32_t binding, const ta_rela
         ta_relate_touch(walk, walk->out->scopes[walk->out->bindings[binding].scope].function);
 }
 
-/* The arguments of a frame passed to each function of callee whose callers are all known. */
-static void ta_relate_pass_arguments(ta_relate_walk *walk, const ta_relate_frame *frame, const ta_relation_value *callee)
+/* One side of a cross-source relation value: the source and its relations, with the linked
+ * program the mirror map belongs to. */
+typedef struct {
+    ta_compilation *compilation;
+    ta_relation_link *link;
+    uint32_t source;
+    ta_resolved_relations *relations;
+} ta_relation_side;
+
+typedef struct {
+    const ta_relation_side *from, *to;
+    uint32_t site;
+} ta_relation_mirror_site_request;
+
+typedef struct {
+    const ta_relation_side *from, *to;
+    const ta_relation_value *value;
+    ta_relation_value *out;
+} ta_relation_translate_request;
+
+typedef struct {
+    ta_compilation *compilation;
+    ta_resolved_relations *relations;
+    uint32_t sites, fields;
+} ta_relation_reserve_request;
+
+static const uint32_t ta_relation_hash_seeds[] = {
+    UINT32_C(0x9e3779b1), UINT32_C(0x85ebca6b), UINT32_C(0xc2b2ae35)
+};
+
+static uint32_t ta_relation_mirror_hash(uint32_t target, uint32_t source, uint32_t site)
+{
+    uint32_t hash = target * ta_relation_hash_seeds[0];
+    hash ^= source * ta_relation_hash_seeds[1];
+    hash ^= site * ta_relation_hash_seeds[2];
+    hash ^= hash >> 16;
+    return hash;
+}
+
+static bool ta_relation_mirror_lookup(const ta_relation_link *link, const ta_relation_mirror *key,
+                                      uint32_t *local)
+{
+    if (link->mirrors.capacity == 0) return false;
+    uint32_t mask = link->mirrors.capacity - 1;
+    uint32_t at = ta_relation_mirror_hash(key->target, key->source, key->site) & mask;
+    for (;;) {
+        const ta_relation_mirror *entry = &link->mirrors.entries[at];
+        if (!entry->used) return false;
+        if (entry->target == key->target && entry->source == key->source && entry->site == key->site) {
+            *local = entry->local;
+            return true;
+        }
+        at = (at + 1) & mask;
+    }
+}
+
+static bool ta_relation_mirror_insert(ta_relation_link *link, const ta_relation_mirror *mirror)
+{
+    if (link->mirrors.capacity == 0 || link->mirrors.count + 1 > link->mirrors.capacity / 2) {
+        if (link->mirrors.capacity > UINT32_MAX / 2) return false;
+        uint32_t capacity = link->mirrors.capacity ? link->mirrors.capacity * 2 : 64;
+        ta_relation_mirror *entries = ta_table(link->compilation, capacity, sizeof *entries);
+        if (entries == NULL) return false;
+        ta_zero(entries, (size_t)capacity * sizeof *entries);
+        uint32_t mask = capacity - 1;
+        for (uint32_t i = 0; i < link->mirrors.capacity; ++i) {
+            const ta_relation_mirror *old = &link->mirrors.entries[i];
+            if (!old->used) continue;
+            uint32_t at = ta_relation_mirror_hash(old->target, old->source, old->site) & mask;
+            while (entries[at].used) at = (at + 1) & mask;
+            entries[at] = *old;
+        }
+        link->mirrors.entries = entries;
+        link->mirrors.capacity = capacity;
+    }
+    uint32_t mask = link->mirrors.capacity - 1;
+    uint32_t at = ta_relation_mirror_hash(mirror->target, mirror->source, mirror->site) & mask;
+    while (link->mirrors.entries[at].used) at = (at + 1) & mask;
+    link->mirrors.entries[at] = *mirror;
+    link->mirrors.entries[at].used = true;
+    link->mirrors.count++;
+    return true;
+}
+
+/* Makes room in a source's relation sites and field values for mirrored sites from another source,
+ * moving any existing site.fields pointers with the field values table. */
+static bool ta_relation_reserve(const ta_relation_reserve_request *request)
+{
+    ta_compilation *compilation = request->compilation;
+    ta_resolved_relations *relations = request->relations;
+    if (request->sites > UINT32_MAX - relations->site_count || request->fields > UINT32_MAX - relations->field_count)
+        return false;
+    if (relations->site_count + request->sites > relations->site_capacity) {
+        uint32_t needed = relations->site_count + request->sites;
+        uint32_t capacity = relations->site_capacity ? relations->site_capacity : 8;
+        while (capacity < needed) capacity = capacity > UINT32_MAX / 2 ? needed : capacity * 2;
+        ta_relation_site *grown = ta_table(compilation, capacity, sizeof *grown);
+        if (grown == NULL) return false;
+        if (relations->sites != NULL && relations->site_count != 0)
+            ta_copy(grown, relations->sites, (size_t)relations->site_count * sizeof *grown);
+        relations->sites = grown;
+        relations->site_capacity = capacity;
+    }
+    if (relations->field_count + request->fields > relations->field_capacity) {
+        uint32_t needed = relations->field_count + request->fields;
+        uint32_t capacity = relations->field_capacity ? relations->field_capacity : 8;
+        while (capacity < needed) capacity = capacity > UINT32_MAX / 2 ? needed : capacity * 2;
+        ta_relation_value *grown = ta_table(compilation, capacity, sizeof *grown);
+        if (grown == NULL) return false;
+        ta_relation_value *old = relations->field_values;
+        if (old != NULL && relations->field_count != 0)
+            ta_copy(grown, old, (size_t)relations->field_count * sizeof *grown);
+        for (uint32_t i = 0; i < relations->site_count; ++i) {
+            ta_relation_site *site = &relations->sites[i];
+            if (site->fields == NULL || old == NULL) continue;
+            size_t offset = (size_t)(site->fields - old);
+            site->fields = grown + offset;
+        }
+        relations->field_values = grown;
+        relations->field_capacity = capacity;
+    }
+    return true;
+}
+
+/* The field value slots a site has: an array literal's one element, an object literal's fields. */
+static uint32_t ta_relation_site_slots(const ta_relation_site *site)
+{
+    if (site->symbol == TA_GRAMMAR_array) return site->fields != NULL ? 1 : 0;
+    return site->field_count;
+}
+
+static bool ta_relation_pending_push(ta_relation_link *link, uint32_t from, uint32_t to)
+{
+    if (link->mirrors.pending_count == link->mirrors.pending_capacity) {
+        if (link->mirrors.pending_capacity > UINT32_MAX / 2) return false;
+        uint32_t capacity = link->mirrors.pending_capacity ? link->mirrors.pending_capacity * 2 : 32;
+        ta_relation_pending *grown = ta_table(link->compilation, capacity, sizeof *grown);
+        if (grown == NULL) return false;
+        if (link->mirrors.pending != NULL && link->mirrors.pending_count != 0)
+            ta_copy(grown, link->mirrors.pending, (size_t)link->mirrors.pending_count * sizeof *grown);
+        link->mirrors.pending = grown;
+        link->mirrors.pending_capacity = capacity;
+    }
+    link->mirrors.pending[link->mirrors.pending_count++] = (ta_relation_pending){.from = from, .to = to};
+    return true;
+}
+
+/* Copies a site of one source into another's relations, registering its local index before its
+ * fields are translated so a cycle ends. Its field slots are filled by ta_relation_mirror_drain. */
+static bool ta_relation_mirror_add(const ta_relation_mirror_site_request *request, uint32_t *local)
+{
+    const ta_relation_side *from = request->from, *to = request->to;
+    ta_relation_link *link = from->link;
+    ta_relation_mirror key = {.target = to->source, .source = from->source, .site = request->site};
+    if (ta_relation_mirror_lookup(link, &key, local)) return true;
+    const ta_relation_site *source = &from->relations->sites[request->site];
+    uint32_t slots = ta_relation_site_slots(source);
+    if (!ta_relation_reserve(&(ta_relation_reserve_request){link->compilation, to->relations, 1, slots})) return false;
+    uint32_t target = to->relations->site_count++;
+    ta_relation_site *site = &to->relations->sites[target];
+    *site = *source;
+    site->fields = NULL;
+    if (slots != 0) {
+        uint32_t start = to->relations->field_count;
+        to->relations->field_count += slots;
+        ta_zero(to->relations->field_values + start, (size_t)slots * sizeof *to->relations->field_values);
+        site->fields = to->relations->field_values + start;
+    }
+    if (!ta_relation_mirror_insert(link, &(ta_relation_mirror){.target = to->source, .source = from->source,
+            .site = request->site, .local = target, .used = true})) return false;
+    if (!ta_relation_pending_push(link, request->site, target)) return false;
+    *local = target;
+    return true;
+}
+
+/* Translates a value's sites into the target source's site indices, adding mirrored sites to the
+ * pending stack. A foreign function site cannot be represented in another source's function
+ * indices, so it becomes unknown. */
+static bool ta_relation_translate_value(const ta_relation_translate_request *request)
+{
+    const ta_relation_side *from = request->from, *to = request->to;
+    const ta_relation_value *value = request->value;
+    ta_relation_value *out = request->out;
+    if (from->source == to->source) {
+        *out = *value;
+        return true;
+    }
+    if (value->top) {
+        *out = (ta_relation_value){.top = true, .other = true};
+        return true;
+    }
+    *out = (ta_relation_value){.other = value->other};
+    for (uint32_t i = 0; i < value->count; ++i) {
+        uint32_t site = value->sites[i];
+        if (site & TA_RELATION_FUNCTION) {
+            out->other = true;
+            continue;
+        }
+        uint32_t local = 0;
+        if (!ta_relation_mirror_add(&(ta_relation_mirror_site_request){.from = from, .to = to, .site = site}, &local))
+            return false;
+        ta_relation_value one = {.count = 1, .sites = {local}};
+        (void)ta_relation_join(out, &one);
+    }
+    return true;
+}
+
+/* Fills the field values of every site mirrored during one translation, including sites added
+ * while draining. */
+static bool ta_relation_mirror_drain(const ta_relation_side *from, const ta_relation_side *to)
+{
+    ta_relation_link *link = from->link;
+    while (link->mirrors.pending_count != 0) {
+        ta_relation_pending pending = link->mirrors.pending[--link->mirrors.pending_count];
+        const ta_relation_site *source = &from->relations->sites[pending.from];
+        uint32_t slots = ta_relation_site_slots(source);
+        if (source->fields == NULL) continue;
+        for (uint32_t slot = 0; slot < slots; ++slot) {
+            ta_relation_value translated;
+            if (!ta_relation_translate_value(&(ta_relation_translate_request){.from = from, .to = to,
+                    .value = source->fields + slot, .out = &translated})) return false;
+            ta_relation_site *target = &to->relations->sites[pending.to];
+            if (target->fields != NULL) (void)ta_relation_join(&target->fields[slot], &translated);
+        }
+    }
+    return true;
+}
+
+static bool ta_relation_translate(const ta_relation_translate_request *request)
+{
+    request->from->link->mirrors.pending_count = 0;
+    if (!ta_relation_translate_value(request)) return false;
+    if (request->from->source == request->to->source) return true;
+    return ta_relation_mirror_drain(request->from, request->to);
+}
+
+static bool ta_relation_closed_function(const ta_relation_link *link, uint32_t source, uint32_t function)
+{
+    if (link == NULL || source >= link->source_count || function >= link->source_function_count[source])
+        return false;
+    return link->closed_resolved[link->source_offset[source] + function];
+}
+
+static bool ta_relation_closed_definition(const ta_relation_link *link, uint32_t definition)
+{
+    return link != NULL && definition < link->definition_count && link->closed[definition];
+}
+
+/* The program definition a call at call_start resolves to for good, or UINT32_MAX: a bare call by
+ * name through the linked bindings, or a member call whose last step the linker resolved. */
+static uint32_t ta_relation_linked_target(const ta_relate_walk *walk, uint32_t call_start)
+{
+    if (walk->link == NULL || call_start == UINT32_MAX) return UINT32_MAX;
+    const ta_resolved_source *resolved = walk->out;
+    uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count, sizeof *resolved->calls}, call_start);
+    if (call == TA_RESOLVE_NONE) return UINT32_MAX;
+    const ta_resolved_call *edge = &resolved->calls[call];
+    if (edge->tagged || edge->direct_eval) return UINT32_MAX;
+    if (edge->first == edge->end) {
+        uint32_t binding = resolved->flow.call_target ? resolved->flow.call_target[call] : TA_RESOLVE_NONE;
+        uint32_t source = walk->request->source;
+        if (binding == TA_RESOLVE_NONE || binding >= resolved->binding_count || source >= walk->link->source_count ||
+            walk->link->targets[source] == NULL)
+            return UINT32_MAX;
+        return walk->link->targets[source][binding];
+    }
+    if (edge->end > edge->first && edge->end <= resolved->step_count) return resolved->steps[edge->end - 1].definition;
+    return UINT32_MAX;
+}
+
+/* Passes the arguments of a call to a closed linked target's parameters: the same source's through
+ * ta_relate_pass, another source's translated into its relations and marked for the next round.
+ * True when every argument reached a plain parameter. */
+static bool ta_relate_pass_linked(ta_relate_walk *walk, const ta_relate_frame *frame, uint32_t target)
+{
+    ta_relation_link *link = walk->link;
+    uint32_t target_source = link->definition_source[target];
+    uint32_t target_function = link->definition_function[target];
+    if (target_source >= link->source_count) return false;
+    ta_resolved_source *target_resolved = link->sources[target_source];
+    if (target_resolved == NULL || target_function >= target_resolved->function_count) return false;
+    ta_resolved_relations *target_relations = &target_resolved->relations;
+    if (target_relations->bindings == NULL || target_relations->parameters == NULL ||
+        target_relations->parameter_first == NULL || target_relations->parameter_count == NULL) return false;
+    uint32_t source = walk->request->source;
+    bool same = target_source == source;
+    bool followed = true;
+    uint32_t position = 0;
+    bool spread = false;
+    for (uint32_t at = frame->base; at < walk->entry_count; ++at) {
+        const ta_relate_entry *entry = &walk->entries[at];
+        if (!entry->expression) continue;
+        spread = spread || entry->symbol == TA_GRAMMAR_spread_element;
+        bool fits = !spread && position < target_relations->parameter_count[target_function] &&
+            target_relations->parameters[target_relations->parameter_first[target_function] + position] != TA_RESOLVE_NONE;
+        followed = followed && fits;
+        for (uint32_t p = position; p < target_relations->parameter_count[target_function] && (p == position || spread); ++p) {
+            uint32_t binding = target_relations->parameters[target_relations->parameter_first[target_function] + p];
+            if (binding == TA_RESOLVE_NONE || !link->propagate) continue;
+            const ta_relation_value *value = spread ? &ta_relation_unknown : &entry->value;
+            if (same) {
+                ta_relate_pass(walk, binding, value);
+                continue;
+            }
+            ta_relation_side from = {.compilation = walk->request->compilation, .link = link,
+                .source = source, .relations = walk->relations};
+            ta_relation_side to = {.compilation = walk->request->compilation, .link = link,
+                .source = target_source, .relations = target_relations};
+            ta_relation_value translated;
+            if (!ta_relation_translate(&(ta_relation_translate_request){.from = &from, .to = &to,
+                    .value = value, .out = &translated})) {
+                followed = false;
+                continue;
+            }
+            if (ta_relation_join(&target_relations->bindings[binding], &translated)) {
+                link->dirty_next[target_source] = true;
+                link->predict[target_source] = true;
+            }
+        }
+        ++position;
+    }
+    return followed;
+}
+
+/* The arguments of a frame passed to each function of callee whose callers are all known, and to
+ * the linked target of the call when another module defines it and every caller is known. */
+typedef struct {
+    const ta_relate_frame *frame;
+    const ta_relation_value *callee;
+    uint32_t call_start;
+} ta_relate_pass_request;
+
+static void ta_relate_pass_arguments(ta_relate_walk *walk, const ta_relate_pass_request *request)
 {
     ta_resolved_relations *relations = walk->relations;
+    const ta_relate_frame *frame = request->frame;
+    const ta_relation_value *callee = request->callee;
     /* Whether every function the call reaches binds each argument to a parameter the walk follows. */
     bool followed = !callee->top && !callee->other;
     for (uint32_t i = 0; !callee->top && i < callee->count; ++i) {
         uint32_t function = callee->sites[i] & ~TA_RELATION_FUNCTION;
-        if (!(callee->sites[i] & TA_RELATION_FUNCTION) || !ta_relate_callers_known(&walk->out->flow, function)) {
+        bool known = walk->link != NULL ? ta_relation_closed_function(walk->link, walk->request->source, function) :
+            ta_relate_callers_known(&walk->out->flow, function);
+        if (!(callee->sites[i] & TA_RELATION_FUNCTION) || !known) {
             followed = false;
             continue;
         }
@@ -3733,6 +4067,12 @@ static void ta_relate_pass_arguments(ta_relate_walk *walk, const ta_relate_frame
             }
             ++position;
         }
+    }
+    if (walk->link != NULL) {
+        uint32_t target = ta_relation_linked_target(walk, request->call_start);
+        if (target != UINT32_MAX && ta_relation_closed_definition(walk->link, target) &&
+            ta_relate_pass_linked(walk, frame, target))
+            followed = true;
     }
     for (uint32_t at = frame->base; !followed && at < walk->entry_count; ++at)
         if (walk->entries[at].expression) ta_relate_escape(walk, &walk->entries[at].value);
@@ -3788,7 +4128,9 @@ static void ta_relate_arguments(ta_relate_walk *walk, const ta_relate_frame *fra
     if (walk->depth >= 1 && walk->frames[walk->depth - 1].symbol == TA_GRAMMAR_new_expression) {
         const ta_relate_frame *construction = &walk->frames[walk->depth - 1];
         for (uint32_t at = construction->base; at < frame->base; ++at)
-            if (walk->entries[at].field == TA_GRAMMAR_FIELD_constructor) ta_relate_pass_arguments(walk, frame, &walk->entries[at].value);
+            if (walk->entries[at].field == TA_GRAMMAR_FIELD_constructor)
+                ta_relate_pass_arguments(walk, &(ta_relate_pass_request){.frame = frame, .callee = &walk->entries[at].value,
+                    .call_start = UINT32_MAX});
         return;
     }
     if (walk->depth < 2 || walk->frames[walk->depth - 1].symbol != TA_GRAMMAR_call_tail ||
@@ -3800,7 +4142,8 @@ static void ta_relate_arguments(ta_relate_walk *walk, const ta_relate_frame *fra
     }
     /* A method's this is no fact the walk follows. */
     if (chain->member) ta_relate_escape(walk, &chain->receiver);
-    ta_relate_pass_arguments(walk, frame, &chain->chain);
+    ta_relate_pass_arguments(walk, &(ta_relate_pass_request){.frame = frame, .callee = &chain->chain,
+        .call_start = chain->start});
 }
 
 /* Every binding a target refers to by name (an assignment pattern's) may hold anything. */
@@ -4354,6 +4697,38 @@ static bool ta_relate_walk_tree(ta_relate_walk *walk)
     }
 }
 
+/* The locals followed in document order: a parameter, or a var or let written after its
+ * declaration, that no other function refers to and no eval can see. Each starts with what its
+ * binding holds at entry. */
+static void ta_relate_flow_locals(ta_relate_walk *walk)
+{
+    ta_resolved_source *out = walk->out;
+    ta_resolved_relations *relations = walk->relations;
+    uint32_t functions = out->function_count + 1;
+    for (uint32_t function = 0; function < functions; ++function) walk->local_count[function] = 0;
+    for (uint32_t index = 0; index < out->binding_count; ++index) {
+        const ta_resolved_binding *binding = &out->bindings[index];
+        const ta_resolved_scope *scope = &out->scopes[binding->scope];
+        bool eval = scope->sees_eval || (scope->function != TA_RESOLVE_NONE && out->functions[scope->function].sees_eval);
+        walk->entry[index] = relations->bindings[index];
+        walk->flowing[index] = !binding->captured && !binding->redeclared && !binding->pattern && !binding->for_head && !eval &&
+            (binding->kind == TA_BIND_PARAMETER || ((binding->kind == TA_BIND_VAR || binding->kind == TA_BIND_LET) && binding->assigned));
+        if (walk->flowing[index]) ++walk->local_count[scope->function == TA_RESOLVE_NONE ? out->function_count : scope->function];
+    }
+    uint32_t first = 0;
+    for (uint32_t function = 0; function < functions; ++function) {
+        walk->local_first[function] = first;
+        first += walk->local_count[function];
+        walk->local_count[function] = 0;
+    }
+    for (uint32_t index = 0; index < out->binding_count; ++index) {
+        if (!walk->flowing[index]) continue;
+        uint32_t function = out->scopes[out->bindings[index].scope].function;
+        if (function == TA_RESOLVE_NONE) function = out->function_count;
+        walk->locals[walk->local_first[function] + walk->local_count[function]++] = index;
+    }
+}
+
 /* Bindings start with what they hold (ta_resolved_flow.origin): their function, nothing yet, or
  * anything (an open binding, an import, a parameter of a function whose callers are not all known). */
 static void ta_relate_bindings(ta_relate_walk *walk)
@@ -4388,31 +4763,135 @@ static void ta_relate_bindings(ta_relate_walk *walk)
             listed = listed || relations->parameters[relations->parameter_first[function] + p] == index;
         if (!listed) relations->bindings[index] = ta_relation_unknown;
     }
-    /* The locals followed in document order: a parameter, or a var or let written after its
-     * declaration, that no other function refers to and no eval can see. */
+    ta_relate_flow_locals(walk);
+}
+
+/* One source's relation walk after the initial pass: flow passes with the linked call targets, or
+ * a prediction pass over the facts they reached. Reuses the source's sites, field values, write
+ * positions and tail starts; its temporary tables come from the program's scratch arena. */
+bool ta_relate_refresh(const ta_relation_refresh_request *request)
+{
+    ta_compilation *compilation = request->compilation;
+    ta_resolved_source *out = request->out;
+    ta_resolved_relations *relations = &out->relations;
+    if (relations->sites == NULL || out->flow.binding_function == NULL) return true;
+    if (request->syntax == NULL) return false;
+    ta_resolve_request resolve = {.compilation = compilation, .syntax = request->syntax, .source = request->source};
+    ta_relate_walk walk = {.request = &resolve, .out = out, .relations = relations, .link = request->link,
+        .text = compilation->sources[request->source].text};
+    walk.names.request = &resolve;
+    walk.names.text = walk.text;
+    uint32_t bindings = out->binding_count;
     uint32_t functions = out->function_count + 1;
-    for (uint32_t function = 0; function < functions; ++function) walk->local_count[function] = 0;
-    for (uint32_t index = 0; index < out->binding_count; ++index) {
-        const ta_resolved_binding *binding = &out->bindings[index];
-        const ta_resolved_scope *scope = &out->scopes[binding->scope];
-        bool eval = scope->sees_eval || (scope->function != TA_RESOLVE_NONE && out->functions[scope->function].sees_eval);
-        walk->entry[index] = relations->bindings[index];
-        walk->flowing[index] = !binding->captured && !binding->redeclared && !binding->pattern && !binding->for_head && !eval &&
-            (binding->kind == TA_BIND_PARAMETER || ((binding->kind == TA_BIND_VAR || binding->kind == TA_BIND_LET) && binding->assigned));
-        if (walk->flowing[index]) ++walk->local_count[scope->function == TA_RESOLVE_NONE ? out->function_count : scope->function];
+    uint32_t tails = relations->tail_capacity;
+    uint32_t write_capacity = relations->write_capacity;
+    size_t facts = (size_t)bindings + out->function_count + relations->field_count;
+    walk.object_sites = relations->object_sites;
+    walk.field_values = relations->field_values;
+    walk.field_capacity = relations->field_count;
+    walk.tail_start = relations->tail_start;
+    walk.tail_capacity = tails;
+    walk.frame_capacity = relations->frame_capacity;
+    walk.entry_capacity = relations->entry_capacity;
+    walk.pattern_capacity = relations->pattern_capacity;
+    walk.parameter_capacity = out->binding_count;
+    walk.reader_capacity = 4 * (out->reference_count + tails) + 64;
+    size_t work_bytes = (size_t)relations->frame_capacity * sizeof *walk.frames +
+        (size_t)relations->entry_capacity * sizeof *walk.entries +
+        (size_t)relations->pattern_capacity * sizeof *walk.pattern_stack +
+        (size_t)tails * sizeof *walk.predicted + 2 * (size_t)bindings * sizeof(ta_relation_value) +
+        (3 * (size_t)bindings + 2 * (size_t)functions) * sizeof(uint32_t) +
+        3 * (size_t)write_capacity * sizeof(ta_relate_write_site) +
+        (size_t)walk.reader_capacity * sizeof(ta_relate_reader) + 2 * facts * sizeof(uint32_t) +
+        (size_t)bindings + (size_t)functions + 64;
+    if (work_bytes > request->link->work_capacity) {
+        uint8_t *grown = ta_allocate(&request->link->compilation->arena, work_bytes, 8);
+        if (grown == NULL) return false;
+        request->link->work = grown;
+        request->link->work_capacity = work_bytes;
     }
-    uint32_t first = 0;
-    for (uint32_t function = 0; function < functions; ++function) {
-        walk->local_first[function] = first;
-        first += walk->local_count[function];
-        walk->local_count[function] = 0;
+    uint8_t *work = request->link->work;
+    ta_zero(work, work_bytes);
+    uint8_t *at = work;
+    walk.frames = (ta_relate_frame *)(void *)at;
+    at += (size_t)relations->frame_capacity * sizeof *walk.frames;
+    walk.entries = (ta_relate_entry *)(void *)at;
+    at += (size_t)relations->entry_capacity * sizeof *walk.entries;
+    walk.pattern_stack = (ta_relate_pattern_frame *)(void *)at;
+    at += (size_t)relations->pattern_capacity * sizeof *walk.pattern_stack;
+    walk.predicted = (ta_resolved_member *)(void *)at;
+    at += (size_t)tails * sizeof *walk.predicted;
+    walk.entry = (ta_relation_value *)(void *)at;
+    walk.current = walk.entry + bindings;
+    at += 2 * (size_t)bindings * sizeof(ta_relation_value);
+    walk.locals = (uint32_t *)(void *)at;
+    walk.local_first = walk.locals + bindings;
+    walk.local_count = walk.local_first + functions;
+    walk.write_first = walk.local_count + functions;
+    walk.write_count = walk.write_first + bindings;
+    at += (3 * (size_t)bindings + 2 * (size_t)functions) * sizeof(uint32_t);
+    walk.writes = (ta_relate_write_site *)(void *)at;
+    walk.write_capacity = write_capacity;
+    ta_relate_write_site *noted = walk.writes + write_capacity;
+    walk.saved = noted + write_capacity;
+    walk.saved_capacity = write_capacity;
+    walk.noted = noted;
+    at += 3 * (size_t)write_capacity * sizeof(ta_relate_write_site);
+    walk.readers = (ta_relate_reader *)(void *)at;
+    at += (size_t)walk.reader_capacity * sizeof(ta_relate_reader);
+    walk.reader_first = (uint32_t *)(void *)at;
+    walk.last_reader = walk.reader_first + facts;
+    at += 2 * facts * sizeof(uint32_t);
+    walk.flowing = (bool *)at;
+    walk.dirty = walk.flowing + bindings;
+    walk.write_total = relations->write_total;
+    for (uint32_t i = 0; i < walk.write_total; ++i) {
+        noted[i].binding = relations->writes[i].binding;
+        noted[i].start = relations->writes[i].start;
     }
-    for (uint32_t index = 0; index < out->binding_count; ++index) {
-        if (!walk->flowing[index]) continue;
-        uint32_t function = out->scopes[out->bindings[index].scope].function;
-        if (function == TA_RESOLVE_NONE) function = out->function_count;
-        walk->locals[walk->local_first[function] + walk->local_count[function]++] = index;
+    for (uint32_t i = 0; i < walk.write_total; ++i) ++walk.write_count[noted[i].binding];
+    for (uint32_t index = 0, first = 0; index < bindings; ++index) {
+        walk.write_first[index] = first;
+        first += walk.write_count[index];
+        walk.write_count[index] = 0;
     }
+    for (uint32_t i = 0; i < walk.write_total; ++i) {
+        uint32_t binding = noted[i].binding;
+        walk.writes[walk.write_first[binding] + walk.write_count[binding]++] = noted[i];
+    }
+    ta_relate_flow_locals(&walk);
+    bool good;
+    if (request->predict) {
+        out->member_count = relations->member_base;
+        walk.phase = TA_RELATE_PREDICT;
+        good = ta_relate_walk_tree(&walk);
+        if (good) {
+            walk.predicted_count = 0;
+            for (uint32_t tail = 0; tail < walk.tail_capacity; ++tail)
+                if (walk.predicted[tail].start != 0 && (walk.predicted_count == 0 ||
+                        walk.predicted[walk.predicted_count - 1].start < walk.predicted[tail].start))
+                    walk.predicted[walk.predicted_count++] = walk.predicted[tail];
+            if (out->member_count + walk.predicted_count <= out->member_capacity) {
+                uint32_t old = out->member_count, added = walk.predicted_count, to = old + added;
+                while (added > 0) {
+                    if (old > 0 && out->members[old - 1].start > walk.predicted[added - 1].start)
+                        out->members[--to] = out->members[--old];
+                    else out->members[--to] = walk.predicted[--added];
+                }
+                out->member_count += walk.predicted_count;
+            }
+        }
+    } else {
+        walk.phase = TA_RELATE_FLOW;
+        good = true;
+        for (uint32_t pass = 0; good && pass < TA_RELATE_PASSES; ++pass) {
+            walk.pass = pass;
+            walk.changed = false;
+            good = ta_relate_walk_tree(&walk);
+            if (!walk.changed) break;
+        }
+    }
+    return good;
 }
 
 /* Marks every module binding named name exported. */
@@ -4598,7 +5077,11 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.names.text = walk.text;
     ta_relate_counts counts = ta_relate_count(&walk);
     ta_resolved_relations *relations = &out->relations;
-    *relations = (ta_resolved_relations){.site_count = counts.sites + counts.constructions};
+    *relations = (ta_resolved_relations){.site_count = counts.sites + counts.constructions,
+        .site_capacity = counts.sites + counts.constructions, .field_count = counts.fields,
+        .field_capacity = counts.fields, .object_sites = counts.sites, .tail_capacity = counts.tails,
+        .frame_capacity = counts.depth, .entry_capacity = counts.entries, .pattern_capacity = counts.patterns + 1,
+        .write_capacity = out->reference_count + out->binding_count};
     walk.object_sites = counts.sites;
     relations->sites = ta_table(compilation, relations->site_count, sizeof *relations->sites);
     relations->construction = ta_table(compilation, out->function_count, sizeof *relations->construction);
@@ -4607,10 +5090,15 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     relations->results = ta_table(compilation, out->function_count, sizeof *relations->results);
     relations->parameter_first = ta_table(compilation, out->function_count, sizeof *relations->parameter_first);
     relations->parameter_count = ta_table(compilation, out->function_count, sizeof *relations->parameter_count);
+    relations->tail_start = ta_table(compilation, counts.tails, sizeof *relations->tail_start);
+    relations->writes = ta_table(compilation, out->reference_count + out->binding_count, sizeof *relations->writes);
     walk.field_names = ta_table(compilation, counts.fields, sizeof *walk.field_names);
     walk.field_values = ta_table(compilation, counts.fields, sizeof *walk.field_values);
+    relations->field_values = walk.field_values;
     walk.field_capacity = counts.fields;
     walk.parameter_capacity = out->binding_count;
+    walk.tail_start = relations->tail_start;
+    walk.tail_capacity = counts.tails;
     /* The walks' own tables last, given back when they end. */
     size_t bindings = out->binding_count, functions = (size_t)out->function_count + 1;
     size_t facts = bindings + out->function_count + counts.fields;
@@ -4619,14 +5107,14 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.reader_capacity = 4 * (out->reference_count + counts.tails) + 64;
     size_t work_bytes = (size_t)counts.depth * sizeof *walk.frames + (size_t)counts.entries * sizeof *walk.entries +
         ((size_t)counts.patterns + 1) * sizeof *walk.pattern_stack +
-        (size_t)counts.tails * (sizeof *walk.predicted + sizeof *walk.tail_start) + 2 * bindings * sizeof(ta_relation_value) +
+        (size_t)counts.tails * sizeof *walk.predicted + 2 * bindings * sizeof(ta_relation_value) +
         (3 * bindings + 2 * functions) * sizeof(uint32_t) + 3 * ((size_t)out->reference_count + bindings) * sizeof(ta_relate_write_site) +
         (size_t)walk.reader_capacity * sizeof(ta_relate_reader) + 2 * facts * sizeof(uint32_t) +
         bindings + 2 * functions + 64;
     uint8_t *work = ta_allocate(&compilation->arena, work_bytes, 8);
     if (!relations->sites || !relations->bindings || !relations->parameters || !relations->results ||
-        !relations->parameter_first || !relations->parameter_count || !walk.field_names || !relations->construction ||
-        !walk.field_values || !work) {
+        !relations->parameter_first || !relations->parameter_count || !relations->tail_start || !relations->writes ||
+        !walk.field_names || !relations->construction || !walk.field_values || !work) {
         /* Relations only predict slots: a workspace too small for them compiles without them. */
         if (work) ta_arena_trim(&compilation->arena, work + work_bytes, work_bytes);
         *relations = (ta_resolved_relations){0};
@@ -4649,9 +5137,6 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.pattern_capacity = counts.patterns + 1;
     walk.predicted = (ta_resolved_member *)(void *)at;
     at += (size_t)counts.tails * sizeof *walk.predicted;
-    walk.tail_start = (uint32_t *)(void *)at;
-    at += (size_t)counts.tails * sizeof *walk.tail_start;
-    walk.tail_capacity = counts.tails;
     walk.entry = (ta_relation_value *)(void *)at;
     walk.current = walk.entry + bindings;
     at += 2 * bindings * sizeof(ta_relation_value);
@@ -4677,7 +5162,11 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     walk.phase = TA_RELATE_LIST;
     bool good = ta_relate_walk_tree(&walk);
     /* The writes noted in document order, grouped by binding. */
-    for (uint32_t index = 0; index < walk.write_total; ++index) noted[index] = walk.writes[index];
+    relations->write_total = walk.write_total;
+    for (uint32_t index = 0; index < walk.write_total; ++index) {
+        noted[index] = walk.writes[index];
+        relations->writes[index] = (ta_relation_write){.binding = noted[index].binding, .start = noted[index].start};
+    }
     for (uint32_t index = 0; index < walk.write_total; ++index) ++walk.write_count[noted[index].binding];
     for (uint32_t index = 0, first = 0; index < out->binding_count; ++index) {
         walk.write_first[index] = first;
@@ -4709,6 +5198,7 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
         if (walk.predicted[tail].start != 0 && (walk.predicted_count == 0 || walk.predicted[walk.predicted_count - 1].start < walk.predicted[tail].start))
             walk.predicted[walk.predicted_count++] = walk.predicted[tail];
     /* The predictions join the members table, in document order, merged from the end. */
+    relations->member_base = out->member_count;
     if (good && out->member_count + walk.predicted_count <= out->member_capacity) {
         uint32_t old = out->member_count, added = walk.predicted_count, to = old + added;
         while (added > 0) {
@@ -4720,3 +5210,4 @@ bool ta_resolve_relate(const ta_resolve_request *request, ta_resolved_source *ou
     ta_arena_trim(&compilation->arena, work + work_bytes, work_bytes);
     return true;
 }
+

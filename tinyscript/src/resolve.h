@@ -200,7 +200,7 @@ typedef struct {
  * sites than that may reach it. Nothing (no site, not other) is a value not known yet, or only
  * null and undefined. Each fact is only a prediction: it can give a member a predicted slot,
  * never a contract. */
-enum { TA_RELATION_WIDTH = 8 };
+enum { TA_RELATION_WIDTH = 8, TA_RELATE_PASSES = 16 };
 static const uint32_t TA_RELATION_FUNCTION = UINT32_C(0x80000000); /* A site that is a function's index. */
 
 typedef struct {
@@ -219,9 +219,15 @@ typedef struct {
     ta_relation_value *fields;
 } ta_relation_site;
 
+/* One write of a followed local by name, by its binding and the node that writes it. */
+typedef struct {
+    uint32_t binding, start;
+} ta_relation_write;
+
 /* The relations of a source, joined over the whole source to a fixed point: per binding, per
  * function's result, per site's field. Only a function whose callers the source's flow
- * (ta_resolved_flow) knows takes what its calls pass in its parameters. */
+ * (ta_resolved_flow) knows takes what its calls pass in its parameters; ta_link_relations clears
+ * the export bit of a function every import calls cleanly and passes those calls' facts in. */
 typedef struct {
     ta_relation_site *sites;
     ta_relation_value *bindings, *results;
@@ -231,6 +237,16 @@ typedef struct {
      * statements write first, in order), or TA_RESOLVE_NONE. */
     uint32_t *construction;
     uint32_t site_count;
+    /* What a later linked walk of the source reuses: its sites and field values (which mirrored
+     * sites from other sources extend), the write positions in document order, each call_tail's
+     * start, and the capacities the walks' temporary tables need. */
+    ta_relation_value *field_values;
+    ta_relation_write *writes;
+    uint32_t *tail_start;
+    uint32_t site_capacity, field_count, field_capacity, object_sites;
+    uint32_t write_total, write_capacity, tail_capacity;
+    uint32_t frame_capacity, entry_capacity, pattern_capacity;
+    uint32_t member_base; /* out->member_count before the relation predictions were appended. */
 } ta_resolved_relations;
 
 /* Why a function's callers are not all known, a bit each (ta_resolved_flow.escape). A binding's
@@ -309,6 +325,60 @@ typedef struct {
      * bytes of the erased ones, whose contents they do not. */
     uint32_t leaf_bound;
 } ta_resolved_source;
+
+/* One site of another source mirrored into this source's relations, keyed by its target source,
+ * source and site index; and a mirrored site whose field values still need translating. */
+typedef struct {
+    uint32_t target, source, site, local;
+    bool used;
+} ta_relation_mirror;
+
+typedef struct {
+    uint32_t from, to;
+} ta_relation_pending;
+
+typedef struct {
+    ta_relation_mirror *entries;
+    uint32_t capacity, count;
+    ta_relation_pending *pending;
+    uint32_t pending_count, pending_capacity;
+} ta_relation_mirrors;
+
+/* The linked program a relation walk may cross: a call to a closed function of another source
+ * joins its arguments into that source's parameters, and facts that grew mark the source for the
+ * next round. */
+typedef struct {
+    ta_compilation *compilation;
+    ta_arena *scratch;
+    uint32_t source_count;
+    ta_resolved_source **sources;
+    const bool *closed; /* Per program function definition: every caller is known. */
+    const uint32_t *definition_source, *definition_function; /* Per definition: its source and resolved function. */
+    uint32_t definition_count;
+    const uint32_t *source_function_count; /* Per source: its resolved functions. */
+    const uint32_t *source_offset; /* Per source: its resolved functions' offset in closed_resolved. */
+    const bool *closed_resolved; /* Per source and resolved function: every caller is known. */
+    const uint32_t *const *targets; /* Per source: binding to program definition, or UINT32_MAX. */
+    bool *dirty_next; /* Sources whose facts grew in this round. */
+    bool *predict; /* Sources whose member predictions must be refreshed. */
+    ta_relation_mirrors mirrors;
+    uint8_t *work; /* Reused by each refresh walk. */
+    size_t work_capacity;
+    bool propagate; /* False during the final prediction walk. */
+} ta_relation_link;
+
+/* One source's relation walk after the initial pass: flow passes with the linked call targets, or
+ * a prediction pass over the facts they reached. */
+typedef struct {
+    ta_compilation *compilation;
+    const ta_syntax *syntax;
+    uint32_t source;
+    ta_resolved_source *out;
+    ta_relation_link *link;
+    bool predict;
+} ta_relation_refresh_request;
+
+bool ta_relate_refresh(const ta_relation_refresh_request *request);
 
 bool ta_erased_node(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node);
 
