@@ -1133,6 +1133,8 @@ typedef struct {
     bool overflow;
 } ta_hint_index_result;
 
+enum { TA_HINT_OPTIONAL_NONE = 0, TA_HINT_OPTIONAL_TRUE = 1, TA_HINT_OPTIONAL_FALSE = 2 };
+
 typedef struct {
     ta_bytes wanted;
     ta_bytes names[TA_LITERAL_FIELDS];
@@ -1140,6 +1142,7 @@ typedef struct {
     uint32_t ordinal;
     ta_syntax_node value;
     uint8_t value_type; /* A summary field's scalar type, when no syntax node exists here. */
+    uint8_t optional_wrapper; /* Outermost Partial/Required over the searched type. */
     bool has_value;
     bool want_method;
     bool optional;
@@ -1152,6 +1155,13 @@ typedef struct {
     ta_hint_index_key index_wanted;
     ta_hint_index_result *index;
 } ta_hint_search;
+
+static bool ta_hint_optional_value(const ta_hint_search *search, bool declared)
+{
+    if (search->optional_wrapper == TA_HINT_OPTIONAL_TRUE) return true;
+    if (search->optional_wrapper == TA_HINT_OPTIONAL_FALSE) return false;
+    return declared;
+}
 
 static ta_hint_field ta_hint_scalar_contract(const ta_hint_context *context, const ta_syntax_node *type);
 static ta_hint_index_key ta_hint_index_domains(const ta_hint_context *context, const ta_syntax_node *type);
@@ -1477,12 +1487,13 @@ static bool ta_hint_summary_fields_bound(const ta_hint_listing *listing, const t
         if (!ta_resolve_same_name(field->name, listing->search->wanted)) continue;
         listing->search->ordinal = index;
         listing->search->value_type = field->type;
-        listing->search->optional = field->optional;
+        bool optional = field->optional;
         if (field->parameter && generic) {
             ta_hint_field argument = ta_hint_type_argument_scalar(listing->context, generic, field->parameter - 1u);
             listing->search->value_type = argument.value_type;
-            listing->search->optional |= argument.optional;
+            optional = optional || argument.optional;
         }
+        listing->search->optional = ta_hint_optional_value(listing->search, optional);
         return true;
     }
     return true;
@@ -1726,9 +1737,11 @@ static bool ta_hint_object_fields(const ta_hint_listing *listing, const ta_synta
             listing->search->prediction_only = member == TA_GRAMMAR_object_member;
         if (ta_resolve_same_name(name, listing->search->wanted) && symbol == TA_GRAMMAR_property_signature) {
             ta_syntax_node token = entry;
+            bool marked = listing->search->optional;
             for (bool more = ta_node_first(&token); more; more = ta_node_next(&token))
                 if (ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION ||
-                    ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION_COLON) listing->search->optional = true;
+                    ta_node_symbol(&token) == TA_GRAMMAR_TOKEN_QUESTION_COLON) marked = true;
+            listing->search->optional = ta_hint_optional_value(listing->search, marked);
         }
     } while (ta_hint_cursor_next(item.syntax, item_cursor));
     if (unknown_slots) listing->search->ordinal = TA_RESOLVE_NONE;
@@ -1784,6 +1797,7 @@ static bool ta_hint_union_fields(const ta_hint_listing *listing, const ta_syntax
             .wanted = search->wanted,
             .ordinal = TA_RESOLVE_NONE,
             .want_method = search->want_method,
+            .optional_wrapper = search->optional_wrapper,
             .union_depth = (uint8_t)(search->union_depth + 1),
         };
         ta_hint_search_node(listing->context, &member, &asked);
@@ -2139,8 +2153,9 @@ static void ta_hint_class_field(const ta_hint_listing *listing, const ta_syntax_
             listing->search->uninitialized = !ta_hint_owning_class(node, &klass) ||
                 ta_hint_field_early(listing->context, &klass, UINT32_MAX);
         }
-        if (annotated) listing->search->optional = listing->search->optional ||
-            ta_hint_has_token(node, TA_GRAMMAR_TOKEN_QUESTION) || ta_hint_has_token(node, TA_GRAMMAR_TOKEN_QUESTION_COLON);
+        if (annotated) listing->search->optional = ta_hint_optional_value(listing->search,
+            listing->search->optional || ta_hint_has_token(node, TA_GRAMMAR_TOKEN_QUESTION) ||
+            ta_hint_has_token(node, TA_GRAMMAR_TOKEN_QUESTION_COLON));
     }
 }
 
@@ -2199,7 +2214,8 @@ static bool ta_hint_class_fields(const ta_hint_listing *listing, const ta_syntax
             break;
         }
         if (search->has_value && !search->prediction_only) break;
-        ta_hint_search inherited = {.wanted = search->wanted, .ordinal = TA_RESOLVE_NONE, .want_method = search->want_method};
+        ta_hint_search inherited = {.wanted = search->wanted, .ordinal = TA_RESOLVE_NONE,
+            .want_method = search->want_method, .optional_wrapper = search->optional_wrapper};
         if (!ta_hint_class_walk(&(ta_hint_listing){listing->context, &inherited, listing->stack}, &base)) {
             known = false;
             break;
@@ -2244,8 +2260,8 @@ static void ta_hint_static_member(const ta_hint_context *context, const ta_synta
         search->value = annotated ? type : value;
         search->alternate_count = 0;
         search->prediction_only = !annotated;
-        search->optional = ta_hint_has_token(&member, TA_GRAMMAR_TOKEN_QUESTION) ||
-            ta_hint_has_token(&member, TA_GRAMMAR_TOKEN_QUESTION_COLON);
+        search->optional = ta_hint_optional_value(search, ta_hint_has_token(&member, TA_GRAMMAR_TOKEN_QUESTION) ||
+            ta_hint_has_token(&member, TA_GRAMMAR_TOKEN_QUESTION_COLON));
         search->uninitialized = !initialized || early;
     } while (ta_node_next(&member));
 }
@@ -2307,7 +2323,10 @@ static bool ta_hint_shape_step(const ta_hint_listing *listing, const ta_syntax_n
                 return true;
             }
             if (count == 1 && ta_shape_utility(text)) {
-                if (ta_equal(text, ta_text("Partial"))) listing->search->optional = true;
+                if (listing->search->optional_wrapper == TA_HINT_OPTIONAL_NONE) {
+                    if (ta_equal(text, ta_text("Partial"))) listing->search->optional_wrapper = TA_HINT_OPTIONAL_TRUE;
+                    else if (ta_equal(text, ta_text("Required"))) listing->search->optional_wrapper = TA_HINT_OPTIONAL_FALSE;
+                }
                 return ta_hint_push(listing->stack, &arguments[0]);
             }
             const ta_ts_summary *summary = ta_hint_imported_summary(listing->context, &name);
@@ -4242,6 +4261,124 @@ static bool ta_hint_summary_object(const ta_hint_context *context, const ta_synt
     return true;
 }
 
+typedef struct {
+    ta_syntax_node argument;
+    ta_bytes name;
+} ta_hint_shape_utility;
+
+static bool ta_hint_shape_utility_at(const ta_hint_context *context, const ta_syntax_node *node,
+                                     ta_hint_shape_utility *out)
+{
+    if (ta_node_symbol(node) != TA_GRAMMAR_generic_type) return false;
+    ta_syntax_node name = *node;
+    if (!ta_hint_cursor_field(&name, TA_GRAMMAR_FIELD_name)) return false;
+    ta_bytes text = ta_hint_text(context, &name);
+    if (!ta_shape_utility(text)) return false;
+    ta_syntax_node declaration = name;
+    if (ta_hint_find_type_decl(context, &name, &declaration) || ta_hint_imported_name(context, text)) return false;
+    ta_syntax_node arguments[2];
+    if (ta_hint_type_arguments(node, arguments) != 1) return false;
+    out->argument = arguments[0];
+    out->name = text;
+    return true;
+}
+
+typedef struct {
+    const ta_hint_context *context;
+    ta_syntax_node node;
+    uint8_t optional;
+    bool seen;
+} ta_hint_summary_wrap;
+
+static bool ta_hint_summary_wrap_node(ta_hint_summary_wrap *wrap)
+{
+    for (uint32_t steps = 0; steps < TA_HINT_SHAPE_STEPS; ++steps) {
+        if (!ta_hint_summary_inner(&wrap->node)) return false;
+        ta_hint_shape_utility utility;
+        if (!ta_hint_shape_utility_at(wrap->context, &wrap->node, &utility)) return true;
+        if (wrap->optional == TA_HINT_OPTIONAL_NONE) {
+            if (ta_equal(utility.name, ta_text("Partial"))) wrap->optional = TA_HINT_OPTIONAL_TRUE;
+            else if (ta_equal(utility.name, ta_text("Required"))) wrap->optional = TA_HINT_OPTIONAL_FALSE;
+        }
+        wrap->node = utility.argument;
+        wrap->seen = true;
+    }
+    return false;
+}
+
+static void ta_hint_summary_apply_optional(ta_hint_fields *built, uint8_t optional)
+{
+    if (optional == TA_HINT_OPTIONAL_NONE) return;
+    for (uint32_t index = 0; index < built->count; ++index)
+        built->fields[index].optional = optional == TA_HINT_OPTIONAL_TRUE;
+}
+
+typedef struct {
+    const ta_hint_context *context;
+    ta_syntax_node node;
+    ta_ts_summary *summary;
+    ta_hint_fields *built;
+    uint8_t optional;
+    uint8_t depth;
+} ta_hint_summary_record_request;
+
+static bool ta_hint_summary_record(ta_hint_summary_record_request *request)
+{
+    for (uint32_t steps = 0; steps < TA_HINT_SHAPE_STEPS; ++steps) {
+        if (request->depth >= TA_HINT_MAX_DEPTH) return true;
+        ta_hint_summary_wrap wrap = {.context = request->context, .node = request->node, .optional = request->optional};
+        if (!ta_hint_summary_wrap_node(&wrap)) return true;
+        request->node = wrap.node;
+        request->optional = wrap.optional;
+        ta_grammar_symbol symbol = ta_node_symbol(&request->node);
+        if (symbol == TA_GRAMMAR_type_identifier) {
+            ta_syntax_node declaration = request->node;
+            if (ta_hint_find_type_decl(request->context, &request->node, &declaration)) {
+                if (ta_node_symbol(&declaration) == TA_GRAMMAR_interface_declaration) {
+                    ta_syntax_node child = declaration;
+                    if (ta_hint_cursor_first(child.syntax, (tinyparse_tree_cursor *)&child.storage)) {
+                        do {
+                            if (ta_node_symbol(&child) == TA_GRAMMAR_extends_type_clause) return true;
+                        } while (ta_hint_cursor_next(child.syntax, (tinyparse_tree_cursor *)&child.storage));
+                    }
+                    ta_syntax_node body = declaration;
+                    if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_body)) return true;
+                    request->node = body;
+                    ++request->depth;
+                    continue;
+                }
+                if (ta_node_symbol(&declaration) == TA_GRAMMAR_type_alias_declaration) {
+                    ta_syntax_node parameters = declaration, value = declaration;
+                    if (ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) return true;
+                    if (!ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return true;
+                    request->node = value;
+                    ++request->depth;
+                    continue;
+                }
+                return true;
+            }
+            const ta_ts_summary *imported = ta_hint_imported_summary(request->context, &request->node);
+            if (imported != NULL && imported->kind == TA_TS_SUMMARY_FIELDS && imported->count <= TA_LITERAL_FIELDS) {
+                request->built->count = imported->count;
+                for (uint32_t index = 0; index < imported->count; ++index)
+                    request->built->fields[index] = imported->fields[index];
+                ta_hint_summary_apply_optional(request->built, request->optional);
+                *request->summary = (ta_ts_summary){.kind = TA_TS_SUMMARY_FIELDS, .count = (uint8_t)request->built->count};
+                return true;
+            }
+            return true;
+        }
+        if (symbol == TA_GRAMMAR_object_type) {
+            if (!ta_hint_summary_object(request->context, &request->node, request->built)) return true;
+            ta_hint_summary_apply_optional(request->built, request->optional);
+            *request->summary = (ta_ts_summary){.kind = TA_TS_SUMMARY_FIELDS, .count = (uint8_t)request->built->count};
+            return true;
+        }
+        return true;
+    }
+    return true;
+}
+
 static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_summary *summary, ta_hint_fields *built)
 {
     ta_hint_context context = *source->context;
@@ -4262,6 +4399,14 @@ static bool ta_hint_summary_build(const ta_hint_summary_source *source, ta_ts_su
     } else if (ta_node_symbol(&node) == TA_GRAMMAR_type_alias_declaration) {
         if (!ta_hint_cursor_field(&body, TA_GRAMMAR_FIELD_value)) return true;
     } else return true;
+    ta_hint_summary_wrap wrap = {.context = &context, .node = body};
+    if (!ta_hint_summary_wrap_node(&wrap)) {
+        if (wrap.seen) return true;
+    } else if (wrap.seen) {
+        ta_hint_summary_record_request request = {.context = &context, .node = wrap.node, .summary = summary,
+            .built = built, .optional = wrap.optional};
+        return ta_hint_summary_record(&request);
+    }
     ta_ts_field reference = {0};
     ta_hint_field contract = ta_hint_read_scalar(&context, &body, &reference);
     if (contract.value_type != 0) {

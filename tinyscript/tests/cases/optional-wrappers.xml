@@ -1,0 +1,97 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="optional-wrappers">
+  <case id="field-contract-optional-wrappers">
+    <description>Partial and Required compose in both orders for record field contracts: missing optional reads pass, required missing fields and present wrong scalar values trap through direct, local alias and imported alias parameters on both targets.</description>
+    <file name="types.ts">
+export interface Line { qty: number; cents: number; }
+export interface Opt { qty?: number; cents?: number; }
+export interface Mixed { qty?: number; cents: number; note: string; }
+export type P = Partial&lt;Line&gt;;
+export type R = Required&lt;Opt&gt;;
+export type PR = Partial&lt;Required&lt;Line&gt;&gt;;
+export type RP = Required&lt;Partial&lt;Line&gt;&gt;;
+export type MP = Partial&lt;Mixed&gt;;
+export type MR = Required&lt;Mixed&gt;;
+export function touch() { return 1; }
+</file>
+    <file name="ok.ts">
+import { touch, type P, type PR, type MP } from './types.ts';
+interface Local { qty: number; cents: number; }
+type LP = Partial&lt;Local&gt;;
+type LPR = Partial&lt;Required&lt;Local&gt;&gt;;
+type LO = { qty?: number; cents?: number };
+type LM = Partial&lt;{ qty?: number; cents: number; note: string }&gt;;
+function readP(x: P): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readPR(x: PR): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readMP(x: MP): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + String(x.note) + '|' + pad; }
+function readLP(x: LP): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readLPR(x: LPR): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readLO(x: LO): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + pad; }
+function readLM(x: LM): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + String(x.note) + '|' + pad; }
+export function main() {
+  touch();
+  return [
+    readP({}),
+    readP({ qty: 2 }),
+    readPR({}),
+    readMP({}),
+    readLP({}),
+    readLPR({}),
+    readLO({}),
+    readLM({ note: 'n' })
+  ];
+}
+</file>
+    <file name="partial-wrong.ts">
+import { touch, type P } from './types.ts';
+function read(x: P): number { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return x.qty + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 'bad', cents: 2 } as any); }
+</file>
+    <file name="required-partial-missing.ts">
+interface Line { qty: number; cents: number; }
+type RP = Required&lt;Partial&lt;Line&gt;&gt;;
+function read(x: RP): number { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return x.cents + pad; }
+export function main() { console.log('before'); return read({ qty: 2 } as any); }
+</file>
+    <file name="required-opt-missing.ts">
+import { touch, type R } from './types.ts';
+function read(x: R): number { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return x.cents + pad; }
+export function main() { touch(); console.log('before'); return read({ qty: 2 } as any); }
+</file>
+    <file name="mixed-required-missing.ts">
+interface Mixed { qty?: number; cents: number; note: string; }
+type MR = Required&lt;Mixed&gt;;
+function read(x: MR): string { let pad = 0; for (let i = 0; i &lt; 1; i++) pad += 0; return String(x.qty) + '|' + String(x.cents) + '|' + String(x.note) + '|' + pad; }
+export function main() { console.log('before'); return read({ qty: 2, cents: 3 } as any); }
+</file>
+    <command args="run --target bytecode ok.ts">
+      <stdout>["undefined|undefined|0","2|undefined|0","undefined|undefined|0","undefined|undefined|undefined|0","undefined|undefined|0","undefined|undefined|0","undefined|undefined|0","undefined|undefined|n|0"]</stdout>
+    </command>
+    <command args="run --target wasm ok.ts">
+      <stdout>["undefined|undefined|0","2|undefined|0","undefined|undefined|0","undefined|undefined|undefined|0","undefined|undefined|0","undefined|undefined|0","undefined|undefined|0","undefined|undefined|n|0"]</stdout>
+    </command>
+    <command args="run --target bytecode partial-wrong.ts">
+      <exit>failure</exit>
+    </command>
+    <command args="run --target wasm partial-wrong.ts">
+      <exit>failure</exit>
+    </command>
+    <command args="run --target bytecode required-partial-missing.ts">
+      <exit>failure</exit>
+    </command>
+    <command args="run --target wasm required-partial-missing.ts">
+      <exit>failure</exit>
+    </command>
+    <command args="run --target bytecode required-opt-missing.ts">
+      <exit>failure</exit>
+    </command>
+    <command args="run --target wasm required-opt-missing.ts">
+      <exit>failure</exit>
+    </command>
+    <command args="run --target bytecode mixed-required-missing.ts">
+      <exit>failure</exit>
+    </command>
+    <command args="run --target wasm mixed-required-missing.ts">
+      <exit>failure</exit>
+    </command>
+  </case>
+</cases>
