@@ -1548,19 +1548,6 @@ static const ta_tree_case ta_tree_function_rows[] = {
 };
 const ta_tree_cases ta_tree_function_cases = {ta_tree_function_rows, sizeof ta_tree_function_rows / sizeof ta_tree_function_rows[0]};
 
-/* A function declared at a module's top level read as a value (passed, stored, compared): its
- * definition's table slot, a function object of its own once the image is linked. 0 for a name
- * that is not such a definition, or one only the embedder calls. */
-uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
-{
-    ta_program *program = lowering->program;
-    uint32_t definition = ta_callable(program, lowering->place->source_index, ta_tree_text(lowering, node));
-    if (definition == UINT32_MAX || program->functions[definition].arguments_main ||
-        !ta_address_definition(lowering->body, definition))
-        return 0;
-    return ta_tree_definition_function(lowering, definition, ta_tree_site(lowering, node));
-}
-
 uint32_t ta_tree_definition_function(ta_tree_lowering *lowering, uint32_t definition, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;

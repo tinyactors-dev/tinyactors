@@ -485,4 +485,9 @@ export function main() {
   return [price(), log, count(), count(undefined), caught, capture(9)];
 }
 </file><command args="run --target bytecode pricing.mjs"><stdout>[[6,18,4,8],"23764",0,1,true,10]</stdout></command><command args="run --target wasm pricing.mjs"><stdout>[[6,18,4,8],"23764",0,1,true,10]</stdout></command><command args="inspect pricing.mjs"><contains function="price" absent="true">dispatch_call</contains></command></case>
-</cases>
+<case id="call-through-local-alias"><description>A stable callback alias has the same target as the declaration. A later assignment changes only subsequent calls.</description><file name="quote.ts">
+export function fee(x:number):number { return x + 7; }
+function apply(fn,x) { return fn(x); }
+export function total(x:number) { const alias = fee; return apply(alias,x); }
+export function main() { let next = fee; return [total(35), apply(next,(next = x =&gt; x - 3, 35)), apply(next,35)]; }
+</file><command args="run --target bytecode quote.ts"><stdout>[42,42,32]</stdout></command><command args="run --target wasm quote.ts"><stdout>[42,42,32]</stdout></command><command args="inspect --target wasm quote.ts"><calls in="total" to="fee" count="1"/></command></case></cases>

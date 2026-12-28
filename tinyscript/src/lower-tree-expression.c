@@ -631,19 +631,33 @@ uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     /* An enum member an initializer names, read from the enum's object (lower-tree-enum.c). */
     uint32_t member = lowering->enum_object != 0 ? ta_tree_enum_member_read(lowering, node) : 0;
     if (member != 0 || lowering->early != NULL) return member;
-    ta_tree_name name = ta_tree_resolve(lowering, node);
-    if (name.kind == TA_TREE_NAME_LOCAL || name.kind == TA_TREE_NAME_CELL)
-        return ta_tree_name_read(lowering, &name);
-    if (name.kind == TA_TREE_NAME_FUNCTION) return ta_tree_function_value(lowering, node);
-    if (name.kind != TA_TREE_NAME_NONE) return 0;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, start);
+    uint32_t binding = reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
+    ta_tree_name name = binding == TA_RESOLVE_NONE ? ta_tree_resolve(lowering, node) : ta_tree_binding_name(lowering, binding);
+    /* In a standalone image a module function's slot is its value. A plain local read
+     * of a stable alias can use that same constant. Keep cells and linked closures:
+     * their reads check initialization or supply an environment. */
+    if (name.kind == TA_TREE_NAME_LOCAL && !lowering->program->linked && binding != TA_RESOLVE_NONE &&
+        resolved->bindings[binding].alias != TA_RESOLVE_NONE) {
+        uint32_t definition = ta_callable_definition((ta_callable_source){lowering->program,
+            lowering->place->source_index, resolved}, binding);
+        if (definition != UINT32_MAX && !lowering->program->functions[definition].rebound)
+            name = (ta_tree_name){.kind = TA_TREE_NAME_FUNCTION, .index = definition};
+    }
+    if (name.kind == TA_TREE_NAME_LOCAL || name.kind == TA_TREE_NAME_CELL)
+        return ta_tree_name_read(lowering, &name);
+    if (name.kind == TA_TREE_NAME_FUNCTION) {
+        if (lowering->program->functions[name.index].arguments_main || !ta_address_definition(lowering->body, name.index))
+            return 0;
+        return ta_tree_definition_function(lowering, name.index, ta_tree_site(lowering, node));
+    }
+    if (name.kind != TA_TREE_NAME_NONE) return 0;
     if (reference == TA_RESOLVE_NONE) return 0;
     uint32_t site = ta_tree_site(lowering, node);
     ta_bytes text = ta_tree_text(lowering, node);
-    uint32_t binding = resolved->references[reference].binding;
     /* A const or declare enum binds nothing: only its members are read (lower-tree-enum.c). */
     if (binding == TA_RESOLVE_NONE && ta_tree_enum_bare(lowering, node))
         return (void)ta_tree_early_error(lowering, node, "a const enum can only be read through its members"), 0;
