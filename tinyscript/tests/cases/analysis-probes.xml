@@ -1471,4 +1471,185 @@ export function main(): number {
       <matches stream="output" pattern="trap|unreachable|type check|contract"/>
     </command>
   </case>
+  <case id="probe-record-summary-local-import">
+    <description>Semantic probe: a simple local record type reuses its stored field summary while an imported interface links the same summary shape; local and imported totals specialize identically on both targets, and both trap on a violated field contract. Catches stored-summary reuse that diverges from the linked ESM path or loses the field contract.</description>
+    <file name="line.ts"><![CDATA[
+export interface Line { qty: number; cents: number; }
+export const marker = 1;
+]]></file>
+    <file name="local.ts"><![CDATA[
+type Amount = number;
+interface Line { qty: Amount; cents: number; }
+
+export function total(lines: Line[]): number {
+  let sum = 0;
+  for (let i = 0; i < lines.length; i++) sum += lines[i].qty * lines[i].cents;
+  return sum;
+}
+
+export function main() {
+  return total([{ qty: 2, cents: 3 }, { qty: 4, cents: 5 }]);
+}
+]]></file>
+    <file name="imported.ts"><![CDATA[
+import { marker, type Line } from './line.ts';
+
+export function total(lines: Line[]): number {
+  let sum = 0;
+  for (let i = 0; i < lines.length; i++) sum += lines[i].qty * lines[i].cents;
+  return sum;
+}
+
+export function main() {
+  return total([{ qty: 2, cents: 3 }, { qty: 4, cents: 5 }]) + marker - 1;
+}
+]]></file>
+    <file name="bad-local.ts"><![CDATA[
+interface Line { qty: number; }
+
+function read(line: Line): number {
+  return line.qty + 1;
+}
+
+export function main() {
+  return read({ qty: 'bad' } as any);
+}
+]]></file>
+    <file name="bad-imported.ts"><![CDATA[
+import { marker, type Line } from './line.ts';
+
+function read(line: Line): number {
+  return line.qty + 1;
+}
+
+export function main() {
+  if (marker !== 1) return 0;
+  return read({ qty: 'bad' } as any);
+}
+]]></file>
+    <command args="run --target bytecode local.ts">
+      <stdout>26</stdout>
+    </command>
+    <command args="run --target wasm local.ts">
+      <stdout>26</stdout>
+    </command>
+    <command args="run --target bytecode imported.ts">
+      <stdout>26</stdout>
+    </command>
+    <command args="run --target wasm imported.ts">
+      <stdout>26</stdout>
+    </command>
+    <command args="inspect --target bytecode local.ts">
+      <contains function="total">shape_read</contains>
+      <contains function="total">f64_mul</contains>
+    </command>
+    <command args="inspect --target bytecode imported.ts">
+      <contains function="total">shape_read</contains>
+      <contains function="total">f64_mul</contains>
+    </command>
+    <command args="inspect --target wasm local.ts">
+      <contains function="total">unreachable</contains>
+      <contains function="total">f64.mul</contains>
+    </command>
+    <command args="inspect --target wasm imported.ts">
+      <contains function="total">unreachable</contains>
+      <contains function="total">f64.mul</contains>
+    </command>
+    <command args="run --target bytecode bad-local.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm bad-local.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode bad-imported.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm bad-imported.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+  <case id="probe-record-summary-limits">
+    <description>Semantic probe controls for stored-summary reuse: a nested record field, a generic field contract and a shadowed local type keep their existing syntax, generic and shadow handling; the generic contract still traps on a wrong tag. Catches a fast path that uses an incomplete record summary or ignores lexical shadowing.</description>
+    <file name="nested.ts"><![CDATA[
+interface Inner { qty: number; }
+interface Outer { inner: Inner; }
+
+function read(order: Outer): number {
+  return order.inner.qty * 2;
+}
+
+export function main() {
+  return read({ inner: { qty: 3 } });
+}
+]]></file>
+    <file name="generic.ts"><![CDATA[
+interface Box<T> { value: T; }
+
+function read(box: Box<number>): number {
+  return box.value * 2;
+}
+
+export function main() {
+  return read({ value: 3 });
+}
+]]></file>
+    <file name="bad-generic.ts"><![CDATA[
+interface Box<T> { value: T; }
+
+function read(box: Box<number>): number {
+  return box.value * 2;
+}
+
+export function main() {
+  return read({ value: '3' } as any);
+}
+]]></file>
+    <file name="shadow.ts"><![CDATA[
+interface Line { qty: number; cents: number; }
+
+function outer(line: Line): number {
+  return line.qty * line.cents;
+}
+
+function inner(): string {
+  type Line = { qty: string };
+  const line: Line = { qty: 'x' };
+  return line.qty + '!';
+}
+
+export function main() {
+  return [outer({ qty: 2, cents: 3 }), inner()].join('|');
+}
+]]></file>
+    <command args="run --target bytecode nested.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm nested.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target bytecode generic.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target wasm generic.ts">
+      <stdout>6</stdout>
+    </command>
+    <command args="run --target bytecode shadow.ts">
+      <stdout>"6|x!"</stdout>
+    </command>
+    <command args="run --target wasm shadow.ts">
+      <stdout>"6|x!"</stdout>
+    </command>
+    <command args="run --target bytecode bad-generic.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm bad-generic.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
 </cases>
