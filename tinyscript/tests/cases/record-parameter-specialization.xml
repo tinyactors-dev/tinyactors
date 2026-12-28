@@ -236,4 +236,52 @@ export function main() { return [pick(1), pick(0)]; }
     <command args="run branch.ts"><stdout>[20,42]</stdout></command>
     <command args="run --target wasm branch.ts"><stdout>[20,42]</stdout></command>
   </case>
-</cases>
+<case id="record-parameter-argument-order">
+  <description>Split record arguments evaluate in source order even when a later plain argument follows: field reads see earlier state, field side effects precede later arguments, and a throwing later argument runs after the record fields it follows.</description>
+  <file name="order.ts">interface Row { qty: number; cents: number }
+interface Box { x: number }
+function pair(row: Row, flag: number): number { return row.qty + row.cents + flag; }
+function trio(a: number, row: Row, b: number): number { return a + row.qty + row.cents + b; }
+function note(x: string, v: number): number { console.log(x); return v; }
+function boom(): number { console.log("B"); throw new Error("boom"); }
+let holder: Box = { x: 1 };
+function bump(): number { holder.x = 10; return 1; }
+export function main() {
+  const n = pair({ qty: holder.x, cents: 2 }, bump());
+  const a = pair({ qty: note("q", 2), cents: note("c", 3) }, note("f", 4));
+  const b = trio(note("a", 1), { qty: note("q", 2), cents: note("c", 3) }, note("b", 4));
+  let t1 = 0, t2 = 0;
+  try { pair({ qty: note("q", 2), cents: note("c", 3) }, boom()); } catch (e) { t1 = 1; }
+  try { pair({ qty: note("q", 2), cents: boom() }, note("f", 4)); } catch (e) { t2 = 1; }
+  return [n, holder.x, a, b, t1, t2];
+}
+</file>
+  <command args="run order.ts"><stdout>q
+c
+f
+a
+q
+c
+b
+q
+c
+B
+q
+B
+[4,10,9,10,1,1]</stdout></command>
+  <command args="run --target wasm order.ts"><stdout>q
+c
+f
+a
+q
+c
+b
+q
+c
+B
+q
+B
+[4,10,9,10,1,1]</stdout></command>
+  <command args="inspect order.ts"><contains function="main" absent="true">shape_literal</contains></command>
+  <command args="inspect --target wasm order.ts"><contains function="main" absent="true">shape_literal</contains></command>
+</case></cases>
