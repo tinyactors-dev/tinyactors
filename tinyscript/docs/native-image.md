@@ -32,9 +32,9 @@ existing `TA_BOOLEAN`, `TA_I64`, `TA_F32`, `TA_NUMBER` and `TA_VOID` constants.
    count and each hooked native identifier. The protocol builder supplies
    this description when it builds the dispatcher. A native hook must go
    through the dispatcher even when ordinary guest and native calls can
-   bypass it. Guest bypass needs a function table; bytecode without one may
-   still bypass the dispatcher for a plain native, while the wasm target and
-   linked images leave both bypasses clear.
+   bypass it. Guest bypass needs a function table. A table-less bytecode
+   dispatcher may still bypass the dispatcher for a plain native; a table-less
+   wasm or linked dispatcher permits neither bypass.
 9. Length-prefixed metadata records until the end of the image. Each record
    contains its name, version byte and payload. These payloads are shared
    with the other target, but there is no WebAssembly custom-section framing.
