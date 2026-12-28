@@ -575,7 +575,7 @@ static bool ta_annotate_signature(const ta_signature_request *request, ta_bytes 
     ta_ts_annotation *entry = ta_allocate(&request->compilation->arena, sizeof *entry, _Alignof(ta_ts_annotation));
     if (entry == NULL) return false;
     *entry = (ta_ts_annotation){.next = facts->annotations, .name = name, .owner = request->owner,
-        .site = ta_node_start(request->node), .parameter = parameter, .closure = request->closure};
+        .parameter = parameter, .closure = request->closure};
     facts->annotations = entry;
     return true;
 }
@@ -899,6 +899,9 @@ static bool ta_result_summary_same(const ta_ts_summary *left, const ta_ts_summar
     if (left->kind != right->kind || left->collection != right->collection || left->type != right->type ||
         left->optional != right->optional || left->wrapper != right->wrapper || left->parameter != right->parameter ||
         left->count != right->count || !ta_equal(left->alias, right->alias)) return false;
+    if (left->argument_count != right->argument_count) return false;
+    for (uint32_t index = 0; index < left->argument_count; ++index)
+        if (!ta_result_summary_same(left->arguments[index], right->arguments[index], depth + 1)) return false;
     for (uint32_t index = 0; index < left->count; ++index) {
         const ta_ts_field *one = &left->fields[index], *two = &right->fields[index];
         if (!ta_equal(one->name, two->name) || one->type != two->type || one->parameter != two->parameter ||
@@ -1011,7 +1014,8 @@ static bool ta_result_summary_fields(const ta_hint_summary_target *target, ta_sy
 }
 
 /* A local interface or type alias in a result position: a function type alias recurses into its
- * value; an object shape uses the shared summary builder; other aliases keep no result contract. */
+ * value; an object shape uses the shared summary builder; a wrapper alias keeps its APPLICATION
+ * until linking; other aliases keep no result contract. */
 static bool ta_result_declaration_summary(const ta_result_query *query, ta_syntax_node declaration, ta_ts_summary **out)
 {
     *out = NULL;
@@ -1030,12 +1034,12 @@ static bool ta_result_declaration_summary(const ta_result_query *query, ta_synta
     ta_ts_summary made = {0};
     ta_hint_summary_source source = {target->context, &declaration, target->arena};
     if (!ta_hint_summary_build(&source, &made, &built)) return false;
-    if (made.kind != TA_TS_SUMMARY_FIELDS) return true;
+    if (made.kind != TA_TS_SUMMARY_FIELDS && made.kind != TA_TS_SUMMARY_APPLICATION) return true;
     ta_ts_summary *summary = ta_allocate(target->arena, sizeof *summary, _Alignof(ta_ts_summary));
     if (summary == NULL) return false;
     *summary = made;
     summary->fields = NULL;
-    if (built.count != 0) {
+    if (made.kind == TA_TS_SUMMARY_FIELDS && built.count != 0) {
         summary->fields = ta_allocate(target->arena, (size_t)built.count * sizeof *summary->fields, _Alignof(ta_ts_field));
         if (summary->fields == NULL) return false;
         ta_copy(summary->fields, built.fields, (size_t)built.count * sizeof *summary->fields);
@@ -1045,8 +1049,9 @@ static bool ta_result_declaration_summary(const ta_result_query *query, ta_synta
 }
 
 /* A record or function-type return summary: FIELDS for an object shape, FUNCTION for a function
- * type carrying its result contract, and ALIAS for an imported type name linked once modules
- * load. Other return shapes keep no summary here (collections and scalars keep their paths). */
+ * type carrying its result contract, APPLICATION for a wrapper alias linked once modules load,
+ * and ALIAS for an imported type name. Other return shapes keep no summary here (collections and
+ * scalars keep their paths). */
 static bool ta_result_type_summary(const ta_result_query *query, ta_syntax_node node, ta_ts_summary **out)
 {
     *out = NULL;
@@ -1130,7 +1135,8 @@ static bool ta_result_summary(const ta_signature_request *request, ta_result_sha
         return ta_result_deferred(&target, shape.node, result);
     }
     if (made->kind != TA_TS_SUMMARY_COLLECTION && made->kind != TA_TS_SUMMARY_FIELDS &&
-        made->kind != TA_TS_SUMMARY_FUNCTION) return true;
+        made->kind != TA_TS_SUMMARY_FUNCTION && made->kind != TA_TS_SUMMARY_APPLICATION &&
+        made->kind != TA_TS_SUMMARY_ALIAS) return true;
     for (uint32_t index = 0; index < shape.alternate_count; ++index) {
         ta_ts_summary *other = NULL;
         if (!ta_result_build_summary(&target, shape.alternates[index], &other)) return false;
@@ -1180,12 +1186,20 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
             ta_ts_annotation *entry = ta_allocate(&request->compilation->arena, sizeof *entry, _Alignof(ta_ts_annotation));
             if (entry == NULL) return ta_limit(&place, "result summaries exceed workspace");
             *entry = (ta_ts_annotation){.next = request->tree->facts->annotations, .owner = request->owner,
-                .site = ta_node_start(request->node), .parameter = TA_TS_ANNOTATION_RESULT,
-                .summary = retained.summary, .name = retained.name,
+                .parameter = TA_TS_ANNOTATION_RESULT, .summary = retained.summary, .name = retained.name,
                 .deferred_result = retained.name.length != 0, .argument_count = retained.argument_count};
             entry->arguments[0] = retained.arguments[0];
             entry->arguments[1] = retained.arguments[1];
             request->tree->facts->annotations = entry;
+            struct ta_tree_facts *tree_facts = request->tree->facts->tree_facts;
+            const ta_resolved_source *resolved = ta_tree_resolved(tree_facts);
+            if (resolved != NULL && tree_facts != NULL && request->function != TA_RESOLVE_NONE &&
+                request->function < resolved->function_count) {
+                ta_ts_annotation **results = ta_tree_function_results(tree_facts, resolved->function_count,
+                    &request->compilation->arena);
+                if (results == NULL) return ta_limit(&place, "result summaries exceed workspace");
+                results[request->function] = entry;
+            }
         }
     }
     function->infer_result = function->result_type == 0 && !function->generator;
@@ -3392,19 +3406,38 @@ static ta_hint_shape ta_hint_callee_result(ta_hint_context *context, const ta_sy
     return shape;
 }
 
-/* A type node's return shape when it is a function type, after transparent wrappers. */
+/* A type node's return shape when it is a function type, after transparent wrappers and local
+ * non-generic function-type aliases, or a linked imported FUNCTION summary. */
 static ta_hint_shape ta_hint_function_type_return(ta_hint_context *context, ta_syntax_node node)
 {
-    while (ta_node_symbol(&node) == TA_GRAMMAR_type ||
-           ta_node_symbol(&node) == TA_GRAMMAR_conditional_or_type ||
-           ta_node_symbol(&node) == TA_GRAMMAR_union_type ||
-           ta_node_symbol(&node) == TA_GRAMMAR_intersection_type ||
-           ta_node_symbol(&node) == TA_GRAMMAR_primary_type ||
-           ta_node_symbol(&node) == TA_GRAMMAR_primary_type_head) {
-        if (!ta_hint_only_child(&node)) break;
+    for (uint32_t depth = 0; depth < TA_HINT_MAX_DEPTH; ++depth) {
+        while (ta_node_symbol(&node) == TA_GRAMMAR_type ||
+               ta_node_symbol(&node) == TA_GRAMMAR_conditional_or_type ||
+               ta_node_symbol(&node) == TA_GRAMMAR_union_type ||
+               ta_node_symbol(&node) == TA_GRAMMAR_intersection_type ||
+               ta_node_symbol(&node) == TA_GRAMMAR_primary_type ||
+               ta_node_symbol(&node) == TA_GRAMMAR_primary_type_head) {
+            if (!ta_hint_only_child(&node)) break;
+        }
+        ta_grammar_symbol symbol = ta_node_symbol(&node);
+        if (symbol == TA_GRAMMAR_function_type) return ta_hint_function_return(context, &node);
+        if (symbol != TA_GRAMMAR_type_identifier) return (ta_hint_shape){0};
+        ta_hint_type_name found = ta_hint_lexical_type_name(context, &node);
+        if (found.kind == TA_HINT_TYPE_ALIAS) {
+            ta_syntax_node parameters = found.declaration, value = found.declaration;
+            if ((ta_hint_cursor_field(&parameters, TA_GRAMMAR_FIELD_type_parameters) && ta_node_first(&parameters)) ||
+                !ta_hint_cursor_field(&value, TA_GRAMMAR_FIELD_value)) return (ta_hint_shape){0};
+            node = value;
+            continue;
+        }
+        if (found.kind != TA_HINT_TYPE_NONE) return (ta_hint_shape){0};
+        const ta_ts_summary *summary = ta_hint_imported_summary(context, &node);
+        if (summary != NULL && summary->kind == TA_TS_SUMMARY_FUNCTION && summary->element != NULL)
+            return (ta_hint_shape){.kind = TA_HINT_SUMMARY, .summary = summary->element,
+                .optional = summary->optional || summary->element->optional};
+        return (ta_hint_shape){0};
     }
-    if (ta_node_symbol(&node) != TA_GRAMMAR_function_type) return (ta_hint_shape){0};
-    return ta_hint_function_return(context, &node);
+    return (ta_hint_shape){0};
 }
 
 /* The result shape of a value that is itself a function type, either a syntax function type or
@@ -3420,26 +3453,29 @@ static ta_hint_shape ta_hint_function_result(ta_hint_context *context, ta_hint_s
     return (ta_hint_shape){0};
 }
 
-/* A local function's retained result summary, matched by the function node's start byte. */
-static const ta_ts_summary *ta_hint_function_summary(const ta_hint_context *context, const ta_syntax_node *func)
+/* A local function's retained result summary, read by resolved binding and function identity. */
+static const ta_ts_summary *ta_hint_function_summary(const ta_hint_context *context, uint32_t binding)
 {
-    if (context->facts == NULL) return NULL;
-    uint32_t site = ta_node_start(func);
-    for (const ta_ts_annotation *entry = context->facts->annotations; entry != NULL; entry = entry->next)
-        if (!entry->imported && !entry->closure && entry->parameter == TA_TS_ANNOTATION_RESULT &&
-            entry->summary != NULL && entry->site == site) return entry->summary;
-    return NULL;
+    if (context->facts == NULL || context->resolved == NULL || context->facts->tree_facts == NULL ||
+        context->resolved->flow.binding_function == NULL) return NULL;
+    uint32_t target = ta_resolve_alias_target(context->resolved, binding);
+    if (target == TA_RESOLVE_NONE || target >= context->resolved->binding_count) return NULL;
+    const ta_resolved_binding *entry = &context->resolved->bindings[target];
+    if (entry->assigned || entry->redeclared) return NULL;
+    uint32_t function = context->resolved->flow.binding_function[target];
+    if (function == TA_RESOLVE_NONE) return NULL;
+    const ta_ts_annotation *result = ta_tree_function_result(context->facts->tree_facts, function,
+        context->resolved->function_count);
+    return result != NULL ? result->summary : NULL;
 }
 
-/* A function value's result contract: a retained FUNCTION summary when the return type is a
- * function type (including a type alias), else the syntax return shape. */
-static ta_hint_shape ta_hint_function_value_result(ta_hint_context *context, const ta_syntax_node *func,
-                                                   const ta_resolved_binding *entry)
+/* A function value's retained FUNCTION summary when the return type is a function type
+ * (including a type alias), else no shape so the syntax path can answer. */
+static ta_hint_shape ta_hint_function_summary_shape(const ta_hint_context *context, uint32_t binding)
 {
-    const ta_ts_summary *summary = ta_hint_function_summary(context, func);
-    if (summary != NULL && summary->kind == TA_TS_SUMMARY_FUNCTION)
-        return (ta_hint_shape){.kind = TA_HINT_SUMMARY, .summary = summary, .optional = summary->optional};
-    return ta_hint_callee_result(context, func, entry);
+    const ta_ts_summary *summary = ta_hint_function_summary(context, binding);
+    if (summary == NULL || summary->kind != TA_TS_SUMMARY_FUNCTION) return (ta_hint_shape){0};
+    return (ta_hint_shape){.kind = TA_HINT_SUMMARY, .summary = summary, .optional = summary->optional};
 }
 
 static ta_hint_shape ta_hint_callee_return(ta_hint_context *context, const ta_syntax_node *head)
@@ -3459,15 +3495,17 @@ static ta_hint_shape ta_hint_callee_return(ta_hint_context *context, const ta_sy
                         .optional = linked->summary->optional};
         return (ta_hint_shape){0};
     }
+    if (!entry->assigned && !entry->redeclared) {
+        ta_hint_shape summary = ta_hint_function_summary_shape(context, binding);
+        if (summary.kind != TA_HINT_NONE) return summary;
+    }
     ta_syntax_node ident;
     if (!ta_hint_binding_node(context, binding, &ident)) return (ta_hint_shape){0};
     ta_syntax_node parent = ident;
     if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent.storage)) return (ta_hint_shape){0};
     ta_grammar_symbol symbol = ta_node_symbol(&parent);
-    if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression) {
-        if (!entry->assigned && !entry->redeclared) return ta_hint_function_value_result(context, &parent, entry);
+    if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression)
         return ta_hint_callee_result(context, &parent, entry);
-    }
     ta_hint_binding_path path;
     bool bound = symbol == TA_GRAMMAR_variable_declarator;
     if (symbol == TA_GRAMMAR_binding_target || symbol == TA_GRAMMAR_object_pattern || symbol == TA_GRAMMAR_array_pattern) {
@@ -3493,7 +3531,6 @@ static ta_hint_shape ta_hint_callee_return(ta_hint_context *context, const ta_sy
                         return stale;
                     }
                 }
-                if (!entry->assigned && !entry->redeclared) return ta_hint_function_value_result(context, &value, entry);
                 return ta_hint_callee_result(context, &value, entry);
             }
             if (declared.kind == TA_HINT_NONE && !entry->assigned && !entry->redeclared) {
@@ -4503,7 +4540,10 @@ static void ta_hint_summary_wrapped_fields(ta_hint_summary_wrapped *request)
         if (found.kind != TA_HINT_TYPE_ALIAS && found.kind != TA_HINT_TYPE_DECLARATION) return;
         const ta_ts_declaration *entry = request->context->facts == NULL ? NULL :
             ta_type_name_lookup(request->context->facts, name, ta_node_start(&wrap->node));
-        if (entry == NULL || entry->scope_end != 0) return;
+        /* Before the declaration walk records top-level types, the lexical scope already proves
+         * the declaration is the source-scope name the linker resolves. */
+        if (entry != NULL && entry->scope_end != 0) return;
+        if (entry == NULL && ta_node_symbol(&found.scope) != TA_GRAMMAR_program) return;
     }
     if (name.length != 0)
         *request->summary = (ta_ts_summary){.kind = TA_TS_SUMMARY_APPLICATION, .alias = name, .wrapper = wrap->optional};
@@ -4568,6 +4608,13 @@ bool ta_hint_type_summary(const ta_hint_summary_request *request, ta_ts_summary 
     ta_hint_fields built = {0};
     ta_hint_summary_source source = {&context, &node, request->arena};
     if (!ta_hint_summary_build(&source, summary, &built)) return false;
+    if (summary->kind == TA_TS_SUMMARY_NONE && ta_node_symbol(&node) == TA_GRAMMAR_type_alias_declaration) {
+        ta_hint_summary_target target = {.context = &context, .arena = request->arena, .summary = NULL};
+        ta_result_query query = {.target = &target, .depth = 0};
+        ta_ts_summary *made = NULL;
+        if (!ta_result_declaration_summary(&query, node, &made)) return false;
+        if (made != NULL) *summary = *made;
+    }
     if (summary->kind != TA_TS_SUMMARY_FIELDS) {
         summary->fields = NULL;
         return true;

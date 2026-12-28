@@ -765,6 +765,8 @@ typedef struct {
 struct ta_tree_facts {
     ta_resolved_source resolved;
     ta_tree_enums enums;
+    /* Per resolved function index, its retained result annotation, allocated on first use. */
+    ta_ts_annotation **function_results;
 };
 /* Scans the source's enums into facts->enums, after its resolve pass; false when the workspace is
  * too small (its status set). */

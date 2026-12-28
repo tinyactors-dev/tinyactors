@@ -192,6 +192,24 @@ const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts)
     return facts ? &facts->resolved : NULL;
 }
 
+ta_ts_annotation **ta_tree_function_results(struct ta_tree_facts *facts, uint32_t count, ta_arena *arena)
+{
+    if (facts == NULL) return NULL;
+    if (facts->function_results == NULL) {
+        facts->function_results = ta_allocate(arena, (size_t)count * sizeof *facts->function_results,
+            _Alignof(ta_ts_annotation *));
+        if (facts->function_results == NULL) return NULL;
+        ta_zero(facts->function_results, (size_t)count * sizeof *facts->function_results);
+    }
+    return facts->function_results;
+}
+
+const ta_ts_annotation *ta_tree_function_result(const struct ta_tree_facts *facts, uint32_t function, uint32_t count)
+{
+    if (facts == NULL || facts->function_results == NULL || function >= count) return NULL;
+    return facts->function_results[function];
+}
+
 /* A stable alias holds the value its target held, so the target's explicit scalar element
  * contract applies to reads through the alias. ta_resolve_lift has already cleared aliases of
  * written or eval-visible bindings. */
@@ -217,6 +235,7 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
         ta_fail(request->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
         return false;
     }
+    facts->function_results = NULL;
     if (!ta_resolve(request, &facts->resolved) || !ta_tree_enum_scan(request, facts)) return false;
     const char *message;
     uint32_t start = ta_resolve_redeclared(&facts->resolved, &message);

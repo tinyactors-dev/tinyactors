@@ -2853,7 +2853,8 @@ static const ta_ts_summary *ta_type_summary_for(const ta_program *program, const
         const ta_ts_summary *summary = decl->summary;
         if (summary == NULL) return NULL;
         if (optional) *optional |= summary->optional;
-        if (summary->kind == TA_TS_SUMMARY_FIELDS || summary->kind == TA_TS_SUMMARY_SCALAR) return summary;
+        if (summary->kind == TA_TS_SUMMARY_FIELDS || summary->kind == TA_TS_SUMMARY_SCALAR ||
+            summary->kind == TA_TS_SUMMARY_FUNCTION) return summary;
         /* An alias that admits undefined is not a collection representation, though its fields
          * and elements still resolve through it. */
         if (summary->kind == TA_TS_SUMMARY_COLLECTION) return nullable ? NULL : summary;
@@ -3067,8 +3068,9 @@ typedef struct {
     uint32_t depth;
 } ta_result_link;
 
-/* Resolves a result summary's named record or function return type once module type summaries
- * link; nested function return summaries resolve recursively in the declaring source. */
+/* Resolves a result summary's named record, wrapper application or function return type once
+ * module type summaries link; nested function return summaries resolve recursively in the
+ * declaring source. */
 static bool ta_link_result_summary(const ta_result_link *link, ta_ts_summary **slot)
 {
     if (slot == NULL || *slot == NULL || link->depth >= TA_RESULT_LINK_DEPTH) return true;
@@ -3080,6 +3082,10 @@ static bool ta_link_result_summary(const ta_result_link *link, ta_ts_summary **s
             resolved->kind != TA_TS_SUMMARY_FUNCTION) return true;
         *slot = (ta_ts_summary *)resolved;
         summary = *slot;
+    }
+    if (summary->kind == TA_TS_SUMMARY_APPLICATION) {
+        if (!ta_link_summary_application(link->program, link->source, summary)) return false;
+        if (summary->kind == TA_TS_SUMMARY_APPLICATION) return true;
     }
     if (summary->kind == TA_TS_SUMMARY_FUNCTION) {
         if (summary->element == NULL) return true;
@@ -3121,6 +3127,11 @@ bool ta_link_type_summaries(ta_program *program)
             if (summary->kind == TA_TS_SUMMARY_COLLECTION) {
                 ta_type_link link = {.program = program, .source = source};
                 ta_link_collection_summary(&link, summary);
+                continue;
+            }
+            if (summary->kind == TA_TS_SUMMARY_FUNCTION) {
+                ta_result_link result = {.program = program, .source = source, .depth = 0};
+                if (!ta_link_result_summary(&result, &decl->summary)) return false;
                 continue;
             }
             if (summary->kind != TA_TS_SUMMARY_FIELDS) continue;

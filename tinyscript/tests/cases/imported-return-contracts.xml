@@ -546,4 +546,75 @@ export function main() { const { qty, cents } = valid(); return qty * cents; }
 export function main() { const fn = choose(true); const alias = fn; const { qty, cents } = alias(); return qty * cents; }
 </file><file name="sound-callback.ts">import { choose } from "./record.ts";
 export function main() { const fn = choose(false); const { qty, cents } = fn(); return qty * cents; }
-</file><command args="run --target bytecode trap-record.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap-record.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound-record.ts"><stdout>6</stdout></command><command args="run --target wasm --runtime full sound-record.ts"><stdout>6</stdout></command><command args="run --target bytecode trap-callback.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap-callback.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound-callback.ts"><stdout>6</stdout></command><command args="run --target wasm --runtime full sound-callback.ts"><stdout>6</stdout></command></case></cases>
+</file><command args="run --target bytecode trap-record.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap-record.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound-record.ts"><stdout>6</stdout></command><command args="run --target wasm --runtime full sound-record.ts"><stdout>6</stdout></command><command args="run --target bytecode trap-callback.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap-callback.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound-callback.ts"><stdout>6</stdout></command><command args="run --target wasm --runtime full sound-callback.ts"><stdout>6</stdout></command></case><case id="imported-callback-identity-and-wrappers"><description>Imported function-type aliases, imported/local type-name collisions and imported Partial/Required record results keep their contracts: aliased callback parameters and wrong record fields trap, while valid alias parameters and partial values keep their results on both targets.</description><file name="lib.ts">export interface Line { qty: number; cents: number; }
+export type Maker = () =&gt; Line;
+export type PartialLine = Partial&lt;Line&gt;;
+export type RequiredLine = Required&lt;Line&gt;;
+export function bad(): Line { return { qty: "2", cents: 3 } as any; }
+export function good(): Line { return { qty: 4, cents: 5 }; }
+export function partialSource(): PartialLine { return { qty: "2" } as any; }
+export function partialValid(): PartialLine { return { qty: 2 }; }
+export function requiredSource(): RequiredLine { return { qty: "2", cents: 3 } as any; }
+export function choosePartial(flag: boolean): () =&gt; PartialLine { return flag ? partialSource : partialValid; }
+</file><file name="alias-param-trap.ts">import { bad } from "./lib.ts";
+import type { Maker } from "./lib.ts";
+function invoke(fn: Maker): number { const { qty, cents } = fn(); return qty * cents; }
+export function main() { return invoke(bad as Maker); }
+</file><file name="alias-param-sound.ts">import { good } from "./lib.ts";
+import type { Maker } from "./lib.ts";
+function invoke(fn: Maker): number { const { qty, cents } = fn(); return qty * cents; }
+export function main() { return invoke(good as Maker); }
+</file><file name="type-collision-trap.ts">import { bad } from "./lib.ts";
+interface Line { qty: string; cents: string; }
+export function main() { const { qty, cents } = bad(); return qty.length + cents.length; }
+</file><file name="type-collision-sound.ts">import { bad } from "./lib.ts";
+interface Line { qty: string; cents: string; }
+function local(): Line { return { qty: "a", cents: "b" }; }
+export function main() { const { qty, cents } = local(); return qty.length + cents.length + (bad ? 0 : 0); }
+</file><file name="partial-record-trap.ts">import { partialSource } from "./lib.ts";
+export function main() { const { qty } = partialSource(); return qty as number; }
+</file><file name="partial-callback-trap.ts">import { choosePartial } from "./lib.ts";
+export function main() { const fn = choosePartial(true); const { qty } = fn(); return qty as number; }
+</file><file name="required-record-trap.ts">import { requiredSource } from "./lib.ts";
+export function main() { const { qty } = requiredSource(); return qty as number; }
+</file><file name="partial-sound.ts">import { partialValid, choosePartial } from "./lib.ts";
+export function main() {
+  const { qty } = partialValid();
+  const fn = choosePartial(false);
+  const { qty: q2 } = fn();
+  return (qty as number) + (q2 as number);
+}
+</file><command args="run --target bytecode alias-param-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full alias-param-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode alias-param-sound.ts"><stdout>20</stdout></command><command args="run --target wasm --runtime full alias-param-sound.ts"><stdout>20</stdout></command><command args="run --target bytecode type-collision-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full type-collision-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode type-collision-sound.ts"><stdout>2</stdout></command><command args="run --target wasm --runtime full type-collision-sound.ts"><stdout>2</stdout></command><command args="run --target bytecode partial-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full partial-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode partial-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full partial-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode required-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full required-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode partial-sound.ts"><stdout>4</stdout></command><command args="run --target wasm --runtime full partial-sound.ts"><stdout>4</stdout></command></case><case id="imported-return-wrapper-orders-and-callbacks"><description>Wrapper aliases imported into a module keep their outermost Partial/Required semantics through record returns and callbacks: Partial&lt;Required&lt;Line&gt;&gt; makes all fields optional and Required&lt;Partial&lt;Line&gt;&gt; makes them required, so wrong field values and missing required fields trap, while valid partial and required values keep their results on both targets.</description><file name="types.ts">export interface Line { qty: number; cents: number; }
+export type PRLine = Partial&lt;Required&lt;Line&gt;&gt;;
+export type RPLine = Required&lt;Partial&lt;Line&gt;&gt;;
+export function touch() { return 1; }
+</file><file name="lib.ts">import { touch } from "./types.ts";
+import type { PRLine, RPLine } from "./types.ts";
+export function mark() { return touch(); }
+export function prBad(): PRLine { return { qty: "2" } as any; }
+export function prValid(): PRLine { return { qty: 2 }; }
+export function rpBad(): RPLine { return { qty: "2", cents: 3 } as any; }
+export function rpMissing(): RPLine { return { qty: 2 } as any; }
+export function rpValid(): RPLine { return { qty: 4, cents: 5 }; }
+export function choosePR(flag: boolean): () =&gt; PRLine { return flag ? prBad : prValid; }
+export function chooseRP(flag: boolean): () =&gt; RPLine { return flag ? rpMissing : rpValid; }
+</file><file name="pr-record-trap.ts">import { mark, prBad } from "./lib.ts";
+export function main() { mark(); const { qty } = prBad(); return qty as number; }
+</file><file name="rp-record-trap.ts">import { mark, rpBad } from "./lib.ts";
+export function main() { mark(); const { qty } = rpBad(); return qty as number; }
+</file><file name="rp-missing-trap.ts">import { mark, rpMissing } from "./lib.ts";
+export function main() { mark(); const { cents } = rpMissing(); return cents as number; }
+</file><file name="pr-callback-trap.ts">import { mark, choosePR } from "./lib.ts";
+export function main() { mark(); const fn = choosePR(true); const { qty } = fn(); return qty as number; }
+</file><file name="rp-callback-trap.ts">import { mark, chooseRP } from "./lib.ts";
+export function main() { mark(); const fn = chooseRP(true); const { cents } = fn(); return cents as number; }
+</file><file name="sound.ts">import { mark, prValid, rpValid, choosePR, chooseRP } from "./lib.ts";
+export function main() {
+  mark();
+  const a = prValid().qty as number;
+  const b = rpValid().qty as number;
+  const c = choosePR(false)().qty as number;
+  const d = chooseRP(false)().cents as number;
+  return a + b + c + d;
+}
+</file><command args="run --target bytecode pr-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full pr-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-missing-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-missing-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode pr-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full pr-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>13</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>13</stdout></command></case></cases>

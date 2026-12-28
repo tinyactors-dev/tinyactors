@@ -695,6 +695,7 @@ typedef struct {
     const ta_source_tree *tree;
     const ta_syntax_node *node;
     uint32_t owner; /* Function index in program->functions, or one-based closure id when closure is set. */
+    uint32_t function; /* Resolved function index in this source's resolved table, or TA_RESOLVE_NONE. */
     bool closure;
 } ta_signature_request;
 bool ta_signature(const ta_signature_request *request, ta_function *function);
@@ -837,6 +838,9 @@ ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request r
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
 bool ta_regex_dfa_fits(ta_arena *scratch, ta_bytes text);
 const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts);
+/* Per resolved function, the retained result annotation table, allocated on first use. */
+ta_ts_annotation **ta_tree_function_results(struct ta_tree_facts *facts, uint32_t count, ta_arena *arena);
+const ta_ts_annotation *ta_tree_function_result(const struct ta_tree_facts *facts, uint32_t function, uint32_t count);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
 bool ta_emit_namespaces(ta_program *program);
 bool ta_plain_parameters(const ta_function *function);

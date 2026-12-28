@@ -355,14 +355,12 @@ typedef struct ta_ts_summary {
  * (an index in program->functions, or a one-based closure id when closure is set), its parameter
  * index (TA_TS_ANNOTATION_RESULT for its result) and the imported type name, in source-owned bytes.
  * A retained result shape has its summary here instead, and once modules link an importing source
- * has that summary on an entry whose owner is the import binding's start. site is the start byte
- * of the annotated function node, so a local call reads the same retained summary by node. */
+ * has that summary on an entry whose owner is the import binding's start. */
 enum { TA_TS_ANNOTATION_RESULT = UINT8_MAX };
 typedef struct ta_ts_annotation {
     struct ta_ts_annotation *next;
     ta_bytes name;
     uint32_t owner;
-    uint32_t site;
     uint8_t parameter;
     bool closure;
     bool imported;

@@ -235,4 +235,57 @@ function bad(): Line { return { qty: "2", cents: 3 } as any; }
 function good(): Line { return { qty: 4, cents: 5 }; }
 function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
 export function main() { const fn = choose(false); const { qty, cents } = fn(); return qty * cents; }
-</file><command args="run --target bytecode trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>20</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>20</stdout></command></case></cases>
+</file><command args="run --target bytecode trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>20</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>20</stdout></command></case><case id="returned-callback-identity-controls"><description>Returned callback contracts follow resolved binding identity across mutable reassignment, same-name shadowing, TS aliases and type/value name collisions: annotated reassignments, shadowed bad callbacks, aliased calls and alias parameters trap, while unannotated reassignment and sound shadowing or aliases keep their values on both targets.</description><file name="reassign-trap.ts">interface Line { qty: number; cents: number; }
+function good(): Line { return { qty: 4, cents: 5 }; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+let fn: () =&gt; Line = good;
+fn = bad;
+export function main() { const { qty, cents } = fn(); return qty * cents; }
+</file><file name="shadow-trap.ts">interface Line { qty: number; cents: number; }
+function good(): Line { return { qty: 4, cents: 5 }; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
+export function main() {
+  function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
+  const fn = choose(true);
+  const { qty, cents } = fn();
+  return qty * cents;
+}
+</file><file name="alias-call-trap.ts">interface Line { qty: number; cents: number; }
+function good(): Line { return { qty: 4, cents: 5 }; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
+const alias = choose;
+export function main() { const fn = alias(true); const { qty, cents } = fn(); return qty * cents; }
+</file><file name="alias-param-trap.ts">interface Line { qty: number; cents: number; }
+function good(): Line { return { qty: 4, cents: 5 }; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+type Maker = () =&gt; Line;
+function invoke(fn: Maker): number { const { qty, cents } = fn(); return qty * cents; }
+export function main() { return invoke(bad as Maker); }
+</file><file name="collision-trap.ts">interface Line { qty: number; cents: number; }
+type Maker = () =&gt; Line;
+function good(): Line { return { qty: 4, cents: 5 }; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+function Maker(flag: boolean): Maker { return flag ? bad : good; }
+export function main() { const fn = Maker(true); const { qty, cents } = fn(); return qty * cents; }
+</file><file name="sound.ts">interface Line { qty: number; cents: number; }
+function good(): Line { return { qty: 4, cents: 5 }; }
+function bad(): Line { return { qty: "2", cents: 3 } as any; }
+function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
+type Maker = () =&gt; Line;
+function invoke(fn: Maker): number { const { qty, cents } = fn(); return qty * cents; }
+function reassigned(): number {
+  let fn = good;
+  fn = bad;
+  const { qty, cents } = fn();
+  return qty * cents;
+}
+function shadowed(): number {
+  function choose(flag: boolean): () =&gt; Line { return flag ? bad : good; }
+  const fn = choose(false);
+  const { qty, cents } = fn();
+  return qty * cents;
+}
+export function main() { return [reassigned(), shadowed(), invoke(good as Maker)].join(","); }
+</file><command args="run --target bytecode reassign-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full reassign-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode shadow-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full shadow-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode alias-call-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full alias-call-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode alias-param-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full alias-param-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode collision-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full collision-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>"6,20,20"</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>"6,20,20"</stdout></command></case></cases>

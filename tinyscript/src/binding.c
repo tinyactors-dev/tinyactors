@@ -73,8 +73,10 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
     function->async_generator = async && generator;
     function->async = async;
     function->generator = generator || async;
+    const ta_resolved_source *resolved = &reader->tree->facts->tree_facts->resolved;
+    uint32_t resolved_function = ta_resolve_function_of(resolved, ta_node_start(node), ta_node_end(node));
     if (!ta_signature(&(ta_signature_request){.compilation = reader->compilation, .tree = reader->tree, .node = node,
-        .owner = program->function_count}, function)) return false;
+        .owner = program->function_count, .function = resolved_function}, function)) return false;
     function->text_end = ta_node_end(node);
     uint32_t source = reader->tree->source;
     if (ta_equal(function->name, ta_text("console"))) return ta_error(&place, "a module function named console is not supported");
@@ -85,7 +87,6 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
             .name = ta_text("default"), .local = function->name})) return false;
     /* A function whose name the module writes is held by a module binding of that name, which its
      * reads, calls and exports use (d-module-function-binding). */
-    const ta_resolved_source *resolved = &reader->tree->facts->tree_facts->resolved;
     for (uint32_t i = 0; i < resolved->binding_count; ++i) {
         const ta_resolved_binding *named = &resolved->bindings[i];
         if (named->kind != TA_BIND_FUNCTION || !named->assigned || resolved->scopes[named->scope].kind != TA_SCOPE_MODULE ||
@@ -171,8 +172,11 @@ static bool ta_module_lifted(const ta_module_reader *reader)
         ta_function *function = &program->functions[program->function_count];
         *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .rebound = true,
             .name = value ? binding->name : (ta_bytes){0}};
+        uint32_t resolved_function = resolved->flow.binding_function != NULL ? resolved->flow.binding_function[index] : TA_RESOLVE_NONE;
+        if (resolved_function == TA_RESOLVE_NONE)
+            resolved_function = ta_resolve_function_of(resolved, ta_node_start(&node), ta_node_end(&node));
         if (!ta_signature(&(ta_signature_request){.compilation = reader->compilation, .tree = reader->tree, .node = &node,
-            .owner = program->function_count}, function)) return false;
+            .owner = program->function_count, .function = resolved_function}, function)) return false;
         function->text_end = ta_node_end(&node);
         ++program->function_count;
     }
@@ -1248,7 +1252,7 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
         if (ta_node_field(&name, TA_GRAMMAR_FIELD_name)) fn.source.name = ta_node_text(walk->tree, &name);
     }
     if (!ta_closure_signature(&(ta_signature_request){.compilation = scan->compilation, .tree = walk->tree, .node = node,
-        .owner = program->closure_count + 1, .closure = true}, &fn)) return false;
+        .owner = program->closure_count + 1, .function = TA_RESOLVE_NONE, .closure = true}, &fn)) return false;
     uint32_t id;
     if (!ta_add_closure(walk, &fn, &id)) return false;
     if (plan) plan->constructor = id;
