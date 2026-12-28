@@ -1967,4 +1967,48 @@ static int synthetic_dispatch(regions memory)
     return check(called && tail, "compact calls use synchronous engine adapters and preserve genuine tail transfers");
 }
 
+/* The array iterator materialization intrinsic takes a full-width index: an index past 2^30 reaches
+ * the created iterator untruncated, without a loop walking there, and an out-of-range, fractional
+ * or non-array source traps. */
+static int array_iterator_at_index(regions memory)
+{
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("array-iterator-at.ts"),
+        ta_text("export function main(): number { return 0; }\n")});
+    ta_tinyscript_session *realm = NULL;
+    if (!check(program && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
+            .program = program, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK,
+            "open a session for array_iterator_at")) return 0;
+    ta_tinyscript_step out;
+    int ok = run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0;
+    ta_tinyscript_engine *state = ok ? ta_enter(realm) : NULL;
+    ok = ok && state && !state->session.frame_count && !state->hot.value_count &&
+        ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW);
+    double array_handle = ok ? ta_pop(state) : 0;
+    ta_binary64 array = ta_pack_value(TA_ARRAY, array_handle);
+    const struct { double index; uint64_t expected; } positions[] = {
+        {0, 0}, {(double)((uint32_t)1 << 30) + 1, ((uint64_t)1 << 30) + 1}, {(double)UINT32_MAX, UINT32_MAX}
+    };
+    for (uint32_t i = 0; ok && i < sizeof positions / sizeof positions[0]; ++i) {
+        ok = ta_push_slot(state, array) && ta_push(state, positions[i].index) &&
+            ta_iter_instruction(state, TA_INTRINSIC_ARRAY_ITERATOR_AT);
+        double iterator = ok ? ta_pop(state) : 0;
+        const ta_object *object = ok ? ta_iterator_object(state, iterator) : NULL;
+        const ta_iterator *it = object ? object->value.iterator : NULL;
+        ok = ok && it && it->source == TA_ARRAY && it->mode == TA_ITER_VALUES && it->receiver == array_handle &&
+            it->index == positions[i].expected;
+    }
+    const double invalid[] = {-1, (double)UINT32_MAX + 1, 1.5};
+    for (uint32_t i = 0; ok && i < sizeof invalid / sizeof invalid[0]; ++i) {
+        ok = ta_push_slot(state, array) && ta_push(state, invalid[i]) &&
+            !ta_iter_instruction(state, TA_INTRINSIC_ARRAY_ITERATOR_AT) && state->hot.status == TA_TINYSCRIPT_TRAP &&
+            !state->hot.value_count;
+        state->hot.status = TA_TINYSCRIPT_OK;
+    }
+    ok = ok && ta_push_slot(state, ta_pack_value(TA_NUMBER, 1)) && ta_push(state, 0) &&
+        !ta_iter_instruction(state, TA_INTRINSIC_ARRAY_ITERATOR_AT) && state->hot.status == TA_TINYSCRIPT_TRAP;
+    state->hot.status = TA_TINYSCRIPT_OK;
+    ok = ok && ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK;
+    return check(ok, "array_iterator_at keeps indices past 2^30 and traps out-of-range, fractional and non-array sources");
+}
+
 #include "embedding/compiler.inc"

@@ -1650,7 +1650,7 @@ static uint32_t ta_tree_call(ta_ir *ir, uint32_t intrinsic, ta_ir_children argum
 {
     uint8_t type = TA_DYNAMIC;
     switch (intrinsic) {
-        case TA_INTRINSIC_ITER_MAKE: type = TA_ITERATOR; break;
+        case TA_INTRINSIC_ITER_MAKE: case TA_INTRINSIC_ARRAY_ITERATOR_AT: type = TA_ITERATOR; break;
         case TA_INTRINSIC_OBJECT_NAMES: case TA_INTRINSIC_OBJECT_KEYS: type = TA_ARRAY; break;
         case TA_INTRINSIC_ARRAY_LENGTH: type = TA_NUMBER; break;
         case TA_INTRINSIC_OWN_ENUMERABLE: case TA_INTRINSIC_OBJECT_HAS_OWN: type = TA_BOOLEAN; break;
@@ -1688,12 +1688,8 @@ static uint32_t ta_tree_close(ta_tree_lowering *lowering, ta_tree_close_request 
     uint32_t prepare = 0;
     if (request.array && !awaits) {
         uint32_t source = base + TA_TREE_OF_SOURCE, index = base + TA_TREE_OF_INDEX;
-        uint32_t truncated = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_IR_OP_I32_TRUNC_F64_S, .type = TA_BOOLEAN,
-            .operand = ta_tree_get(ir, index, TA_NUMBER)});
-        uint32_t mode = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_I32_OR, .type = TA_BOOLEAN,
-            .left = truncated, .right = ta_tree_integer(ir, (int32_t)TA_ITER_ARRAY_AT)});
-        uint32_t made = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ITER_MAKE, .type = TA_ITERATOR,
-            .arguments = {(uint32_t[]){ta_tree_get(ir, source, TA_DYNAMIC), mode}, 2}});
+        uint32_t made = ta_tree_call(ir, TA_INTRINSIC_ARRAY_ITERATOR_AT, (ta_ir_children){(uint32_t[]){
+            ta_tree_get(ir, source, TA_DYNAMIC), ta_tree_get(ir, index, TA_NUMBER)}, 2});
         uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = iterator, .variable = TA_DYNAMIC,
             .value = ta_ir_box(ir, made, 0)});
         uint32_t fast = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_IR_OP_F64_GE, .type = TA_BOOLEAN,

@@ -51,14 +51,6 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
         if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         return ta_push(state, ta_iterator_native_array(state, array) ? 1 : 0);
     }
-    if (mode & TA_ITER_ARRAY_AT) {
-        if (kind != TA_ARRAY || !ta_array_at(state, ref)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        ta_iterator *iterator = ta_allocate(ta_heap_arena(state), sizeof *iterator, _Alignof(ta_iterator));
-        if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        *iterator = (ta_iterator){.receiver = ref, .source = TA_ARRAY, .mode = TA_ITER_VALUES,
-            .index = mode & (uint32_t)(TA_ITER_ARRAY_AT - 1), .current = ta_tag_prefix(TA_VOID)};
-        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator}) && ta_realm_iterator(state);
-    }
     if (mode == TA_ITER_FOR_OF) {
         if (kind == TA_RECORD) {
             const ta_generator_record *generator = ta_generator_at(state, ref);
@@ -104,6 +96,24 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
     ta_iterator *iterator = ta_allocate(ta_heap_arena(state), sizeof *iterator, _Alignof(ta_iterator));
     if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *iterator = (ta_iterator){.receiver = ref, .source = kind, .mode = (uint8_t)mode, .done = empty, .current = ta_tag_prefix(TA_VOID)};
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator}) && ta_realm_iterator(state);
+}
+
+/* A built-in values Array Iterator positioned at index, for a proven-array for-of's close. The
+ * guard already checked the array and its native iteration, so the source is an actual array and
+ * the index is the loop's full-width next position (a Number, never truncated to an i32 mode). */
+static bool ta_array_iterator_at(ta_tinyscript_executor *state)
+{
+    double index = ta_pop(state);
+    ta_binary64 source = ta_pop_slot(state);
+    double ref = ta_unpack_scalar(source);
+    if (ta_tag_kind(source.bits) != TA_ARRAY || !ta_array_at(state, ref) ||
+        !(index >= 0 && index <= (double)UINT32_MAX) || (double)(uint32_t)index != index)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_iterator *iterator = ta_allocate(ta_heap_arena(state), sizeof *iterator, _Alignof(ta_iterator));
+    if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *iterator = (ta_iterator){.receiver = ref, .source = TA_ARRAY, .mode = TA_ITER_VALUES,
+        .index = (uint64_t)index, .current = ta_tag_prefix(TA_VOID)};
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator}) && ta_realm_iterator(state);
 }
 
@@ -246,6 +256,7 @@ static bool ta_iteration_record(ta_tinyscript_executor *state, const ta_iterator
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_ITER_MAKE) return ta_iterator_make(state);
+    if (intrinsic == TA_INTRINSIC_ARRAY_ITERATOR_AT) return ta_array_iterator_at(state);
     double ref = ta_pop(state);
     if (intrinsic == TA_INTRINSIC_ITER_RESULT_DONE || intrinsic == TA_INTRINSIC_ITER_RESULT_VALUE) {
         /* Old images specialized these reads. The done import returns i32

@@ -1846,7 +1846,8 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH ||
         (intrinsic >= TA_INTRINSIC_ARRAY_POP && intrinsic <= TA_INTRINSIC_ARRAY_IS_ARRAY))
         return ta_array_instruction(invocation, intrinsic);
-    if (intrinsic >= TA_INTRINSIC_ITER_MAKE && intrinsic <= TA_INTRINSIC_ITER_RESULT_VALUE)
+    if (intrinsic == TA_INTRINSIC_ARRAY_ITERATOR_AT ||
+        (intrinsic >= TA_INTRINSIC_ITER_MAKE && intrinsic <= TA_INTRINSIC_ITER_RESULT_VALUE))
         return ta_iter_instruction(invocation, intrinsic);
     if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) {
         ta_binary64 listed = invocation->hot.values[invocation->hot.value_count - 1];

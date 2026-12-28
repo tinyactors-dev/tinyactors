@@ -14,4 +14,4 @@
   <test function="imported_export_host"/>
   <test function="typed_exports"/>
   <test function="merge_limits"/><test function="dual_backend_targets"/>
-<test function="synthetic_dispatch"/><test function="fused_op_validation"/><test function="intrinsic_imports"/></group>
+<test function="synthetic_dispatch"/><test function="fused_op_validation"/><test function="intrinsic_imports"/><test function="array_iterator_at_index"/></group>
