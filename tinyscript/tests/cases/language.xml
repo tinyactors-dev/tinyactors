@@ -2281,4 +2281,18 @@ console.log(f(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,
     </file>
     <command args="run parameters-limit.js"><exit>failure</exit><contains stream="output">a function takes at most 27 parameters</contains></command>
   </case>
-</cases>
+<case id="escaped-redeclarations-share-storage"><description>Legal var, parameter and function redeclarations whose spellings differ only by a Unicode escape share one variable: an uninitialized redeclaration does not reset it, and closures capture the same storage through a shadowing block.</description><file name="escaped-redeclarations.js">
+function reset() { var \u0078 = 1; var x; return x; }
+function captured(x) { const read = () =&gt; x; var \u0078; return read(); }
+function shadowed() {
+  var \u0078 = 1;
+  const read = () =&gt; x;
+  { let x = 8; var \u0078other = 4; }
+  var x;
+  x += 2;
+  return read();
+}
+console.log(reset(), captured(31), shadowed());
+  </file><command args="run escaped-redeclarations.js"><stdout>1 31 3
+</stdout></command><command args="run --target wasm escaped-redeclarations.js"><stdout>1 31 3
+</stdout></command></case></cases>

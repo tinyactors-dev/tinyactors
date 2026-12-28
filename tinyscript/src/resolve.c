@@ -1066,6 +1066,8 @@ static void ta_binding_scalar(const ta_resolve_walk *walk, const ta_node_view *v
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
 }
 
+static bool ta_redeclares(const ta_resolved_source *out, uint32_t binding, bool module_instance);
+
 static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_declared declared)
 {
     uint8_t kind = declared.kind;
@@ -1078,7 +1080,7 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
         if (out->bindings[other].enumeration && ta_equal(out->bindings[other].name, ta_node_text(walk, view))) return;
     uint32_t index = out->binding_count++;
     out->bindings[index] = (ta_resolved_binding){.name = ta_node_text(walk, view), .start = view->start,
-        .scope = scope, .next = out->scopes[scope].first_binding, .kind = kind, .for_head = frame->for_head,
+        .canonical = index, .scope = scope, .next = out->scopes[scope].first_binding, .kind = kind, .for_head = frame->for_head,
         .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern, .enumeration = enumeration,
         .by_value = kind == TA_BIND_LET && !frame->for_head && out->scopes[scope].symbol == TA_GRAMMAR_for_statement,
         .alias = TA_RESOLVE_NONE, .first_use = TA_RESOLVE_NONE};
@@ -1089,6 +1091,11 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
         if (out->bindings[other].scope != scope ||
             !ta_resolve_same_name(out->bindings[other].name, out->bindings[index].name)) continue;
         out->bindings[other].redeclared = out->bindings[index].redeclared = true;
+        /* The bucket already found the preceding declaration by decoded name. Preserve its
+         * storage identity, without conflating a function expression's private name. */
+        bool module_instance = walk->request->compilation->wrapped.module_instance;
+        if (ta_redeclares(out, index, module_instance) && ta_redeclares(out, other, module_instance))
+            out->bindings[index].canonical = out->bindings[other].canonical;
         break; /* Earlier declarations in this chain already share the flag. */
     }
     walk->chain[index] = walk->buckets[bucket];
@@ -2110,20 +2117,33 @@ bool ta_source_module(const ta_compilation *compilation, uint32_t source)
     return module;
 }
 
-/* A function's parameter, var and function declaration of one name are one variable (ECMA-262
- * 10.2.11 FunctionDeclarationInstantiation), whichever binding a reference found: when a closure
- * captures one of them, each is captured, so the lowering gives them one cell. */
+/* Whether a binding belongs to a legal redeclaration group: a function's parameter, var and
+ * function declaration of one name are one variable (ECMA-262 10.2.11
+ * FunctionDeclarationInstantiation), and a module instance's vars are one variable (16.2.1.1). */
+static bool ta_redeclares(const ta_resolved_source *out, uint32_t binding, bool module_instance)
+{
+    const ta_resolved_binding *entry = &out->bindings[binding];
+    const ta_resolved_scope *scope = &out->scopes[entry->scope];
+    if (scope->kind == TA_SCOPE_FUNCTION)
+        return entry->kind == TA_BIND_PARAMETER || entry->kind == TA_BIND_VAR || entry->kind == TA_BIND_FUNCTION;
+    return module_instance && scope->kind == TA_SCOPE_BLOCK && scope->symbol == TA_GRAMMAR_program &&
+        entry->kind == TA_BIND_VAR;
+}
+
+/* A legal redeclaration's captures reach every declaration of the variable, so the lowering gives
+ * them one cell. */
 static void ta_share_captures(ta_resolved_source *out)
 {
     for (uint32_t binding = 0; binding < out->binding_count; ++binding) {
         const ta_resolved_binding *entry = &out->bindings[binding];
-        bool var_scoped = entry->kind == TA_BIND_PARAMETER || entry->kind == TA_BIND_VAR || entry->kind == TA_BIND_FUNCTION;
-        if (!entry->captured || !var_scoped || out->scopes[entry->scope].kind != TA_SCOPE_FUNCTION) continue;
-        for (uint32_t other = out->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = out->bindings[other].next) {
-            uint8_t kind = out->bindings[other].kind;
-            if ((kind == TA_BIND_PARAMETER || kind == TA_BIND_VAR || kind == TA_BIND_FUNCTION) &&
-                ta_resolve_same_name(out->bindings[other].name, entry->name)) out->bindings[other].captured = true;
-        }
+        if (entry->captured && entry->canonical != binding && out->scopes[entry->scope].kind == TA_SCOPE_FUNCTION)
+            out->bindings[entry->canonical].captured = true;
+    }
+    for (uint32_t binding = 0; binding < out->binding_count; ++binding) {
+        ta_resolved_binding *entry = &out->bindings[binding];
+        if (entry->canonical == binding || out->scopes[entry->scope].kind != TA_SCOPE_FUNCTION) continue;
+        entry->captured = out->bindings[entry->canonical].captured;
+        entry->name = out->bindings[entry->canonical].name;
     }
 }
 
@@ -2445,6 +2465,13 @@ uint32_t ta_resolve_alias_target(const ta_resolved_source *resolved, uint32_t bi
         binding = resolved->references[resolved->bindings[binding].alias].binding;
     }
     return binding < resolved->binding_count ? binding : TA_RESOLVE_NONE;
+}
+
+uint32_t ta_resolve_canonical_binding(const ta_resolved_source *resolved, uint32_t binding)
+{
+    if (resolved == NULL || binding >= resolved->binding_count) return TA_RESOLVE_NONE;
+    uint32_t canonical = resolved->bindings[binding].canonical;
+    return canonical < resolved->binding_count ? canonical : binding;
 }
 
 /* ---- Relations across calls (docs/compiler.md, "Relations across calls") ----

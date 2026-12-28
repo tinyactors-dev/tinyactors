@@ -459,8 +459,6 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
     return ta_tree_binding_name(lowering, binding);
 }
 
-static bool ta_tree_named_again(const ta_resolved_source *resolved, uint32_t binding);
-
 /* The scalar every value of a captured binding's cell meets once it is initialized, which each
  * read checks: its required number or boolean annotation, when every write to it asserts that
  * contract (ta_tree_assert_binding) and its initialization does too. Not a var or an uninitialized
@@ -474,7 +472,7 @@ static uint8_t ta_tree_cell_contract(const ta_tree_lowering *lowering, uint32_t 
     const ta_resolved_binding *entry = &resolved->bindings[binding];
     uint8_t want = entry->scalar_contract;
     if ((want != TA_NUMBER && want != TA_BOOLEAN) || entry->scalar_optional || entry->pattern || entry->for_head ||
-        entry->redeclared || ta_tree_named_again(resolved, binding)) return TA_DYNAMIC;
+        entry->redeclared) return TA_DYNAMIC;
     const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
     if (scope->function == TA_RESOLVE_NONE || scope->sees_eval || resolved->functions[scope->function].sees_eval) return TA_DYNAMIC;
     if (entry->kind == TA_BIND_PARAMETER || entry->kind == TA_BIND_CONST) return want;
@@ -483,16 +481,24 @@ static uint8_t ta_tree_cell_contract(const ta_tree_lowering *lowering, uint32_t 
 
 ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
 {
-    for (uint32_t i = 0; i < lowering->local_count; ++i) {
-        ta_tree_local *local = &lowering->locals[i];
-        if (local->binding != binding) continue;
-        if (local->shadow != 0) return (ta_tree_name){TA_TREE_NAME_LOCAL, local->shadow_type, local->shadow - 1, 0};
-        if (!local->cell) return (ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot, 0};
-        /* A cell's name carries the type of the values it holds: tagged, or its checked contract. */
-        if (local->cell_contract == 0) local->cell_contract = ta_tree_cell_contract(lowering, binding);
-        return (ta_tree_name){TA_TREE_NAME_CELL, local->cell_contract, local->slot, 0};
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t canonical = ta_resolve_canonical_binding(resolved, binding);
+    if (canonical == TA_RESOLVE_NONE) return (ta_tree_name){0};
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    for (uint32_t pass = 0; pass < (entry->redeclared ? 2u : 1u); ++pass) {
+        for (uint32_t i = 0; i < lowering->local_count; ++i) {
+            ta_tree_local *local = &lowering->locals[i];
+            if (local->binding == TA_RESOLVE_NONE) continue;
+            bool match = local->binding == binding ||
+                (pass != 0 && ta_resolve_canonical_binding(resolved, local->binding) == canonical);
+            if (!match) continue;
+            if (local->shadow != 0) return (ta_tree_name){TA_TREE_NAME_LOCAL, local->shadow_type, local->shadow - 1, 0};
+            if (!local->cell) return (ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot, 0};
+            /* A cell's name carries the type of the values it holds: tagged, or its checked contract. */
+            if (local->cell_contract == 0) local->cell_contract = ta_tree_cell_contract(lowering, binding);
+            return (ta_tree_name){TA_TREE_NAME_CELL, local->cell_contract, local->slot, 0};
+        }
     }
-    const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     if ((entry->kind != TA_BIND_FUNCTION && entry->kind != TA_BIND_IMPORT) ||
         lowering->resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return (ta_tree_name){0};
     uint32_t function = ta_callable(lowering->program, lowering->place->source_index, entry->name);
@@ -523,14 +529,17 @@ uint32_t ta_callable_definition(ta_callable_source at, uint32_t binding)
 static bool ta_tree_widened(const ta_tree_lowering *lowering, uint32_t binding)
 {
     if (lowering->widening->all) return true;
+    uint32_t canonical = ta_resolve_canonical_binding(lowering->resolved, binding);
+    if (canonical == TA_RESOLVE_NONE) return false;
     for (uint32_t i = 0; i < lowering->widening->count; ++i)
-        if (lowering->widening->bindings[i] == binding) return true;
+        if (ta_resolve_canonical_binding(lowering->resolved, lowering->widening->bindings[i]) == canonical) return true;
     return false;
 }
 
 bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding)
 {
     ta_tree_widening *widening = lowering->widening;
+    binding = ta_resolve_canonical_binding(lowering->resolved, binding);
     if (binding == TA_RESOLVE_NONE || ta_tree_widened(lowering, binding)) return false;
     if (widening->count == TA_TREE_WIDENED) widening->all = true;
     else widening->bindings[widening->count++] = binding;
@@ -612,57 +621,29 @@ uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return ta_tree_declare_binding(lowering, ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), true), type);
 }
 
-/* Whether a binding of this kind is the function's variable, which a var, a function declaration
- * or a parameter may declare more than once (ECMA-262 8.2.1 VarDeclaredNames, 10.2.11). */
-static bool ta_tree_var_scoped(uint8_t kind)
-{
-    return kind == TA_BIND_VAR || kind == TA_BIND_FUNCTION || kind == TA_BIND_PARAMETER;
-}
-
-/* Whether another binding of the binding's scope has its name. */
-static bool ta_tree_named_again(const ta_resolved_source *resolved, uint32_t binding)
-{
-    const ta_resolved_binding *entry = &resolved->bindings[binding];
-    for (uint32_t other = resolved->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
-        if (other != binding && ta_equal(resolved->bindings[other].name, entry->name)) return true;
-    return false;
-}
-
 bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *slot)
 {
     *slot = UINT32_MAX;
     const ta_resolved_source *resolved = lowering->resolved;
+    if (binding >= resolved->binding_count) return false;
     const ta_resolved_binding *entry = &resolved->bindings[binding];
-    for (uint32_t other = resolved->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next) {
-        if (other == binding || !ta_equal(resolved->bindings[other].name, entry->name)) continue;
-        /* A function expression's own name is in an environment around its body (15.2.5), which the
-         * body's declarations shadow: no redeclaration. */
-        if (resolved->bindings[other].kind == TA_BIND_SELF || entry->kind == TA_BIND_SELF) continue;
-        /* A parameter is declared first; a body's var or function of its name refers to it later. */
-        if (entry->kind == TA_BIND_PARAMETER && ta_tree_var_scoped(resolved->bindings[other].kind) &&
-            resolved->bindings[other].kind != TA_BIND_PARAMETER) continue;
-        /* A lexical name declared twice, or beside a var, is an early error, and so is a function
-         * declared twice in a block, where it is lexical (ECMA-262 14.2.1): ta_resolve_redeclared
-         * reports them before any function is lowered. */
-        /* A module a ShadowRealm loads keeps its vars in its program's block scope (resolve.c), where
-         * a var may be declared again; a function is lexical there (16.2.1.1). */
-        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
-        bool instance = lowering->compilation->wrapped.module_instance && scope->kind == TA_SCOPE_BLOCK && scope->symbol == TA_GRAMMAR_program;
-        if (instance ? entry->kind != TA_BIND_VAR || resolved->bindings[other].kind != TA_BIND_VAR :
-            !ta_tree_var_scoped(entry->kind) || entry->kind == TA_BIND_PARAMETER || !ta_tree_var_scoped(resolved->bindings[other].kind) ||
-            lowering->function == TA_RESOLVE_NONE || entry->scope != resolved->functions[lowering->function].scope)
+    if (!entry->redeclared) return true;
+    uint32_t canonical = entry->canonical;
+    for (uint32_t i = 0; i < lowering->local_count; ++i) {
+        const ta_tree_local *earlier = &lowering->locals[i];
+        if (earlier->binding == TA_RESOLVE_NONE ||
+            ta_resolve_canonical_binding(resolved, earlier->binding) != canonical) continue;
+        /* A parameter owns its cell; a body var or function of its name refers to it later. */
+        if (entry->kind == TA_BIND_PARAMETER && resolved->bindings[earlier->binding].kind != TA_BIND_PARAMETER) continue;
+        /* A typed parameter redeclared by var or function widens to a tagged local on retry. */
+        if (!earlier->cell && earlier->type != TA_DYNAMIC) {
+            (void)ta_tree_widen(lowering, canonical);
             return false;
-        for (uint32_t i = 0; i < lowering->local_count; ++i) {
-            ta_tree_local earlier = lowering->locals[i];
-            if (earlier.binding != other || *slot != UINT32_MAX) continue;
-            /* A typed parameter redeclared by var or function widens to a tagged local on retry. */
-            if (!earlier.cell && earlier.type != TA_DYNAMIC) {
-                (void)ta_tree_widen(lowering, other);
-                return false;
-            }
-            if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = earlier.slot, .type = earlier.type, .cell = earlier.cell})) return false;
-            *slot = earlier.slot;
         }
+        if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = earlier->slot, .type = earlier->type, .cell = earlier->cell,
+            .by_value = earlier->by_value})) return false;
+        *slot = earlier->slot;
+        return true;
     }
     return true;
 }
@@ -672,17 +653,20 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
     if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
     if (lowering->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     const ta_resolved_source *resolved = lowering->resolved;
-    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    uint32_t canonical = ta_resolve_canonical_binding(resolved, binding);
+    if (canonical == TA_RESOLVE_NONE) return UINT32_MAX;
+    const ta_resolved_binding *entry = &resolved->bindings[canonical];
     if (entry->captured || resolved->scopes[entry->scope].function != lowering->function) return UINT32_MAX;
     uint32_t again;
     if (!ta_tree_redeclare(lowering, binding, &again)) return UINT32_MAX;
     if (again != UINT32_MAX) return again;
     /* The first of several declarations holds whatever each assigns: two functions, a function and a var. */
-    if (ta_tree_widened(lowering, binding) || ta_tree_named_again(resolved, binding)) type = TA_DYNAMIC;
+    if (ta_tree_widened(lowering, binding) || entry->redeclared) type = TA_DYNAMIC;
     /* A slot a scope or a statement gave back, of the type. */
     uint32_t slot = ta_tree_slot(lowering, type);
     if (slot == UINT32_MAX) return slot;
-    if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = slot, .type = type})) return UINT32_MAX;
+    if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = canonical, .slot = slot, .type = type})) return UINT32_MAX;
+    if (canonical != binding && !ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = slot, .type = type})) return UINT32_MAX;
     return slot;
 }
 
@@ -1257,7 +1241,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
              * contract. The lane keeps the tagged value the check accepted. */
             uint8_t want = entry->scalar_contract;
             uint32_t carried = !entry->scalar_optional && (want == TA_NUMBER || want == TA_BOOLEAN) &&
-                !ta_tree_widened(lowering, binding) && !ta_tree_named_again(resolved, binding) ? ta_tree_slot(lowering, want) : UINT32_MAX;
+                !ta_tree_widened(lowering, binding) && !entry->redeclared ? ta_tree_slot(lowering, want) : UINT32_MAX;
             if (carried != UINT32_MAX) {
                 if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = carried, .type = want})) return 0;
                 uint32_t carry = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = carried, .variable = want, .value = value});
@@ -1273,7 +1257,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         /* A generic entry's parameters are tagged already; a speculative lane may widen.
          * An annotated or source-proven lane keeps the representation callers pass:
          * only its binding moves to a tagged local, filled from the incoming lane. */
-        if (!base && ta_tree_widened(lowering, binding) && function->parameter_types[index] != TA_DYNAMIC &&
+        if (!base && ta_tree_widened(lowering, binding) && !entry->captured && function->parameter_types[index] != TA_DYNAMIC &&
             (!(function->inferred_parameters & (1u << index)) || ta_tree_proven_parameter(function, index))) {
             uint8_t type = function->parameter_types[index];
             uint32_t slot = ta_tree_declare_binding(lowering, binding, TA_DYNAMIC);

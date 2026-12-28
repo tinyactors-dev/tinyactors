@@ -70,6 +70,8 @@ typedef enum {
 typedef struct {
     uint32_t start; /* The declaring identifier's start byte. */
     uint32_t first_use; /* Earliest reference other than the declaration, or TA_RESOLVE_NONE. */
+    uint32_t canonical; /* The binding whose storage this declaration shares: the first declaration
+                         * of a legal redeclaration group, or itself when it declares a variable alone. */
     ta_bytes name;
     uint32_t scope, next;
     uint32_t shape; /* One-based entry of shapes, or 0. */
@@ -368,6 +370,12 @@ void ta_resolve_lift(ta_resolved_source *resolved);
 
 /* Follow stable aliases to the original binding. A cycle has no target. */
 uint32_t ta_resolve_alias_target(const ta_resolved_source *resolved, uint32_t binding);
+
+/* The binding whose local or cell holds the variable binding declares: the first declaration of
+ * its legal redeclaration group (a parameter, var or function of one decoded name in a function
+ * scope, or var declarations in a module instance's program scope), or binding itself when it
+ * declares a variable alone. TA_RESOLVE_NONE when binding is out of range. */
+uint32_t ta_resolve_canonical_binding(const ta_resolved_source *resolved, uint32_t binding);
 
 /* A stable captured callee: the function declaration whose name binding is, when that binding is
  * one whose value never changes once its function's declarations are instantiated. binding is a
