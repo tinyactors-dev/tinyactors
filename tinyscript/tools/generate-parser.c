@@ -51,7 +51,7 @@ static tinyparse_result resolve_grammar(void *context, tinyparse_string name, ti
  * tinyparse emits them, its interned names, which number the symbols and
  * fields a tree reports (tools/grammar-symbols.xq makes the enums from the
  * last two), or the grammar's schemes as C arrays, which tinyscript-runtime.wasm
- * compiles for tinyparse's VM (tools/wasm-runtime/typescript-vm.c). */
+ * compiles for tinyparse's VM (tools/wasm-runtime/parsers.c). */
 typedef enum { OUTPUT_PARSER, OUTPUT_NODE_TYPES, OUTPUT_NAMES, OUTPUT_SCHEMES } output_kind;
 
 typedef struct {

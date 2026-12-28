@@ -86,15 +86,12 @@ not export the suites' `ta_wasm_run_*` interpreter interface. The suites'
 interpreted comparison uses a separate `tinyscript-interpreter.wasm` with
 bytecode built-ins (see `tools/suites/README.md`).
 
-Source compiled at run time may be TypeScript. The generated
-TypeScript parser is one function too large for the WebAssembly backend
-to compile within a build machine's memory, so the runtime parses
-TypeScript on tinyparse's VM instead (`tools/wasm-runtime/typescript-vm.c`):
-at its first use it compiles the grammar from its schemes, which the
-build embeds (`generate-parser --schemes`), in about 4 MiB, freezes it,
-and parses with `tinyparse_finish`, which builds the generated parser's
-tree. A packed grammar (`.tpg`) would be smaller to load, but its image
-holds the packing build's structure sizes, which a wasm32 load refuses.
+The full runtime parses dynamic JavaScript and TypeScript on tinyparse's
+VM (`tools/wasm-runtime/parsers.c`). This keeps the large generated
+parser functions out of the WebAssembly engine's compiler. The first
+use of each language compiles its grammar from the embedded schemes
+and freezes it for reuse. Each grammar starts with a 4 MiB grant.
+Programs that never compile source at run time pay neither startup cost.
 
 The build makes two runtimes, and both are supported targets: a host
 or `build --target wasm --runtime full|core|PATH` takes either one,

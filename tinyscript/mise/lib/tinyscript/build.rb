@@ -695,10 +695,8 @@ module Tinyscript
         units = [*library,
                  *sources('../tinyparse/src/*.c').reject { |source| File.basename(source) == 'cli.c' }
                    .map { |source| [source, path("wasm32/parse/#{File.basename(source, '.c')}.o"), flags] },
-                 [path('javascript-parser.c'), path('wasm32/javascript-parser.o'),
-                  ['-I../tinyparse/src', '-isystem', 'tools/wasm-runtime/include', *flags]],
                  [path('typescript-grammar.c'), path('wasm32/typescript-grammar.o'), flags],
-                 ['tools/wasm-runtime/typescript-vm.c', path('wasm32/typescript-vm.o'), [*flags, *WARN]]]
+                 ['tools/wasm-runtime/parsers.c', path('wasm32/parsers.o'), [*flags, *WARN]]]
         compile_all(units, compile: Toolchain::Target.release('wasm32-freestanding').compile_command)
       end
     end
@@ -721,8 +719,8 @@ module Tinyscript
 
     # tinyscript-runtime.wasm (docs/wasm-host.md): the library for wasm32-freestanding with the glue
     # that exports its intrinsics to a --target wasm module, and tinyscript-runtime-core.wasm, the
-    # same without the compile at run time. TypeScript parses on tinyparse's VM from the packed
-    # grammar (tools/wasm-runtime/typescript-vm.c says why).
+    # same without the compile at run time. Both grammars run on tinyparse's VM from the embedded
+    # schemes (tools/wasm-runtime/parsers.c says why).
     def runtimes
       once(:runtimes) do
         objects = wasm_library_objects(compiled_guest: true)
