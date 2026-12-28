@@ -4134,6 +4134,38 @@ static ta_hint_field ta_hint_computed_field(ta_hint_context *context, const ta_h
     return result;
 }
 
+/* The explicit scalar element contract the resolver recorded for the member access's receiver
+ * when that receiver is the chain's plain identifier head, skipping transparent non-null and
+ * type-argument tails. A longer chain's receiver is another expression and takes the hints path. */
+static ta_hint_field ta_hint_plain_receiver_element(const ta_hint_context *context, const ta_syntax_node *chain,
+                                                    const ta_syntax_node *tail)
+{
+    ta_hint_field none = {.slot = UINT32_MAX};
+    ta_syntax_node head = *chain;
+    if (!ta_hint_cursor_field(&head, TA_GRAMMAR_FIELD_head) || ta_node_symbol(&head) != TA_GRAMMAR_identifier)
+        return none;
+    ta_syntax_node first = *chain;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&first.storage;
+    if (!ta_hint_cursor_first(first.syntax, cursor)) return none;
+    while (ta_node_symbol(&first) != TA_GRAMMAR_call_tail)
+        if (!ta_hint_cursor_next(first.syntax, cursor)) return none;
+    while (ta_node_start(&first) < ta_node_start(tail)) {
+        ta_syntax_node part;
+        if (!ta_hint_tail_first_part(&first, &part)) return none;
+        ta_grammar_symbol symbol = ta_node_symbol(&part);
+        if (symbol != TA_GRAMMAR_non_null_bang && symbol != TA_GRAMMAR_type_arguments_instantiation) return none;
+        if (!ta_hint_cursor_next(first.syntax, cursor)) return none;
+        while (ta_node_symbol(&first) != TA_GRAMMAR_call_tail)
+            if (!ta_hint_cursor_next(first.syntax, cursor)) return none;
+    }
+    if (ta_node_start(&first) != ta_node_start(tail)) return none;
+    uint32_t binding = ta_hint_ref_binding(context, &head);
+    if (binding == TA_RESOLVE_NONE || binding >= context->resolved->binding_count) return none;
+    const ta_resolved_binding *entry = &context->resolved->bindings[binding];
+    if (entry->element_contract == 0) return none;
+    return (ta_hint_field){.slot = UINT32_MAX, .value_type = entry->element_contract, .optional = entry->element_optional};
+}
+
 ta_hint_field ta_hint_member_field(const ta_hint_member_query *query)
 {
     ta_hint_field none = {.slot = UINT32_MAX, .value_type = 0};
@@ -4149,6 +4181,12 @@ ta_hint_field ta_hint_member_field(const ta_hint_member_query *query)
     ta_syntax_node chain = {query->syntax, *query->chain};
     ta_syntax_node tail = {query->syntax, *query->tail};
     ta_syntax_node head = chain;
+    ta_syntax_node named = tail;
+    bool computed = !ta_hint_cursor_field(&named, TA_GRAMMAR_FIELD_property);
+    if (computed && query->numeric_index) {
+        ta_hint_field plain = ta_hint_plain_receiver_element(&context, &chain, &tail);
+        if (plain.value_type != 0) return plain;
+    }
     ta_hint_shape receiver;
     if (ta_hint_cursor_field(&head, TA_GRAMMAR_FIELD_head) && ta_node_symbol(&head) == TA_GRAMMAR_kw_super) {
         /* super.name reads the home object's prototype, never this's field; written, it lands on
@@ -4161,8 +4199,7 @@ ta_hint_field ta_hint_member_field(const ta_hint_member_query *query)
         receiver = ta_hint_this_shape(&head);
     } else receiver = ta_hint_chain(&context, &chain, ta_node_start(&tail));
     if (receiver.kind == TA_HINT_NONE) return none;
-    ta_syntax_node named = tail;
-    if (!ta_hint_cursor_field(&named, TA_GRAMMAR_FIELD_property)) {
+    if (computed) {
         if (query->numeric_index) return ta_hint_element_field(&context, &receiver, &prop);
         return ta_hint_computed_field(&context, &receiver, &prop);
     }

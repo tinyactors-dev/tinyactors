@@ -1178,5 +1178,22 @@ export function main() { const rows: Amounts = [1, 'bad' as any]; let sum = 0; f
 ]]></file>
     <command args="run bad-imported-forof.ts"><exit>failure</exit></command>
     <command args="run --target wasm bad-imported-forof.ts"><exit>failure</exit></command>
+    <file name="chain-positive.ts"><![CDATA[
+export function main() {
+  const nums: number[] = [2, 5];
+  return [nums.map(n => String(n))[0] + 1, nums.join('')[0] + 1, nums[0].toString()[0] + 1];
+}
+]]></file>
+    <command args="run chain-positive.ts"><stdout>["21","21","21"]</stdout></command>
+    <command args="run --target wasm chain-positive.ts"><stdout>["21","21","21"]</stdout></command>
+    <file name="chain-negative.ts"><![CDATA[
+export function main() {
+  const nums: number[] = [2, 'bad' as any];
+  const grid: number[][] = [nums];
+  return grid[0][1] + 1;
+}
+]]></file>
+    <command args="run chain-negative.ts"><exit>failure</exit></command>
+    <command args="run --target wasm chain-negative.ts"><exit>failure</exit></command>
   </case>
 </cases>
