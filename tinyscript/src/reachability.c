@@ -127,6 +127,7 @@ static bool ta_reach_build_edges(ta_reach *reach, ta_reach_edges *edges)
 static bool ta_reach_walk(ta_reach *reach, const ta_reach_edges *edges)
 {
     ta_program *program = reach->program;
+    bool guest_value = false, coercible_import = false;
     for (uint32_t next = 0; next < reach->work_count; ++next) {
         uint32_t function = reach->work[next];
         const ta_function *fn = &program->functions[function];
@@ -141,15 +142,18 @@ static bool ta_reach_walk(ta_reach *reach, const ta_reach_edges *edges)
             else if (!program->intrinsic_slots[slot]) {
                 program->intrinsic_slots[slot] = 1;
                 unsigned id = program->intrinsics[slot];
-                if (program->dispatch && reach->reachable[program->dispatch] && id < TA_ALL_INTRINSICS &&
+                if (id >= TA_ALL_INTRINSICS || !program->coercions[id]) continue;
+                coercible_import = true;
+                if (program->dispatch && reach->reachable[program->dispatch] &&
                     !ta_reach_root(reach, program->coercions[id])) return false;
             }
         }
         for (const ta_value_use *use = edges[function].uses; use; use = use->previous) {
             ta_namespace_plan *plan = use->namespace_plan;
             if (!plan) {
-                /* Even a named function can be invoked implicitly, e.g. by ToPrimitive. */
-                if (program->dispatch) ta_reach_mark(reach, program->dispatch);
+                /* A getter closure can run even without a call or coercion in its owner. */
+                if (program->dispatch && use->target >= program->definitions) ta_reach_mark(reach, program->dispatch);
+                guest_value = true;
                 if (!ta_reach_target(reach, use->target)) return false;
                 continue;
             }
@@ -158,10 +162,12 @@ static bool ta_reach_walk(ta_reach *reach, const ta_reach_edges *edges)
             for (uint32_t i = 0; i < plan->count; ++i) {
                 uint32_t target = plan->exports[i].function;
                 if (target == UINT32_MAX) continue;
-                if (program->dispatch) ta_reach_mark(reach, program->dispatch);
+                guest_value = true;
                 if (!ta_reach_target(reach, target)) return false;
             }
         }
+        /* ToPrimitive can invoke a named function. Either half may become reachable first. */
+        if (program->dispatch && guest_value && coercible_import) ta_reach_mark(reach, program->dispatch);
     }
     return true;
 }
