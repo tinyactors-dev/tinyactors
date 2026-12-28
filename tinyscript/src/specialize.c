@@ -52,7 +52,16 @@ typedef struct {
 } ta_spec_function_ast;
 
 typedef struct {
-    ta_specialization_variant *variants;
+    uint32_t source;      /* Target definition index. */
+    uint32_t call_source; /* Caller source index of the representative edge. */
+    uint32_t call;        /* Resolved call index of the representative edge. */
+    uint32_t cost;
+    uint32_t order;       /* Discovery order for deterministic ties. */
+    uint64_t key;
+} ta_spec_selection_entry;
+
+typedef struct {
+    ta_spec_selection_entry *entries;
     uint32_t count, capacity;
 } ta_spec_selection;
 
@@ -987,37 +996,65 @@ static bool ta_spec_analyze_summaries(ta_spec_context *context, ta_spec_summary_
     return true;
 }
 
-static bool ta_spec_variant_less(const ta_specialization_variant *left, const ta_specialization_variant *right)
+/* Candidate entries are ordered by cost, target, key, then discovery order: the order the
+ * previous insertion sort gave distinct variants, without moving full variant structs. */
+static bool ta_spec_selection_entry_less(const ta_spec_selection_entry *left,
+    const ta_spec_selection_entry *right)
 {
     if (left->cost != right->cost) return left->cost < right->cost;
     if (left->source != right->source) return left->source < right->source;
-    return left->key < right->key;
+    if (left->key != right->key) return left->key < right->key;
+    return left->order < right->order;
 }
 
-/* Collect distinct candidate bodies cheapest first; the body budget is applied later to a
- * dependency-closed closure, never to a truncated candidate list. */
-static bool ta_spec_selection_add(ta_arena *arena, ta_spec_selection *selection,
-    const ta_specialization_variant *wanted)
+static void ta_spec_selection_sift(ta_spec_selection *selection, uint32_t root, uint32_t count)
 {
-    for (uint32_t at = 0; at < selection->count; ++at)
-        if (selection->variants[at].source == wanted->source && selection->variants[at].key == wanted->key &&
-            ta_specialization_variant_equal(&selection->variants[at], wanted)) return true;
+    for (;;) {
+        uint32_t child = root * 2u + 1u;
+        if (child >= count) return;
+        if (child + 1u < count &&
+            ta_spec_selection_entry_less(&selection->entries[child], &selection->entries[child + 1u])) ++child;
+        if (!ta_spec_selection_entry_less(&selection->entries[root], &selection->entries[child])) return;
+        ta_spec_selection_entry swap = selection->entries[root];
+        selection->entries[root] = selection->entries[child];
+        selection->entries[child] = swap;
+        root = child;
+    }
+}
+
+/* Iterative heapsort: no recursion, no scratch array, and deterministic for equal entries. */
+static void ta_spec_selection_sort(ta_spec_selection *selection)
+{
+    uint32_t count = selection->count;
+    if (count < 2) return;
+    for (uint32_t start = count / 2u; start > 0; --start)
+        ta_spec_selection_sift(selection, start - 1u, count);
+    for (uint32_t end = count; end > 1u; --end) {
+        ta_spec_selection_entry swap = selection->entries[0];
+        selection->entries[0] = selection->entries[end - 1u];
+        selection->entries[end - 1u] = swap;
+        ta_spec_selection_sift(selection, 0, end - 1u);
+    }
+}
+
+/* Collect one compact candidate entry per resolved call edge; sorting and exact deduplication
+ * happen after collection, and the body budget is applied only to a dependency-closed closure. */
+static bool ta_spec_selection_add(ta_arena *arena, ta_spec_selection *selection,
+    const ta_spec_selection_entry *entry)
+{
     if (selection->count == selection->capacity) {
         uint32_t capacity = selection->capacity ? selection->capacity * 2 : 16;
-        ta_specialization_variant *variants = ta_allocate(arena,
-            (size_t)capacity * sizeof *variants, _Alignof(ta_specialization_variant));
-        if (variants == NULL) return false;
+        ta_spec_selection_entry *entries = ta_allocate(arena,
+            (size_t)capacity * sizeof *entries, _Alignof(ta_spec_selection_entry));
+        if (entries == NULL) return false;
         if (selection->count != 0)
-            ta_copy(variants, selection->variants, (size_t)selection->count * sizeof *variants);
-        selection->variants = variants;
+            ta_copy(entries, selection->entries, (size_t)selection->count * sizeof *entries);
+        selection->entries = entries;
         selection->capacity = capacity;
     }
-    uint32_t slot = selection->count++;
-    while (slot > 0 && ta_spec_variant_less(wanted, &selection->variants[slot - 1])) {
-        selection->variants[slot] = selection->variants[slot - 1];
-        --slot;
-    }
-    selection->variants[slot] = *wanted;
+    selection->entries[selection->count] = *entry;
+    selection->entries[selection->count].order = selection->count;
+    ++selection->count;
     return true;
 }
 
@@ -1497,6 +1534,28 @@ typedef struct {
     ta_spec_context *context;
     ta_spec_summary_cache *summaries;
     const ta_callback_edge_index *callback_index;
+} ta_spec_selection_view;
+
+/* Rebuild a compact candidate's full variant from its representative resolved call edge. */
+static ta_spec_edge_outcome ta_spec_selection_wanted(const ta_spec_selection_view *view,
+    const ta_spec_selection_entry *entry, ta_specialization_variant *wanted)
+{
+    ta_program *program = view->context->program;
+    if (entry->call_source >= program->source_capacity) return TA_SPEC_EDGE_FAILED;
+    ta_source_facts *facts = program->sources[entry->call_source];
+    if (facts == NULL || facts->tree_facts == NULL) return TA_SPEC_EDGE_FAILED;
+    ta_spec_candidate candidate;
+    ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){view->context,
+        &facts->tree_facts->resolved, view->summaries, view->callback_index, entry->call_source,
+        entry->call}, &candidate);
+    if (outcome == TA_SPEC_EDGE_WANTED) *wanted = candidate.wanted;
+    return outcome;
+}
+
+typedef struct {
+    ta_spec_context *context;
+    ta_spec_summary_cache *summaries;
+    const ta_callback_edge_index *callback_index;
     ta_callback_target_cache *callback_targets;
     ta_program *program;
     ta_specialization_variant variants[TA_SPEC_VARIANTS_MAX];
@@ -1522,6 +1581,53 @@ typedef struct {
 static bool ta_spec_variant_same(const ta_specialization_variant *left, const ta_specialization_variant *right)
 {
     return left->source == right->source && left->key == right->key && ta_specialization_variant_equal(left, right);
+}
+
+/* Equal variants sort together by cost, target and key. Keep the first occurrence in discovery
+ * order; rebuild variants only for groups that share a key, so distinct callback captures and
+ * result variants (which have different keys) stay separate and exact equality still guards hash
+ * collisions. */
+static bool ta_spec_selection_dedup(const ta_spec_selection_view *view, ta_spec_selection *selection)
+{
+    uint32_t write = 0, at = 0;
+    while (at < selection->count) {
+        uint32_t end = at + 1u;
+        while (end < selection->count &&
+               selection->entries[end].cost == selection->entries[at].cost &&
+               selection->entries[end].source == selection->entries[at].source &&
+               selection->entries[end].key == selection->entries[at].key) ++end;
+        if (end - at == 1u) {
+            selection->entries[write++] = selection->entries[at];
+            at = end;
+            continue;
+        }
+        ta_specialization_variant first;
+        ta_spec_edge_outcome outcome = ta_spec_selection_wanted(view, &selection->entries[at], &first);
+        if (outcome == TA_SPEC_EDGE_FAILED) return false;
+        if (outcome != TA_SPEC_EDGE_WANTED) {
+            at = end;
+            continue;
+        }
+        uint32_t group_start = write;
+        selection->entries[write++] = selection->entries[at];
+        for (uint32_t k = at + 1u; k < end; ++k) {
+            ta_specialization_variant current;
+            outcome = ta_spec_selection_wanted(view, &selection->entries[k], &current);
+            if (outcome == TA_SPEC_EDGE_FAILED) return false;
+            if (outcome != TA_SPEC_EDGE_WANTED) continue;
+            bool duplicate = ta_spec_variant_same(&first, &current);
+            for (uint32_t r = group_start; !duplicate && r < write; ++r) {
+                ta_specialization_variant kept;
+                outcome = ta_spec_selection_wanted(view, &selection->entries[r], &kept);
+                if (outcome == TA_SPEC_EDGE_FAILED) return false;
+                if (outcome == TA_SPEC_EDGE_WANTED && ta_spec_variant_same(&kept, &current)) duplicate = true;
+            }
+            if (!duplicate) selection->entries[write++] = selection->entries[k];
+        }
+        at = end;
+    }
+    selection->count = write;
+    return true;
 }
 
 static bool ta_spec_closure_contains(const ta_spec_closure *closure, const ta_specialization_variant *wanted)
@@ -1803,19 +1909,28 @@ bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, co
                 &summaries, &callback_index, s, c}, &candidate);
             if (outcome == TA_SPEC_EDGE_FAILED) return false;
             if (outcome != TA_SPEC_EDGE_WANTED) continue;
-            if (!ta_spec_selection_add(program->scratch, &selection, &candidate.wanted)) return false;
+            ta_spec_selection_entry entry = {.source = candidate.wanted.source, .call_source = s,
+                .call = c, .cost = candidate.wanted.cost, .key = candidate.wanted.key};
+            if (!ta_spec_selection_add(program->scratch, &selection, &entry)) return false;
         }
     }
     if (selection.count == 0) return true;
+    ta_spec_selection_sort(&selection);
+    ta_spec_selection_view view = {&context, &summaries, &callback_index};
+    if (!ta_spec_selection_dedup(&view, &selection)) return false;
     ta_specialization_plans *state = ta_spec_state(program);
     if (state == NULL) return false;
     uint32_t total_cost = 0;
     for (uint32_t at = 0; at < selection.count; ++at) {
-        const ta_specialization_variant *wanted = &selection.variants[at];
-        if (ta_spec_find_variant(program, wanted) != NULL) continue;
+        if (state->variant_count >= TA_SPEC_VARIANTS_MAX) break;
+        ta_specialization_variant wanted;
+        ta_spec_edge_outcome outcome = ta_spec_selection_wanted(&view, &selection.entries[at], &wanted);
+        if (outcome == TA_SPEC_EDGE_FAILED) return false;
+        if (outcome != TA_SPEC_EDGE_WANTED) continue;
+        if (ta_spec_find_variant(program, &wanted) != NULL) continue;
         ta_spec_closure closure = {.context = &context, .summaries = &summaries,
             .callback_index = &callback_index, .callback_targets = &callback_targets, .program = program};
-        ta_spec_closure_add(&closure, wanted);
+        ta_spec_closure_add(&closure, &wanted);
         if (closure.failed || closure.overflow || closure.count == 0) continue;
         uint32_t block_cost = 0;
         if (!ta_spec_closure_fits((ta_spec_budget_query){&closure, state, total_cost}, &block_cost)) continue;
