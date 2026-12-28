@@ -936,9 +936,9 @@ static bool ta_test_for_of_case(ta_test_pair *pair, uint32_t target, bool array_
     uint32_t root_body[] = {start, exit, close_quiet, close_loud};
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {root_body, 4}});
     ta_ir_deferred deferred = {.entry = exit, .start = start, .step = step, .fallback = fallback,
-        .close_quiet = close_quiet, .close_loud = close_loud, .source_node = source_value,
-        .source = 0, .cursor = 1, .iterator = 2, .method = 3, .value = 4, .index = 5,
-        .builtin = 6, .exit = exit};
+        .close_quiet = close_quiet, .close_loud = close_loud, .loop = loop, .source_store = source_store,
+        .source_node = source_value, .source = 0, .cursor = 1, .iterator = 2, .method = 3, .value = 4,
+        .index = 5, .builtin = 6, .exit = exit};
     ir->deferred = &deferred;
     bool passed = ta_ir_prepare(ir, &root, true);
     uint32_t lengths = 0, reads = 0, guards = 0, makes = 0, traps = 0, ats = 0;
@@ -990,6 +990,173 @@ static bool ta_test_for_of_expansion(ta_test_pair *pair)
         passed &= ta_test_for_of_case(pair, targets[target], false);
         passed &= ta_test_for_of_case(pair, targets[target], true);
     }
+    return passed;
+}
+
+typedef struct {
+    ta_ir_deferred deferred;
+    uint32_t root, start, step, fallback, binding, body, body_statement, loop, exit;
+    uint32_t close_check, close_quiet, close_loud;
+} ta_test_for_of_elements_fixture;
+
+static uint32_t ta_test_count_intrinsic(const ta_ir *ir, uint32_t root, uint32_t intrinsic)
+{
+    uint32_t count = 0;
+    for (uint32_t at = root; at != 0;) {
+        if (ir->nodes[at].kind == TA_IR_CALL_INTRINSIC && ir->nodes[at].index == intrinsic) ++count;
+        if (ir->nodes[at].first != 0) {
+            at = ir->nodes[at].first;
+            continue;
+        }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    return count;
+}
+
+static bool ta_test_for_of_elements_build(ta_test_pair *pair, uint32_t mode, ta_test_for_of_elements_fixture *fixture)
+{
+    static const uint8_t written[] = {0};
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    ta_function functions[1] = {{.result_type = TA_ARRAY, .code = {(const uint8_t *)written, 1}}};
+    ta_program *program = &pair->tree.program;
+    program->target = TA_TINYSCRIPT_TARGET_BYTECODE;
+    program->functions = functions;
+    program->function_count = 1;
+    program->definitions = 1;
+    program->arity = 2;
+    pair->function = (ta_function){.local_count = 9, .result_type = TA_VOID,
+        .local_types = {TA_DYNAMIC, TA_ITERATOR, TA_DYNAMIC, TA_DYNAMIC, TA_DYNAMIC, TA_NUMBER, TA_ITERATOR, TA_DYNAMIC, TA_NUMBER}};
+    pair->tree.body.function = &pair->function;
+    ir->result = TA_VOID;
+    ir->function = &pair->function;
+    ir->program = program;
+    memset(fixture, 0, sizeof *fixture);
+    uint32_t source_value = ta_test_local(ir, 7, TA_DYNAMIC);
+    uint32_t source_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_DYNAMIC, .value = source_value});
+    uint32_t iterator_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_DYNAMIC, .value = ta_test_local(ir, 0, TA_DYNAMIC)});
+    uint32_t make_arguments[] = {ta_test_local(ir, 0, TA_DYNAMIC),
+        ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_ITER_FOR_OF, .type = TA_BOOLEAN})};
+    uint32_t cursor_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 1, .variable = TA_ITERATOR,
+        .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ITER_MAKE,
+            .type = TA_ITERATOR, .arguments = {make_arguments, 2}})});
+    uint32_t start_body[] = {source_store, iterator_store, cursor_store};
+    uint32_t start = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {start_body, 3}});
+    uint32_t step_arguments[] = {ta_test_local(ir, 1, TA_ITERATOR)};
+    uint32_t value_store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_DYNAMIC,
+        .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ITER_STEP,
+            .type = TA_DYNAMIC, .arguments = {step_arguments, 1}})});
+    uint32_t fallback = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&value_store, 1}});
+    uint32_t binding = 0;
+    if (mode < 2)
+        binding = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC,
+            .value = ta_test_local(ir, 4, TA_DYNAMIC)});
+    uint32_t step_body[2] = {fallback, binding};
+    uint32_t step = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {step_body, binding != 0 ? 2 : 1}});
+    uint32_t body_statement = mode == 3
+        ? ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 7, .variable = TA_DYNAMIC, .value = ta_test_local(ir, 4, TA_DYNAMIC)})
+        : ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER, .value = ta_test_local(ir, 5, TA_NUMBER)});
+    uint32_t body = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_ir_attach(ir, body, body_statement);
+    uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_IR_NEVER});
+    ta_ir_attach(ir, loop, step);
+    ta_ir_attach(ir, loop, body);
+    ta_ir_attach(ir, loop, ta_ir_br(ir, (ta_ir_br_fields){.label = loop}));
+    uint32_t close_quiet = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    uint32_t close_loud = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    uint32_t close_condition = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN});
+    uint32_t close_then = ta_ir_then(ir, (ta_ir_then_fields){.body = {&close_quiet, 1}});
+    uint32_t close_else = ta_ir_else(ir, (ta_ir_else_fields){.body = {&close_loud, 1}});
+    uint32_t close_check = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = close_condition,
+        .consequent = close_then, .alternative = close_else});
+    uint32_t exit = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_ir_attach(ir, exit, loop);
+    ta_ir_attach(ir, exit, close_check);
+    uint32_t root_body[] = {start, exit};
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {root_body, 2}});
+    fixture->deferred = (ta_ir_deferred){
+        .entry = exit, .start = start, .step = step, .fallback = fallback,
+        .close_quiet = close_quiet, .close_loud = close_loud,
+        .loop = loop, .body = body, .source_store = source_store, .binding = binding, .close_check = close_check,
+        .source_node = source_value, .source = 0, .cursor = 1, .iterator = 2, .method = 3,
+        .value = 4, .index = 5, .builtin = 6, .exit = exit};
+    ir->deferred = &fixture->deferred;
+    fixture->root = root; fixture->start = start; fixture->step = step; fixture->fallback = fallback;
+    fixture->binding = binding; fixture->body = body; fixture->body_statement = body_statement;
+    fixture->loop = loop; fixture->exit = exit; fixture->close_check = close_check;
+    fixture->close_quiet = close_quiet; fixture->close_loud = close_loud;
+    return !ir->failed;
+}
+
+static bool ta_test_for_of_elements(ta_test_pair *pair)
+{
+    bool passed = true;
+    ta_test_for_of_elements_fixture fixture;
+    if (!ta_test_for_of_elements_build(pair, 0, &fixture)) return false;
+    ta_ir *ir = &pair->ir;
+    uint32_t values[3] = {
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1}),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2}),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 3}),
+    };
+    ta_ir_for_of_elements elements = {.count = 3, .values = values};
+    bool expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &elements);
+    passed &= expanded && fixture.deferred.claimed;
+    passed &= ir->nodes[fixture.body].parent == fixture.loop && ir->nodes[fixture.body_statement].parent == fixture.body;
+    passed &= ir->nodes[fixture.step].first != fixture.binding && ir->nodes[ir->nodes[fixture.step].first].next == fixture.binding;
+    passed &= ir->nodes[fixture.body].next != 0 && ir->nodes[ir->nodes[fixture.body].next].kind == TA_IR_LOCAL_SET &&
+        ir->nodes[ir->nodes[fixture.body].next].index == 5;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 0;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 0;
+    passed &= ir->nodes[fixture.close_check].parent == 0 && fixture.deferred.close_check == 0;
+    passed &= ta_ir_prepare(ir, &fixture.root, false);
+    ta_ir_end(ir);
+
+    if (!ta_test_for_of_elements_build(pair, 1, &fixture)) return false;
+    ir = &pair->ir;
+    values[0] = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 4});
+    values[1] = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 5});
+    uint32_t guard = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN});
+    uint32_t fallback_source = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY});
+    uint32_t init_statement = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 8, .variable = TA_NUMBER,
+        .value = ta_test_local(ir, 5, TA_NUMBER)});
+    uint32_t local_before = pair->function.local_count;
+    ta_ir_for_of_elements guarded = {.guard = guard, .count = 2, .values = values, .fallback = fallback_source,
+        .init = init_statement};
+    expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &guarded);
+    passed &= expanded && fixture.deferred.claimed && pair->function.local_count == local_before + 1;
+    passed &= ir->nodes[fixture.body].parent == fixture.loop && ir->nodes[init_statement].parent != 0;
+    passed &= fixture.deferred.source_store == 0;
+    passed &= ir->nodes[fixture.step].first != fixture.binding && ir->nodes[ir->nodes[fixture.step].first].next == fixture.binding;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 1;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 1;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ARRAY_NEW) == 1;
+    passed &= ir->nodes[fixture.close_check].parent != 0 && fixture.deferred.close_check == fixture.close_check;
+    passed &= ta_ir_prepare(ir, &fixture.root, false);
+    ta_ir_end(ir);
+
+    if (!ta_test_for_of_elements_build(pair, 2, &fixture)) return false;
+    ir = &pair->ir;
+    ta_ir_for_of_elements index_only = {.count = 2};
+    expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &index_only);
+    passed &= expanded && fixture.deferred.claimed;
+    passed &= ir->nodes[fixture.body].parent == fixture.loop;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_MAKE) == 0;
+    passed &= ta_test_count_intrinsic(ir, fixture.root, TA_INTRINSIC_ITER_STEP) == 0;
+    passed &= ta_ir_prepare(ir, &fixture.root, false);
+    ta_ir_end(ir);
+
+    if (!ta_test_for_of_elements_build(pair, 3, &fixture)) return false;
+    ir = &pair->ir;
+    uint32_t step_first = ir->nodes[fixture.step].first;
+    ta_ir_for_of_elements rejected = {.count = 2};
+    expanded = ta_ir_for_of_expand_elements(ir, &fixture.deferred, &rejected);
+    passed &= !expanded && !fixture.deferred.claimed && ir->nodes[fixture.step].first == step_first &&
+        fixture.deferred.close_check == fixture.close_check;
+    ta_ir_end(ir);
+    if (!passed) fprintf(stderr, "ir-test: bounded for-of element expansion failed\n");
     return passed;
 }
 
@@ -4186,6 +4353,7 @@ int main(int argc, char **argv)
     passed &= ta_test_typeof_sharing(pair);
     passed &= ta_test_optimize(pair);
     passed &= ta_test_for_of_expansion(pair);
+    passed &= ta_test_for_of_elements(pair);
     passed &= ta_test_scalar_specialization(pair);
     passed &= ta_test_flow_types(pair);
     passed &= ta_test_scalar_objects(pair);

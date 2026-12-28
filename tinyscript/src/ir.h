@@ -28,11 +28,16 @@ typedef struct {
  * compact built-in iterator path and generic protocol in the tree and records where its start,
  * step, fallback and close live; after optimization has converged, the array decision is made
  * from the source's resolved type and the selected target, and the loop is expanded once before
- * representation and emission. */
+ * representation and emission. The descriptor also names the loop node, its continue/body block,
+ * source store, binding statements and close check, so a private projection can reuse the body
+ * without rediscovering lowered nodes. */
 typedef struct ta_ir_deferred {
     struct ta_ir_deferred *next;
     uint32_t entry, start, step, fallback, close_quiet, close_loud;
+    uint32_t loop, body, source_store, binding, close_check;
     uint32_t source_node, source, cursor, iterator, method, value, index, builtin, exit;
+    bool claimed; /* A bounded expansion already rewrote this loop; normal expansion skips it. */
+    void *private_plan; /* A private scalar projection plan attached by scalar_private, or NULL. */
 } ta_ir_deferred;
 
 typedef struct {
@@ -64,6 +69,21 @@ typedef struct {
     const uint32_t *nodes;
     uint32_t count;
 } ta_ir_children;
+
+/* A bounded element source for a deferred synchronous for-of loop. values are element value nodes
+ * (local_get or constants) copied for the selected arm, or NULL when the caller has rewritten every
+ * use of the loop value and only the iteration count is needed. guard is an optional boolean node
+ * evaluated once before the loop: nonzero takes the bounded path, zero the ordinary source and
+ * protocol fallback; 0 makes the bounded path unconditional. fallback is the array source node for
+ * the guarded slow path; when it is nonzero the original source store is removed and the fallback
+ * materialization runs only in the false arm (0 keeps the source store before the guard). init is
+ * an optional detached statement sequence run once before the loop for projected element
+ * initialization. */
+typedef struct {
+    uint32_t guard, count, fallback, init;
+    const uint32_t *values;
+} ta_ir_for_of_elements;
+bool ta_ir_for_of_expand_elements(ta_ir *ir, ta_ir_deferred *loop, const ta_ir_for_of_elements *elements);
 
 /* What a node's type may also be, beside a type code: never, for a node that does not complete,
  * and in the tables what a child expects or a kind's type comes from. None is a type code. */

@@ -2104,6 +2104,7 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
         for (uint32_t i = cells.first; i < made; ++i) lowering->locals[i].binding = TA_RESOLVE_NONE;
     }
     uint32_t bound;
+    ta_ir_deferred *deferred = NULL;
     if (ta_tree_for_in(lowering, &frame->node)) {
         bound = ta_tree_temporary(lowering, TA_DYNAMIC);
         for (uint32_t i = 1; i < TA_TREE_IN_LOCALS && bound != UINT32_MAX; ++i)
@@ -2119,11 +2120,12 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (!awaits) {
             uint32_t start = lowering->values[lowering->value_count - 2];
             uint32_t step = lowering->values[lowering->value_count - 1];
-            ta_ir_deferred *deferred = ta_allocate(lowering->program->scratch, sizeof *deferred, _Alignof(ta_ir_deferred));
+            deferred = ta_allocate(lowering->program->scratch, sizeof *deferred, _Alignof(ta_ir_deferred));
             if (deferred == NULL) return ta_tree_frame_full(lowering);
             *deferred = (ta_ir_deferred){
                 .next = ir->deferred, .entry = owner->state[2], .start = start, .step = step,
-                .fallback = ir->nodes[step].first, .source_node = value,
+                .fallback = ir->nodes[step].first, .source_store = ir->nodes[start].first,
+                .source_node = value,
                 .source = base + TA_TREE_OF_SOURCE,
                 .cursor = base + TA_TREE_OF_CURSOR, .iterator = base + TA_TREE_OF_ITERATOR,
                 .method = base + TA_TREE_OF_METHOD, .value = base + TA_TREE_OF_VALUE,
@@ -2147,6 +2149,7 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
     }
     if (!ta_tree_head_bind(lowering, &frame->node, element)) return false;
     ta_ir_attach(ir, step, lowering->values[--lowering->value_count]);
+    if (deferred != NULL) deferred->binding = ir->nodes[step].first ? ir->nodes[ir->nodes[step].first].next : 0;
     return true;
 }
 
@@ -2190,9 +2193,10 @@ static uint32_t ta_tree_of_end(ta_tree_lowering *lowering, uint32_t entry, bool 
             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_tree_integer(ir, 1)}, 1}}),
             .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&gen_check, 1}})});
     }
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
-        ta_tree_when(ir, close_cond, (ta_ir_children){&closing, 1}),
-        ta_tree_when(ir, ta_tree_is(ir, kind, TA_TREE_THROWN), (ta_ir_children){&rethrow, 1})}, 2}});
+    uint32_t close_if = ta_tree_when(ir, close_cond, (ta_ir_children){&closing, 1});
+    uint32_t rethrow_if = ta_tree_when(ir, ta_tree_is(ir, kind, TA_TREE_THROWN), (ta_ir_children){&rethrow, 1});
+    if (deferred != NULL) deferred->close_check = close_if;
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){close_if, rethrow_if}, 2}});
 }
 
 /* for: a loop's blocks; a for-of's cleanup and its locals besides. */
@@ -2248,6 +2252,11 @@ static bool ta_tree_for(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint32_t entry = frame->state[2], exit = frame->state[0];
     uint32_t loop = ta_tree_build_loop(lowering, frame, &(ta_tree_loop_parts){
         .head = {values.nodes + 1, 1}, .body = {values.nodes + 2, values.count - 2}, .bare = entry != 0});
+    ta_ir_deferred *deferred = ta_tree_deferred_for(ir, entry);
+    if (deferred != NULL) {
+        deferred->loop = loop;
+        deferred->body = frame->state[1];
+    }
     if (entry != 0) {
         uint32_t kind = ir->nodes[entry].index, thrown = kind + 1;
         uint32_t normal = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {(uint32_t[]){
