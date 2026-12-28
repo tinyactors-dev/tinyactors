@@ -2655,7 +2655,6 @@ static void ta_ir_scalar_project(ta_ir_scalar *array)
     if (!array->alias_count || !array->element_count || array->element_types[0] != TA_RECORD) return;
     ta_ir_scalar flat = *array, row;
     flat.count = flat.access_count = 0;
-    flat.array_alias_count = array->alias_count;
     for (uint32_t i = 0; i < array->element_count; ++i) {
         if (array->element_types[i] != TA_RECORD || array->written[i] ||
             !ta_ir_scalar_object(&row, array->pass, array->elements[i]) ||
@@ -3141,8 +3140,7 @@ static bool ta_ir_scalar_push_plan(ta_ir_scalar *scalar)
     if (!ta_ir_scalar_once(ir, scalar->root, scalar->literal)) return false;
     /* Projection appends row aliases inside the loop after the array aliases; only the array
      * aliases themselves must be once-only stores ordered after the construction. */
-    uint32_t array_aliases = scalar->array_alias_count != 0 ? scalar->array_alias_count : scalar->alias_count;
-    for (uint32_t at = 1; at < array_aliases; ++at) {
+    for (uint32_t at = 1; at < scalar->array_alias_count; ++at) {
         uint32_t store = scalar->stores[at];
         if (!ta_ir_scalar_once(ir, scalar->root, store)) return false;
         if (!ta_ir_scalar_order(scalar, construction, store)) return false;
