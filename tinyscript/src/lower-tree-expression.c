@@ -3093,82 +3093,241 @@ static const ta_tree_private_record *ta_tree_private_record_at(const ta_tree_low
     return NULL;
 }
 
-static bool ta_tree_private_argument(const ta_tree_lowering *lowering, ta_ir_children arguments)
+typedef struct {
+    const ta_image_layout *layout;
+    const uint32_t *slots;
+    const uint8_t *types;
+    uint32_t count, site;
+} ta_tree_record_literal_request;
+
+/* A record literal rebuilt from scalar field locals in layout order: the fallback when a
+ * specialized plan declines and an ordinary call needs the record value. */
+static uint32_t ta_tree_record_literal(ta_tree_lowering *lowering, const ta_tree_record_literal_request *request)
 {
-    for (uint32_t at = 0; at < arguments.count; ++at)
-        if (ta_tree_private_record_at(lowering, arguments.nodes[at]) != NULL) return true;
-    return false;
+    ta_ir *ir = &lowering->ir;
+    const ta_image_layout *layout = request->layout;
+    uint32_t count = request->count;
+    if (layout == NULL || layout->count != count || count == 0 || count > TA_LITERAL_FIELDS) return 0;
+    uint32_t arguments[TA_LITERAL_FIELDS + 1];
+    arguments[0] = ta_tree_word(ir, (int32_t)layout->index);
+    for (uint32_t ordinal = 0; ordinal < count; ++ordinal) {
+        arguments[1 + ordinal] = ta_ir_local_get(ir, (ta_ir_local_get_fields){
+            .local = request->slots[ordinal], .type = request->types[ordinal]});
+        if (arguments[1 + ordinal] == 0) return 0;
+    }
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_ALL_INTRINSICS + count - 1,
+        .type = TA_RECORD, .site = request->site, .arguments = {arguments, count + 1}});
 }
 
-static bool ta_tree_specialized_source_argument(const ta_tree_lowering *lowering, ta_ir_children arguments)
+static uint32_t ta_tree_private_record_materialize(ta_tree_lowering *lowering,
+    const ta_tree_private_record *record, uint32_t site)
 {
-    for (uint32_t at = 0; at < arguments.count; ++at) {
-        uint32_t slot = UINT32_MAX;
-        if (ta_tree_specialized_source_record(lowering, arguments.nodes[at], &slot)) return true;
+    if (record == NULL) return 0;
+    return ta_tree_record_literal(lowering, &(ta_tree_record_literal_request){record->layout, record->fields,
+        record->types, record->count, site});
+}
+
+/* The image layout for a split record parameter's shape, in the shape's field order: shared by
+ * materializing a forwarded source parameter and any later consumer that needs a record value. */
+static const ta_image_layout *ta_tree_shape_layout(ta_tree_lowering *lowering, const ta_ts_summary *shape)
+{
+    ta_program *program = lowering->program;
+    if (program->linked || shape == NULL || shape->kind != TA_TS_SUMMARY_FIELDS ||
+        shape->count == 0 || shape->count > TA_LITERAL_FIELDS) return NULL;
+    ta_bytes names[TA_LITERAL_FIELDS];
+    uint32_t references[TA_LITERAL_FIELDS], hash = 2166136261u, fields = shape->count;
+    for (uint32_t field = 0; field < fields; ++field) {
+        ta_literal literal = {.kind = TA_WORD, .text = shape->fields[field].name};
+        if (literal.text.length == 0 ||
+            !ta_intern_string((ta_emitter){lowering->place, lowering->body},
+                (ta_string_request){.literal = literal, .decoded_units = &names[field]}, &references[field]) ||
+            !ta_image_field_name(names[field])) return NULL;
+        hash = (hash ^ (uint32_t)names[field].length) * 16777619u;
+        for (size_t unit = 0; unit < names[field].length; ++unit)
+            hash = (hash ^ names[field].data[unit]) * 16777619u;
     }
-    return false;
+    const ta_image_layout **bucket = &program->layout_buckets[hash % 64];
+    ta_bytes data = {program->data.data, program->data.length};
+    for (const ta_image_layout *layout = *bucket; layout; layout = layout->bucket_next) {
+        if (layout->hash != hash || layout->count != fields) continue;
+        uint32_t field = 0;
+        for (; field < fields; ++field) {
+            ta_bytes previous;
+            if (layout->names[field] != references[field] &&
+                (!ta_literal_utf16_at(data, layout->names[field], &previous) || !ta_equal(previous, names[field]))) break;
+        }
+        if (field == fields) return layout;
+    }
+    size_t bytes = fields * sizeof *references;
+    ta_image_layout *layout = ta_allocate(program->scratch, sizeof *layout + bytes, _Alignof(ta_image_layout));
+    if (layout == NULL) return NULL;
+    layout->previous = program->layouts;
+    layout->index = layout->previous ? layout->previous->index + 1 : 0;
+    layout->hash = hash;
+    layout->bucket_next = *bucket;
+    layout->count = fields;
+    ta_copy(layout->names, references, bytes);
+    *bucket = layout;
+    program->layouts = layout;
+    return layout;
+}
+
+typedef struct {
+    const ta_specialization_variant *spec;
+    uint32_t slot, site;
+} ta_tree_source_record_request;
+
+static uint32_t ta_tree_source_record_materialize(ta_tree_lowering *lowering,
+    const ta_tree_source_record_request *request)
+{
+    const ta_specialization_variant *spec = request->spec;
+    uint32_t slot = request->slot;
+    if (spec == NULL || slot >= spec->source_parameter_count) return 0;
+    const ta_ts_summary *shape = spec->record_shapes[slot];
+    uint32_t base = spec->record_bases[slot];
+    if (shape == NULL || base == TA_SPECIALIZATION_NO_SLOT || base + shape->count > spec->parameter_count) return 0;
+    const ta_image_layout *layout = ta_tree_shape_layout(lowering, shape);
+    if (layout == NULL) return 0;
+    uint32_t slots[TA_LITERAL_FIELDS];
+    uint8_t types[TA_LITERAL_FIELDS];
+    for (uint32_t field = 0; field < shape->count; ++field) {
+        slots[field] = base + field;
+        types[field] = spec->parameter_types[base + field];
+    }
+    return ta_tree_record_literal(lowering, &(ta_tree_record_literal_request){layout, slots, types,
+        shape->count, request->site});
+}
+
+/* Materialize record values a specialized plan declined to split: private record locals and a
+ * variant's forwarded source record parameters. */
+static bool ta_tree_materialize_record_arguments(ta_tree_lowering *lowering, const ta_tree_call_selection *call)
+{
+    uint32_t base = call->frame->values;
+    for (uint32_t p = 0; p < call->arguments.count; ++p) {
+        uint32_t node = lowering->values[base + p];
+        const ta_tree_private_record *private_record = ta_tree_private_record_at(lowering, node);
+        if (private_record != NULL) {
+            uint32_t made = ta_tree_private_record_materialize(lowering, private_record, call->site);
+            if (made == 0) return false;
+            lowering->values[base + p] = made;
+            continue;
+        }
+        uint32_t slot = UINT32_MAX;
+        if (!ta_tree_specialized_source_record(lowering, node, &slot)) continue;
+        uint32_t made = ta_tree_source_record_materialize(lowering, &(ta_tree_source_record_request){
+            lowering->body->function->specialization, slot, call->site});
+        if (made == 0) return false;
+        lowering->values[base + p] = made;
+    }
+    return true;
 }
 
 typedef struct {
     const ta_tree_lowering *lowering;
-    const ta_resolved_reference *reference;
-    const ta_tree_spec_literal *literal;
-    const uint8_t *types;
-} ta_tree_private_call_query;
+    uint32_t call, argument;
+} ta_tree_record_use_query;
 
-/* Every reference of a private record local must be the sole argument of a direct call whose
- * plan splits a one-parameter record shape compatible with the literal. */
-static bool ta_tree_private_call_compatible(ta_tree_private_call_query query)
+typedef struct {
+    const ta_call_specialization *plan;
+    const ta_function *variant;
+    const ta_specialization_variant *spec;
+    uint32_t argument;
+} ta_tree_record_use;
+
+/* The specialization plan a resolved call selects, keyed by its linked definition, and whether
+ * source argument ordinal is a split record parameter of that variant. Mirrors the call
+ * selector's member receiver-independence and by-list refusals. */
+static bool ta_tree_record_use_for(const ta_tree_record_use_query *query, ta_tree_record_use *use)
 {
-    const ta_tree_lowering *lowering = query.lowering;
+    const ta_tree_lowering *lowering = query->lowering;
+    const ta_program *program = lowering->program;
     const ta_resolved_source *resolved = lowering->resolved;
-    const ta_resolved_reference *reference = query.reference;
-    if (reference->call == TA_RESOLVE_NONE || reference->call >= resolved->call_count) return false;
-    const ta_resolved_call *edge = &resolved->calls[reference->call];
+    if (resolved == NULL || query->call >= resolved->call_count) return false;
+    const ta_resolved_call *edge = &resolved->calls[query->call];
     if (edge->function != lowering->function || edge->construct || edge->optional || edge->tagged ||
-        edge->direct_eval || edge->first != edge->end || edge->argument_count != 1 || reference->argument != 0 ||
-        edge->reference >= resolved->reference_count) return false;
-    uint32_t binding = resolved->references[edge->reference].binding;
-    if (binding == TA_RESOLVE_NONE) return false;
-    uint32_t target = ta_callable_definition((ta_callable_source){lowering->program, lowering->place->source_index, resolved},
-        binding);
-    if (target == UINT32_MAX || lowering->program->arity < 1) return false;
+        edge->direct_eval || edge->spread || edge->argument_count > program->arity ||
+        query->argument >= edge->argument_count || edge->definition >= program->definitions) return false;
+    if (edge->first != edge->end &&
+        (edge->end <= edge->first || edge->end > resolved->step_count ||
+         !ta_call_receiver_independent(program, edge->definition))) return false;
     const ta_call_specialization *plan = ta_call_specialization_for(&(ta_call_specialization_request){
-        lowering->program, lowering->place->source_index, reference->call, target});
-    if (plan == NULL || (plan->flags & TA_SPECIALIZATION_RECORD) == 0 || plan->variant >= lowering->program->function_count)
+        program, lowering->place->source_index, query->call, edge->definition});
+    if (plan == NULL || (plan->flags & TA_SPECIALIZATION_RECORD) == 0 || plan->variant >= program->function_count)
         return false;
-    const ta_function *variant = &lowering->program->functions[plan->variant];
+    const ta_function *variant = &program->functions[plan->variant];
     const ta_specialization_variant *spec = variant->specialization;
-    if (spec == NULL || variant->result_shape != NULL || spec->source_parameter_count != 1) return false;
-    const ta_ts_summary *shape = spec->record_shapes[0];
-    uint32_t base = spec->record_bases[0];
+    if (spec == NULL || query->argument >= spec->source_parameter_count) return false;
+    if (!(plan->flags & TA_SPECIALIZATION_CALLBACK) && edge->argument_count > spec->source_parameter_count)
+        return false;
+    const ta_ts_summary *shape = spec->record_shapes[query->argument];
+    uint32_t base = spec->record_bases[query->argument];
     if (shape == NULL || base == TA_SPECIALIZATION_NO_SLOT || base + shape->count > spec->parameter_count) return false;
-    uint32_t summary_to_literal[TA_LITERAL_FIELDS];
+    *use = (ta_tree_record_use){plan, variant, spec, query->argument};
+    return true;
+}
+
+typedef struct {
+    const ta_tree_lowering *lowering;
+    const ta_specialization_variant *spec;
+    uint32_t argument;
+    const ta_tree_spec_literal *literal;
+} ta_tree_record_fit_query;
+
+/* Whether a record literal matches the split shape at argument: field mapping, used fields and
+ * scalar lanes. Shared by private local eligibility and the joint specialized call lowering. */
+static bool ta_tree_record_fit(const ta_tree_record_fit_query *query, uint32_t *summary_to_literal)
+{
+    const ta_tree_lowering *lowering = query->lowering;
+    const ta_specialization_variant *spec = query->spec;
+    uint32_t argument = query->argument;
+    const ta_tree_spec_literal *literal = query->literal;
+    const ta_ts_summary *shape = spec->record_shapes[argument];
+    uint32_t base = spec->record_bases[argument];
+    if (shape == NULL || base == TA_SPECIALIZATION_NO_SLOT || base + shape->count > spec->parameter_count ||
+        shape->count > TA_LITERAL_FIELDS || literal->count > TA_LITERAL_FIELDS) return false;
+    uint32_t mapping[TA_LITERAL_FIELDS];
     for (uint32_t f = 0; f < shape->count; ++f) {
         uint32_t ordinal = 0;
-        summary_to_literal[f] = ta_tree_spec_literal_field(&(ta_tree_spec_literal_field_query){
-            lowering, query.literal, shape, f}, &ordinal) ? ordinal : UINT32_MAX;
+        mapping[f] = ta_tree_spec_literal_field(&(ta_tree_spec_literal_field_query){
+            lowering, literal, shape, f}, &ordinal) ? ordinal : UINT32_MAX;
     }
-    int32_t last = -1;
-    for (uint32_t ordinal = 0; ordinal < query.literal->count; ++ordinal) {
-        uint32_t field = UINT32_MAX;
-        for (uint32_t f = 0; f < shape->count; ++f)
-            if (summary_to_literal[f] == ordinal) {
-                field = f;
-                break;
-            }
-        if (field == UINT32_MAX || (int32_t)field <= last || query.types[ordinal] == TA_IR_NEVER) return false;
-        last = (int32_t)field;
+    for (uint32_t ordinal = 0; ordinal < literal->count; ++ordinal) {
+        uint32_t value = literal->values[ordinal];
+        if (value == 0 || value >= lowering->ir.count || lowering->ir.nodes[value].type == TA_IR_NEVER) return false;
+        bool mapped = false;
+        for (uint32_t f = 0; f < shape->count && !mapped; ++f) mapped = mapping[f] == ordinal;
+        if (!mapped) return false;
     }
     for (uint32_t f = 0; f < shape->count; ++f)
-        if (summary_to_literal[f] == UINT32_MAX && (spec->record_used[0] & (1u << f)) != 0) return false;
+        if (mapping[f] == UINT32_MAX && (spec->record_used[argument] & (1u << f)) != 0) return false;
     for (uint32_t f = 0; f < shape->count; ++f) {
         uint8_t lane = spec->parameter_types[base + f];
         if (lane != TA_NUMBER && lane != TA_BOOLEAN) continue;
-        uint32_t ordinal = summary_to_literal[f];
-        if (ordinal == UINT32_MAX || query.types[ordinal] != lane) return false;
+        uint32_t ordinal = mapping[f];
+        if (ordinal == UINT32_MAX || ordinal >= literal->count) return false;
+        uint8_t type = lowering->ir.nodes[literal->values[ordinal]].type;
+        if (type == TA_VOID) type = TA_DYNAMIC;
+        if (type != lane) return false;
     }
+    if (summary_to_literal != NULL)
+        for (uint32_t f = 0; f < shape->count; ++f) summary_to_literal[f] = mapping[f];
     return true;
+}
+
+typedef struct {
+    const ta_tree_lowering *lowering;
+    uint32_t call, argument;
+    const ta_tree_spec_literal *literal;
+} ta_tree_private_call_query;
+
+/* A private record local reference is eligible when the call's selected plan splits the record
+ * parameter at this argument ordinal and the literal fits that split shape. */
+static bool ta_tree_private_call_compatible(ta_tree_private_call_query query)
+{
+    ta_tree_record_use use;
+    if (!ta_tree_record_use_for(&(ta_tree_record_use_query){query.lowering, query.call, query.argument}, &use))
+        return false;
+    return ta_tree_record_fit(&(ta_tree_record_fit_query){query.lowering, use.spec, use.argument, query.literal}, NULL);
 }
 
 /* The record literal of a stable const/let local whose every reference is a specialized call
@@ -3203,8 +3362,8 @@ uint32_t ta_tree_private_record_begin(ta_tree_private_record_request request)
         const ta_resolved_reference *reference = &resolved->references[r];
         if (reference->binding != request.binding) continue;
         if (reference->function != lowering->function || !reference->after_initializer) return 0;
-        if (!ta_tree_private_call_compatible((ta_tree_private_call_query){lowering, reference, &literal, types}))
-            return 0;
+        if (!ta_tree_private_call_compatible((ta_tree_private_call_query){lowering, reference->call,
+                reference->argument, &literal})) return 0;
         ++references;
     }
     if (references == 0) return 0;
@@ -3283,6 +3442,7 @@ static uint32_t ta_tree_joint_decline(ta_tree_lowering *lowering, const ta_tree_
                     spec->callbacks, spec->callback_count});
             if (callback_only != NULL && callback_only->definition < lowering->program->function_count &&
                 lowering->program->functions[callback_only->definition].result_shape == NULL) {
+                if (!ta_tree_materialize_record_arguments(lowering, call)) return 0;
                 ta_call_specialization retry = {.callbacks = callback_only->callbacks,
                     .callback_count = callback_only->callback_count, .target = call->definition,
                     .variant = callback_only->definition, .flags = TA_SPECIALIZATION_CALLBACK};
@@ -3696,12 +3856,9 @@ static uint32_t ta_tree_select_call(ta_tree_lowering *lowering, const ta_tree_ca
             if (wrapped != 0) ta_tree_multi_result_revalue(lowering, specialized, wrapped);
             return wrapped;
         }
-        if (ta_tree_private_argument(lowering, values) || ta_tree_specialized_source_argument(lowering, values)) {
-            ir->failed = true;
-            return 0;
-        }
-    } else if (ta_tree_private_argument(lowering, values) || ta_tree_specialized_source_argument(lowering, values)) {
-        ir->failed = true;
+    }
+    if (!ta_tree_materialize_record_arguments(lowering, call)) {
+        if (!ir->failed) ir->failed = true;
         return 0;
     }
     tinyparse_tree_cursor_storage arguments;
