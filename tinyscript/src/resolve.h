@@ -109,6 +109,7 @@ typedef struct {
     /* End of a function-body var initializer, or zero. ta_resolve_lift clears it
      * when the binding may be observed before initialization. */
     uint32_t definite_end;
+    uint32_t initializer_end; /* End of a variable declarator's initializer, or 0. */
 } ta_resolved_binding;
 
 /* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the
@@ -117,6 +118,9 @@ typedef struct {
     uint32_t start;
     uint32_t binding;
     uint32_t function; /* The function it is in; TA_RESOLVE_NONE at the top level. */
+    uint32_t call; /* Direct call argument's call index, or TA_RESOLVE_NONE. */
+    uint8_t argument; /* Zero-based argument position when call is set. */
+    bool after_initializer; /* After its binding's initializer end. */
 } ta_resolved_reference;
 
 /* A function's form, as the token scanner names them (TA_FORM_*), and those the tree adds. */
@@ -163,6 +167,7 @@ typedef struct {
     uint32_t function; /* The caller; TA_RESOLVE_NONE at the top level. */
     uint32_t reference;
     uint32_t first, end; /* Half-open range of steps; empty for a bare name. */
+    uint32_t argument_count; /* Direct arguments, spreads included. */
     bool construct, optional, tagged;
     bool direct_eval; /* An unresolved eval identifier, called directly through parentheses only. */
 } ta_resolved_call;

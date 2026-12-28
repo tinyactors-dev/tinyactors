@@ -993,7 +993,7 @@ static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *
         if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_identifier) {
             uint32_t binding = ta_tree_declared(lowering, &name);
             uint32_t replacement = ta_tree_private_record_begin((ta_tree_private_record_request){lowering, binding,
-                values.nodes[0], &frame->node});
+                values.nodes[0]});
             if (replacement != 0) {
                 request.value = replacement;
                 private_binding = binding;

@@ -3065,7 +3065,7 @@ static bool ta_tree_private_argument(const ta_tree_lowering *lowering, ta_ir_chi
 
 typedef struct {
     const ta_tree_lowering *lowering;
-    uint32_t start;
+    const ta_resolved_reference *reference;
     const ta_tree_spec_literal *literal;
     const uint8_t *types;
 } ta_tree_private_call_query;
@@ -3075,42 +3075,12 @@ typedef struct {
 static bool ta_tree_private_call_compatible(ta_tree_private_call_query query)
 {
     const ta_tree_lowering *lowering = query.lowering;
-    ta_syntax_node id;
-    if (!ta_node_at(lowering->syntax, (ta_node_sought){query.start, TA_GRAMMAR_identifier, NULL}, &id)) return false;
-    ta_syntax_node arguments = id;
-    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&arguments.storage) ||
-        ta_node_symbol(&arguments) != TA_GRAMMAR_arguments) return false;
-    ta_syntax_node child = arguments;
-    uint32_t count = 0;
-    if (!ta_node_first(&child)) return false;
-    do {
-        ta_grammar_symbol symbol = ta_node_symbol(&child);
-        if (!ta_tree_argument_symbol(symbol)) continue;
-        if (symbol != TA_GRAMMAR_identifier || ta_node_start(&child) != query.start) return false;
-        ++count;
-    } while (ta_node_next(&child));
-    if (count != 1) return false;
-    ta_syntax_node tail = arguments;
-    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&tail.storage) ||
-        ta_node_symbol(&tail) != TA_GRAMMAR_call_tail) return false;
-    ta_syntax_node chain = tail;
-    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&chain.storage) ||
-        ta_node_symbol(&chain) != TA_GRAMMAR_member_or_call) return false;
-    ta_syntax_node first = chain, found = {0};
-    for (bool more = ta_node_first(&first); more; more = ta_node_next(&first)) {
-        if (ta_node_symbol(&first) != TA_GRAMMAR_call_tail) continue;
-        found = first;
-        break;
-    }
-    if (found.syntax == NULL || ta_node_start(&found) != ta_node_start(&tail)) return false;
-    ta_syntax_node head = chain;
-    if (!ta_node_field(&head, TA_GRAMMAR_FIELD_head) || ta_node_symbol(&head) != TA_GRAMMAR_identifier) return false;
     const ta_resolved_source *resolved = lowering->resolved;
-    uint32_t call = ta_resolve_find((ta_resolve_table){resolved->calls, resolved->call_count, sizeof *resolved->calls},
-        ta_node_start(&head));
-    if (call == TA_RESOLVE_NONE) return false;
-    const ta_resolved_call *edge = &resolved->calls[call];
-    if (edge->construct || edge->optional || edge->tagged || edge->direct_eval || edge->first != edge->end ||
+    const ta_resolved_reference *reference = query.reference;
+    if (reference->call == TA_RESOLVE_NONE || reference->call >= resolved->call_count) return false;
+    const ta_resolved_call *edge = &resolved->calls[reference->call];
+    if (edge->function != lowering->function || edge->construct || edge->optional || edge->tagged ||
+        edge->direct_eval || edge->first != edge->end || edge->argument_count != 1 || reference->argument != 0 ||
         edge->reference >= resolved->reference_count) return false;
     uint32_t binding = resolved->references[edge->reference].binding;
     if (binding == TA_RESOLVE_NONE) return false;
@@ -3118,7 +3088,7 @@ static bool ta_tree_private_call_compatible(ta_tree_private_call_query query)
         binding);
     if (target == UINT32_MAX || lowering->program->arity < 1) return false;
     const ta_call_specialization *plan = ta_call_specialization_for(&(ta_call_specialization_request){
-        lowering->program, lowering->place->source_index, call, target});
+        lowering->program, lowering->place->source_index, reference->call, target});
     if (plan == NULL || (plan->flags & TA_SPECIALIZATION_RECORD) == 0 || plan->variant >= lowering->program->function_count)
         return false;
     const ta_function *variant = &lowering->program->functions[plan->variant];
@@ -3155,7 +3125,7 @@ static bool ta_tree_private_call_compatible(ta_tree_private_call_query query)
     return true;
 }
 
-/* The record literal of a stable const/let/var local whose every reference is a specialized call
+/* The record literal of a stable const/let local whose every reference is a specialized call
  * argument: the field values move into persistent scalar locals at the declaration, preserving
  * evaluation order and removing the record allocation. */
 uint32_t ta_tree_private_record_begin(ta_tree_private_record_request request)
@@ -3166,23 +3136,13 @@ uint32_t ta_tree_private_record_begin(ta_tree_private_record_request request)
         request.binding == TA_RESOLVE_NONE || request.binding >= lowering->resolved->binding_count) return 0;
     const ta_resolved_source *resolved = lowering->resolved;
     const ta_resolved_binding *binding = &resolved->bindings[request.binding];
-    if ((binding->kind != TA_BIND_CONST && binding->kind != TA_BIND_LET && binding->kind != TA_BIND_VAR) ||
-        binding->captured || binding->assigned || binding->redeclared || binding->pattern) return 0;
-    if (resolved->scopes[binding->scope].kind == TA_SCOPE_MODULE ||
-        resolved->scopes[binding->scope].function != lowering->function) return 0;
-    ta_syntax_node declarator = {lowering->syntax, *request.declarator};
-    uint32_t block_start = UINT32_MAX;
-    ta_grammar_symbol block_symbol = 0;
-    for (ta_syntax_node at = declarator;;) {
-        ta_grammar_symbol symbol = ta_node_symbol(&at);
-        if (symbol == TA_GRAMMAR_switch_case || symbol == TA_GRAMMAR_switch_default) return 0;
-        if (symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_program) {
-            block_start = ta_node_start(&at);
-            block_symbol = symbol;
-            break;
-        }
-        if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&at.storage)) return 0;
-    }
+    if ((binding->kind != TA_BIND_CONST && binding->kind != TA_BIND_LET) ||
+        binding->captured || binding->assigned || binding->redeclared || binding->pattern || binding->for_head ||
+        binding->initializer_end == 0) return 0;
+    const ta_resolved_scope *scope = &resolved->scopes[binding->scope];
+    if (scope->kind == TA_SCOPE_MODULE || scope->function != lowering->function ||
+        (scope->kind != TA_SCOPE_FUNCTION &&
+         !(scope->kind == TA_SCOPE_BLOCK && scope->symbol == TA_GRAMMAR_statement_block))) return 0;
     ta_tree_spec_literal literal;
     if (!ta_tree_spec_literal_read(lowering, request.literal, &literal) || literal.count == 0) return 0;
     uint8_t types[TA_LITERAL_FIELDS];
@@ -3192,26 +3152,12 @@ uint32_t ta_tree_private_record_begin(ta_tree_private_record_request request)
         if (type == TA_VOID) type = TA_DYNAMIC;
         types[ordinal] = type;
     }
-    uint32_t declaration_end = tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)request.declarator);
     uint32_t references = 0;
     for (uint32_t r = 0; r < resolved->reference_count; ++r) {
         const ta_resolved_reference *reference = &resolved->references[r];
         if (reference->binding != request.binding) continue;
-        if (reference->function != lowering->function || reference->start <= declaration_end) return 0;
-        ta_syntax_node id;
-        if (!ta_node_at(lowering->syntax, (ta_node_sought){reference->start, TA_GRAMMAR_identifier, NULL}, &id)) return 0;
-        bool in_block = false;
-        for (ta_syntax_node at = id;;) {
-            ta_grammar_symbol symbol = ta_node_symbol(&at);
-            if ((symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_program) &&
-                ta_node_start(&at) == block_start && symbol == block_symbol) {
-                in_block = true;
-                break;
-            }
-            if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&at.storage)) break;
-        }
-        if (!in_block) return 0;
-        if (!ta_tree_private_call_compatible((ta_tree_private_call_query){lowering, reference->start, &literal, types}))
+        if (reference->function != lowering->function || !reference->after_initializer) return 0;
+        if (!ta_tree_private_call_compatible((ta_tree_private_call_query){lowering, reference, &literal, types}))
             return 0;
         ++references;
     }

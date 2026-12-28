@@ -333,7 +333,6 @@ typedef struct {
     ta_tree_lowering *lowering;
     uint32_t binding;
     uint32_t literal;
-    const tinyparse_tree_cursor_storage *declarator;
 } ta_tree_private_record_request;
 uint32_t ta_tree_private_record_begin(ta_tree_private_record_request request);
 void ta_tree_private_record_attach(ta_tree_lowering *lowering, uint32_t binding);
