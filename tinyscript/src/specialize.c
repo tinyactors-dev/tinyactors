@@ -1170,29 +1170,33 @@ bool ta_specialization_variant_ready(ta_program *program, ta_specialization_vari
     return true;
 }
 
-/* A helper variant with known callbacks: source slots first, then the callback capture handles.
- * Record splitting is skipped on callback edges, so the environment slots follow the source
- * parameters directly (record variants keep their hidden fields and presence slots before any
- * callback environment in the shared ABI). */
+/* A helper variant with known callbacks: the callback capture handles follow the source slots,
+ * and any split record fields and presence slots, in that order. When the record component was
+ * already built, its source parameter types and hidden lanes stay intact. */
 static bool ta_spec_build_callback_variant(const ta_callback_edge *edge, const ta_function *target,
                                            ta_specialization_variant *variant)
 {
     uint32_t source_count = target->parameter_count;
     if (source_count == 0 || source_count > TA_SOURCE_PARAMETERS || edge == NULL || edge->callback_count == 0) return false;
-    variant->source_parameter_count = (uint8_t)source_count;
-    for (uint32_t p = 0; p < source_count; ++p) {
-        variant->source_parameter_types[p] = target->parameter_types[p];
-        variant->parameter_types[p] = target->parameter_types[p];
-        variant->record_bases[p] = TA_SPECIALIZATION_NO_SLOT;
-        variant->record_presence[p] = TA_SPECIALIZATION_NO_SLOT;
+    if (variant->source_parameter_count == 0) {
+        variant->source_parameter_count = (uint8_t)source_count;
+        for (uint32_t p = 0; p < source_count; ++p) {
+            variant->source_parameter_types[p] = target->parameter_types[p];
+            variant->parameter_types[p] = target->parameter_types[p];
+            variant->record_bases[p] = TA_SPECIALIZATION_NO_SLOT;
+            variant->record_presence[p] = TA_SPECIALIZATION_NO_SLOT;
+        }
+        variant->parameter_count = (uint8_t)source_count;
+    } else if (variant->source_parameter_count != source_count) {
+        return false;
     }
-    uint32_t hidden = source_count;
+    uint32_t hidden = variant->parameter_count;
     variant->callbacks = edge->callbacks;
     variant->callback_count = edge->callback_count;
     for (uint32_t c = 0; c < variant->callback_count; ++c) {
         ta_callback_specialization *callback = &variant->callbacks[c];
         if (callback->callback_closure == 0 || callback->capture_count > TA_SOURCE_PARAMETERS) return false;
-        if (hidden + callback->capture_count > TA_SOURCE_PARAMETERS) return false;
+        if (hidden + callback->capture_count > TA_MAX_PARAMETERS) return false;
         callback->environment_base = (uint8_t)hidden;
         callback->environment_count = callback->capture_count;
         for (uint32_t k = 0; k < callback->capture_count; ++k) variant->parameter_types[hidden++] = TA_BOOLEAN;
@@ -1297,11 +1301,9 @@ static bool ta_spec_build_wanted(const ta_spec_variant_request *request, ta_spec
         wanted->source_parameter_types[p] = target->parameter_types[p];
         wanted->parameter_types[p] = target->parameter_types[p];
     }
-    if (request->callbacks != NULL) {
-        if (!ta_spec_build_callback_variant(request->callbacks, target, wanted)) return false;
-    } else if (request->summary != NULL) {
-        if (!ta_spec_build_record_variant(request->summary, wanted)) return false;
-    } else return false;
+    if (request->summary == NULL && request->callbacks == NULL) return false;
+    if (request->summary != NULL && !ta_spec_build_record_variant(request->summary, wanted)) return false;
+    if (request->callbacks != NULL && !ta_spec_build_callback_variant(request->callbacks, target, wanted)) return false;
     wanted->cost = request->summary != NULL && request->summary->cost != 0 ? request->summary->cost :
         ta_spec_target_cost(request->program, request->target);
     if (wanted->cost == 0 || wanted->cost > TA_SPEC_VARIANT_COST_MAX) return false;

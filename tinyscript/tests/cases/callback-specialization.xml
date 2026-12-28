@@ -44,4 +44,42 @@ export function main() {
 }
 export function main() {
   return apply((x: number): number =&gt; "bad" as any);
-}</file><command args="run return.ts"><stdout>4</stdout></command><command args="run --target wasm return.ts"><stdout>4</stdout></command><command args="run return-trap.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm return-trap.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case></cases>
+}</file><command args="run return.ts"><stdout>4</stdout></command><command args="run --target wasm return.ts"><stdout>4</stdout></command><command args="run return-trap.ts"><exit>failure</exit><contains stream="stderr">execution trapped</contains></command><command args="run --target wasm return-trap.ts"><exit>failure</exit><contains stream="stderr">wasm trap: wasm `unreachable` instruction executed</contains></command></case><case id="callback-record-composition">
+  <description>A re-exported helper composes a split record parameter with an inline callback: the caller evaluates its arguments in source order once, passes scalar record lanes and callback captures to one variant with no record allocation or closure, and consumes the returned record in reverse destructuring order on bytecode and WebAssembly. When the record argument is not a literal the whole plan declines and the ordinary call keeps its arguments and closure.</description>
+  <file name="helper.ts">export function settle(n: number, options: {fee: number, factor: number}, accept: (value: number) =&gt; boolean) {
+  let sum = 0, count = 0;
+  for (let i = 0; i &lt; n; ++i) {
+    const value = options.factor * i + options.fee;
+    if (accept(value)) { sum += value; count++; }
+  }
+  return {sum, count};
+}</file>
+  <file name="barrel.ts">export { settle } from "./helper.ts";</file>
+  <file name="joint.ts">import { settle } from "./barrel.ts";
+export function main() {
+  let score = 0;
+  for (let i = 0; i &lt; 1000; i++) {
+    const threshold = i % 11;
+    const { count, sum } = settle(7, { factor: 3, fee: i % 5 }, (x) =&gt; x &gt; threshold);
+    score += sum * 101 + count;
+  }
+  return score;
+}</file>
+  <file name="fallback.ts">import { settle } from "./barrel.ts";
+export function main() {
+  let score = 0;
+  for (let i = 0; i &lt; 100; i++) {
+    const options = { fee: i % 5, factor: 3 };
+    const { count, sum } = settle(7, options, (x) =&gt; x &gt; (i % 11));
+    score += sum * 101 + count;
+  }
+  return score;
+}</file>
+  <command args="run joint.ts"><stdout>7126922</stdout></command>
+  <command args="run --target wasm joint.ts"><stdout>7126922</stdout></command>
+  <command args="inspect joint.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">closure_new</contains><matches pattern="shape_read" count="0"/></command>
+  <command args="inspect --target wasm joint.ts"><contains function="main" absent="true">shape_literal</contains><contains function="main" absent="true">closure_new</contains><matches pattern="shape_read" count="0"/></command>
+  <command args="run fallback.ts"><stdout>714503</stdout></command>
+  <command args="run --target wasm fallback.ts"><stdout>714503</stdout></command>
+  <command args="inspect fallback.ts"><contains function="main">closure_new</contains></command>
+</case></cases>
