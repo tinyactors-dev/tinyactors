@@ -165,4 +165,24 @@ export function main() { return [ordered(7), updated(7), calls(), throwing()]; }
     <command args="build --target wasm --no-link -o arguments.wasm arguments.ts"/>
     <command args="arguments.wasm"><stdout>[[7,9],[7,8],[1,"first,second"],["first,fail","declined"]]</stdout></command>
   </case>
+  <case id="scalar-object-array-projection">
+    <description>Private rows keep initializer order and the original index. A write through another selection must remain visible.</description>
+    <file name="rows.ts">
+export function total() {
+  let n = 1;
+  const rows = [{qty:n++, price:n++}, {qty:n++, price:n++}];
+  const second = rows[1];
+  return 100 * second.price + 10 * rows[0].qty + n;
+}
+export function changed() {
+  const rows = [{qty:1, price:7}, {qty:3, price:11}];
+  const first = rows[0];
+  rows[0].qty = 5;
+  return first.qty * first.price;
+}
+export function main() { return [total(), changed()]; }
+</file>
+    <command args="run rows.ts"><stdout>[415,35]</stdout></command>
+    <command args="run --target wasm rows.ts"><stdout>[415,35]</stdout></command>
+  </case>
 </cases>

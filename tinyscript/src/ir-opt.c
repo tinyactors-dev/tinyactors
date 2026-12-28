@@ -2067,6 +2067,43 @@ static bool ta_ir_scalar_uses(ta_ir_scalar *scalar, uint32_t store)
     return valid;
 }
 
+static bool ta_ir_scalar_object(ta_ir_scalar *object, ta_ir_scalar_pass *pass, uint32_t literal);
+
+/* Project an array of private records only if every selected row is itself private and all
+ * its reads name own data fields. Build a separate plan: an escaping row can still benefit
+ * from replacing the array alone. Keep the fields in construction order, including unused
+ * fields whose initializers may have effects. */
+static void ta_ir_scalar_project(ta_ir_scalar *array)
+{
+    if (!array->alias_count || !array->count || array->types[0] != TA_RECORD) return;
+    ta_ir_scalar flat = *array, row;
+    flat.count = flat.access_count = 0;
+    for (uint32_t i = 0; i < array->count; ++i) {
+        if (array->types[i] != TA_RECORD || !ta_ir_scalar_object(&row, array->pass, array->values[i]) ||
+            (i && row.layout != flat.layout) || row.count > TA_LITERAL_FIELDS - flat.count) return;
+        flat.layout = row.layout;
+        for (uint32_t field = 0; field < row.count; ++field) {
+            flat.values[flat.count] = row.values[field];
+            flat.types[flat.count++] = row.types[field];
+        }
+    }
+    for (uint32_t at = 0; at < array->access_count; ++at) {
+        const ta_ir_scalar_pair *access = &array->accesses[at];
+        row.alias_count = row.access_count = 0;
+        if (access->receiver || !ta_ir_scalar_use(&row, access->node)) return;
+        for (uint32_t alias = 0; alias < row.alias_count; ++alias) {
+            if (flat.alias_count == TA_IR_SCALAR_ALIASES || !ta_ir_scalar_uses(&row, row.stores[alias])) return;
+            flat.stores[flat.alias_count++] = row.stores[alias];
+        }
+        for (uint32_t use = 0; use < row.access_count; ++use) {
+            const ta_ir_scalar_pair *read = &row.accesses[use];
+            if (read->receiver || row.written[read->field] ||
+                !ta_ir_scalar_record(&flat, read->node, access->field * row.count + read->field)) return;
+        }
+    }
+    *array = flat;
+}
+
 /* Proves every use of a literal's aliases and commits the shared replacement. The caller has
  * already validated the literal and its initializers. */
 static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
@@ -2079,6 +2116,7 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
     uint32_t checked = 0;
     while (checked < scalar->alias_count)
         if (!ta_ir_scalar_uses(scalar, scalar->stores[checked++])) return false;
+    if (scalar->kind == TA_ARRAY) ta_ir_scalar_project(scalar);
     for (uint32_t at = 0; at < scalar->access_count; ++at) {
         const ta_ir_scalar_pair *access = &scalar->accesses[at];
         if (!access->receiver) continue;
@@ -2232,10 +2270,12 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
     return !ir->failed;
 }
 
-static bool ta_ir_scalar_replace_object(ta_ir_scalar_pass *pass, uint32_t literal)
+static bool ta_ir_scalar_object(ta_ir_scalar *object, ta_ir_scalar_pass *pass, uint32_t literal)
 {
     ta_ir *ir = pass->ir;
-    uint32_t *root = pass->root;
+    if (!ir->program || ir->nodes[literal].kind != TA_IR_CALL_INTRINSIC ||
+        ir->nodes[literal].index < TA_ALL_INTRINSICS ||
+        ir->nodes[literal].index >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return false;
     if (!ta_ir_scalar_spend(pass, 2 * TA_LITERAL_FIELDS + 8, 1)) return false;
     uint32_t descriptor = ir->nodes[literal].first;
     if (ir->nodes[literal].type != TA_RECORD || descriptor == 0 || ir->nodes[descriptor].kind != TA_IR_I32_CONST) return false;
@@ -2247,15 +2287,22 @@ static bool ta_ir_scalar_replace_object(ta_ir_scalar_pass *pass, uint32_t litera
     }
     uint32_t count = ir->nodes[literal].index - TA_ALL_INTRINSICS + 1;
     if (layout == NULL || layout->count != count) return false;
-    ta_ir_scalar scalar = {.ir = ir, .pass = pass, .layout = layout, .root = *root, .descriptor = descriptor,
+    *object = (ta_ir_scalar){.ir = ir, .pass = pass, .layout = layout, .root = *pass->root, .descriptor = descriptor,
         .count = count, .literal = literal, .kind = TA_RECORD};
     uint32_t value = ir->nodes[descriptor].next;
     for (uint32_t field = 0; field < count; ++field) {
         if (value == 0) return false;
-        scalar.types[field] = ta_ir_scalar_value(ir, value, &scalar.values[field]);
+        object->types[field] = ta_ir_scalar_value(ir, value, &object->values[field]);
         value = ir->nodes[value].next;
     }
-    if (value != 0 || !ta_ir_scalar_use(&scalar, literal)) return false;
+    return value == 0;
+}
+
+static bool ta_ir_scalar_replace_object(ta_ir_scalar_pass *pass, uint32_t literal)
+{
+    ta_ir *ir = pass->ir;
+    ta_ir_scalar scalar;
+    if (!ta_ir_scalar_object(&scalar, pass, literal) || !ta_ir_scalar_use(&scalar, literal)) return false;
     uint32_t boxed = ta_ir_scalar_box(ir, literal, TA_RECORD);
     scalar.consumer = ir->nodes[boxed].parent;
     return ta_ir_scalar_finish(&scalar, literal);
