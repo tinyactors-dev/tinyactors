@@ -344,10 +344,46 @@ static uint32_t ta_tree_jump(ta_tree_lowering *lowering, const ta_tree_exit *exi
     }
 }
 
+/* A private multi-result entry returns its plain layout literal's field values directly, in layout
+ * order; the shape_literal node and its layout descriptor become dead. */
+static uint32_t ta_tree_return_multi(ta_tree_lowering *lowering, uint32_t value, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    const ta_ir_result_shape *shape = lowering->body->function->result_shape;
+    if (shape == NULL || shape->count < 2 || value == 0) return 0;
+    const ta_ir_node *literal = &ir->nodes[value];
+    if (literal->kind != TA_IR_CALL_INTRINSIC || literal->type != TA_RECORD ||
+        literal->index < TA_ALL_INTRINSICS || literal->index >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS ||
+        literal->index - TA_ALL_INTRINSICS + 1u != shape->count) return 0;
+    uint32_t descriptor = literal->first;
+    if (descriptor == 0 || ir->nodes[descriptor].kind != TA_IR_I32_CONST) return 0;
+    uint32_t fields[TA_LITERAL_FIELDS];
+    uint32_t child = ir->nodes[descriptor].next;
+    for (uint32_t index = 0; index < shape->count; ++index) {
+        if (child == 0) return 0;
+        fields[index] = child;
+        child = ir->nodes[child].next;
+    }
+    if (child != 0) return 0;
+    uint32_t at = literal->first;
+    while (at != 0) {
+        uint32_t next = ir->nodes[at].next;
+        ir->nodes[at].parent = 0;
+        ir->nodes[at].next = 0;
+        at = next;
+    }
+    ir->nodes[value].first = ir->nodes[value].last = 0;
+    return ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.site = site, .values = {fields, shape->count}});
+}
+
 uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
     uint8_t contract = ta_tree_result_contract(lowering);
+    if (lowering->body->function->result_shape != NULL) {
+        if (ta_tree_crosses(lowering, UINT32_MAX)) return 0;
+        return ta_tree_return_multi(lowering, value, site);
+    }
     if (!ta_tree_crosses(lowering, UINT32_MAX)) {
         if (value != 0 && (value = ta_tree_assert_result(lowering, value)) == 0) return 0;
         return ta_ir_return(ir, (ta_ir_return_fields){.site = site, .value = ta_tree_generator_result(lowering, value)});
@@ -604,6 +640,12 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint8_t type = ir->nodes[value].type;
     /* return f() of a call that never completes (it throws): the call alone, nothing returned. */
     if (type == TA_IR_NEVER) return ta_tree_push(lowering, value);
+    if (lowering->body->function->result_shape != NULL) {
+        if (!values.count || ta_tree_crosses(lowering, UINT32_MAX)) return false;
+        uint32_t multi_site = ta_tree_site(lowering, &frame->node);
+        uint32_t returned = ta_tree_return_multi(lowering, value, multi_site);
+        return returned != 0 && ta_tree_push(lowering, returned);
+    }
     /* A function annotated void: return; (and return f() of a call with no value) returns nothing; a
      * value lowers it again with a tagged result, which JavaScript returns whatever the annotation. */
     const ta_function *annotated = lowering->body->function;
