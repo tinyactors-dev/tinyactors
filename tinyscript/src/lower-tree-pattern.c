@@ -1080,8 +1080,7 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
     uint32_t slot = ta_pattern_local(walk, TA_DYNAMIC);
     if (slot == UINT32_MAX) return false;
     ta_tree_field_contract field = {.slot = UINT32_MAX};
-    if (!element.rest && walk->kind != TA_TREE_BIND_ASSIGN)
-        field = ta_tree_pattern_field(walk->lowering, &node);
+    if (!element.rest) field = ta_tree_pattern_field(walk->lowering, &node);
     if (frame->array && element.rest) {
         if (!ta_pattern_rest(walk, frame, slot)) return false;
     } else if (frame->array) {
@@ -1099,7 +1098,7 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
     if (nested) return ta_pattern_push(walk, &element.target, slot);
     uint32_t value = ta_pattern_get(walk, slot, TA_DYNAMIC), statement;
     value = ta_tree_check_field(walk->lowering, value, field);
-    if (reference.member || reference.super) value = ta_tree_check_field(walk->lowering, value, reference.field);
+    if (reference.member || reference.super) value = ta_tree_check_field_write(walk->lowering, value, reference.field);
     if (value == 0) return false;
     if (reference.super) statement = ta_tree_super_set(walk->lowering, &reference.place, value);
     else if (reference.member) {
@@ -1167,7 +1166,7 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
         ta_pattern_reference reference;
         if (!ta_pattern_prepare(&walk, &element.target, &reference)) return false;
         uint32_t statement;
-        uint32_t assigned = ta_tree_check_field(lowering, ta_pattern_get(&walk, slot, TA_DYNAMIC), reference.field);
+        uint32_t assigned = ta_tree_check_field_write(lowering, ta_pattern_get(&walk, slot, TA_DYNAMIC), reference.field);
         if (assigned == 0) return false;
         if (reference.super) statement = ta_tree_super_set(lowering, &reference.place, assigned);
         else if (reference.member) {

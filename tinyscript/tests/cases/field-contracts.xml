@@ -535,4 +535,274 @@ export function main() { const first = count({}, 'eur'); return [first, fee(JSON
     <command args="run --target bytecode index.ts"><exit>failure</exit></command>
     <command args="run --target wasm index.ts"><exit>failure</exit></command>
   </case>
+  <case id="field-contract-named-keyed-index">
+    <description>Named and keyed reads, destructuring declarations and assignments, Record and index signatures share one contract: present values check, absent keys admit undefined, and getters run once.</description>
+    <file name="index.ts">interface Rates { [key: string]: number; }
+function named(r: Rates) { return r.eur + 1; }
+function keyed(r: Rates, key: string) { return r[key] + 1; }
+function destructured(r: Rates) {
+  const {eur} = r;
+  let assigned: any = 0;
+  ({eur: assigned} = r);
+  return [eur + 1, assigned + 1];
+}
+function record(r: Record&lt;string, number&gt;) { return r.eur + 1; }
+function absent(r: Rates) { const {missing = 41} = r; return [r.missing === undefined, missing + 1]; }
+export function main() {
+  let reads = 0;
+  const getter = { get eur() { reads++; return 20; } };
+  return [named(getter as any), keyed(getter as any, 'eur'), destructured(getter as any), record({eur: 20}), absent({} as any), reads];
+}
+</file>
+    <command args="run --target bytecode index.ts"><stdout>[21,21,[21,21],21,[true,42],4]</stdout></command>
+    <command args="run --target wasm index.ts"><stdout>[21,21,[21,21],21,[true,42],4]</stdout></command>
+    <file name="bad-named.ts">interface Rates { [key: string]: number; }
+function read(r: Rates) { return r.eur + 1; }
+export function main() { return read({eur: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad-named.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-named.ts"><exit>failure</exit></command>
+    <file name="bad-record.ts">function read(r: Record&lt;string, number&gt;) { return r.eur + 1; }
+export function main() { return read({eur: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad-record.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-record.ts"><exit>failure</exit></command>
+    <file name="bad-destructure.ts">interface Rates { [key: string]: number; }
+function read(r: Rates) { let rate: any; ({eur: rate} = r); return rate; }
+export function main() { return read({eur: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad-destructure.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-destructure.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-destructuring-assignment">
+    <description>Destructuring assignments use the source field and element contracts of declarations, preserving getters, defaults, nested paths, assignment order and dynamic fallback.</description>
+    <file name="assign.ts">interface Order { amount: number; numbers: number[]; nested: { total: number }; }
+function extract(order: Order) {
+  let amount: any = 0;
+  ({amount} = order);
+  let number: any = 0;
+  [number] = order.numbers;
+  let total: any = 0;
+  ({nested: {total}} = order);
+  return [amount + 1, number + 1, total + 1];
+}
+function defaults(order: Order) {
+  let amount: any = 0;
+  ({amount = 41} = order);
+  let number: any = 0;
+  [number = 41] = order.numbers;
+  return [amount, number];
+}
+export function main() {
+  let reads = 0;
+  const order = { get amount() { reads++; return 20; }, numbers: [20], nested: { total: 20 } };
+  const result = extract(order as any);
+  const fallback = defaults({ amount: undefined, numbers: [] } as any);
+  let plain: any = 0;
+  ({plain} = {plain: 'dynamic'} as any);
+  return [result, fallback, plain, reads];
+}
+</file>
+    <command args="run --target bytecode assign.ts"><stdout>[[21,21,21],[41,41],"dynamic",1]</stdout></command>
+    <command args="run --target wasm assign.ts"><stdout>[[21,21,21],[41,41],"dynamic",1]</stdout></command>
+    <file name="bad-object.ts">interface Order { amount: number; }
+function read(order: Order) { let amount: any = 0; ({amount} = order); return amount; }
+export function main() { return read({amount: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad-object.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-object.ts"><exit>failure</exit></command>
+    <file name="bad-array.ts">function read(values: number[]) { let value: any = 0; [value] = values; return value; }
+export function main() { return read(['bad'] as any); }
+</file>
+    <command args="run --target bytecode bad-array.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-array.ts"><exit>failure</exit></command>
+    <file name="bad-nested.ts">interface Envelope { order: { amount: number }; }
+function read(envelope: Envelope) { let amount: any = 0; ({order: {amount}} = envelope); return amount; }
+export function main() { return read({order: {amount: 'bad'}} as any); }
+</file>
+    <command args="run --target bytecode bad-nested.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-nested.ts"><exit>failure</exit></command>
+    <file name="bad-default.ts">interface Order { amount: number; }
+function read(order: Order) { let amount: any = 0; ({amount = 'bad'} = order); return amount; }
+export function main() { return read({amount: undefined} as any); }
+</file>
+    <command args="run --target bytecode bad-default.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-default.ts"><exit>failure</exit></command>
+    <file name="bad-array-default.ts">function read(values: number[]) { let value: any = 0; [value = 'bad'] = values; return value; }
+export function main() { return read([] as any); }
+</file>
+    <command args="run --target bytecode bad-array-default.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-array-default.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-index-domain">
+    <description>A named key selects the string index signature and leaves numeric index signatures and Record&lt;number, number&gt; methods uncontracted; a numeric key selects the numeric index signature.</description>
+    <file name="index.ts">interface Rates { [n:number]: number; [s:string]: number|string; }
+function named(r: Rates) { return r.eur; }
+function numeric(r: Rates) { return r[0]; }
+function recordMethod(r: Record&lt;number, number&gt;) { return [typeof r.toString, r.toString()]; }
+function numbersMethod(r: { [n:number]: number }) { return typeof r.toString; }
+export function main() {
+  const rates: any = { eur: 'ok', 0: 7 };
+  return [named(rates), numeric(rates), recordMethod({0: 7} as any), numbersMethod({0: 7} as any)];
+}
+</file>
+    <command args="run --target bytecode index.ts"><stdout>["ok",7,["function","[object Object]"],"function"]</stdout></command>
+    <command args="run --target wasm index.ts"><stdout>["ok",7,["function","[object Object]"],"function"]</stdout></command>
+    <file name="bad-numeric.ts">interface Rates { [n:number]: number; [s:string]: number|string; }
+function read(r: Rates) { return r[0]; }
+export function main() { return read({0: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad-numeric.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-numeric.ts"><exit>failure</exit></command>
+    <file name="bad-record-numeric.ts">function read(r: Record&lt;number, number&gt;) { return r[0]; }
+export function main() { return read({0: 'bad'} as any); }
+</file>
+    <command args="run --target bytecode bad-record-numeric.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-record-numeric.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-uninitialized-read-modify-write">
+    <description>Uninitialized class fields permit undefined on logical read/modify/write targets while writes still check the declared contract.</description>
+    <file name="class.ts">
+class Order { amount!: number; paid!: boolean; label!: string; optional?: number; }
+export function main() {
+  const order = new Order();
+  const a = order.amount ??= 2;
+  const b = order.paid ||= true;
+  const c = order.label &amp;&amp;= 'set';
+  const d = order.label ??= 'x';
+  const e = order.optional ??= 3;
+  return [a, b, c === undefined, d, e, order.amount, order.paid, order.label, order.optional];
+}
+</file>
+    <command args="run class.ts"><stdout>[2,true,true,"x",3,2,true,"x",3]</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>[2,true,true,"x",3,2,true,"x",3]</stdout></command>
+  </case>
+  <case id="field-contract-uninitialized-compound-update">
+    <description>Compound and update operations on uninitialized fields read undefined and enforce the declared contract on the result write.</description>
+    <file name="class.ts">
+class Order { amount!: number; label!: string; optional?: number; }
+export function main() {
+  const order = new Order();
+  const sum = order.amount += 1;
+  const before = order.amount++;
+  const after = ++order.amount;
+  order.label += 'x';
+  const optional = order.optional++;
+  return [Number.isNaN(sum), Number.isNaN(before), Number.isNaN(after), Number.isNaN(order.amount), order.label,
+    Number.isNaN(optional), Number.isNaN(order.optional)];
+}
+</file>
+    <command args="run class.ts"><stdout>[true,true,true,true,"undefinedx",true,true]</stdout></command>
+    <command args="run --target wasm class.ts"><stdout>[true,true,true,true,"undefinedx",true,true]</stdout></command>
+  </case>
+  <case id="field-contract-uninitialized-accessor-once">
+    <description>An uninitialized logical target reads its getter once and skips the setter when the value is not nullish.</description>
+    <file name="accessor.ts">
+class Order { amount!: number; }
+function assigned() {
+  const order = new Order();
+  let reads = 0, writes = 0, last = 0;
+  Object.defineProperty(order, 'amount', { configurable: true,
+    get() { reads++; return undefined; },
+    set(v) { writes++; last = v; } });
+  const result = order.amount ??= 7;
+  return [result, reads, writes, last];
+}
+function kept() {
+  const order = new Order();
+  let reads = 0, writes = 0, value = 5;
+  Object.defineProperty(order, 'amount', { configurable: true,
+    get() { reads++; return value; },
+    set(v) { writes++; value = v; } });
+  const result = order.amount ??= 7;
+  return [result, reads, writes, value];
+}
+export function main() { return [assigned(), kept()]; }
+</file>
+    <command args="run accessor.ts"><stdout>[[7,1,1,7],[5,1,0,5]]</stdout></command>
+    <command args="run --target wasm accessor.ts"><stdout>[[7,1,1,7],[5,1,0,5]]</stdout></command>
+  </case>
+  <case id="field-contract-uninitialized-target-once">
+    <description>Logical, compound, and update targets on uninitialized fields evaluate the receiver, key, and right side once.</description>
+    <file name="once.ts">
+let log = '';
+class Order { amount!: number; }
+const order = new Order();
+function receiver(): Order { log += 'o'; return order; }
+function key() { log += 'k'; return 'amount'; }
+function rhs() { log += 'r'; return 2; }
+export function main() {
+  receiver().amount ??= rhs();
+  receiver()['amount'] += rhs();
+  const old = receiver().amount++;
+  const next = ++receiver()['amount'];
+  receiver()[key()] ??= rhs();
+  console.log(log, old, next, order.amount);
+}
+</file>
+    <command args="run once.ts"><stdout>ororoook 4 6 6</stdout></command>
+    <command args="run --target wasm once.ts"><stdout>ororoook 4 6 6</stdout></command>
+  </case>
+  <case id="field-contract-uninitialized-write-contract">
+    <description>The uninitialized read allowance does not weaken writes: undefined results and wrong scalar tags still trap.</description>
+    <file name="plain.ts">
+class Order { amount!: number; }
+export function main() { const order = new Order(); order.amount = undefined as any; return order.amount; }
+</file>
+    <command args="run plain.ts"><exit>failure</exit></command>
+    <command args="run --target wasm plain.ts"><exit>failure</exit></command>
+    <file name="logical.ts">
+class Order { amount!: number; }
+export function main() { const order = new Order(); return order.amount ??= undefined as any; }
+</file>
+    <command args="run logical.ts"><exit>failure</exit></command>
+    <command args="run --target wasm logical.ts"><exit>failure</exit></command>
+    <file name="compound.ts">
+class Order { amount!: number; }
+export function main() { const order = new Order(); order.amount += 'x' as any; return order.amount; }
+</file>
+    <command args="run compound.ts"><exit>failure</exit></command>
+    <command args="run --target wasm compound.ts"><exit>failure</exit></command>
+    <file name="pattern.ts">
+class Order { amount!: number; }
+function update(order: Order) { [order.amount] = [undefined as any]; }
+export function main() { update(new Order()); return 0; }
+</file>
+    <command args="run pattern.ts"><exit>failure</exit></command>
+    <command args="run --target wasm pattern.ts"><exit>failure</exit></command>
+    <file name="accessor.ts">
+class Order { amount!: number; }
+export function main() {
+  const order = new Order();
+  Object.defineProperty(order, 'amount', { configurable: true, get() { return 'bad'; }, set(v) {} });
+  return order.amount ??= 7;
+}
+</file>
+    <command args="run accessor.ts"><exit>failure</exit></command>
+    <command args="run --target wasm accessor.ts"><exit>failure</exit></command>
+  </case>
+  <case id="field-contract-uninitialized-super">
+    <description>Super logical targets keep the uninitialized read allowance and enforce the contract on the write.</description>
+    <file name="super.ts">
+class Base { get amount() { return undefined; } set amount(v) { (this as any).set = v; } }
+class Order extends Base { amount!: number; write() { return super.amount ??= 3; } }
+export function main() { const o = new Order(); return [o.write(), (o as any).set]; }
+</file>
+    <command args="run super.ts"><stdout>[3,3]</stdout></command>
+    <command args="run --target wasm super.ts"><stdout>[3,3]</stdout></command>
+    <file name="bad.ts">
+class Base {}
+class Order extends Base { amount!: number; write() { super.amount = undefined as any; } }
+export function main() { new Order().write(); return 0; }
+</file>
+    <command args="run bad.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad.ts"><exit>failure</exit></command>
+    <file name="bad-logical.ts">
+class Base {}
+class Order extends Base { amount!: number; write() { return super.amount ??= undefined as any; } }
+export function main() { return new Order().write(); }
+</file>
+    <command args="run bad-logical.ts"><exit>failure</exit></command>
+    <command args="run --target wasm bad-logical.ts"><exit>failure</exit></command>
+  </case>
 </cases>

@@ -884,7 +884,10 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
 typedef struct { uint32_t slot; uint8_t value_type; bool optional; bool uninitialized; } ta_tree_field_contract;
 /* Checks a retrieved field value. uninitialized permits undefined only here, not on writes. */
 uint32_t ta_tree_check_field(ta_tree_lowering *lowering, uint32_t value, ta_tree_field_contract field);
-/* A member assignment target, including a pattern's target: its explicit contract and slot. */
+/* Checks a value written to a field: the declared contract, without the read-only uninitialized allowance. */
+uint32_t ta_tree_check_field_write(ta_tree_lowering *lowering, uint32_t value, ta_tree_field_contract field);
+/* A member assignment target, including a pattern's target: its explicit contract and slot. uninitialized
+ * is kept for read/modify/write targets; writes clear it with ta_tree_check_field_write. */
 ta_tree_field_contract ta_tree_target_field(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *left);
 ta_tree_field_contract ta_tree_pattern_field(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
