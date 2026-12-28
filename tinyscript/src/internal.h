@@ -314,16 +314,21 @@ typedef struct {
 
 /* A TypeScript interface's fields, or an alias to a named type, in source-owned bytes: the summary
  * is made while the declaring tree is alive, so an importer never retains a tree node. */
-enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS };
+enum { TA_TS_SUMMARY_NONE, TA_TS_SUMMARY_FIELDS, TA_TS_SUMMARY_ALIAS, TA_TS_SUMMARY_SCALAR };
 typedef struct {
     ta_bytes name;
+    ta_bytes alias; /* A scalar alias name retained until loaded modules are linked. */
     uint8_t type; /* TA_NUMBER, TA_BOOLEAN, TA_STRING or 0 when the field is not a scalar. */
+    uint8_t parameter; /* One past the type parameter ordinal, or 0 when the field is not one. */
     bool optional;
 } ta_ts_field;
 typedef struct ta_ts_summary {
-    const ta_ts_field *fields;
+    ta_ts_field *fields;
     ta_bytes alias;
     uint8_t count, kind;
+    uint8_t type; /* TA_TS_SUMMARY_SCALAR: TA_NUMBER, TA_BOOLEAN or TA_STRING. */
+    uint8_t parameter; /* One past the type parameter ordinal, or 0 when the alias is not one. */
+    bool optional; /* The alias or scalar admits undefined. */
 } ta_ts_summary;
 
 /* A type-only import binding, and the value-import edge it follows when one exists. */

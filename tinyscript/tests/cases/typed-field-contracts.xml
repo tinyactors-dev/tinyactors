@@ -607,4 +607,272 @@ export function main() { try { return amount({price: 2} as any as Line); } catch
   </case>
 <case id="imported-interface-plain-import"><description>A plain named import of an interface keeps the same field summary and scalar contract as a type-only specifier on both targets.</description><file name="plain-data.ts">export interface Line { price: number } export const marker = 7; export function source() { return { price: 35 }; }</file><file name="plain-main.ts">import { Line, marker, source } from './plain-data.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><file name="plain-bad.ts">export interface Line { price: number } export const marker = 7; export function source() { return { price: "35" }; }</file><file name="plain-badmain.ts">import { Line, marker, source } from './plain-bad.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><command args="run --target bytecode plain-main.ts"><stdout>49</stdout></command><command args="run --target wasm --runtime full plain-main.ts"><stdout>49</stdout></command><command args="inspect plain-main.ts"><matches function="total" pattern=" shape_read "/><matches function="total" pattern=" scalar "/></command><command args="run --target bytecode plain-badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full plain-badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command></case><case id="imported-interface-type-star-loaded"><description>An export type * re-export follows the same source's value dependency edge, and a plain import of that type keeps its field contract.</description><file name="star-inner.ts">export interface Line { price: number } export function source() { return { price: 35 }; }</file><file name="star-middle.ts">export { source } from './star-inner.ts'; export const marker = 1; export type * from './star-inner.ts';</file><file name="star-main.ts">import { marker, Line, source } from './star-middle.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><file name="star-badinner.ts">export interface Line { price: number } export function source() { return { price: "35" }; }</file><file name="star-badmiddle.ts">export { source } from './star-badinner.ts'; export const marker = 1; export type * from './star-badinner.ts';</file><file name="star-badmain.ts">import { marker, Line, source } from './star-badmiddle.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><command args="run --target bytecode star-main.ts"><stdout>43</stdout></command><command args="run --target wasm --runtime full star-main.ts"><stdout>43</stdout></command><command args="inspect star-main.ts"><matches function="total" pattern=" shape_read "/><matches function="total" pattern=" scalar "/></command><command args="run --target bytecode star-badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full star-badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command></case><case id="imported-interface-type-star-unloaded"><description>A type-only export star neither loads nor evaluates its target, and a missing target supplies no field contract.</description><file name="unloaded-inner.ts">console.log("inner evaluated"); export interface Line { price: number }</file><file name="unloaded-middle.ts">console.log("middle evaluated"); export const marker = 1; export type * from './unloaded-inner.ts'; export type * from './unloaded-missing.ts';</file><file name="unloaded-main.ts">import { marker, type Line } from './unloaded-middle.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total({ price: "35" }) + marker; }</file><file name="unloaded-plain.ts">import { Line } from './unloaded-missing.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total({ price: "35" }); }</file><command args="run --target bytecode unloaded-main.ts"><stdout>middle evaluated
 "3571"</stdout></command><command args="run --target wasm --runtime full unloaded-main.ts"><stdout>middle evaluated
-"3571"</stdout></command><command args="inspect unloaded-main.ts"><matches function="total" pattern=" value_read_field "/></command><command args="run --target bytecode unloaded-plain.ts"><stdout>"357"</stdout></command><command args="run --target wasm --runtime full unloaded-plain.ts"><stdout>"357"</stdout></command><command args="inspect unloaded-plain.ts"><matches function="total" pattern=" value_read_field "/></command></case><case id="imported-interface-plain-shadow"><description>A local interface or type parameter shadows a plain imported interface, so the imported scalar contract does not apply.</description><file name="shadow-data.ts">export interface Line { price: number } export const marker = 1; export function source() { return { price: "35" }; }</file><file name="shadow-interface.ts">import { Line, marker, source } from './shadow-data.ts'; interface Line { price: string } export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><file name="shadow-parameter.ts">import { Line, marker, source } from './shadow-data.ts'; export function total&lt;Line&gt;(x: Line) { return (x as any).price + 7; } export function main() { return total(source()) + marker; }</file><command args="run --target bytecode shadow-interface.ts"><stdout>"3571"</stdout></command><command args="run --target wasm --runtime full shadow-interface.ts"><stdout>"3571"</stdout></command><command args="run --target bytecode shadow-parameter.ts"><stdout>"3571"</stdout></command><command args="run --target wasm --runtime full shadow-parameter.ts"><stdout>"3571"</stdout></command></case><case id="imported-interface-type-star-ambiguous"><description>Two loaded export type * branches naming the same interface give no field contract.</description><file name="ambiguous-a.ts">export interface Line { price: number } export const a = 1;</file><file name="ambiguous-b.ts">export interface Line { price: number } export const b = 2;</file><file name="ambiguous-middle.ts">export type * from './ambiguous-a.ts'; export type * from './ambiguous-b.ts'; export const marker = 3;</file><file name="ambiguous-main.ts">import { a } from './ambiguous-a.ts'; import { b } from './ambiguous-b.ts'; import { marker, type Line } from './ambiguous-middle.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total({ price: "35" }) + a + b + marker; }</file><command args="run --target bytecode ambiguous-main.ts"><stdout>"357123"</stdout></command><command args="run --target wasm --runtime full ambiguous-main.ts"><stdout>"357123"</stdout></command><command args="inspect ambiguous-main.ts"><matches function="total" pattern=" value_read_field "/></command></case><case id="imported-interface-type-star-cycle"><description>A cyclic export type * terminates with no contract, while a concrete interface reachable through the cycle still supplies its contract.</description><file name="cycle-a.ts">export const a = 1; export type * from './cycle-b.ts';</file><file name="cycle-b.ts">export const b = 2; export type * from './cycle-a.ts';</file><file name="cycle-main.ts">import { a } from './cycle-a.ts'; import { b } from './cycle-b.ts'; import { type Line } from './cycle-a.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total({ price: "35" }) + a + b; }</file><file name="cycle-type-a.ts">export { b } from './cycle-type-b.ts'; export const a = 1; export type * from './cycle-type-b.ts';</file><file name="cycle-type-b.ts">export const b = 2; export interface Line { price: number } export function source() { return { price: 35 }; } export type * from './cycle-type-a.ts';</file><file name="cycle-type-main.ts">import { a } from './cycle-type-a.ts'; import { b, source } from './cycle-type-b.ts'; import { type Line } from './cycle-type-a.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + a + b; }</file><command args="run --target bytecode cycle-main.ts"><stdout>"35712"</stdout></command><command args="run --target wasm --runtime full cycle-main.ts"><stdout>"35712"</stdout></command><command args="inspect cycle-main.ts"><matches function="total" pattern=" value_read_field "/></command><command args="run --target bytecode cycle-type-main.ts"><stdout>45</stdout></command><command args="run --target wasm --runtime full cycle-type-main.ts"><stdout>45</stdout></command><command args="inspect cycle-type-main.ts"><matches function="total" pattern=" shape_read "/><matches function="total" pattern=" scalar "/></command></case><case id="imported-interface-type-star-no-value-edge"><description>A type-only export star does not resolve a module loaded only elsewhere: without a value edge from the same source it supplies no field contract.</description><file name="detached-inner.ts">export interface Line { price: number } export function source() { return { price: "35" }; }</file><file name="detached-middle.ts">export const marker = 1; export type * from './detached-inner.ts';</file><file name="detached-main.ts">import { marker, type Line } from './detached-middle.ts'; import { source } from './detached-inner.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><command args="run --target bytecode detached-main.ts"><stdout>"3571"</stdout></command><command args="run --target wasm --runtime full detached-main.ts"><stdout>"3571"</stdout></command><command args="inspect detached-main.ts"><matches function="total" pattern=" value_read_field "/></command></case><case id="imported-interface-type-star-namespace"><description>A type-only export star exposes no erased type in a namespace object and leaks no value through the type star.</description><file name="ns-data.ts">export interface Line { price: number } export const marker = 7;</file><file name="ns-api.ts">export type * from './ns-data.ts'; export { marker } from './ns-data.ts';</file><file name="ns-main.ts">import * as api from './ns-api.ts'; export function main() { return [('Line' in api), api.marker]; }</file><file name="ns-value.ts">export type * from './ns-data.ts';</file><file name="ns-value-main.ts">import { marker } from './ns-value.ts'; export function main() { return marker; }</file><command args="run --target bytecode ns-main.ts"><stdout>[false,7]</stdout></command><command args="run --target wasm --runtime full ns-main.ts"><stdout>[false,7]</stdout></command><command args="run --target bytecode ns-value-main.ts"><exit>failure</exit><matches stream="output" pattern="import does not name an exported binding"/></command><command args="run --target wasm --runtime full ns-value-main.ts"><exit>failure</exit><matches stream="output" pattern="import does not name an exported binding"/></command></case><case id="imported-interface-type-star-value-reexport"><description>A value re-export from the same module keeps the module loaded so export type * supplies the interface contract, while a generic parameter shadows the imported alias.</description><file name="data.ts">export interface Line { price: number } export function get() { return { price: 35 }; } export const seven = 7;</file><file name="api.ts">export type * from './data.ts'; export { get, seven } from './data.ts';</file><file name="main.ts">import { get, seven, Line as Item } from './api.ts'; export function total(item: Item) { return item.price + seven; } export function main() { return total(get()); }</file><file name="shadow.ts">import { get, seven, Line as Item } from './api.ts'; export function total&lt;Item&gt;(item: Item) { return (item as any).price + seven; } export function main() { return total(get()); }</file><file name="badmain.ts">import { get, seven, Line as Item } from './api.ts'; export function total(item: Item) { return item.price + seven; } export function main() { return total({ price: "35" } as any); }</file><command args="run --target bytecode main.ts"><stdout>42</stdout></command><command args="run --target wasm --runtime full main.ts"><stdout>42</stdout></command><command args="inspect main.ts"><matches function="total" pattern=" shape_read "/><matches function="total" pattern=" scalar "/></command><command args="run --target bytecode shadow.ts"><stdout>42</stdout></command><command args="run --target wasm --runtime full shadow.ts"><stdout>42</stdout></command><command args="inspect shadow.ts"><matches function="total" pattern=" value_read_field "/></command><command args="run --target bytecode badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command></case></cases>
+"3571"</stdout></command><command args="inspect unloaded-main.ts"><matches function="total" pattern=" value_read_field "/></command><command args="run --target bytecode unloaded-plain.ts"><stdout>"357"</stdout></command><command args="run --target wasm --runtime full unloaded-plain.ts"><stdout>"357"</stdout></command><command args="inspect unloaded-plain.ts"><matches function="total" pattern=" value_read_field "/></command></case><case id="imported-interface-plain-shadow"><description>A local interface or type parameter shadows a plain imported interface, so the imported scalar contract does not apply.</description><file name="shadow-data.ts">export interface Line { price: number } export const marker = 1; export function source() { return { price: "35" }; }</file><file name="shadow-interface.ts">import { Line, marker, source } from './shadow-data.ts'; interface Line { price: string } export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><file name="shadow-parameter.ts">import { Line, marker, source } from './shadow-data.ts'; export function total&lt;Line&gt;(x: Line) { return (x as any).price + 7; } export function main() { return total(source()) + marker; }</file><command args="run --target bytecode shadow-interface.ts"><stdout>"3571"</stdout></command><command args="run --target wasm --runtime full shadow-interface.ts"><stdout>"3571"</stdout></command><command args="run --target bytecode shadow-parameter.ts"><stdout>"3571"</stdout></command><command args="run --target wasm --runtime full shadow-parameter.ts"><stdout>"3571"</stdout></command></case><case id="imported-interface-type-star-ambiguous"><description>Two loaded export type * branches naming the same interface give no field contract.</description><file name="ambiguous-a.ts">export interface Line { price: number } export const a = 1;</file><file name="ambiguous-b.ts">export interface Line { price: number } export const b = 2;</file><file name="ambiguous-middle.ts">export type * from './ambiguous-a.ts'; export type * from './ambiguous-b.ts'; export const marker = 3;</file><file name="ambiguous-main.ts">import { a } from './ambiguous-a.ts'; import { b } from './ambiguous-b.ts'; import { marker, type Line } from './ambiguous-middle.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total({ price: "35" }) + a + b + marker; }</file><command args="run --target bytecode ambiguous-main.ts"><stdout>"357123"</stdout></command><command args="run --target wasm --runtime full ambiguous-main.ts"><stdout>"357123"</stdout></command><command args="inspect ambiguous-main.ts"><matches function="total" pattern=" value_read_field "/></command></case><case id="imported-interface-type-star-cycle"><description>A cyclic export type * terminates with no contract, while a concrete interface reachable through the cycle still supplies its contract.</description><file name="cycle-a.ts">export const a = 1; export type * from './cycle-b.ts';</file><file name="cycle-b.ts">export const b = 2; export type * from './cycle-a.ts';</file><file name="cycle-main.ts">import { a } from './cycle-a.ts'; import { b } from './cycle-b.ts'; import { type Line } from './cycle-a.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total({ price: "35" }) + a + b; }</file><file name="cycle-type-a.ts">export { b } from './cycle-type-b.ts'; export const a = 1; export type * from './cycle-type-b.ts';</file><file name="cycle-type-b.ts">export const b = 2; export interface Line { price: number } export function source() { return { price: 35 }; } export type * from './cycle-type-a.ts';</file><file name="cycle-type-main.ts">import { a } from './cycle-type-a.ts'; import { b, source } from './cycle-type-b.ts'; import { type Line } from './cycle-type-a.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + a + b; }</file><command args="run --target bytecode cycle-main.ts"><stdout>"35712"</stdout></command><command args="run --target wasm --runtime full cycle-main.ts"><stdout>"35712"</stdout></command><command args="inspect cycle-main.ts"><matches function="total" pattern=" value_read_field "/></command><command args="run --target bytecode cycle-type-main.ts"><stdout>45</stdout></command><command args="run --target wasm --runtime full cycle-type-main.ts"><stdout>45</stdout></command><command args="inspect cycle-type-main.ts"><matches function="total" pattern=" shape_read "/><matches function="total" pattern=" scalar "/></command></case><case id="imported-interface-type-star-no-value-edge"><description>A type-only export star does not resolve a module loaded only elsewhere: without a value edge from the same source it supplies no field contract.</description><file name="detached-inner.ts">export interface Line { price: number } export function source() { return { price: "35" }; }</file><file name="detached-middle.ts">export const marker = 1; export type * from './detached-inner.ts';</file><file name="detached-main.ts">import { marker, type Line } from './detached-middle.ts'; import { source } from './detached-inner.ts'; export function total(x: Line) { return x.price + 7; } export function main() { return total(source()) + marker; }</file><command args="run --target bytecode detached-main.ts"><stdout>"3571"</stdout></command><command args="run --target wasm --runtime full detached-main.ts"><stdout>"3571"</stdout></command><command args="inspect detached-main.ts"><matches function="total" pattern=" value_read_field "/></command></case><case id="imported-interface-type-star-namespace"><description>A type-only export star exposes no erased type in a namespace object and leaks no value through the type star.</description><file name="ns-data.ts">export interface Line { price: number } export const marker = 7;</file><file name="ns-api.ts">export type * from './ns-data.ts'; export { marker } from './ns-data.ts';</file><file name="ns-main.ts">import * as api from './ns-api.ts'; export function main() { return [('Line' in api), api.marker]; }</file><file name="ns-value.ts">export type * from './ns-data.ts';</file><file name="ns-value-main.ts">import { marker } from './ns-value.ts'; export function main() { return marker; }</file><command args="run --target bytecode ns-main.ts"><stdout>[false,7]</stdout></command><command args="run --target wasm --runtime full ns-main.ts"><stdout>[false,7]</stdout></command><command args="run --target bytecode ns-value-main.ts"><exit>failure</exit><matches stream="output" pattern="import does not name an exported binding"/></command><command args="run --target wasm --runtime full ns-value-main.ts"><exit>failure</exit><matches stream="output" pattern="import does not name an exported binding"/></command></case><case id="imported-interface-type-star-value-reexport"><description>A value re-export from the same module keeps the module loaded so export type * supplies the interface contract, while a generic parameter shadows the imported alias.</description><file name="data.ts">export interface Line { price: number } export function get() { return { price: 35 }; } export const seven = 7;</file><file name="api.ts">export type * from './data.ts'; export { get, seven } from './data.ts';</file><file name="main.ts">import { get, seven, Line as Item } from './api.ts'; export function total(item: Item) { return item.price + seven; } export function main() { return total(get()); }</file><file name="shadow.ts">import { get, seven, Line as Item } from './api.ts'; export function total&lt;Item&gt;(item: Item) { return (item as any).price + seven; } export function main() { return total(get()); }</file><file name="badmain.ts">import { get, seven, Line as Item } from './api.ts'; export function total(item: Item) { return item.price + seven; } export function main() { return total({ price: "35" } as any); }</file><command args="run --target bytecode main.ts"><stdout>42</stdout></command><command args="run --target wasm --runtime full main.ts"><stdout>42</stdout></command><command args="inspect main.ts"><matches function="total" pattern=" shape_read "/><matches function="total" pattern=" scalar "/></command><command args="run --target bytecode shadow.ts"><stdout>42</stdout></command><command args="run --target wasm --runtime full shadow.ts"><stdout>42</stdout></command><command args="inspect shadow.ts"><matches function="total" pattern=" value_read_field "/></command><command args="run --target bytecode badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full badmain.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command></case><case id="imported-alias-field-optional">
+    <description>An imported interface field typed by an imported scalar alias preserves optionality and rejects a present mismatch on both targets.</description>
+    <file name="data.ts">export type Price = number; export const marker = 1; export interface Line { price?: Price; amount: Price | undefined; } export function good() { return { price: marker ? undefined : 0, amount: marker ? undefined : 0 }; } export function bad() { return { price: marker ? "35" : 0, amount: 0 }; }</file>
+    <file name="good.ts">import { good, type Line } from './data.ts'; function total(x: Line) { return x.price === undefined ? (x.amount === undefined ? "ok" : x.amount + 7) : x.price + 7; } export function main() { return total(good()); }</file>
+    <file name="bad.ts">import { bad, type Line } from './data.ts'; function total(x: Line) { return x.price === undefined ? "ok" : x.price + 7; } export function main() { return total(bad()); }</file>
+    <command args="run --target bytecode good.ts"><stdout>"ok"</stdout></command>
+    <command args="run --target wasm --runtime full good.ts"><stdout>"ok"</stdout></command>
+    <command args="run --target bytecode bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case><case id="imported-alias-field-renamed">
+    <description>An imported interface field typed by a renamed imported scalar alias keeps its contract on both targets.</description>
+    <file name="price.ts">export type Price = number; export const marker = 1;</file>
+    <file name="data.ts">import { marker, type Price as Cost } from './price.ts'; export interface Line { price: Cost; } export function source() { return { price: marker ? "35" : 0 }; }</file>
+    <file name="main.ts">import { source, type Line } from './data.ts'; function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <command args="run --target bytecode main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case><case id="imported-alias-field-chained">
+    <description>Chained aliases across loaded modules keep field contracts and optionality on both targets.</description>
+    <file name="price.ts">export type Price = number; export const marker = 1;</file>
+    <file name="mid.ts">import { marker } from './price.ts'; import { type Price } from './price.ts'; export type Amount = Price; export type Maybe = Amount | undefined; export function source() { return { price: marker ? "35" : 0, amount: 0 }; } export function badAmount() { return { price: 35, amount: marker ? "35" : 0 }; } export function goodAmount() { return { price: 35, amount: marker ? undefined : 0 }; }</file>
+    <file name="data.ts">import { source, badAmount, goodAmount } from './mid.ts'; import { type Amount, type Maybe } from './mid.ts'; export interface Line { price: Amount; amount: Maybe; } export { source, badAmount, goodAmount };</file>
+    <file name="main.ts">import { source, type Line } from './data.ts'; function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="good.ts">import { goodAmount, type Line } from './data.ts'; function total(x: Line) { return x.amount === undefined ? "ok" : x.amount + 7; } export function main() { return total(goodAmount()); }</file>
+    <file name="bad.ts">import { badAmount, type Line } from './data.ts'; function total(x: Line) { return x.amount === undefined ? "ok" : x.amount + 7; } export function main() { return total(badAmount()); }</file>
+    <command args="run --target bytecode main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode good.ts"><stdout>"ok"</stdout></command>
+    <command args="run --target wasm --runtime full good.ts"><stdout>"ok"</stdout></command>
+    <command args="run --target bytecode bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case><case id="imported-alias-field-cycle">
+    <description>A cycle of imported scalar aliases gives no contract and does not loop or trap.</description>
+    <file name="a.ts">export type A = B; export type B = A; export const marker = 1;</file>
+    <file name="data.ts">import { marker } from './a.ts'; import { type A } from './a.ts'; export interface Line { price: A; } export function source() { return { price: marker ? "35" : 0 }; }</file>
+    <file name="main.ts">import { source, type Line } from './data.ts'; function total(x: Line) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <command args="run --target bytecode main.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full main.ts"><stdout>"357"</stdout></command>
+  </case><case id="generic-scalar-field-local">
+    <description>Local generic interfaces and object aliases bind direct scalar arguments to scalar fields on both targets.</description>
+    <file name="main.ts">interface Box&lt;T&gt; { price: T; } function total(x: Box&lt;number&gt;) { return x.price + 7; } export function main() { return total({ price: "35" } as any); }</file>
+    <file name="alias.ts">type Box&lt;T&gt; = { price: T }; function total(x: Box&lt;number&gt;) { return x.price + 7; } export function main() { return total({ price: "35" } as any); }</file>
+    <file name="concrete.ts">interface Concrete&lt;T&gt; { price: number; extra: T; } function total(x: Concrete&lt;string&gt;) { return x.price + 7; } export function main() { return total({ price: "35", extra: "x" } as any); }</file>
+    <file name="flag.ts">interface Box&lt;T&gt; { price: T; } function total(x: Box&lt;boolean&gt;) { return x.price; } export function main() { return total({ price: 1 } as any); }</file>
+    <command args="run --target bytecode main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode alias.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full alias.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode concrete.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full concrete.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode flag.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full flag.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case><case id="generic-scalar-field-imported">
+    <description>Imported generic interfaces, object aliases and generic declarations with concrete scalar fields keep their contracts on both targets.</description>
+    <file name="data.ts">export interface Box&lt;T&gt; { price: T; } export type Alias&lt;T&gt; = { price: T }; export interface Concrete&lt;T&gt; { price: number; extra: T; } export function source() { return { price: "35", extra: "x" }; }</file>
+    <file name="main.ts">import { source, type Box } from './data.ts'; function total(x: Box&lt;number&gt;) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="alias.ts">import { source, type Alias } from './data.ts'; function total(x: Alias&lt;number&gt;) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="concrete.ts">import { source, type Concrete } from './data.ts'; function total(x: Concrete&lt;string&gt;) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <command args="run --target bytecode main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full main.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode alias.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full alias.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode concrete.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full concrete.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case><case id="generic-scalar-field-controls">
+    <description>Generic scalar fields preserve unknown arguments, shadowed parameters, optional fields and conflicting parameters on both targets.</description>
+    <file name="unknown.ts">interface Box&lt;T&gt; { price: T; } function total(x: Box&lt;{ id: number }&gt;) { return (x.price as any) + 7; } export function main() { return total({ price: "35" } as any); }</file>
+    <file name="shadow.ts">type T = number; interface Box&lt;T&gt; { price: T; } function total(x: Box&lt;string&gt;) { return x.price + 7; } export function main() { return total({ price: 35 } as any); }</file>
+    <file name="optional.ts">interface Box&lt;T&gt; { price?: T; } function total(x: Box&lt;number&gt;) { return x.price === undefined ? "ok" : x.price + 7; } export function main() { return [total({}), total({ price: 35 })]; }</file>
+    <file name="optional-bad.ts">interface Box&lt;T&gt; { price?: T; } function total(x: Box&lt;number&gt;) { return x.price === undefined ? "ok" : x.price + 7; } export function main() { return total({ price: "35" } as any); }</file>
+    <file name="conflict.ts">interface Pair&lt;T, U&gt; { first: T; second: U; } function first(x: Pair&lt;number, string&gt;) { return x.first + 7; } function second(x: Pair&lt;number, string&gt;) { return x.second.length; } export function main() { return first({ first: "35", second: "x" } as any) + second({ first: 1, second: 35 } as any); }</file>
+    <file name="outer.ts">function read&lt;T&gt;(x: T) { interface Row&lt;U&gt; { value: T; other: U } const r: Row&lt;number&gt; = { value: x, other: 2 }; return r.value; } export function main() { return read("ok"); }</file><command args="run --target bytecode unknown.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full unknown.ts"><stdout>"357"</stdout></command>
+    <command args="run --target bytecode shadow.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full shadow.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode optional.ts"><stdout>["ok",42]</stdout></command>
+    <command args="run --target wasm --runtime full optional.ts"><stdout>["ok",42]</stdout></command>
+    <command args="run --target bytecode optional-bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full optional-bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode conflict.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full conflict.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  <command args="run --target bytecode outer.ts"><stdout>"ok"</stdout></command><command args="run --target wasm outer.ts"><stdout>"ok"</stdout></command></case><case id="imported-direct-object-optional-alias">
+    <description>An object type alias with an optional field typed by an imported scalar alias keeps optionality and rejects a present mismatch on both targets.</description>
+    <file name="price.ts">export type Price = number; export const marker = 1;</file>
+    <file name="data.ts">import { marker, type Price } from './price.ts'; export type Line = { price?: Price }; export function good() { return { price: marker ? undefined : 0 }; } export function bad() { return { price: marker ? "35" : 0 }; }</file>
+    <file name="good.ts">import { good, type Line } from './data.ts'; function total(x: Line) { return x.price === undefined ? "ok" : x.price + 7; } export function main() { return total(good()); }</file>
+    <file name="bad.ts">import { bad, type Line } from './data.ts'; function total(x: Line) { return x.price === undefined ? "ok" : x.price + 7; } export function main() { return total(bad()); }</file>
+    <command args="run --target bytecode good.ts"><stdout>"ok"</stdout></command>
+    <command args="run --target wasm --runtime full good.ts"><stdout>"ok"</stdout></command>
+    <command args="run --target bytecode bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full bad.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case><case id="generic-scalar-field-imported-shadow">
+    <description>An imported type parameter shadows an imported scalar alias, and a local generic alias parameter shadows a top-level alias, binding the type argument on both targets.</description>
+    <file name="price.ts">export type Price = string; export const marker = 1;</file>
+    <file name="data.ts">import { marker, type Price } from './price.ts'; export interface Box&lt;Price&gt; { price: Price; } export function source() { return { price: marker ? "35" : 0 }; }</file>
+    <file name="imported.ts">import { source, type Box } from './data.ts'; function total(x: Box&lt;number&gt;) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="local.ts">type T = number; type Box&lt;T&gt; = { price: T }; function total(x: Box&lt;string&gt;) { return x.price + 7; } export function main() { return total({ price: 35 } as any); }</file>
+    <command args="run --target bytecode imported.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full imported.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode local.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full local.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>  <case id="generic-third-parameter-ordinal">
+    <description>A field bound to the third type parameter reads the actual third type argument locally and through a loaded import, while an unknown third argument gives no contract.</description>
+    <file name="data.ts">export interface Triple&lt;A, B, C&gt; { price: C; } export function source() { return { price: "35" }; } export function goodSource() { return { price: 35 }; }</file>
+    <file name="local.ts">interface Triple&lt;A, B, C&gt; { price: C; } function total(x: Triple&lt;string, boolean, number&gt;) { return x.price + 7; } export function main() { return total({ price: "35" } as any); }</file>
+    <file name="imported.ts">import { source, type Triple } from './data.ts'; function total(x: Triple&lt;string, boolean, number&gt;) { return x.price + 7; } export function main() { return total(source()); }</file>
+    <file name="good.ts">import { goodSource, type Triple } from './data.ts'; function total(x: Triple&lt;string, boolean, number&gt;) { return x.price + 7; } export function main() { return total(goodSource()); }</file>
+    <file name="unknown.ts">interface Triple&lt;A, B, C&gt; { price: C; } function total(x: Triple&lt;string, boolean, unknown&gt;) { return (x.price as any) + 7; } export function main() { return total({ price: "35" } as any); }</file>
+    <command args="run --target bytecode local.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full local.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode imported.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm --runtime full imported.ts">
+      <exit>failure</exit>
+      <stdout exact="true"/>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target bytecode good.ts"><stdout>42</stdout></command>
+    <command args="run --target wasm --runtime full good.ts"><stdout>42</stdout></command>
+    <command args="run --target bytecode unknown.ts"><stdout>"357"</stdout></command>
+    <command args="run --target wasm --runtime full unknown.ts"><stdout>"357"</stdout></command>
+  </case>
+</cases>

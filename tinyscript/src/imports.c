@@ -2828,11 +2828,10 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
     return true;
 }
 
-/* A declaring record's field summary, following local aliases and type-only imports. Every import
+/* Resolve fields and their scalar types through the same alias chain. Every import
  * hop uses the export resolution result, never a spelling lookup in the target module. */
-static const ta_ts_summary *ta_type_summary_for(const ta_program *program, const ta_ts_declaration *decl)
+static const ta_ts_summary *ta_type_summary_for(const ta_program *program, const ta_ts_declaration *decl, bool *optional)
 {
-    /* Check for a cycle against the declaration at each power of two. */
     const ta_ts_declaration *checkpoint = NULL;
     for (size_t step = 1; decl; ++step) {
         if (decl == checkpoint) return NULL;
@@ -2843,15 +2842,16 @@ static const ta_ts_summary *ta_type_summary_for(const ta_program *program, const
             if (target == UINT32_MAX) return NULL;
             ta_resolution resolved = ta_walk_exports(program, (ta_export_request){
                 .source = target, .type_only = true, .name = decl->import->original}, false);
-            if (resolved.kind != TA_RESOLVED_TYPE) return NULL;
+            if (resolved.kind != TA_RESOLVED_TYPE || resolved.type == NULL) return NULL;
             decl = resolved.type;
             continue;
         }
         if (decl->kind != TA_TYPE_NAME_DECLARATION) return NULL;
         const ta_ts_summary *summary = decl->summary;
         if (summary == NULL) return NULL;
-        if (summary->kind == TA_TS_SUMMARY_FIELDS) return summary;
-        if (summary->kind != TA_TS_SUMMARY_ALIAS) return NULL;
+        if (optional) *optional |= summary->optional;
+        if (summary->kind == TA_TS_SUMMARY_FIELDS || summary->kind == TA_TS_SUMMARY_SCALAR) return summary;
+        if (summary->kind != TA_TS_SUMMARY_ALIAS || summary->parameter != 0) return NULL;
         decl = ta_resolve_local_type(program, (ta_export_request){.source = decl->source, .name = summary->alias}).type;
     }
     return NULL;
@@ -2863,8 +2863,20 @@ void ta_link_type_summaries(ta_program *program)
         ta_source_facts *facts = program->sources[source];
         if (facts == NULL) continue;
         for (ta_ts_declaration *decl = facts->type_names; decl; decl = decl->next) {
-            if (decl->kind != TA_TYPE_NAME_IMPORT || decl->import == NULL) continue;
-            decl->import->summary = ta_type_summary_for(program, decl);
+            if (decl->kind == TA_TYPE_NAME_IMPORT && decl->import) {
+                decl->import->summary = ta_type_summary_for(program, decl, NULL);
+                continue;
+            }
+            const ta_ts_summary *summary = decl->summary;
+            if (!summary || summary->kind != TA_TS_SUMMARY_FIELDS) continue;
+            for (uint32_t index = 0; index < summary->count; ++index) {
+                ta_ts_field *field = &summary->fields[index];
+                if (!field->alias.length || field->parameter) continue;
+                ta_resolution local = ta_resolve_local_type(program, (ta_export_request){.source = source, .name = field->alias});
+                if (local.kind != TA_RESOLVED_TYPE) continue;
+                const ta_ts_summary *scalar = ta_type_summary_for(program, local.type, &field->optional);
+                if (scalar && scalar->kind == TA_TS_SUMMARY_SCALAR) field->type = scalar->type;
+            }
         }
     }
 }
