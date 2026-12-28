@@ -1817,7 +1817,6 @@ typedef struct {
     uint8_t types[TA_LITERAL_FIELDS], written[TA_LITERAL_FIELDS];
     uint32_t elements[TA_LITERAL_FIELDS];
     uint8_t element_types[TA_LITERAL_FIELDS], element_kind[TA_LITERAL_FIELDS];
-    uint32_t element_push[TA_LITERAL_FIELDS];
     ta_ir_scalar_push pushes[TA_LITERAL_FIELDS];
     uint32_t push_count, push_args[TA_LITERAL_FIELDS], push_originals[TA_LITERAL_FIELDS], push_arg_count;
     uint32_t push_copy_nodes;
@@ -2316,7 +2315,6 @@ static bool ta_ir_scalar_push_use(ta_ir_scalar *scalar, uint32_t value, uint32_t
         scalar->elements[element] = payload;
         scalar->element_types[element] = type;
         scalar->element_kind[element] = TA_IR_SCALAR_PUSH;
-        scalar->element_push[element] = scalar->push_count;
         scalar->values[element] = payload;
         scalar->types[element] = type;
         scalar->push_args[scalar->push_arg_count] = payload;
@@ -2901,7 +2899,6 @@ static bool ta_ir_scalar_push_plan(ta_ir_scalar *scalar)
         uint32_t node = access->node;
         if (ir->nodes[node].kind == TA_IR_CALL_INTRINSIC && ir->nodes[node].index == TA_INTRINSIC_ARRAY_WRITE) return false;
     }
-    for (uint32_t field = 0; field < scalar->count; ++field) scalar->types[field] = TA_DYNAMIC;
     uint32_t units[TA_LITERAL_FIELDS], parent = 0;
     for (uint32_t at = 0; at < scalar->push_count; ++at) {
         uint32_t call = scalar->pushes[at].call;
@@ -2913,8 +2910,58 @@ static bool ta_ir_scalar_push_plan(ta_ir_scalar *scalar)
         if (up == 0 || (at && up != parent)) return false;
         parent = up;
     }
+    /* Pushes are discovered while walking each alias's uses, which can differ from source
+     * order when several aliases push. Sort the consecutive statement units into source order
+     * and move their element fields with them. */
+    uint32_t positions[TA_LITERAL_FIELDS], order[TA_LITERAL_FIELDS];
+    for (uint32_t at = 0; at < scalar->push_count; ++at) {
+        uint32_t position = 0;
+        for (uint32_t child = ir->nodes[parent].first; child != 0 && child != units[at];
+             child = ir->nodes[child].next)
+            ++position;
+        positions[at] = position;
+        order[at] = at;
+    }
+    for (uint32_t at = 1; at < scalar->push_count; ++at)
+        for (uint32_t at2 = at; at2 > 0 && positions[order[at2 - 1]] > positions[order[at2]]; --at2) {
+            uint32_t swap = order[at2 - 1];
+            order[at2 - 1] = order[at2];
+            order[at2] = swap;
+        }
     for (uint32_t at = 0; at + 1 < scalar->push_count; ++at)
-        if (ir->nodes[units[at]].next != units[at + 1]) return false;
+        if (ir->nodes[units[order[at]]].next != units[order[at + 1]]) return false;
+    uint32_t reordered = 0;
+    for (uint32_t at = 0; at < scalar->push_count; ++at)
+        if (order[at] != at) reordered = 1;
+    if (reordered) {
+        uint32_t values[TA_LITERAL_FIELDS], elements[TA_LITERAL_FIELDS];
+        uint8_t types[TA_LITERAL_FIELDS], element_types[TA_LITERAL_FIELDS], element_kind[TA_LITERAL_FIELDS];
+        ta_ir_scalar_push sorted[TA_LITERAL_FIELDS];
+        uint32_t next = scalar->push_start;
+        for (uint32_t at = 0; at < scalar->push_count; ++at) {
+            ta_ir_scalar_push push = scalar->pushes[order[at]];
+            uint32_t old = push.first;
+            push.first = next;
+            sorted[at] = push;
+            for (uint32_t e = 0; e < push.count; ++e, ++next) {
+                values[next] = scalar->values[old + e];
+                elements[next] = scalar->elements[old + e];
+                types[next] = scalar->types[old + e];
+                element_types[next] = scalar->element_types[old + e];
+                element_kind[next] = scalar->element_kind[old + e];
+            }
+        }
+        if (next != scalar->count) return false;
+        for (uint32_t field = scalar->push_start; field < scalar->count; ++field) {
+            scalar->values[field] = values[field];
+            scalar->elements[field] = elements[field];
+            scalar->types[field] = types[field];
+            scalar->element_types[field] = element_types[field];
+            scalar->element_kind[field] = element_kind[field];
+        }
+        for (uint32_t at = 0; at < scalar->push_count; ++at) scalar->pushes[at] = sorted[at];
+    }
+    for (uint32_t field = 0; field < scalar->count; ++field) scalar->types[field] = TA_DYNAMIC;
     uint32_t stride = scalar->layout ? scalar->layout->count : 1, copy_nodes = 0;
     for (uint32_t field = scalar->push_start * stride; field < scalar->count; ++field) {
         uint32_t count = 0;
@@ -3143,6 +3190,16 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
         }
         ta_ir_scalar_project(scalar);
         if (!ta_ir_scalar_push_plan(scalar)) return false;
+        /* A literal array has one rebuilt fallback per loop source and no other consumer. With
+         * more than one loop, a direct access or a loop that can run again, the fallback array
+         * would be rebuilt or replaced where the original kept one identity and its mutations. */
+        if (scalar->kind == TA_ARRAY && scalar->loop_count != 0 && scalar->push_count == 0) {
+            if (scalar->loop_count != 1 || scalar->access_count != 0) return false;
+            uint32_t loop = scalar->loops[0]->loop;
+            if (loop == 0 || loop >= ir->count || ir->nodes[loop].kind != TA_IR_LOOP) return false;
+            for (uint32_t at = ir->nodes[loop].parent; at != 0; at = ir->nodes[at].parent)
+                if (ir->nodes[at].kind == TA_IR_LOOP) return false;
+        }
         /* The field's type is final now; unwrap each write's scalar value once, before any
          * mutation, so the commit cannot fail halfway through. */
         for (uint32_t at = 0; at < scalar->access_count; ++at) {
