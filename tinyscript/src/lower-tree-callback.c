@@ -299,10 +299,30 @@ static bool ta_callback_candidate_make(const ta_callback_candidate_request *requ
 /* Walk each source once and collect the call edges whose arguments pass a proven inline callback. */
 bool ta_callback_plan_edges(const ta_callback_plan_request *plan)
 {
-    const ta_tree_unit *unit = plan->unit;
-    ta_program *program = plan->program;
-    const ta_callback_target *targets = plan->targets;
+    if (plan == NULL || plan->targets == NULL || plan->edges == NULL) return false;
+    ta_callback_target_cache *targets = plan->targets;
     ta_callback_edge **edges = plan->edges;
+    if (targets->unit == NULL || targets->program == NULL) return false;
+    const ta_tree_unit *unit = targets->unit;
+    ta_program *program = targets->program;
+    /* Fill the sparse target cache before holding any source tree for the walk: analyzing a target
+     * holds its source's tree, which would replace the tree a live cursor walks. */
+    for (uint32_t source = 0; source < unit->compilation->source_count; ++source) {
+        const ta_source_facts *facts = program->sources[source];
+        if (facts == NULL || facts->tree_facts == NULL) continue;
+        const ta_resolved_source *resolved = &facts->tree_facts->resolved;
+        if (resolved->flow.call_target == NULL) continue;
+        for (uint32_t call_index = 0; call_index < resolved->call_count; ++call_index) {
+            const ta_resolved_call *call = &resolved->calls[call_index];
+            if (call->construct || call->optional || call->tagged || call->direct_eval || call->first != call->end) continue;
+            uint32_t binding = resolved->flow.call_target[call_index];
+            if (binding == TA_RESOLVE_NONE) continue;
+            uint32_t target = ta_callable_definition((ta_callable_source){program, source, resolved}, binding);
+            if (target == UINT32_MAX || target >= program->definitions) continue;
+            ta_callback_target_for(targets, target);
+            if (targets->failed) return false;
+        }
+    }
     for (uint32_t source = 0; source < unit->compilation->source_count; ++source) {
         const ta_source_facts *facts = program->sources[source];
         if (facts == NULL || facts->tree_facts == NULL) continue;
@@ -332,8 +352,9 @@ bool ta_callback_plan_edges(const ta_callback_plan_request *plan)
             if (binding == TA_RESOLVE_NONE) continue;
             uint32_t target = ta_callable_definition((ta_callable_source){program, source, resolved}, binding);
             if (target == UINT32_MAX || target >= program->definitions) continue;
-            const ta_callback_target *info = &targets[target];
-            if (info->state != 1) continue;
+            const ta_callback_target *info = ta_callback_target_for(targets, target);
+            if (targets->failed) return false;
+            if (info == NULL || info->state != 1) continue;
             ta_callback_arguments arguments;
             if (!ta_callback_call_arguments(&walk.node, &arguments) || arguments.spread ||
                 arguments.total > TA_SOURCE_PARAMETERS || arguments.total > program->arity) continue;
@@ -379,7 +400,8 @@ bool ta_callback_plan_edges(const ta_callback_plan_request *plan)
 
 const ta_callback_specialization *ta_callback_expression_for(const ta_tree_lowering *lowering, uint32_t start)
 {
-    for (const ta_call_specialization *plan = lowering->program->call_specializations; plan != NULL; plan = plan->next) {
+    const ta_specialization_plans *state = lowering->program->specializations;
+    for (const ta_call_specialization *plan = state != NULL ? state->call_specializations : NULL; plan != NULL; plan = plan->next) {
         if ((plan->flags & TA_SPECIALIZATION_CALLBACK) == 0 || plan->callbacks == NULL || plan->callback_count == 0) continue;
         for (uint32_t index = 0; index < plan->callback_count; ++index) {
             const ta_callback_specialization *specialization = &plan->callbacks[index];

@@ -307,18 +307,36 @@ typedef struct ta_callback_edge {
     ta_callback_specialization *callbacks;
 } ta_callback_edge;
 
+/* Sparse cache of a helper's callback-capable formals, keyed by target definition. */
+typedef struct {
+    uint32_t target;
+    ta_callback_target *info;
+} ta_callback_target_entry;
+
+typedef struct {
+    const struct ta_tree_unit *unit;
+    ta_program *program;
+    ta_callback_target_entry *entries;
+    uint32_t count, capacity;
+    bool failed;
+} ta_callback_target_cache;
+
+const ta_callback_target *ta_callback_target_for(ta_callback_target_cache *cache, uint32_t target);
+
 typedef struct {
     uint8_t count;                    /* 0 = none; 2..TA_LITERAL_FIELDS = private multi-result. */
     uint8_t types[TA_LITERAL_FIELDS]; /* IR result type per field, field/layout order. */
     const ta_image_layout *layout;    /* Field keys/order of the returned private record. */
+} ta_result_specialization;
+
+typedef struct {
     uint8_t consumer;                 /* TA_SPECIALIZATION_CONSUMER_* */
     uint8_t consumed;                 /* Number of consumed fields (0 for none). */
     uint8_t fields[TA_LITERAL_FIELDS];/* Layout ordinal for each consumed field, consumer order. */
     uint32_t member;                  /* Layout ordinal for consumer==MEMBER_READ. */
-} ta_result_specialization;
+} ta_result_consumer;
 
 typedef struct ta_specialization_variant {
-    struct ta_specialization_variant *next;
     uint32_t source;                  /* Original source definition index. */
     uint32_t definition;              /* Private ta_function index in program->functions. */
     uint32_t cost;                    /* Resolved work cost of the source body. */
@@ -341,17 +359,26 @@ typedef struct ta_specialization_variant {
 } ta_specialization_variant;
 
 typedef struct ta_call_specialization {
-    struct ta_call_specialization *next;
-    uint32_t source;                  /* Caller source index. */
-    uint32_t call;                    /* Resolved call index in source->calls. */
-    uint32_t caller;                  /* Resolved function index of the caller. */
+    struct ta_call_specialization *next; /* Distinct shared plans, for lowering scans. */
+    ta_callback_specialization *callbacks;
+    ta_result_consumer result;        /* Call-site result consumer component. */
     uint32_t target;                  /* Original callee definition index. */
     uint32_t variant;                 /* Private specialized ta_function index. */
     uint8_t flags;                    /* TA_SPECIALIZATION_* components present. */
-    ta_callback_specialization *callbacks;
     uint8_t callback_count;
-    ta_result_specialization result;  /* Call-site result consumer component. */
 } ta_call_specialization;
+
+/* Planned specialization state, allocated in scratch only when a plan exists. */
+typedef struct ta_specialization_plans {
+    ta_call_specialization *call_specializations;
+    ta_call_specialization **plans;
+    uint32_t plan_count, plan_capacity;
+    uint32_t **call_ids;              /* source -> resolved call index -> plan ID + 1 */
+    uint32_t *call_counts;
+    uint32_t source_count;
+    ta_specialization_variant **variants;
+    uint32_t variant_count;
+} ta_specialization_plans;
 
 typedef struct {
     const ta_program *program;
@@ -366,9 +393,7 @@ typedef struct {
 } ta_callback_target_request;
 
 typedef struct {
-    const struct ta_tree_unit *unit;
-    ta_program *program;
-    const ta_callback_target *targets;
+    ta_callback_target_cache *targets;
     ta_callback_edge **edges;
 } ta_callback_plan_request;
 
@@ -379,6 +404,7 @@ typedef struct {
 } ta_specialization_field_query;
 
 bool ta_specialization_plan(ta_compilation *compilation, ta_program *program, const struct ta_tree_unit *unit);
+const ta_call_specialization *ta_call_specialization_at(const ta_program *program, uint32_t source, uint32_t call);
 const ta_call_specialization *ta_call_specialization_for(const ta_call_specialization_request *request);
 ta_specialization_variant *ta_specialization_variant_create(ta_program *program, uint32_t source, uint32_t cost);
 ta_specialization_variant *ta_specialization_variant_create_entry(ta_program *program, uint32_t closure, uint32_t cost);
@@ -478,11 +504,10 @@ typedef struct ta_program {
      * call a privileged intrinsic by its name, and none reads the global object (d-bc-builtins). */
     bool builtins;
     const ta_image_layout *layouts, *layout_buckets[64];
-    /* Private cross-function specializations planned after linked facts: call-site plans keyed
-     * by (source, resolved call index, target), and their shared private bodies. */
-    ta_call_specialization *call_specializations;
-    ta_specialization_variant *specialization_variants;
-    uint32_t call_specialization_count, specialization_variant_count;
+    /* Private cross-function specializations planned after linked facts: shared compact plans,
+     * a dense per-source resolved-call index of plan IDs (0 = none), and the shared private
+     * variant bodies. NULL until the planner creates a body or plan. */
+    ta_specialization_plans *specializations;
     ta_buffer data;
     ta_buffer code;
     /* A write into code or data found no room: a LIMIT then names the image's buffer when it bounded
