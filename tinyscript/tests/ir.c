@@ -519,13 +519,17 @@ static bool ta_test_scalar_objects(ta_test_pair *pair)
             if (scenario == OVERWRITTEN || scenario == REUSED)
                 ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 2, .variable = TA_RECORD,
                     .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 17, .type = TA_RECORD})}));
-            /* The proof exhausts its budget among uses: no scalar temporary or detached
+            /* The proof exhausts its budget among uses: the intervening siblings make the
+             * dominance scans genuinely expensive, and no scalar temporary or detached
              * initializer may be left behind by the abandoned candidate. */
-            if (scenario == BUDGET)
-                for (uint32_t index = 0; index < 32; ++index) {
+            if (scenario == BUDGET) {
+                for (uint32_t index = 0; index < 1000; ++index)
+                    ta_ir_attach(ir, root, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}));
+                for (uint32_t index = 0; index < 62; ++index) {
                     uint32_t repeated = ta_test_scalar_read(ir, ta_test_local(ir, 2, TA_RECORD), 16);
                     ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = repeated}));
                 }
+            }
             if (scenario == AGGREGATE || scenario == LAYOUTS)
                 for (uint32_t index = 0; index < (scenario == AGGREGATE ? 64u : 16u); ++index) {
                     uint32_t fields[] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}),

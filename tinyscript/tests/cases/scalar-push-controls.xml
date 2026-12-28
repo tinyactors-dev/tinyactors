@@ -81,4 +81,74 @@ export function main() {
       <calls in="conditionalPush" to="array_pristine" count="0"/>
       <calls in="tryPush" to="array_pristine" count="0"/>
     </command>
-  </case></cases>
+  </case>  <case id="scalar-array-work-budget">
+    <description>Actual-traversal work accounting lets straight-line private number[] push plans with one, three and six aliases and nine to eighteen reads stay within the shared scalar budget and scalarize on both targets, while a violated number[] annotation still traps.</description>
+    <file name="work.ts">export function small(n: number): number {
+  const a: number[] = [];
+  a.push(n);
+  a.push(n + 1);
+  a.push(n + 2);
+  return a[0] + a[1] + a[2] + a[0] + a[1] + a[2] + a[0] + a[1] + a[2];
+}
+export function threeAliases(n: number): number {
+  const a: number[] = [];
+  const b = a;
+  const c = b;
+  a.push(n);
+  b.push(n + 1);
+  c.push(n + 2);
+  return a[0] + a[1] + a[2] + b[0] + b[1] + b[2] + c[0] + c[1] + c[2];
+}
+export function large(n: number): number {
+  const a: number[] = [];
+  const b = a;
+  const c = b;
+  const d = c;
+  const e = d;
+  const f = e;
+  a.push(n);
+  b.push(n + 1);
+  c.push(n + 2);
+  d.push(n + 3);
+  e.push(n + 4);
+  f.push(n + 5);
+  return a[0] + a[1] + a[2] + b[0] + b[1] + b[2] + c[0] + c[1] + c[2]
+       + d[0] + d[1] + d[2] + e[0] + e[1] + e[2] + f[0] + f[1] + f[2];
+}
+export function main() { return [small(7), threeAliases(7), large(7)]; }
+</file>
+    <file name="trap.ts">export function trap(n: number): number {
+  const a: number[] = [];
+  a.push(n);
+  a.push(n + 1);
+  a.push('bad' as any);
+  return a[0] + a[1] + a[2];
+}
+export function main(): number { return trap(7); }
+</file>
+    <command args="run work.ts"><stdout>[72,72,144]</stdout></command>
+    <command args="compile --out bc/ work.ts"/>
+    <command args="run bc/work.tsb"><stdout>[72,72,144]</stdout></command>
+    <command args="run --target wasm work.ts"><stdout>[72,72,144]</stdout></command>
+    <command args="inspect work.ts">
+      <matches function="small" pattern="call_intrinsic" count="1"/>
+      <matches function="threeAliases" pattern="call_intrinsic" count="1"/>
+      <matches function="large" pattern="call_intrinsic" count="1"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o work.wasm work.ts"/>
+    <command args="work.wasm"><stdout>[72,72,144]</stdout></command>
+    <command args="disassemble work.wasm">
+      <calls in="small" to="array_pristine" count="1"/>
+      <calls in="threeAliases" to="array_pristine" count="1"/>
+      <calls in="large" to="array_pristine" count="1"/>
+    </command>
+    <command args="run trap.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+    <command args="run --target wasm trap.ts">
+      <exit>failure</exit>
+      <matches stream="output" pattern="trap|unreachable|type check|contract"/>
+    </command>
+  </case>
+</cases>

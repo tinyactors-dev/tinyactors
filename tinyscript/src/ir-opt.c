@@ -1765,8 +1765,9 @@ static uint32_t ta_ir_take_value(ta_ir *ir, uint32_t store)
  * array_pristine proof and keeps the original array operations as its fallback arm. Other
  * construction paths remain ordinary values. The bounds only decline optimization; neither
  * aliases nor fields are truncated. One shared function budget pays for failed candidates too,
- * including layout searches. Whole-tree scans, dominance walks and commit work reserve
- * conservative node-visit bounds before starting. */
+ * including layout searches. Whole-tree scans and commit work reserve conservative node-visit
+ * bounds before starting; dominance, order, use scans and sibling checks charge each node they
+ * actually visit. */
 enum { TA_IR_SCALAR_ALIASES = 16, TA_IR_SCALAR_ACCESSES = 64, TA_IR_SCALAR_WORK_LIMIT = 65536 };
 /* A selection adds a comparison per alternative on every iteration. Keep larger tables
  * indexed rather than turning a linear traversal into a quadratic chain of tests. */
@@ -1903,27 +1904,71 @@ static ta_ir_scalar_pair *ta_ir_scalar_record(ta_ir_scalar *scalar, uint32_t nod
     return pair;
 }
 
-/* A statement before use on every path: only sequences may enclose its definition on the way to
- * the common statement list. In particular, a definition inside a branch, loop, labelled block
- * or try cannot prove a read outside it; exceptional entry never becomes normal dominance. */
-static bool ta_ir_scalar_dominates(ta_ir_scalar *scalar, uint32_t store, uint32_t use)
+/* The common enclosing ancestor of two nodes, charging one unit per parent step actually
+ * visited; UINT32_MAX when the work budget is exhausted. */
+static uint32_t ta_ir_scalar_common_parent(ta_ir_scalar *scalar, uint32_t left, uint32_t right)
 {
     const ta_ir *ir = scalar->ir;
-    /* common_parent's depth/alignment walks, both paths to it and its sibling list together
-     * visit fewer than ten times the array's node count, even on a very deep tree. */
-    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 10)) return false;
-    uint32_t common = ta_ir_common_parent(ir, store, use);
-    if (common == 0 || common == store || common == use) return false;
-    uint8_t kind = ir->nodes[common].kind;
-    if (kind != TA_IR_SEQUENCE && kind != TA_IR_BLOCK && kind != TA_IR_THEN && kind != TA_IR_ELSE) return false;
-    while (ir->nodes[store].parent != common) {
-        store = ir->nodes[store].parent;
-        if (ir->nodes[store].kind != TA_IR_SEQUENCE) return false;
+    uint32_t left_depth = 0, right_depth = 0;
+    for (uint32_t at = left; at != 0; at = ir->nodes[at].parent) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        ++left_depth;
     }
-    while (ir->nodes[use].parent != common) use = ir->nodes[use].parent;
-    for (uint32_t after = ir->nodes[store].next; after != 0; after = ir->nodes[after].next)
-        if (after == use) return true;
-    return false;
+    for (uint32_t at = right; at != 0; at = ir->nodes[at].parent) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        ++right_depth;
+    }
+    while (left_depth > right_depth) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        left = ir->nodes[left].parent;
+        --left_depth;
+    }
+    while (right_depth > left_depth) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        right = ir->nodes[right].parent;
+        --right_depth;
+    }
+    while (left != right) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        left = ir->nodes[left].parent;
+        right = ir->nodes[right].parent;
+    }
+    return left;
+}
+
+/* A statement before use on every path: only sequences may enclose its definition on the way to
+ * the common statement list. In particular, a definition inside a branch, loop, labelled block
+ * or try cannot prove a read outside it; exceptional entry never becomes normal dominance.
+ * Returns the common statement list, 0 when not dominated, or UINT32_MAX on budget exhaustion;
+ * each parent and sibling step is charged as it is visited. */
+static uint32_t ta_ir_scalar_dominance(ta_ir_scalar *scalar, uint32_t store, uint32_t use)
+{
+    const ta_ir *ir = scalar->ir;
+    uint32_t common = ta_ir_scalar_common_parent(scalar, store, use);
+    if (common == UINT32_MAX) return UINT32_MAX;
+    if (common == 0 || common == store || common == use) return 0;
+    uint8_t kind = ir->nodes[common].kind;
+    if (kind != TA_IR_SEQUENCE && kind != TA_IR_BLOCK && kind != TA_IR_THEN && kind != TA_IR_ELSE) return 0;
+    while (ir->nodes[store].parent != common) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        store = ir->nodes[store].parent;
+        if (ir->nodes[store].kind != TA_IR_SEQUENCE) return 0;
+    }
+    while (ir->nodes[use].parent != common) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        use = ir->nodes[use].parent;
+    }
+    for (uint32_t after = ir->nodes[store].next; after != 0; after = ir->nodes[after].next) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return UINT32_MAX;
+        if (after == use) return common;
+    }
+    return 0;
+}
+
+static bool ta_ir_scalar_dominates(ta_ir_scalar *scalar, uint32_t store, uint32_t use)
+{
+    uint32_t common = ta_ir_scalar_dominance(scalar, store, use);
+    return common != 0 && common != UINT32_MAX;
 }
 
 /* The actual own field by name, not shape_read's speculative slot. A missing field may consult
@@ -2031,11 +2076,13 @@ static bool ta_ir_scalar_tee_ok(ta_ir_scalar *scalar, uint32_t tee)
         else if (access)
             access = (ir->nodes[read].index == TA_INTRINSIC_SHAPE_READ ||
                       ir->nodes[read].index == TA_INTRINSIC_VALUE_READ_FIELD) && ta_ir_scalar_access(scalar, read);
-        if (!access || !ta_ir_scalar_spend(scalar->pass, ir->count, 1)) return false;
+        if (!access) return false;
         uint32_t statement = ta_ir_scalar_statement(ir, tee);
-        for (uint32_t at = statement; at != 0; at = ta_ir_scalar_next(ir, statement, at))
+        for (uint32_t at = statement; at != 0; at = ta_ir_scalar_next(ir, statement, at)) {
+            if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
             if (at != get && ir->nodes[at].kind == TA_IR_LOCAL_GET &&
                 ir->nodes[at].index == ir->nodes[tee].index) return false;
+        }
         ta_ir_scalar_pair *pair = &scalar->accesses[scalar->access_count - 1];
         if (pair->node != read) return false;
         pair->receiver = tee;
@@ -2389,10 +2436,12 @@ static bool ta_ir_scalar_read_site(const ta_ir *ir, uint32_t root, uint32_t node
 }
 
 /* True when a sibling subtree has no branch, loop, exception path or early exit that could skip a
- * later site. */
-static bool ta_ir_scalar_straight(const ta_ir *ir, uint32_t node)
+ * later site; charges each visited node. */
+static bool ta_ir_scalar_straight(ta_ir_scalar *scalar, uint32_t node)
 {
+    const ta_ir *ir = scalar->ir;
     for (uint32_t at = node; at != 0; at = ta_ir_scalar_next(ir, node, at)) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
         uint8_t kind = ir->nodes[at].kind;
         if (kind == TA_IR_IF || kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_LOOP ||
             kind == TA_IR_TRY_TABLE || kind == TA_IR_BLOCK || kind == TA_IR_BR_TABLE ||
@@ -2403,19 +2452,26 @@ static bool ta_ir_scalar_straight(const ta_ir *ir, uint32_t node)
     return true;
 }
 
-/* Prove that `to` follows `from` on every straight-line path with no control transfer between. */
+/* Prove that `to` follows `from` on every straight-line path with no control transfer between;
+ * dominance and the sibling walk share one common-parent computation and charge visited steps. */
 static bool ta_ir_scalar_order(ta_ir_scalar *scalar, uint32_t from, uint32_t to)
 {
     const ta_ir *ir = scalar->ir;
-    if (!ta_ir_scalar_dominates(scalar, from, to)) return false;
-    uint32_t common = ta_ir_common_parent(ir, from, to);
-    if (common == 0) return false;
+    uint32_t common = ta_ir_scalar_dominance(scalar, from, to);
+    if (common == 0 || common == UINT32_MAX) return false;
     uint32_t start = from, target = to;
-    while (ir->nodes[start].parent != common) start = ir->nodes[start].parent;
-    while (ir->nodes[target].parent != common) target = ir->nodes[target].parent;
-    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 2)) return false;
-    for (uint32_t at = ir->nodes[start].next; at != 0 && at != target; at = ir->nodes[at].next)
-        if (!ta_ir_scalar_straight(ir, at)) return false;
+    while (ir->nodes[start].parent != common) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
+        start = ir->nodes[start].parent;
+    }
+    while (ir->nodes[target].parent != common) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
+        target = ir->nodes[target].parent;
+    }
+    for (uint32_t at = ir->nodes[start].next; at != 0 && at != target; at = ir->nodes[at].next) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
+        if (!ta_ir_scalar_straight(scalar, at)) return false;
+    }
     return true;
 }
 
@@ -2620,15 +2676,21 @@ static bool ta_ir_scalar_uses(ta_ir_scalar *scalar, uint32_t store, bool discove
 {
     ta_ir *ir = scalar->ir;
     uint32_t local = ir->nodes[store].index;
-    if (!ta_ir_scalar_spend(scalar->pass, ir->count, 4)) return false;
     bool reused = false;
-    for (uint32_t at = scalar->root; at; at = ta_ir_scalar_next(ir, scalar->root, at))
+    for (uint32_t at = scalar->root; at; at = ta_ir_scalar_next(ir, scalar->root, at)) {
+        if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
         if (at != store && ir->nodes[at].index == local &&
-            (ir->nodes[at].kind == TA_IR_LOCAL_SET || ir->nodes[at].kind == TA_IR_LOCAL_TEE)) reused = true;
+            (ir->nodes[at].kind == TA_IR_LOCAL_SET || ir->nodes[at].kind == TA_IR_LOCAL_TEE)) {
+            reused = true;
+            break;
+        }
+    }
     if (!reused) {
-        for (uint32_t at = scalar->root; at; at = ta_ir_scalar_next(ir, scalar->root, at))
+        for (uint32_t at = scalar->root; at; at = ta_ir_scalar_next(ir, scalar->root, at)) {
+            if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
             if (ir->nodes[at].kind == TA_IR_LOCAL_GET && ir->nodes[at].index == local &&
                 (!ta_ir_scalar_dominates(scalar, store, at) || !ta_ir_scalar_use(scalar, at, discover))) return false;
+        }
         return true;
     }
     ta_ir_flow flow;
