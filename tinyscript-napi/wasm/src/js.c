@@ -57,7 +57,7 @@ static void *carve(unsigned index)
     uintptr_t end = start + size;
     if (end < start) return NULL;
     if (end > heap_limit) {
-        /* typescript-vm.c may also call memory.grow independently; never claim
+        /* The parsers may also call memory.grow independently; never claim
          * pages grown past our own heap_limit. */
         size_t pages = (size + WASM_PAGE - 1u) / WASM_PAGE;
         size_t previous_pages = __builtin_wasm_memory_grow(0, pages);

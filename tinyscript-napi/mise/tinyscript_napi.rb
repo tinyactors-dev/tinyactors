@@ -148,7 +148,7 @@ module TinyscriptNAPI
     work = BUILD.join('wasm-objects')
     FileUtils.mkdir_p(work)
 
-    # Emit the TypeScript scheme table for wasm32 (tools/wasm-runtime/typescript-vm.c).
+    # Both WASM parsers read the JavaScript and TypeScript schemes from this table.
     ts_schemes = work.join('typescript-grammar.c')
     grammar_inputs = [
       gen.join('generate-parser'),
@@ -174,7 +174,6 @@ module TinyscriptNAPI
 
     base_flags = %w[-std=c11 -g0 -ffreestanding -fno-builtin -mbulk-memory -ffunction-sections -fdata-sections]
     strict_flags = [*base_flags, '-Wall', '-Wextra', '-Werror', '-Wconversion', '-Wshadow', '-Wpedantic']
-    parser_flags = ['-isystem', ts.join('tools/wasm-runtime/include').to_s, *base_flags]
 
     js_headers = Dir[WASM_DIR.join('src/*.h').to_s].sort
     ts_headers = Dir[ts.join('include/*.h').to_s, ts.join('src/*.h').to_s, gen.join('*.h').to_s, gen.join('*.inc').to_s].sort
@@ -186,9 +185,8 @@ module TinyscriptNAPI
     units = [
       *ts_sources.map { |f| [f, work.join("ts-#{File.basename(f, '.c')}.o"), own_includes, base_flags, ts_headers] },
       *tp_sources.map { |f| [f, work.join("tp-#{File.basename(f, '.c')}.o"), parse_includes, base_flags, tp_headers] },
-      [gen.join('javascript-parser.c').to_s, work.join('gen-javascript-parser.o'), parse_includes, parser_flags, tp_headers],
       [ts_schemes.to_s, work.join('gen-typescript-grammar.o'), own_includes, base_flags, []],
-      [ts.join('tools/wasm-runtime/typescript-vm.c').to_s, work.join('gen-typescript-vm.o'), own_includes, strict_flags, tp_headers],
+      [ts.join('tools/wasm-runtime/parsers.c').to_s, work.join('parsers.o'), own_includes, strict_flags, tp_headers],
       [ts.join('tools/wasm-runtime/no-compiler.c').to_s, work.join('rt-no-compiler.o'), own_includes, strict_flags, ts_headers],
       [WASM_DIR.join('src/js.c').to_s, work.join('pkg-js.o'), js_includes, strict_flags, js_headers + [ts.join('include/tinyscript.h').to_s]],
       [WASM_DIR.join('src/compile.c').to_s, work.join('pkg-compile.o'), js_includes, strict_flags, js_headers + [ts.join('include/tinyscript.h').to_s]],
@@ -208,9 +206,8 @@ module TinyscriptNAPI
     full_objects = [
       *full_ts_objects,
       *tp_objects,
-      work.join('gen-javascript-parser.o'),
       work.join('gen-typescript-grammar.o'),
-      work.join('gen-typescript-vm.o'),
+      work.join('parsers.o'),
       work.join('pkg-js.o'),
       work.join('pkg-compile.o')
     ]

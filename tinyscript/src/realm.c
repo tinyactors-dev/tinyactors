@@ -840,6 +840,9 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->external_link = NULL;
         executor->external_linked_call = NULL;
         executor->external_unlink = NULL;
+#if defined(__wasm__)
+        executor->external_resume = NULL;
+#endif
         executor->drain_heap_limit = 0;
         executor->host_roots = NULL;
         executor->host_root_count = 0;
