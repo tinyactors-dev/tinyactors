@@ -40,11 +40,13 @@ require_relative '../lib/tinyscript/workspace'
 PROBES = 'tests/cases/analysis-probes.xml'
 # The case files a change to these paths runs (paths under tinyscript/, matched as File.fnmatch
 # patterns with FNM_PATHNAME off). An area not listed runs the probes and the changed case files only.
-ANALYSIS = %w[inferred-relations stable-callees summary-facts call-specialization closure-values flow-types
+ANALYSIS = %w[inferred-relations stable-callees summary-facts call-specialization callback-specialization
+              record-parameter-specialization optional-wrappers closure-values flow-types
               typeof-sharing scalar-calls scalar-annotations scalar-bindings scalar-results scalar-objects
               field-contracts typed-field-contracts modules linked].freeze
 CACHES = %w[field-caches native-calls predicted-slots construction-writes].freeze
 FOCUS = {
+  'src/specialize*' => ANALYSIS,
   'src/lower-*' => ANALYSIS + %w[native-calls],
   'src/ir*' => ANALYSIS + %w[native-calls scalar-arrays],
   'src/resolve*' => ANALYSIS,
