@@ -21,7 +21,7 @@ static bool ta_native_signature(ta_input *input, ta_type *type)
     ta_bytes arguments = ta_slice(input, count);
     if (input->failed) return false;
     for (uint32_t i = 0; i < count; ++i) if (!ta_value_type(arguments.data[i])) return false;
-    *type = (ta_type){arguments.data, (uint8_t)count, result, NULL};
+    *type = (ta_type){.arguments = arguments.data, .count = (uint8_t)count, .result = result};
     return true;
 }
 
@@ -75,8 +75,8 @@ bool ta_decode_native(ta_input *input, ta_tinyscript_module *module, ta_arena *a
     module->function_count = count;
     module->import_count = imports;
     for (uint32_t k = 0; k < width; ++k) lanes[k] = k + 1u == width ? TA_BOOLEAN : TA_I64;
-    ta_preparing_types(module)[0] = (ta_type){lanes, (uint8_t)width, TA_I64, NULL};
-    ta_preparing_types(module)[count + 1u] = (ta_type){payload, 1, TA_VOID, NULL};
+    ta_preparing_types(module)[0] = (ta_type){.arguments = lanes, .count = (uint8_t)width, .result = TA_I64};
+    ta_preparing_types(module)[count + 1u] = (ta_type){.arguments = payload, .count = 1, .result = TA_VOID};
     for (uint32_t i = 0; i < count; ++i) {
         ta_prepared_function *fn = &ta_preparing_functions(module)[i];
         ta_type *type = &ta_preparing_types(module)[i + 1u];
@@ -388,6 +388,19 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             if ((op->a != 0) != has_result) return false;
             return !has_result || op->dst < width;
         }
+        case TA_BC_RETURN_MULTI: {
+            uint32_t count = op->a;
+            if (count < 2u || count > TA_LITERAL_FIELDS || state->function->type->result != TA_VOID ||
+                op->b != 0 || op->c != 0 || op->aux != 0) return false;
+            return (uint32_t)op->dst + count <= 255u && (uint32_t)op->dst + count <= width;
+        }
+        case TA_BC_CALL_GUEST_MULTI: {
+            uint32_t count = op->dst, argc = op->c;
+            if (count < 2u || count > TA_LITERAL_FIELDS || argc > TA_MAX_PARAMETERS) return false;
+            if (op->aux < module->import_count || op->aux >= module->function_count) return false;
+            uint32_t offset = ta_bc_args_offset(op);
+            return offset <= state->arg_count && count + argc <= state->arg_count - offset;
+        }
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL:
             if (op->dst >= width || op->aux >= module->import_count ||
@@ -491,6 +504,48 @@ static bool ta_bc_fast_shape(const ta_prepared_function *fn)
     return true;
 }
 
+/* A private multi-result entry's arity, from its return_multi instructions: 0 for an ordinary
+ * function, UINT32_MAX when its returns disagree or mix ordinary and multi returns. */
+static uint32_t ta_bc_private_arity(const ta_prepared_function *fn)
+{
+    if (fn == NULL || fn->bc == NULL) return 0;
+    uint32_t arity = 0;
+    bool multi = false, single = false;
+    for (uint32_t k = 0; k < fn->bc_count; ++k) {
+        const ta_bc_op *op = &fn->bc[k];
+        if (op->opcode == TA_BC_RETURN_MULTI) {
+            if (multi && arity != op->a) return UINT32_MAX;
+            multi = true;
+            arity = op->a;
+        } else if (op->opcode == TA_BC_RETURN) {
+            single = true;
+        }
+    }
+    if (multi && single) return UINT32_MAX;
+    return !multi ? 0 : arity >= 2u && arity <= TA_LITERAL_FIELDS ? arity : UINT32_MAX;
+}
+
+/* Whether a definition is a private multi-result entry: unexported, untabled, not the start,
+ * dispatch or a driver, with a void ordinary result and the private arity. */
+static bool ta_bc_private_target(const ta_tinyscript_module *module, uint32_t index, uint32_t arity)
+{
+    if (arity < 2u || arity > TA_LITERAL_FIELDS || index < module->import_count || index >= module->function_count)
+        return false;
+    const ta_prepared_function *fn = &module->functions[index];
+    if (fn->type == NULL || fn->type->result != TA_VOID || fn->name.length != 0 ||
+        fn->continuation != TA_CONTINUATION_NONE || fn->callable_kind != 0 || fn->source_signature != NULL)
+        return false;
+    if (module->start_function == index + 1u || module->dispatch == index + 1u ||
+        module->definition_driver == index + 1u || module->own_value_driver == index + 1u ||
+        module->iterable_driver == index + 1u) return false;
+    for (uint32_t t = 0; t < module->table_count; ++t)
+        for (uint32_t slot = 0; slot < module->tables[t].length; ++slot)
+            if (module->tables[t].slots[slot] == index + 1u) return false;
+    for (uint32_t i = 0; i < module->import_count; ++i)
+        if (module->functions[i].coercion == index + 1u) return false;
+    return true;
+}
+
 /* Validates and loads Backend A register bytecode from tinyscript.bc for every function carried in
  * the section: INVALID for a malformed one, LIMIT when the arena cannot hold a function's. */
 ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, uint32_t dispatch_arity)
@@ -579,7 +634,7 @@ ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_arena *
             last_opcode = owner != UINT32_MAX && (ops[owner].opcode == TA_BC_JMP_FAR || ops[owner].opcode == TA_BC_JMP_TABLE) ?
                 TA_BC_JMP : TA_BC_FAR_TARGET;
         }
-        if (last_opcode != TA_BC_RETURN && last_opcode != TA_BC_JMP &&
+        if (last_opcode != TA_BC_RETURN && last_opcode != TA_BC_RETURN_MULTI && last_opcode != TA_BC_JMP &&
             last_opcode != TA_BC_THROW && last_opcode != TA_BC_TRAP)
             return TA_TINYSCRIPT_INVALID;
 
@@ -622,5 +677,63 @@ ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_arena *
         fn->frame_width = wide ? root_count : root_count + state.constant_count;
         fn->fast_entry = ta_bc_fast_shape(fn);
     }
-    return !input.failed && input.position == input.bytes.length ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
+    if (input.failed || input.position != input.bytes.length) return TA_TINYSCRIPT_INVALID;
+    /* Private multi-result entries: each definition's arity is computed once, so every call is
+     * checked against its callee without rescanning it. */
+    size_t mark = arena->used;
+    uint8_t *arities = defined_count ? ta_allocate(arena, defined_count, 1) : NULL;
+    if (defined_count && arities == NULL) return TA_TINYSCRIPT_LIMIT;
+    for (uint32_t i = 0; i < defined_count; ++i) {
+        uint32_t index = module->import_count + i;
+        uint32_t arity = ta_bc_private_arity(&module->functions[index]);
+        if (arity == UINT32_MAX || (arity != 0 && !ta_bc_private_target(module, index, arity))) {
+            arena->used = mark;
+            return TA_TINYSCRIPT_INVALID;
+        }
+        arities[i] = (uint8_t)arity;
+    }
+    for (uint32_t i = 0; i < defined_count; ++i) {
+        const ta_prepared_function *fn = &module->functions[module->import_count + i];
+        if (fn->bc == NULL) continue;
+        uint32_t direct_limit = fn->root_count > 255u ? 255u : fn->frame_width;
+        for (uint32_t k = 0; k < fn->bc_count; ++k) {
+            const ta_bc_op *op = &fn->bc[k];
+            if (op->opcode == TA_BC_RETURN_MULTI) {
+                if ((uint32_t)op->dst + op->a > direct_limit || (uint32_t)op->dst + op->a > fn->frame_width) {
+                    arena->used = mark;
+                    return TA_TINYSCRIPT_INVALID;
+                }
+            } else if (op->opcode == TA_BC_CALL_GUEST) {
+                if (op->aux >= module->import_count && op->aux < module->function_count &&
+                    arities[op->aux - module->import_count] != 0) {
+                    arena->used = mark;
+                    return TA_TINYSCRIPT_INVALID;
+                }
+            } else if (op->opcode == TA_BC_CALL_GUEST_MULTI) {
+                if (op->aux < module->import_count || op->aux >= module->function_count) {
+                    arena->used = mark;
+                    return TA_TINYSCRIPT_INVALID;
+                }
+                uint32_t arity = arities[op->aux - module->import_count];
+                const ta_prepared_function *callee = &module->functions[op->aux];
+                if (arity < 2u || arity != op->dst || callee->type->count != op->c) {
+                    arena->used = mark;
+                    return TA_TINYSCRIPT_INVALID;
+                }
+                uint32_t offset = ta_bc_args_offset(op);
+                for (uint32_t r = 0; r < op->dst; ++r)
+                    if (fn->bc_args[offset + r] >= fn->const_base) {
+                        arena->used = mark;
+                        return TA_TINYSCRIPT_INVALID;
+                    }
+                for (uint32_t r = 0; r < op->c; ++r)
+                    if (fn->bc_args[offset + op->dst + r] >= direct_limit) {
+                        arena->used = mark;
+                        return TA_TINYSCRIPT_INVALID;
+                    }
+            }
+        }
+    }
+    arena->used = mark;
+    return TA_TINYSCRIPT_OK;
 }

@@ -381,6 +381,12 @@ static uint8_t ta_bc_op_cost(const ta_bc_raw_op *op)
             uint32_t total = (uint32_t)(op->third & 0x7fu) + 2u;
             return (uint8_t)(total > 255u ? 255u : total);
         }
+        case TA_BC_RETURN_MULTI:
+            return (uint8_t)((uint32_t)op->first + 1u > 255u ? 255u : (uint32_t)op->first + 1u);
+        case TA_BC_CALL_GUEST_MULTI: {
+            uint32_t total = (uint32_t)op->third + (uint32_t)op->destination + 2u;
+            return (uint8_t)(total > 255u ? 255u : total);
+        }
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL: {
             uint32_t total = (uint32_t)op->second + 2u;
@@ -415,7 +421,7 @@ static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op)
     if (far) op.opcode = (uint8_t)(op.opcode - TA_BC_JMP + TA_BC_JMP_FAR);
     op.cost = ta_bc_op_cost(&op);
     op.reachable = !emitter->flow_ended;
-    if (op.opcode == TA_BC_RETURN || op.opcode == TA_BC_THROW || op.opcode == TA_BC_TRAP ||
+    if (op.opcode == TA_BC_RETURN || op.opcode == TA_BC_RETURN_MULTI || op.opcode == TA_BC_THROW || op.opcode == TA_BC_TRAP ||
         op.opcode == TA_BC_JMP || op.opcode == TA_BC_JMP_FAR || op.opcode == TA_BC_JMP_TABLE)
         emitter->flow_ended = true;
     uint32_t index = emitter->op_count++;
@@ -557,7 +563,7 @@ static bool ta_bc_subtree_writes_local(const ta_ir *ir, uint32_t root)
     work[count++] = root;
     while (count > 0) {
         const ta_ir_node *node = &ir->nodes[work[--count]];
-        if (node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) return true;
+        if (node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE || node->kind == TA_IR_LOCAL_TARGET) return true;
         for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
             if (count >= TA_BC_MAY_WRITE_LIMIT) return true;
             work[count++] = child;
@@ -579,8 +585,8 @@ static bool ta_bc_siblings_write_slot(const ta_bc_emitter *emitter, uint32_t fir
         work[count++] = sibling;
         while (count > 0) {
             const ta_ir_node *node = &ir->nodes[work[--count]];
-            if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) &&
-                ta_bc_local_register(emitter, node->index) == slot)
+            if (((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE || node->kind == TA_IR_LOCAL_TARGET) &&
+                 ta_bc_local_register(emitter, node->index) == slot))
                 return true;
             for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
                 if (count >= TA_BC_MAY_WRITE_LIMIT) return true;
@@ -1138,6 +1144,63 @@ static void ta_bc_emit_arm_return(ta_bc_emitter *emitter, uint16_t value)
     });
 }
 
+/* Emits a private multi-result call: the arguments are already evaluated into eval_registers, its
+ * N result lanes go to fresh temporaries and then to the call's target locals. */
+static uint16_t ta_bc_emit_multi_call_node(ta_bc_emitter *emitter, const ta_ir_node *node, const ta_bc_frame *frame)
+{
+    const ta_ir *ir = emitter->ir;
+    if (node->index >= emitter->body->program->function_count) { emitter->declined = true; return TA_BC_NO_REG; }
+    const ta_function *callee = &emitter->body->program->functions[node->index];
+    const ta_ir_result_shape *shape = callee->result_shape;
+    if (shape == NULL || shape->count < 2 || shape->count > TA_LITERAL_FIELDS) { emitter->declined = true; return TA_BC_NO_REG; }
+    uint32_t result_count = shape->count, arg_count = callee->parameter_count;
+    if (arg_count > emitter->eval_count || arg_count > 127u || result_count + arg_count > 127u) {
+        emitter->declined = true;
+        return TA_BC_NO_REG;
+    }
+    uint32_t base = emitter->eval_count - arg_count;
+    const uint16_t *operands = emitter->eval_registers + base;
+    emitter->eval_count = base;
+    uint32_t targets[TA_LITERAL_FIELDS], found = 0;
+    for (uint32_t child = frame->child; child != 0; child = ir->nodes[child].next) {
+        if (ir->nodes[child].kind != TA_IR_LOCAL_TARGET || found >= result_count) { emitter->declined = true; return TA_BC_NO_REG; }
+        uint32_t local = ir->nodes[child].index;
+        if (local >= emitter->total_locals) { emitter->declined = true; return TA_BC_NO_REG; }
+        targets[found++] = local;
+    }
+    if (found != result_count) { emitter->declined = true; return TA_BC_NO_REG; }
+    uint16_t first = (uint16_t)emitter->temp_top;
+    for (uint32_t k = 0; k < result_count; ++k) (void)ta_bc_alloc_temp(emitter);
+    if (emitter->declined) return TA_BC_NO_REG;
+    uint16_t list[TA_LITERAL_FIELDS + TA_MAX_PARAMETERS];
+    for (uint32_t k = 0; k < result_count; ++k) list[k] = (uint16_t)(first + k);
+    for (uint32_t k = 0; k < arg_count; ++k) list[result_count + k] = operands[k];
+    uint16_t offset = ta_bc_push_args(emitter, list, result_count + arg_count);
+    if (emitter->declined) return TA_BC_NO_REG;
+    uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
+        .opcode = TA_BC_CALL_GUEST_MULTI, .cost = 1u,
+        .destination = (uint16_t)result_count,
+        .first = offset,
+        .third = (uint16_t)arg_count,
+        .auxiliary = node->index,
+    });
+    ta_bc_record_call(emitter, op_index, node->index);
+    ta_bc_record_site(emitter, op_index, node->site);
+    for (uint32_t k = 0; k < result_count; ++k) {
+        uint16_t temp = (uint16_t)(first + k);
+        uint32_t local = targets[k];
+        if (local < emitter->local_count) {
+            uint16_t slot = ta_bc_local_register(emitter, local);
+            if (slot != temp)
+                ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_MOV, .cost = 1u, .destination = slot, .first = temp});
+        } else {
+            ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_WIDE_SET, .cost = 1u, .first = temp, .auxiliary = local});
+        }
+    }
+    emitter->temp_top = frame->saved_temp;
+    return TA_BC_NO_REG;
+}
+
 /* Walks root iteratively, returning the register holding root's value (or TA_BC_NO_REG if void). */
 static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
 {
@@ -1257,6 +1320,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 }
                 break;
             case TA_IR_RETURN:
+                if (ir->result_shape != NULL) { emitter->declined = true; break; }
                 if (frame->phase == 0) {
                     if (node->first != 0) {
                         if (depth >= emitter->limit) { emitter->declined = true; break; }
@@ -1280,6 +1344,56 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 last_result = TA_BC_NO_REG;
                 --depth;
                 break;
+            case TA_IR_RETURN_MULTI: {
+                const ta_ir_result_shape *shape = ir->result_shape;
+                uint32_t count = shape ? shape->count : 0;
+                if (shape == NULL || count < 2 || count > TA_LITERAL_FIELDS) { emitter->declined = true; break; }
+                if (frame->phase == 0) {
+                    uint32_t children = 0;
+                    for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) ++children;
+                    if (children != count) { emitter->declined = true; break; }
+                    uint16_t first = (uint16_t)emitter->temp_top;
+                    for (uint32_t k = 0; k < count; ++k) (void)ta_bc_alloc_temp(emitter);
+                    if (emitter->declined) break;
+                    frame->else_jump = first;
+                    frame->child = node->first;
+                    frame->flags = 0;
+                    frame->phase = 1;
+                    if (frame->child == 0 || depth >= emitter->limit) { emitter->declined = true; break; }
+                    uint32_t current = frame->child;
+                    frame->child = ir->nodes[current].next;
+                    ta_bc_push_frame(stack, &depth, (ta_bc_frame){
+                        .node = current, .hint = first, .saved_temp = (uint16_t)emitter->temp_top,
+                    });
+                    break;
+                }
+                uint32_t index = frame->flags;
+                uint16_t target = (uint16_t)(frame->else_jump + index);
+                if (last_result != TA_BC_NO_REG && last_result != target)
+                    ta_bc_emit_op(emitter, (ta_bc_raw_op){
+                        .opcode = TA_BC_MOV, .cost = 1u, .destination = target, .first = last_result,
+                    });
+                ++index;
+                frame->flags = (uint8_t)index;
+                if (index < count) {
+                    if (frame->child == 0 || depth >= emitter->limit) { emitter->declined = true; break; }
+                    uint32_t current = frame->child;
+                    frame->child = ir->nodes[current].next;
+                    ta_bc_push_frame(stack, &depth, (ta_bc_frame){
+                        .node = current, .hint = (uint16_t)(frame->else_jump + index),
+                        .saved_temp = (uint16_t)emitter->temp_top,
+                    });
+                    break;
+                }
+                ta_bc_emit_op(emitter, (ta_bc_raw_op){
+                    .opcode = TA_BC_RETURN_MULTI, .cost = 1u,
+                    .destination = (uint16_t)frame->else_jump, .first = (uint16_t)count,
+                });
+                emitter->temp_top = frame->saved_temp;
+                last_result = TA_BC_NO_REG;
+                --depth;
+                break;
+            }
             case TA_IR_LOAD:
                 if (frame->phase == 0) {
                     if (node->first == 0) { emitter->declined = true; break; }
@@ -1362,6 +1476,39 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 }
                 break;
             }
+            case TA_IR_CALL_MULTI: {
+                if (node->index >= emitter->body->program->function_count) { emitter->declined = true; break; }
+                const ta_function *callee = &emitter->body->program->functions[node->index];
+                if (callee->result_shape == NULL || callee->result_shape->count < 2 ||
+                    callee->result_shape->count > TA_LITERAL_FIELDS ||
+                    callee->parameter_count > TA_MAX_PARAMETERS) { emitter->declined = true; break; }
+                uint32_t arg_count = callee->parameter_count;
+                if (frame->phase == 0) {
+                    frame->child = node->first;
+                    frame->flags = 0;
+                    frame->phase = 1;
+                } else {
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
+                    uint16_t reg = ta_bc_protect_local(emitter, last_result, frame->child);
+                    emitter->eval_registers[emitter->eval_count++] = reg;
+                    ++frame->flags;
+                }
+                if (frame->flags < arg_count) {
+                    if (frame->child == 0 || depth >= emitter->limit) { emitter->declined = true; break; }
+                    uint32_t current = frame->child;
+                    frame->child = ir->nodes[current].next;
+                    ta_bc_push_frame(stack, &depth, (ta_bc_frame){
+                        .node = current, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
+                    });
+                    break;
+                }
+                last_result = ta_bc_emit_multi_call_node(emitter, node, frame);
+                --depth;
+                break;
+            }
+            case TA_IR_LOCAL_TARGET:
+                emitter->declined = true;
+                break;
             case TA_IR_CALL_INTRINSIC:
             case TA_IR_CALL_DEFINITION:
             case TA_IR_CALL_INDIRECT: {
@@ -1902,7 +2049,7 @@ static uint8_t ta_bc_remap_register(const ta_bc_layout *layout, uint16_t raw, bo
     return (uint8_t)resolved;
 }
 
-static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, ta_bc_op *out)
+static bool ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, ta_bc_op *out)
 {
     bool overflow = false;
     uint8_t dst = 0, a = 0, b = 0, c = 0;
@@ -1995,6 +2142,18 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
             a = (uint8_t)raw->first; /* has_result flag */
             if (a != 0) dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             break;
+        case TA_BC_RETURN_MULTI:
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            a = (uint8_t)raw->first; /* result count */
+            if ((uint32_t)dst + raw->first > layout->constants || (uint32_t)dst + raw->first > TA_BC_MAX_FRAME)
+                overflow = true;
+            break;
+        case TA_BC_CALL_GUEST_MULTI:
+            dst = (uint8_t)raw->destination; /* result count */
+            a = (uint8_t)(raw->first & 0xffu); /* bc_args offset */
+            b = (uint8_t)(raw->first >> 8);
+            c = (uint8_t)raw->third; /* argument count */
+            break;
         case TA_BC_THROW:
             b = (uint8_t)raw->second; /* has_value flag */
             if (b != 0) a = ta_bc_remap_register(layout, raw->first, &overflow);
@@ -2044,7 +2203,6 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
             c = ta_bc_remap_register(layout, raw->third, &overflow);
             break;
     }
-    (void)overflow;
     *out = (ta_bc_op){
         .opcode = raw->opcode,
         .cost = raw->cost,
@@ -2056,6 +2214,25 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
     };
     if (raw->opcode == TA_BC_WIDE_GET || raw->opcode == TA_BC_WIDE_SET)
         out->aux = (uint16_t)(TA_BC_MAX_FRAME + raw->auxiliary - layout->registers);
+    return !overflow;
+}
+
+/* Checks a multi call's combined operand list against the final layout: destinations are writable
+ * window slots before the constants, arguments may also read constants. */
+static bool ta_bc_multi_args_valid(const ta_bc_emitter *emitter, const ta_bc_raw_op *raw, const ta_bc_layout *layout)
+{
+    if (raw->opcode != TA_BC_CALL_GUEST_MULTI) return true;
+    uint32_t offset = raw->first, count = raw->destination, argc = raw->third;
+    if (offset > emitter->arg_count || count + argc > emitter->arg_count - offset) return false;
+    uint32_t arg_limit = layout->constants + emitter->constant_count;
+    if (arg_limit > TA_BC_MAX_FRAME) arg_limit = TA_BC_MAX_FRAME;
+    bool overflow = false;
+    for (uint32_t r = 0; r < count + argc; ++r) {
+        uint8_t reg = ta_bc_remap_register(layout, emitter->args[offset + r], &overflow);
+        if (overflow) return false;
+        if (r < count ? reg >= layout->constants : reg >= arg_limit) return false;
+    }
+    return true;
 }
 
 static void ta_bc_write_u16_le(ta_writer *writer, uint16_t value)
@@ -2101,7 +2278,10 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
             }
         }
         bool need_return = has_end_jump || !ta_bc_flow_ended(&emitter);
-        if (need_return) {
+        bool dead_tail = emitter.op_count != 0 && !emitter.ops[emitter.op_count - 1u].reachable;
+        if (function->result_shape != NULL && (need_return || dead_tail)) {
+            emitter.declined = true;
+        } else if (need_return) {
             bool has_result = result.type != TA_VOID;
             if (has_result && result_reg == TA_BC_NO_REG) {
                 if (has_end_jump) {
@@ -2119,7 +2299,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
                     .first = has_result ? 1u : 0u,
                 });
             }
-        } else if (emitter.op_count != 0 && !emitter.ops[emitter.op_count - 1u].reachable) {
+        } else if (dead_tail) {
             /* A trapping operand can leave dead stores or calls after the terminator. Flow
              * remains ended, but the portable payload must also end in a terminal instruction. */
             ta_bc_emit_op(&emitter, (ta_bc_raw_op){.opcode = TA_BC_TRAP, .cost = 1u});
@@ -2138,7 +2318,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         bool ignored = false;
         for (uint32_t index = 0; index < emitter.op_count; ++index) {
             ta_bc_op unused;
-            ta_bc_remap_op(&emitter.ops[index], &scan, &unused);
+            (void)ta_bc_remap_op(&emitter.ops[index], &scan, &unused);
         }
         for (uint32_t index = 0; index < emitter.arg_count; ++index) ta_bc_remap_register(&scan, emitter.args[index], &ignored);
         for (uint32_t index = 0; index < emitter.handler_count; ++index)
@@ -2183,9 +2363,12 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     for (uint32_t index = 0; index < emitter.pool_count; ++index)
         ta_bc_write_u64_le(&writer, emitter.pool[index]);
     size_t ops_offset = buffer.length;
+    bool arg_overflow = false;
     for (uint32_t index = 0; index < emitter.op_count; ++index) {
         ta_bc_op packed = {0};
-        ta_bc_remap_op(&emitter.ops[index], &layout, &packed);
+        if (!ta_bc_remap_op(&emitter.ops[index], &layout, &packed) ||
+            !ta_bc_multi_args_valid(&emitter, &emitter.ops[index], &layout))
+            arg_overflow = true;
         if (packed.opcode == TA_BC_FAR_TARGET) {
             /* A far jump's target is the jump's; a table's its own. */
             uint8_t owner = emitter.ops[index - 1u].opcode;
@@ -2203,7 +2386,6 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         ta_write_byte(&writer, packed.c);
         ta_bc_write_u16_le(&writer, packed.aux);
     }
-    bool arg_overflow = false;
     for (uint32_t index = 0; index < emitter.arg_count; ++index) {
         uint8_t reg = ta_bc_remap_register(&layout, emitter.args[index], &arg_overflow);
         ta_write_byte(&writer, reg);

@@ -4347,6 +4347,51 @@ static bool ta_test_resume_dispatch(ta_test_pair *pair)
     return passed;
 }
 
+static uint32_t ta_test_unsigned(const uint8_t **at, const uint8_t *end)
+{
+    uint32_t value = 0;
+    for (uint32_t shift = 0; shift < 35; shift += 7) {
+        if (*at >= end) return UINT32_MAX;
+        uint8_t byte = *(*at)++;
+        value |= (uint32_t)(byte & 0x7fu) << shift;
+        if ((byte & 0x80u) == 0) return value;
+    }
+    return UINT32_MAX;
+}
+
+typedef struct {
+    uint32_t op_count, arg_count, width;
+    const uint8_t *ops, *args;
+} ta_test_bc_view;
+
+/* Reads a bytecode payload's header, operations and operand list without loading a module. */
+static bool ta_test_bc_view_open(ta_bytes payload, ta_test_bc_view *view)
+{
+    const uint8_t *at = payload.data, *end = payload.data + payload.length;
+    uint32_t header[8];
+    for (uint32_t k = 0; k < 8; ++k) {
+        header[k] = ta_test_unsigned(&at, end);
+        if (header[k] == UINT32_MAX) return false;
+    }
+    uint64_t constants = (uint64_t)(header[1] + header[5]) * 8u;
+    if (constants > (uint64_t)(end - at)) return false;
+    at += constants;
+    view->op_count = header[2];
+    view->arg_count = header[3];
+    view->width = header[0] + header[1];
+    if ((uint64_t)view->op_count * 8u > (uint64_t)(end - at)) return false;
+    view->ops = at;
+    at += (size_t)view->op_count * 8u;
+    for (uint32_t k = 0; k < header[4]; ++k) {
+        for (uint32_t field = 0; field < 3; ++field)
+            if (ta_test_unsigned(&at, end) == UINT32_MAX) return false;
+        if ((size_t)(end - at) < 2) return false;
+        at += 2;
+    }
+    view->args = at;
+    return (size_t)(end - at) >= view->arg_count;
+}
+
 /* A valid caller of the private two-result callee: parameter-free caller, three locals (two
  * fresh result targets and one argument local). The call is followed by a read of a caller local
  * so flow liveness sees the call as a call. */
@@ -4615,6 +4660,58 @@ static bool ta_test_private_results(ta_test_pair *pair)
         (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}), .consequent = both_then, .alternative = both_else});
     passed &= ta_ir_verify(ir, both);
     ta_ir_end(ir);
+
+    /* Bytecode: the caller emits call_guest_multi with N destination registers followed by its
+     * arguments, and the private callee emits return_multi over N consecutive registers. */
+    ta_test_begin(pair);
+    memset(functions, 0, sizeof functions);
+    arena = &pair->tree.arena;
+    functions[0].parameter_count = 0;
+    functions[0].local_count = 0;
+    for (uint32_t i = 0; i < 3; ++i)
+        if (!ta_append_local_type(arena, &functions[0], i == 1 ? TA_NUMBER : TA_DYNAMIC)) return false;
+    functions[1].parameter_count = 1;
+    functions[1].parameter_types[0] = TA_DYNAMIC;
+    functions[1].result_type = TA_VOID;
+    functions[1].result_shape = ta_ir_result_shape_make(arena, 2, types);
+    if (functions[1].result_shape == NULL) return false;
+    root = ta_test_multi_caller((ta_test_multi_request){pair, functions, addressed, &call, &target});
+    pair->tree.program.target = TA_TINYSCRIPT_TARGET_BYTECODE;
+    pair->tree.body.writer.output = NULL;
+    pair->tree.body.function = &functions[0];
+    passed &= ta_ir_prepare(&pair->ir, &root, false) && ta_ir_emit_code(&pair->ir, &pair->tree.body, root);
+    ta_test_bc_view caller = {0};
+    bool caller_view = ta_test_bc_view_open(functions[0].bc_code, &caller) && caller.op_count >= 1;
+    passed &= caller_view;
+    const uint8_t *call_op = NULL;
+    for (uint32_t k = 0; caller_view && k < caller.op_count; ++k)
+        if (caller.ops[k * 8u] == TA_BC_CALL_GUEST_MULTI) call_op = caller.ops + k * 8u;
+    passed &= call_op != NULL;
+    if (call_op != NULL) {
+        uint32_t offset = call_op[3] | ((uint32_t)call_op[4] << 8);
+        passed &= call_op[2] == 2 && call_op[5] == 1 &&
+            (uint16_t)(call_op[6] | ((uint16_t)call_op[7] << 8)) == 1 && offset + 3 <= caller.arg_count &&
+            caller.args[offset] != caller.args[offset + 1] && caller.args[offset] != caller.args[offset + 2] &&
+            caller.args[offset + 1] != caller.args[offset + 2];
+    }
+    ta_ir_end(&pair->ir);
+    ta_ir_begin(&pair->ir, &pair->tree.arena);
+    pair->ir.program = &pair->tree.program;
+    pair->ir.function = &functions[1];
+    pair->ir.result = TA_VOID;
+    pair->ir.result_shape = functions[1].result_shape;
+    uint32_t return_values[2] = {ta_ir_local_get(&pair->ir, (ta_ir_local_get_fields){.local = 0, .type = TA_DYNAMIC}),
+        ta_ir_f64_const(&pair->ir, (ta_ir_f64_const_fields){.f64 = 1})};
+    root = ta_ir_return_multi(&pair->ir, (ta_ir_return_multi_fields){.values = {return_values, 2}});
+    pair->tree.body.function = &functions[1];
+    passed &= ta_ir_prepare(&pair->ir, &root, false) && ta_ir_emit_code(&pair->ir, &pair->tree.body, root);
+    ta_test_bc_view callee = {0};
+    bool callee_view = ta_test_bc_view_open(functions[1].bc_code, &callee) && callee.op_count >= 1;
+    passed &= callee_view;
+    const uint8_t *last = callee.ops + (callee.op_count - 1u) * 8u;
+    passed &= callee_view && last[0] == TA_BC_RETURN_MULTI && last[3] == 2 &&
+        (uint32_t)last[2] + 2 <= callee.width && last[4] == 0 && last[5] == 0 && last[6] == 0 && last[7] == 0;
+    ta_ir_end(&pair->ir);
 
     /* Call targets must be fresh, distinct, non-parameter locals of the right type and not read
      * by the arguments; a local target is invalid outside call_multi. */

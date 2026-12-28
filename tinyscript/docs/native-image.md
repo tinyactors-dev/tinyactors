@@ -51,6 +51,42 @@ have register code. Missing bytecode is invalid, not a request to decode or
 interpret a second representation. The prepared dispatch descriptor is built
 from the policy, never discovered by recognizing an instruction sequence.
 
+### Private multi-result calls
+
+A private multi-result definition keeps the ordinary TSB v1 signature: its
+result lane is `TA_VOID` and its signature does not carry the result count or
+types. Two bytecode opcodes, 95 `return_multi` and 96 `call_guest_multi`, carry
+the private convention:
+
+- `return_multi` reads `N` consecutive registers: `dst` is the first register
+  and `a` is `N` (2 through `TA_LITERAL_FIELDS`); `b`, `c` and `aux` are zero.
+  Every `return_multi` in a function agrees on `N`, and the function has no
+  ordinary `return`. Its type result is `TA_VOID`.
+- `call_guest_multi` has `dst` = `N`, `a` (low byte) and `b` (high byte) = the
+  offset of its operand list, `c` = the argument count (the full byte, not the
+  seven-bit count of `call_guest`), and `aux` = the callee's function index,
+  patched by linking like `call_guest`. The operand list holds `N` destination
+  registers followed by the argument registers. Destinations are writable,
+  rooted window registers before the constant area; arguments may also read
+  constants.
+
+The loader derives each definition's private arity once from its `return_multi`
+instructions, then validates every `call_guest_multi` against that callee:
+defined and not imported, unexported, untabled, not the start function,
+dispatch or a driver, not a coercion target or callable, with result `TA_VOID`,
+the same arity `N`, and `c` equal to its parameter count. Register bounds are
+checked against the frame width, the constant window and the writable window.
+Ordinary `call_guest` to a private entry, mixed ordinary and multi returns,
+and reachable implicit fallthrough are refused. A private entry is never
+tail-call optimized. On normal return the interpreter copies the callee's `N`
+result registers directly to the caller's destination registers before popping
+the callee's frame; a throw skips the writes.
+
+The header, declaration and signature layout is unchanged, so images without
+private multi-result definitions are byte-for-byte unaffected. An older
+interpreter rejects these opcodes as unknown instructions (`opcode >=
+TA_BC_OPCODE_COUNT`); a new interpreter accepts older images.
+
 The bytecode loader retains its preparation-time fast paths: immutable-global
 folding, register and constant-pool sizing, trimmed generic argument lanes,
 transactional fast-call classification and direct-dispatch signature checks.

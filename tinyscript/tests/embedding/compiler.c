@@ -1283,6 +1283,279 @@ static int native_scalar_case(regions memory, ta_tinyscript_module *module, cons
     return 1;
 }
 
+typedef struct {
+    uint32_t def_index, root_count, const_count, op_count, arg_count;
+    const double *constants;
+    const ta_bc_op *ops;
+    const uint8_t *args;
+} multi_entry_spec;
+
+static void multi_write_entry(ta_writer *writer, const multi_entry_spec *entry)
+{
+    const uint32_t header[] = {entry->def_index, entry->root_count, entry->const_count, entry->op_count,
+        entry->arg_count, 0, 0, entry->root_count, 0};
+    for (size_t k = 0; k < sizeof header / sizeof *header; ++k) ta_write_unsigned(writer, header[k]);
+    for (uint32_t k = 0; k < entry->const_count; ++k) ta_write_double(writer, entry->constants[k]);
+    for (uint32_t k = 0; k < entry->op_count; ++k) {
+        const ta_bc_op *op = &entry->ops[k];
+        ta_write_byte(writer, op->opcode); ta_write_byte(writer, op->cost);
+        ta_write_byte(writer, op->dst); ta_write_byte(writer, op->a);
+        ta_write_byte(writer, op->b); ta_write_byte(writer, op->c);
+        ta_write_byte(writer, (uint8_t)op->aux); ta_write_byte(writer, (uint8_t)(op->aux >> 8));
+    }
+    for (uint32_t k = 0; k < entry->arg_count; ++k) ta_write_byte(writer, entry->args[k]);
+}
+
+typedef struct {
+    ta_tinyscript_module *module;
+    ta_prepared_function *callee, *main;
+    ta_arena *arena;
+} multi_load_state;
+
+static ta_tinyscript_status multi_load(multi_load_state *state, const multi_entry_spec *entries, uint32_t count)
+{
+    uint8_t storage[1024];
+    ta_buffer bytes = {storage, sizeof storage, 0};
+    ta_writer writer = {&bytes, false};
+    ta_write_unsigned(&writer, count);
+    for (uint32_t k = 0; k < count; ++k) multi_write_entry(&writer, &entries[k]);
+    if (writer.failed) return TA_TINYSCRIPT_INVALID;
+    state->callee->bc = NULL;
+    state->main->bc = NULL;
+    state->arena->used = 0;
+    state->module->bc_records = (ta_bytes){bytes.data, bytes.length};
+    ta_tinyscript_status loaded = ta_load_bc_section(state->module, state->arena, 0);
+    state->module->bc_records = (ta_bytes){0};
+    return loaded;
+}
+
+/* A private multi-result entry returns its lanes through return_multi and a call_guest_multi caller
+ * binds them; ordinary calls to it, mixed returns, wrong arity, bounds and exported/tabled/start
+ * targets are refused. */
+static int native_multi_return(regions memory)
+{
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("multi.ts"),
+        ta_text("function result(a: number, b: number): void { if (a < 0) throw new Error('neg'); }\n"
+                "export function main(): number { result(1, 2); return 0; }\n")});
+    if (!program) return 0;
+    ta_tinyscript_module *module = (ta_tinyscript_module *)(void *)program;
+    const ta_prepared_function *main = ta_find_export(module, ta_text("main"));
+    if (!check(main != NULL, "the multi-result probe exports main")) return 0;
+    uint32_t main_index = (uint32_t)(main - module->functions), callee_index = 0;
+    ta_prepared_function *callee = NULL;
+    for (uint32_t i = module->import_count; i < module->function_count; ++i) {
+        ta_prepared_function *fn = &ta_preparing_functions(module)[i];
+        if (i == main_index) continue;
+        if (fn->type->count == 2 && fn->type->result == TA_VOID && fn->name.length == 0) {
+            callee = fn;
+            callee_index = i;
+            break;
+        }
+    }
+    if (!check(callee != NULL, "the multi-result probe has an unexported void two-argument helper")) return 0;
+    ta_prepared_function *main_fn = &ta_preparing_functions(module)[main_index];
+    const uint32_t callee_def = callee_index - module->import_count, main_def = main_index - module->import_count;
+    const double constants[] = {1.0, 2.0};
+    const uint8_t args[] = {4, 5, 8, 9};
+    const ta_bc_op callee_ops[] = {
+        {.opcode = TA_BC_F64_ADD, .cost = 4, .dst = 2, .a = 0, .b = 1},
+        {.opcode = TA_BC_F64_MUL, .cost = 4, .dst = 3, .a = 0, .b = 1},
+        {.opcode = TA_BC_RETURN_MULTI, .cost = 3, .dst = 2, .a = 2},
+    };
+    const ta_bc_op main_ops[] = {
+        {.opcode = TA_BC_CALL_GUEST_MULTI, .cost = 6, .dst = 2, .a = 0, .b = 0, .c = 2, .aux = (uint16_t)callee_index},
+        {.opcode = TA_BC_F64_ADD, .cost = 4, .dst = 6, .a = 4, .b = 5},
+        {.opcode = TA_BC_RETURN, .cost = 1, .dst = 6, .a = 1},
+    };
+    multi_entry_spec entries[] = {
+        {.def_index = callee_def, .root_count = 8, .const_count = 0, .op_count = 3, .arg_count = 0,
+         .constants = NULL, .ops = callee_ops, .args = NULL},
+        {.def_index = main_def, .root_count = 8, .const_count = 2, .op_count = 3, .arg_count = 4,
+         .constants = constants, .ops = main_ops, .args = args},
+    };
+    ta_arena arena = {.data = (uint8_t *)memory.compilation + 4096, .capacity = COMPILE_BYTES - 4096};
+    multi_load_state state = {.module = module, .callee = callee, .main = main_fn, .arena = &arena};
+    ta_bc_op bad_callee[3], bad_main[3], mixed[4];
+    memcpy(bad_callee, callee_ops, sizeof bad_callee);
+    memcpy(bad_main, main_ops, sizeof bad_main);
+    memcpy(mixed, callee_ops, sizeof bad_callee);
+    bad_callee[2].a = 1;
+    entries[0].ops = bad_callee;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi with one result is refused")) return 0;
+    bad_callee[2].a = 2;
+    bad_callee[2].dst = 7;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi past the frame is refused")) return 0;
+    bad_callee[2].dst = 2;
+    bad_callee[2].a = 3;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a call whose arity differs from its callee is refused")) return 0;
+    bad_callee[2].a = 2;
+    mixed[3] = (ta_bc_op){.opcode = TA_BC_RETURN_MULTI, .cost = 3, .dst = 2, .a = 2};
+    mixed[2] = (ta_bc_op){.opcode = TA_BC_RETURN, .cost = 1};
+    entries[0].ops = mixed;
+    entries[0].op_count = 4;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a function mixing return and return_multi is refused")) return 0;
+    entries[0].ops = callee_ops;
+    entries[0].op_count = 3;
+    bad_main[0].opcode = TA_BC_CALL_GUEST;
+    entries[1].ops = bad_main;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "an ordinary call to a multi-result entry is refused")) return 0;
+    bad_main[0].opcode = TA_BC_CALL_GUEST_MULTI;
+    bad_main[0].aux = (uint16_t)main_index;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a multi call to an ordinary function is refused")) return 0;
+    bad_main[0].aux = (uint16_t)callee_index;
+    bad_main[0].a = 2;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a multi call whose operand list overruns is refused")) return 0;
+    entries[1].ops = main_ops;
+    callee->name = ta_text("leak");
+    int exported = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "an exported multi-result entry is refused");
+    callee->name = (ta_bytes){0};
+    if (!exported) return 0;
+    module->start_function = callee_index + 1u;
+    int started = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a start multi-result entry is refused");
+    module->start_function = 0;
+    if (!started) return 0;
+    uint32_t slot = callee_index + 1u;
+    ta_funcref_table table = {&slot, 1};
+    const ta_funcref_table *tables = module->tables;
+    uint32_t table_count = module->table_count;
+    module->tables = &table;
+    module->table_count = 1;
+    int tabled = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a tabled multi-result entry is refused");
+    module->tables = tables;
+    module->table_count = table_count;
+    if (!tabled) return 0;
+    uint32_t own_driver = module->own_value_driver;
+    module->own_value_driver = callee_index + 1u;
+    int driven = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a driver multi-result entry is refused");
+    module->own_value_driver = own_driver;
+    if (!driven) return 0;
+    uint32_t import_coercion = ta_preparing_functions(module)[0].coercion;
+    ta_preparing_functions(module)[0].coercion = callee_index + 1u;
+    int coerced = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a coercion multi-result target is refused");
+    ta_preparing_functions(module)[0].coercion = import_coercion;
+    if (!coerced) return 0;
+    callee->callable_kind = TA_JS_CALLABLE;
+    int callable = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a callable multi-result entry is refused");
+    callee->callable_kind = 0;
+    if (!callable) return 0;
+    callee->source_signature = (const uint8_t *)&slot;
+    int signature = check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a source-signature multi-result entry is refused");
+    callee->source_signature = NULL;
+    if (!signature) return 0;
+    bad_callee[2] = callee_ops[2];
+    bad_callee[2].dst = 255;
+    entries[0].ops = bad_callee;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi at the top register is refused")) return 0;
+    bad_callee[2] = callee_ops[2];
+    bad_callee[2].b = 1;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi with an unused operand is refused")) return 0;
+    bad_callee[2] = callee_ops[2];
+    bad_callee[2].a = 33;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi above the field limit is refused")) return 0;
+    bad_callee[2] = callee_ops[2];
+    bad_callee[2].cost = 0;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi with zero cost is refused")) return 0;
+    entries[0].ops = callee_ops;
+    ta_bc_op differing[4] = {callee_ops[0], callee_ops[1], callee_ops[2],
+        {.opcode = TA_BC_RETURN_MULTI, .cost = 3, .dst = 2, .a = 3}};
+    entries[0].ops = differing;
+    entries[0].op_count = 4;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi counts that disagree are refused")) return 0;
+    ta_bc_op nonterminal[4] = {callee_ops[0], callee_ops[1], callee_ops[2], callee_ops[0]};
+    entries[0].ops = nonterminal;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "return_multi followed by a nonterminal op is refused")) return 0;
+    ta_bc_op ordinary_void[3] = {callee_ops[0], callee_ops[1], {.opcode = TA_BC_RETURN, .cost = 1}};
+    entries[0].ops = ordinary_void;
+    entries[0].op_count = 3;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "a multi call to a void function without return_multi is refused")) return 0;
+    entries[0].ops = callee_ops;
+    bad_main[0] = main_ops[0];
+    bad_main[0].dst = 1;
+    entries[1].ops = bad_main;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi with one result is refused")) return 0;
+    bad_main[0] = main_ops[0];
+    bad_main[0].dst = 33;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi above the field limit is refused")) return 0;
+    bad_main[0] = main_ops[0];
+    bad_main[0].c = 1;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi with the wrong argument count is refused")) return 0;
+    bad_main[0] = main_ops[0];
+    bad_main[0].c = 255;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi with a full-byte argument count is refused")) return 0;
+    bad_main[0] = main_ops[0];
+    bad_main[0].cost = 0;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi with zero cost is refused")) return 0;
+    bad_main[0] = main_ops[0];
+    bad_main[0].a = 0xff;
+    bad_main[0].b = 0xff;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi with a far operand offset is refused")) return 0;
+    bad_main[0] = main_ops[0];
+    bad_main[0].aux = 0;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi to an import is refused")) return 0;
+    bad_main[0] = main_ops[0];
+    bad_main[0].aux = (uint16_t)module->function_count;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi past the function table is refused")) return 0;
+    entries[1].ops = main_ops;
+    uint8_t bad_args[4];
+    memcpy(bad_args, args, sizeof bad_args);
+    bad_args[0] = 8;
+    entries[1].args = bad_args;
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_INVALID, "call_guest_multi destination in a constant slot is refused")) return 0;
+    entries[1].args = args;
+    const uint8_t wide_args[] = {200, 201, 253, 254};
+    const ta_bc_op wide_main_ops[] = {
+        {.opcode = TA_BC_CALL_GUEST_MULTI, .cost = 6, .dst = 2, .a = 0, .b = 0, .c = 2, .aux = (uint16_t)callee_index},
+        {.opcode = TA_BC_F64_ADD, .cost = 4, .dst = 202, .a = 200, .b = 201},
+        {.opcode = TA_BC_RETURN, .cost = 1, .dst = 202, .a = 1},
+    };
+    multi_entry_spec wide_entries[2] = {
+        {.def_index = callee_def, .root_count = 8, .const_count = 0, .op_count = 3, .arg_count = 0,
+         .constants = NULL, .ops = callee_ops, .args = NULL},
+        {.def_index = main_def, .root_count = 256, .const_count = 2, .op_count = 3, .arg_count = 4,
+         .constants = constants, .ops = wide_main_ops, .args = wide_args},
+    };
+    uint8_t wide_bad[4];
+    memcpy(wide_bad, wide_args, sizeof wide_bad);
+    wide_bad[0] = 253;
+    wide_entries[1].args = wide_bad;
+    if (!check(multi_load(&state, wide_entries, 2) == TA_TINYSCRIPT_INVALID, "a wide call_guest_multi destination in constants is refused")) return 0;
+    memcpy(wide_bad, wide_args, sizeof wide_bad);
+    wide_bad[2] = 255;
+    if (!check(multi_load(&state, wide_entries, 2) == TA_TINYSCRIPT_INVALID, "a wide call_guest_multi argument past the window is refused")) return 0;
+    wide_entries[1].args = wide_args;
+    multi_entry_spec reversed[2] = {entries[1], entries[0]};
+    if (!check(multi_load(&state, reversed, 2) == TA_TINYSCRIPT_OK, "caller-before-callee multi-result bytecode loads")) return 0;
+    if (!check(multi_load(&state, wide_entries, 2) == TA_TINYSCRIPT_OK, "the wide multi-result bytecode loads")) return 0;
+    {
+        call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+        ta_tinyscript_session *session = NULL;
+        ta_tinyscript_step out = {0};
+        if (!check(open_call(program, &call, &session) == TA_TINYSCRIPT_OK, "open a wide multi-result call")) return 0;
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        while (status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(session, 100000, &out);
+        bool ok = status == TA_TINYSCRIPT_DONE && out.number == 5.0;
+        ta_tinyscript_session_close(session);
+        if (!check(ok, "the wide multi-result call returns both lanes")) return 0;
+    }
+    if (!check(multi_load(&state, entries, 2) == TA_TINYSCRIPT_OK, "the multi-result bytecode loads")) return 0;
+    for (uint64_t budget = 1; budget <= 64; ++budget) {
+        call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+        ta_tinyscript_session *session = NULL;
+        ta_tinyscript_step out = {0};
+        if (!check(open_call(program, &call, &session) == TA_TINYSCRIPT_OK, "open a multi-result call")) return 0;
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        while (status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(session, budget, &out);
+        bool ok = status == TA_TINYSCRIPT_DONE && out.number == 5.0;
+        ta_tinyscript_session_close(session);
+        if (!ok) {
+            fprintf(stderr, "multi-result budget %llu: status %d result %f\n", (unsigned long long)budget,
+                (int)status, out.number);
+            return check(0, "a multi-result call returns both lanes across fuel budgets");
+        }
+    }
+    return 1;
+}
+
 /* A fused instruction stands for one intrinsic, and the loader holds an image to it: the registers
  * the instruction reads and writes are that intrinsic's, so an image that points one at another
  * import is refused, and so is a compare or arithmetic instruction whose operator in c is none

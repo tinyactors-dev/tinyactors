@@ -9,7 +9,7 @@
   <test function="resumable_compile"/>
   <test function="computed_import_rounds"/>
   <test function="literal_images"/>
-  <test function="native_backend_target"/><test function="native_register_scalars"/><test function="native_register_indirect"/>
+  <test function="native_backend_target"/><test function="native_register_scalars"/><test function="native_register_indirect"/><test function="native_multi_return"/>
   <test function="export_parameter_widening"/>
   <test function="imported_export_host"/>
   <test function="typed_exports"/>
