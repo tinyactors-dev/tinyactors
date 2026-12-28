@@ -850,4 +850,35 @@ export function main() {
     <command args="inspect --target wasm push.ts"><calls in="pushOne" to="call_native" count="0"/><calls in="pushOne" to="call_native_pair" count="0"/><calls in="pushTwo" to="call_native" count="0"/><calls in="pushTwo" to="call_native_pair" count="0"/><calls in="pushThree" to="call_native" count="0"/><calls in="pushThree" to="call_native_pair" count="0"/><calls in="includesOne" to="call_native" count="0"/><calls in="includesOne" to="call_native_pair" count="0"/><calls in="includesTwo" to="call_native" count="0"/><calls in="includesTwo" to="call_native_pair" count="0"/><calls in="includesThree" to="call_native" count="0"/><calls in="includesThree" to="call_native_pair" count="0"/><calls in="loopPush" to="call_native" count="0"/><calls in="loopPush" to="call_native_pair" count="0"/><calls in="loopIncludes" to="call_native" count="0"/><calls in="loopIncludes" to="call_native_pair" count="0"/></command>
 
   </case>
-</cases>
+<case id="native-calls-tableless-push"><description>push on a local Line[] grown by repeated pushes in a program with no function table uses the interpreter's inline native route on bytecode and the native import on wasm, while a patched Array.prototype.push, an own push, a changed receiver, a frozen array and an inherited index setter observe the specification's fallback and effects on both targets.</description><file name="tableless-push.ts"><![CDATA[interface Line { sku: string; quantity: number; cents: number; }
+
+export function main(): string {
+  const lines: Line[] = [];
+  let total = 0;
+  for (let i = 0; i < 3; i++) total += lines.push({ sku: 'tea', quantity: i + 1, cents: 100 });
+  const first = lines[0].sku + ':' + lines.length + ':' + total;
+  const original = Array.prototype.push;
+  Array.prototype.push = Array.prototype.pop;
+  let patched: any;
+  try { patched = lines.push({ sku: 'late', quantity: 4, cents: 400 }); }
+  finally { Array.prototype.push = original; }
+  const after = lines.length + ':' + (patched === undefined);
+  const own: any = lines;
+  own.push = Array.prototype.pop;
+  const ownResult = own.push({ sku: 'own', quantity: 5, cents: 500 });
+  const ownAfter = lines.length + ':' + ownResult.sku;
+  delete own.push;
+  let moved: Line[] = [];
+  const receiver = moved.push((moved = [], { sku: 'old', quantity: 6, cents: 600 }) as any);
+  const mutated = receiver + ':' + moved.length;
+  Object.freeze(lines);
+  let frozen = '';
+  try { lines.push({ sku: 'f', quantity: 7, cents: 700 }); } catch (e) { frozen = e.constructor.name; }
+  Object.defineProperty(Array.prototype, '0', { set: Array.prototype.pop, configurable: true });
+  const setterLines: Line[] = [];
+  let setterResult = 0, setterError = '';
+  try { setterResult = setterLines.push({ sku: 'set', quantity: 8, cents: 800 }); } catch (e) { setterError = e.constructor.name; }
+  delete (Array.prototype as any)['0'];
+  const inherited = setterResult + ':' + (0 in setterLines) + ':' + setterLines.length + ':' + setterError;
+  return [first, after, ownAfter, mutated, frozen, inherited].join(' | ');
+}]]></file><command args="run tableless-push.ts"><stdout>"tea:3:6 | 2:false | 1:tea | 1:0 | TypeError | 1:false:1:"</stdout></command><command args="build --target wasm --no-link -o tableless-push.wasm tableless-push.ts"/><command args="tableless-push.wasm"><stdout>"tea:3:6 | 2:false | 1:tea | 1:0 | TypeError | 1:false:1:"</stdout></command><command args="inspect tableless-push.ts"><matches pattern="^func [0-9]+ call_native_frame$"/><matches function="main" pattern="dispatch_call" count="9"/></command><command args="inspect --target wasm tableless-push.ts"><matches pattern="^func [0-9]+ call_native_frame$"/><matches pattern="^func [0-9]+ (call_native|call_native_pair)$" absent="true"/></command></case></cases>

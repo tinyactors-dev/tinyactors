@@ -1109,7 +1109,7 @@ static bool ta_decode_wasm_sections(ta_input *input, const ta_wasm_content *cont
     if (module->engine_image) {
         uint64_t pages = module->input_memory ? 2u : (module->data.length + (uint64_t)TA_PAGE_BYTES - 1u) / TA_PAGE_BYTES;
         if (!module->memory_declared || module->tag_count != 1 || module->exception_tag != 1 ||
-            (module->dispatch_bypass && !module->dispatch) || pages > module->maximum_pages) return false;
+            ((module->dispatch_bypass || module->plain_native_dispatch) && !module->dispatch) || pages > module->maximum_pages) return false;
         module->pages = (uint32_t)pages;
         if (!ta_engine_references(input->bytes, module)) return false;
     }

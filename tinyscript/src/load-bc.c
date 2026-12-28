@@ -169,7 +169,7 @@ bool ta_decode_native(ta_input *input, ta_tinyscript_module *module, ta_arena *a
     }
     uint8_t bypass = ta_byte(input), native = ta_byte(input);
     uint32_t hooks = ta_unsigned(input);
-    if (bypass > 1 || native > bypass || hooks > 4 || (!bypass && hooks)) return false;
+    if (bypass > 1 || native > 1 || hooks > 4 || (hooks && !bypass && !native)) return false;
     module->plain_native_dispatch = native != 0;
     module->dispatch_hook_count = (uint8_t)hooks;
     for (uint32_t i = 0; i < hooks; ++i) {
@@ -189,6 +189,7 @@ bool ta_decode_native(ta_input *input, ta_tinyscript_module *module, ta_arena *a
         const ta_type *type = module->functions[module->start_function - 1u].type;
         if (type->count || type->result != TA_VOID) return false;
     }
+    if (native && !module->dispatch) return false;
     if (bypass) {
         if (!module->dispatch || !slots || slots < 2 || module->functions[module->dispatch - 1u].type->count + 1u != width)
             return false;

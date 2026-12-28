@@ -80,7 +80,7 @@ bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
             module->bc_position_records.data || ta_byte(section) != 1) return false;
         uint8_t bypass = ta_byte(section), native = ta_byte(section);
         uint32_t hooks = ta_unsigned(section);
-        if (bypass > 1 || native > bypass || hooks > 4 || (!bypass && hooks)) return false;
+        if (bypass > 1 || native > 1 || hooks > 4 || (hooks && !bypass && !native)) return false;
         module->engine_image = true;
         module->dispatch_bypass = bypass != 0;
         module->plain_native_dispatch = native != 0;

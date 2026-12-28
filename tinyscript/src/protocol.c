@@ -665,14 +665,18 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
         program->table_functions[1] = program->function_count;
     }
     /* The actual receiver is already on the stack. For guest functions the callee
-     * selects the closure environment and new.target records the mode of entry. */
+     * selects the closure environment and new.target records the mode of entry. A
+     * function table lets a call skip the dispatch frame; bytecode without one still
+     * routes natives through the interpreter's inline native route, while the wasm
+     * target and linked images keep their lowered call path. */
     bool table = program->table_count && !program->linked;
+    bool native = table || (!program->linked && program->target != TA_TINYSCRIPT_TARGET_WASM);
     program->dispatch = program->function_count;
     ta_function *dispatch = ta_generic_entry(program, program->arity + 3u);
     if (!dispatch) return false;
     dispatch->dispatch_bypass = table;
-    dispatch->dispatch_native = table;
-    if (table && program->regex_objects) {
+    dispatch->dispatch_native = native;
+    if (native && program->regex_objects) {
         dispatch->dispatch_hook_count = 3;
         dispatch->dispatch_hooks[0] = TA_NATIVE_PROTO_STRING_SEARCH;
         dispatch->dispatch_hooks[1] = TA_NATIVE_PROTO_REGEXP_SEARCH;
