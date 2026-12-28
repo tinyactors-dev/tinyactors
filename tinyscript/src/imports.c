@@ -2874,7 +2874,7 @@ typedef struct {
  * module's element name. */
 static void ta_link_collection_summary(const ta_type_link *link, ta_ts_summary *summary)
 {
-    if (summary == NULL || summary->kind != TA_TS_SUMMARY_COLLECTION) return;
+    if (summary == NULL || summary->kind != TA_TS_SUMMARY_COLLECTION || summary->parameter != 0) return;
     if (summary->element != NULL) {
         if (summary->element->kind == TA_TS_SUMMARY_COLLECTION)
             ta_link_collection_summary(link, summary->element);

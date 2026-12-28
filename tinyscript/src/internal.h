@@ -335,7 +335,8 @@ typedef struct ta_ts_summary {
     uint8_t count, kind;
     uint8_t collection; /* TA_TS_SUMMARY_COLLECTION: TA_ARRAY, TA_SET, TA_MAP, ... */
     uint8_t type; /* TA_TS_SUMMARY_SCALAR: TA_NUMBER, TA_BOOLEAN or TA_STRING. */
-    uint8_t parameter; /* One past the type parameter ordinal, or 0 when the alias is not one. */
+    uint8_t parameter; /* One past the type parameter ordinal for an alias's target or a collection's
+                        * element; 0 when neither is a type parameter. */
     bool optional; /* The alias, scalar or collection admits undefined. */
 } ta_ts_summary;
 
