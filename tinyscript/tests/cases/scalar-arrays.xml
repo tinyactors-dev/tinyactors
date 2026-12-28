@@ -478,4 +478,175 @@ export function main(): string {
       <calls in="build" to="array_pristine" min="1"/>
     </command>
   </case>
+
+  <case id="scalar-array-alias-order">
+    <description>Private array pushes through interleaved or reversed aliases discover and order every producer before consumer indices are checked, so reads through any alias share the guarded scalar form, records project in source order, and early reads keep the ordinary array and getter semantics on both targets.</description>
+    <file name="alias-order.ts">
+interface Line { qty: number; cents: number; }
+export function interleaved(n: number): number {
+  const a: number[] = [];
+  const b = a;
+  a.push(n);
+  b.push(n + 1);
+  return a[0] * 10 + a[1];
+}
+export function interleavedB(n: number): number {
+  const a: number[] = [];
+  const b = a;
+  a.push(n);
+  b.push(n + 1);
+  return a[0] * 10 + b[1];
+}
+export function reversedAlias(n: number): number {
+  const b: number[] = [];
+  const a = b;
+  a.push(n);
+  b.push(n + 1);
+  return a[0] * 10 + a[1];
+}
+export function reversedPushes(n: number): number {
+  const a: number[] = [];
+  const b = a;
+  b.push(n + 1);
+  a.push(n);
+  return a[0] * 10 + a[1];
+}
+export function threeAliases(n: number): number {
+  const a: number[] = [];
+  const b = a;
+  const c = b;
+  a.push(n);
+  c.push(n + 1);
+  b.push(n + 2);
+  return c[0] * 100 + b[1] * 10 + c[2];
+}
+export function records(n: number): number {
+  const a: Line[] = [];
+  const b = a;
+  b.push({ qty: 2, cents: 13 });
+  a.push({ qty: n, cents: 17 });
+  const r = a[1];
+  return a[0].qty * a[0].cents + r.qty * r.cents;
+}
+export function recordForOf(n: number): number {
+  const a: Line[] = [];
+  const b = a;
+  b.push({ qty: 2, cents: 13 });
+  a.push({ qty: n, cents: 17 });
+  let s = 0;
+  for (const r of a) s += r.qty * r.cents;
+  return s;
+}
+export function earlyRead(n: number): number {
+  const a: number[] = [];
+  const b = a;
+  a.push(n);
+  const x = a[0];
+  b.push(n + 1);
+  return x * 10 + a[1] + b[0];
+}
+export function earlyReadReversed(n: number): number {
+  const b: number[] = [];
+  const a = b;
+  b.push(n);
+  const x = a[0];
+  a.push(n + 1);
+  return x * 10 + a[1];
+}
+export function main() {
+  return [interleaved(7), interleavedB(7), reversedAlias(7), reversedPushes(7), threeAliases(7), records(7), recordForOf(7), earlyRead(7), earlyReadReversed(7)];
+}
+</file>
+    <file name="getter.ts">
+interface Line { qty: number; cents: number; }
+let getterCalls = 0;
+let pushCalls = 0;
+export function aliased(): string {
+  const a: Line[] = [];
+  const b = a;
+  b.push({ qty: 1, cents: 10 });
+  a.push({ qty: 2, cents: 20 });
+  const i = 0;
+  const row = b[i];
+  return row.qty * row.cents + ':' + getterCalls;
+}
+export function pristine(): string {
+  const a: Line[] = [];
+  const b = a;
+  b.push({ qty: 1, cents: 10 });
+  a.push({ qty: 2, cents: 20 });
+  const i = 1;
+  const row = a[i];
+  return row.qty * row.cents + '';
+}
+export function main() {
+  getterCalls = 0;
+  pushCalls = 0;
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, 'push');
+  const nativePush = original ? original.value : undefined;
+  Object.defineProperty(Array.prototype, 'push', {
+    configurable: true, writable: true,
+    value: function (this: Line[], ...items: Line[]): number {
+      pushCalls++;
+      if (pushCalls === 1) {
+        Object.defineProperty(this, '0', {
+          configurable: true, enumerable: true,
+          get() { getterCalls++; return { qty: getterCalls * 10, cents: getterCalls }; }
+        });
+        return 1;
+      }
+      nativePush.call(this, ...items);
+      return this.length;
+    }
+  });
+  let first = '';
+  try {
+    getterCalls = 0; pushCalls = 0;
+    first = aliased();
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(Array.prototype, 'push');
+    else Object.defineProperty(Array.prototype, 'push', original);
+  }
+  return [first, pristine()].join('|');
+}
+</file>
+    <command args="run --target bytecode alias-order.ts"><stdout>[78,78,78,87,789,145,145,85,78]</stdout></command>
+    <command args="run --target wasm alias-order.ts"><stdout>[78,78,78,87,789,145,145,85,78]</stdout></command>
+    <command args="inspect --target bytecode alias-order.ts">
+      <matches function="interleaved" pattern=" array_new "/><matches function="interleaved" pattern=" array_read "/><matches function="interleaved" pattern=" call_intrinsic "/><matches function="interleaved" pattern=" array_append " absent="true"/>
+      <matches function="interleavedB" pattern=" array_new "/><matches function="interleavedB" pattern=" array_read "/><matches function="interleavedB" pattern=" call_intrinsic "/><matches function="interleavedB" pattern=" array_append " absent="true"/>
+      <matches function="reversedAlias" pattern=" array_new "/><matches function="reversedAlias" pattern=" array_read "/><matches function="reversedAlias" pattern=" call_intrinsic "/><matches function="reversedAlias" pattern=" array_append " absent="true"/>
+      <matches function="reversedPushes" pattern=" array_new "/><matches function="reversedPushes" pattern=" array_read "/><matches function="reversedPushes" pattern=" call_intrinsic "/><matches function="reversedPushes" pattern=" array_append " absent="true"/>
+      <matches function="threeAliases" pattern=" array_new "/><matches function="threeAliases" pattern=" array_read "/><matches function="threeAliases" pattern=" call_intrinsic "/><matches function="threeAliases" pattern=" array_append " absent="true"/>
+      <matches function="records" pattern=" array_new "/><matches function="records" pattern=" array_read "/><matches function="records" pattern=" f64_mul "/><matches function="records" pattern=" call_intrinsic "/><matches function="records" pattern=" array_append " absent="true"/>
+      <matches function="recordForOf" pattern=" array_new "/><matches function="recordForOf" pattern=" iter_step "/><matches function="recordForOf" pattern=" property_read "/><matches function="recordForOf" pattern=" f64_mul "/><matches function="recordForOf" pattern=" array_append " absent="true"/>
+      <matches function="earlyRead" pattern=" array_read "/><matches function="earlyRead" pattern=" array_new "/><matches function="earlyRead" pattern=" call_intrinsic " absent="true"/>
+      <matches function="earlyReadReversed" pattern=" array_read "/><matches function="earlyReadReversed" pattern=" array_new "/><matches function="earlyReadReversed" pattern=" call_intrinsic " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o alias-order.wasm alias-order.ts"/>
+    <command args="alias-order.wasm"><stdout>[78,78,78,87,789,145,145,85,78]</stdout></command>
+    <command args="disassemble alias-order.wasm">
+      <calls in="interleaved" to="array_pristine" min="1"/><calls in="interleaved" to="array_new" min="1"/><calls in="interleaved" to="array_read" min="1"/><calls in="interleaved" to="array_append" count="0"/>
+      <calls in="interleavedB" to="array_pristine" min="1"/><calls in="interleavedB" to="array_new" min="1"/><calls in="interleavedB" to="array_read" min="1"/><calls in="interleavedB" to="array_append" count="0"/>
+      <calls in="reversedAlias" to="array_pristine" min="1"/><calls in="reversedAlias" to="array_new" min="1"/><calls in="reversedAlias" to="array_read" min="1"/><calls in="reversedAlias" to="array_append" count="0"/>
+      <calls in="reversedPushes" to="array_pristine" min="1"/><calls in="reversedPushes" to="array_new" min="1"/><calls in="reversedPushes" to="array_read" min="1"/><calls in="reversedPushes" to="array_append" count="0"/>
+      <calls in="threeAliases" to="array_pristine" min="1"/><calls in="threeAliases" to="array_new" min="1"/><calls in="threeAliases" to="array_read" min="1"/><calls in="threeAliases" to="array_append" count="0"/>
+      <calls in="records" to="array_pristine" min="1"/><calls in="records" to="array_new" min="1"/><calls in="records" to="array_read" min="1"/><calls in="records" to="array_append" count="0"/>
+      <calls in="recordForOf" to="array_pristine" min="1"/><calls in="recordForOf" to="array_new" min="1"/><calls in="recordForOf" to="array_read" count="0"/><calls in="recordForOf" to="array_length" count="0"/><calls in="recordForOf" to="iter_step" min="1"/><calls in="recordForOf" to="property_read" min="1"/>
+      <calls in="earlyRead" to="array_pristine" count="0"/><calls in="earlyRead" to="array_new" min="1"/>
+      <calls in="earlyReadReversed" to="array_pristine" count="0"/><calls in="earlyReadReversed" to="array_new" min="1"/>
+    </command>
+    <command args="run --target bytecode getter.ts"><stdout>"10:1|40"</stdout></command>
+    <command args="run --target wasm getter.ts"><stdout>"10:1|40"</stdout></command>
+    <command args="inspect --target bytecode getter.ts">
+      <matches function="aliased" pattern=" array_read "/><matches function="aliased" pattern=" call_intrinsic "/><matches function="aliased" pattern=" array_append " absent="true"/>
+      <matches function="pristine" pattern=" array_read "/><matches function="pristine" pattern=" call_intrinsic "/><matches function="pristine" pattern=" array_append " absent="true"/>
+    </command>
+    <command args="build -g --target wasm --no-link -o getter.wasm getter.ts"/>
+    <command args="getter.wasm"><stdout>"10:1|40"</stdout></command>
+    <command args="disassemble getter.wasm">
+      <calls in="aliased" to="array_pristine" min="1"/><calls in="aliased" to="array_new" min="1"/><calls in="aliased" to="array_read" min="1"/><calls in="aliased" to="array_append" count="0"/>
+      <calls in="pristine" to="array_pristine" min="1"/><calls in="pristine" to="array_new" min="1"/><calls in="pristine" to="array_read" min="1"/><calls in="pristine" to="array_append" count="0"/>
+    </command>
+  </case>
 </cases>
