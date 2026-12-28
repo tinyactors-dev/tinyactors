@@ -91,6 +91,7 @@ export function identity(n) { const p = [n]; return p === p &amp;&amp; p !== [n]
 export function hole(n) { const p = [n, , n + 1]; return [p[0], p[1] === undefined, p[2], 1 in p]; }
 export function dynamic(n, i) { const p = [n, n + 1]; return p[i] + p[1]; }
 export function length(n) { const p = [n, n + 1]; return p.length; }
+export function grown(n) { const p = [n, n + 1]; p[3] = n; return p.length; }
 export function iterate(n) { const p = [n, n + 1]; let s = 0; for (const v of p) s += v; return s; }
 export function spread(n) { const p = [n, n + 1]; const q = [...p]; return q[0] + q[1]; }
 export function oob(n) { const p = [n]; return p[1] === undefined; }
@@ -114,12 +115,12 @@ export function main() {
   let calls = 0;
   const consume = a =&gt; { calls++; a[0] = 91; };
   const first = escape(7), second = escape(7);
-  return [unknown(consume, 7), calls, mutation(7), first !== second, identity(7), hole(7), dynamic(7, 0), dynamic(7, 1), length(7), iterate(7), spread(7), oob(7), neg(7), inherited(7), holeInherited(7), evaluated(7), densePrototype(7)];
+  return [unknown(consume, 7), calls, mutation(7), first !== second, identity(7), hole(7), dynamic(7, 0), dynamic(7, 1), length(7), grown(7), iterate(7), spread(7), oob(7), neg(7), inherited(7), holeInherited(7), evaluated(7), densePrototype(7)];
 }
 </file>
-    <command args="run controls.js"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
+    <command args="run controls.js"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,4,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
     <command args="build -g --target wasm --no-link -o controls.wasm controls.js"/>
-    <command args="controls.wasm"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
+    <command args="controls.wasm"><stdout>[99,1,16,true,true,[7,true,8,false],15,16,2,4,15,15,true,true,[true,42,7],[7,77,8,true],63,15]</stdout></command>
     <command args="inspect controls.js">
       <matches function="unknown" pattern=" array_read "/>
       <matches function="mutation" pattern=" array_write "/>
@@ -127,7 +128,7 @@ export function main() {
       <matches function="identity" pattern=" array_new "/>
       <matches function="hole" pattern=" array_new "/>
       <matches function="dynamic" pattern=" array_read "/>
-      <matches function="length" pattern=" array_length "/>
+      <matches function="length" pattern=" array_length " absent="true"/><matches function="grown" pattern=" array_length "/>
       <matches function="iterate" pattern=" array_new "/>
       <matches function="spread" pattern=" array_new "/>
       <matches function="oob" pattern=" array_read "/>
@@ -143,7 +144,7 @@ export function main() {
       <calls in="identity" to="array_new" min="1"/>
       <calls in="hole" to="array_hole" min="1"/>
       <calls in="dynamic" to="array_read" min="1"/>
-      <calls in="length" to="array_length" min="1"/>
+      <calls in="length" to="array_length" count="0"/><calls in="grown" to="array_length" min="1"/>
       <calls in="iterate" to="array_new" min="1"/>
       <calls in="spread" to="array_new" min="1"/>
       <calls in="oob" to="array_read" min="1"/>
