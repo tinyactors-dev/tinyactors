@@ -421,7 +421,6 @@ typedef struct {
     ta_position_site *positions;
     ta_bc_position_site *bc_positions;
     ta_value_use *value_uses;
-    bool value_uses_full;
     ta_bytes code, bc_code;
     ta_frame_live *frame_live;
     const ta_continuation_piece *pieces;

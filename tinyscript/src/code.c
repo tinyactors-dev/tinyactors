@@ -188,7 +188,7 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
         .calls = program->calls, .positions = program->positions,
         .bc_positions = program->bc_positions,
-        .value_uses = program->value_uses, .value_uses_full = program->value_uses_full,
+        .value_uses = program->value_uses,
         .code = body->function->code, .bc_code = body->function->bc_code,
         .frame_live = body->frame_live, .pieces = body->pieces, .frame_liveness = program->frame_liveness,
         .wasm_ordinal = body->wasm_ordinal,
@@ -219,8 +219,8 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->calls = mark->calls;
     program->positions = mark->positions;
     program->bc_positions = mark->bc_positions;
+    /* Roll back the records, not the exhaustion that tells the caller to retry. */
     program->value_uses = mark->value_uses;
-    program->value_uses_full = mark->value_uses_full;
     body->function->code_needs = mark->code_needs;
     body->function->code = mark->code;
     body->function->bc_code = mark->bc_code;
