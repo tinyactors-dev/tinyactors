@@ -437,4 +437,26 @@ export function main() { return pair('bad').a; }
 export function main() { return pair('bad').a; }
 </file><file name="record-good.ts">function pair(a: any): { a: number; b: number } { return { a, b: 2 }; }
 export function main() { return pair(7).a; }
-</file><command args="run --target bytecode optional.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm optional.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode record-bad.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm record-bad.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode record-good.ts"><stdout>7</stdout></command><command args="run --target wasm record-good.ts"><stdout>7</stdout></command><command args="inspect --target bytecode record-good.ts"><contains>call_guest_multi</contains><contains>return_multi</contains></command></case></cases>
+</file><command args="run --target bytecode optional.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm optional.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode record-bad.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm record-bad.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode record-good.ts"><stdout>7</stdout></command><command args="run --target wasm record-good.ts"><stdout>7</stdout></command><command args="inspect --target bytecode record-good.ts"><contains>call_guest_multi</contains><contains>return_multi</contains></command></case>
+  <case id="scalar-results-multi-result-reused-local">
+    <description>A private multi-result call writes its target locals after a block-scoped local with the same name; constant propagation, refinement and bytecode slot reuse must treat the local targets as writes, on both targets.</description>
+    <file name="reuse.ts">
+function other(){return {a:100,b:200}}
+export function main(){let s=0;{const r=undefined;s=2}{const r=other();s+=r.a}return s}
+</file>
+    <file name="reuse-let.ts">
+function other(){return {a:100,b:200}}
+export function main(){let s=0;{let r;r=2;s=2}{const r=other();s+=r.a}return s}
+</file>
+    <file name="reuse-b.ts">
+function other(){return {a:100,b:200}}
+export function main(){let s=0;{const r=undefined;s=2}{const r=other();s+=r.b}return s}
+</file>
+    <command args="run --target bytecode reuse.ts"><stdout>102</stdout></command>
+    <command args="run --target wasm reuse.ts"><stdout>102</stdout></command>
+    <command args="run --target bytecode reuse-let.ts"><stdout>102</stdout></command>
+    <command args="run --target wasm reuse-let.ts"><stdout>102</stdout></command>
+    <command args="run --target bytecode reuse-b.ts"><stdout>202</stdout></command>
+    <command args="run --target wasm reuse-b.ts"><stdout>202</stdout></command>
+    <command args="inspect --target bytecode reuse.ts"><contains function="main">call_guest_multi</contains></command>
+  </case></cases>

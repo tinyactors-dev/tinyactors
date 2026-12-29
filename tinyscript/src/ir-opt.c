@@ -1455,7 +1455,8 @@ static bool ta_ir_sink_captures(ta_ir *ir, uint32_t root)
     bool captures = false;
     for (uint32_t at = root; at != 0;) {
         const ta_ir_node *entry = &ir->nodes[at];
-        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE ||
+            entry->kind == TA_IR_LOCAL_TARGET) {
             if (entry->index >= TA_MAX_LOCALS) return false;
             if (local_count <= entry->index) local_count = entry->index + 1;
             if (entry->index == callee && entry->kind != TA_IR_LOCAL_GET) return false;
@@ -1477,10 +1478,10 @@ static bool ta_ir_sink_captures(ta_ir *ir, uint32_t root)
     if (writes == NULL || stores == NULL || uses == NULL || first_read == NULL) return false;
     for (uint32_t at = root; at != 0;) {
         const ta_ir_node *entry = &ir->nodes[at];
-        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE || entry->kind == TA_IR_LOCAL_TARGET) {
             uint32_t slot = entry->index;
             if (writes[slot] < 2) ++writes[slot];
-            stores[slot] = at;
+            if (entry->kind != TA_IR_LOCAL_TARGET) stores[slot] = at;
         }
         if (entry->first != 0) { at = entry->first; continue; }
         while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
@@ -1492,7 +1493,7 @@ static bool ta_ir_sink_captures(ta_ir *ir, uint32_t root)
     for (uint32_t slot = 0; slot < local_count; ++slot) {
         uint32_t store = stores[slot];
         stores[slot] = 0;
-        if (writes[slot] != 1 || ir->nodes[store].kind != TA_IR_LOCAL_SET) continue;
+        if (writes[slot] != 1 || store == 0 || ir->nodes[store].kind != TA_IR_LOCAL_SET) continue;
         uint32_t value = ir->nodes[store].first;
         if (value == 0 || ir->nodes[value].kind != TA_IR_CALL_INTRINSIC ||
             ir->nodes[value].index != TA_INTRINSIC_CLOSURE_CELL) continue;
@@ -1600,7 +1601,8 @@ static bool ta_ir_fuse_captures(ta_ir *ir, uint32_t root)
     bool captures = false;
     for (uint32_t at = root; at != 0;) {
         const ta_ir_node *entry = &ir->nodes[at];
-        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+        if (entry->kind == TA_IR_LOCAL_GET || entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE ||
+            entry->kind == TA_IR_LOCAL_TARGET) {
             if (entry->index >= TA_MAX_LOCALS) return false;
             if (local_count <= entry->index) local_count = entry->index + 1;
             if (entry->index == callee && entry->kind != TA_IR_LOCAL_GET) return false;
@@ -1619,9 +1621,9 @@ static bool ta_ir_fuse_captures(ta_ir *ir, uint32_t root)
     if (writes == NULL || stores == NULL || indices == NULL) return false;
     for (uint32_t at = root; at != 0;) {
         const ta_ir_node *entry = &ir->nodes[at];
-        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE || entry->kind == TA_IR_LOCAL_TARGET) {
             if (writes[entry->index] < 2) ++writes[entry->index];
-            stores[entry->index] = at;
+            if (entry->kind != TA_IR_LOCAL_TARGET) stores[entry->index] = at;
         }
         if (entry->first != 0) { at = entry->first; continue; }
         while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
@@ -1633,7 +1635,7 @@ static bool ta_ir_fuse_captures(ta_ir *ir, uint32_t root)
     for (uint32_t slot = 0; slot < local_count; ++slot) {
         uint32_t store = stores[slot];
         stores[slot] = 0;
-        if (writes[slot] != 1 || ir->nodes[store].kind != TA_IR_LOCAL_SET) continue;
+        if (writes[slot] != 1 || store == 0 || ir->nodes[store].kind != TA_IR_LOCAL_SET) continue;
         uint32_t value = ir->nodes[store].first;
         if (value == 0 || ir->nodes[value].kind != TA_IR_CALL_INTRINSIC || ir->nodes[value].index != TA_INTRINSIC_CLOSURE_CELL) continue;
         uint32_t function = ir->nodes[value].first;
@@ -1741,15 +1743,26 @@ static bool ta_ir_const_prop(ta_ir *ir, uint32_t root)
     bool conditional[TA_IR_OPT_CONST_LOCALS] = {0};
     for (uint32_t at = root; at; at = ta_ir_scalar_next(ir, root, at)) {
         const ta_ir_node *entry = &ir->nodes[at];
-        if ((entry->kind != TA_IR_LOCAL_SET && entry->kind != TA_IR_LOCAL_TEE) ||
-            entry->index >= TA_IR_OPT_CONST_LOCALS || conditional[entry->index]) continue;
+        bool store = entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE;
+        bool multi = entry->kind == TA_IR_CALL_MULTI;
+        if (!store && !multi) continue;
         uint32_t child = at, parent = entry->parent;
         while (parent && parent != root && (ir->nodes[parent].kind == TA_IR_SEQUENCE ||
                                              ta_ir_operand_child(ir, parent, child))) {
             child = parent;
             parent = ir->nodes[parent].parent;
         }
-        conditional[entry->index] = parent != root;
+        if (store) {
+            if (entry->index >= TA_IR_OPT_CONST_LOCALS || conditional[entry->index]) continue;
+            conditional[entry->index] = parent != root;
+        } else {
+            for (uint32_t target = entry->first; target != 0; target = ir->nodes[target].next) {
+                const ta_ir_node *write = &ir->nodes[target];
+                if (write->kind != TA_IR_LOCAL_TARGET || write->index >= TA_IR_OPT_CONST_LOCALS ||
+                    conditional[write->index]) continue;
+                conditional[write->index] = parent != root;
+            }
+        }
     }
 
     uint32_t const_node[TA_IR_OPT_CONST_LOCALS] = {0};
@@ -1762,6 +1775,14 @@ static bool ta_ir_const_prop(ta_ir *ir, uint32_t root)
         }
         entering = entry->next != 0;
         at = at == root ? 0 : entering ? entry->next : entry->parent;
+        if (entry->kind == TA_IR_CALL_MULTI) {
+            for (uint32_t target = entry->first; target != 0; target = ir->nodes[target].next) {
+                const ta_ir_node *write = &ir->nodes[target];
+                if (write->kind == TA_IR_LOCAL_TARGET && write->index < TA_IR_OPT_CONST_LOCALS)
+                    const_node[write->index] = 0;
+            }
+            continue;
+        }
         uint32_t slot = entry->index;
         if (slot >= TA_IR_OPT_CONST_LOCALS || conditional[slot]) continue;
         if (entry->kind == TA_IR_LOCAL_GET && const_node[slot]) {
@@ -2189,8 +2210,8 @@ static bool ta_ir_scalar_tee_ok(ta_ir_scalar *scalar, uint32_t tee)
     for (uint32_t at = value_child; at != 0; at = ta_ir_scalar_next(ir, value_child, at)) {
         if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
         const ta_ir_node *entry = &ir->nodes[at];
-        if (entry->index == kept && (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE))
-            return false;
+        if (entry->index == kept && (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE ||
+            entry->kind == TA_IR_LOCAL_TARGET)) return false;
         if (entry->kind != TA_IR_LOCAL_GET || entry->index != kept) continue;
         uint32_t use = entry->parent;
         if (use == 0 || ir->nodes[use].first != at || ir->nodes[use].kind != TA_IR_CALL_INTRINSIC ||
@@ -2321,7 +2342,8 @@ static bool ta_ir_scalar_bound_proof(ta_ir_scalar *scalar, const ta_ir_flow *flo
     if (test == 0 || test == body || ir->nodes[test].kind != TA_IR_BR_IF) return false;
     uint32_t condition = ir->nodes[test].first;
     if (condition == 0 || !ta_ir_scalar_bound_test(scalar, condition, local)) return false;
-    if (local >= flow->local_count || flow->unreachable[local]) return false;
+    if (local >= flow->local_count || flow->unreachable[local] ||
+        (flow->target_head != NULL && flow->target_head[local] != 0)) return false;
     uint32_t init = 0, update = 0, writes = 0;
     for (uint32_t at = flow->stores[local]; at != 0; at = flow->points[at].next_use) {
         uint32_t node = at / 3;
@@ -2439,7 +2461,8 @@ static bool ta_ir_scalar_push_use(ta_ir_scalar *scalar, uint32_t value, uint32_t
     for (uint32_t at = statement; at != 0; at = ta_ir_scalar_next(ir, statement, at)) {
         if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
         const ta_ir_node *entry = &ir->nodes[at];
-        if (entry->index == found.local && (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) &&
+        if (entry->index == found.local &&
+            (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE || entry->kind == TA_IR_LOCAL_TARGET) &&
             at != tee) return false;
         if (entry->kind == TA_IR_LOCAL_GET && entry->index == found.local) {
             if (at != ir->nodes[found.method].first) return false;
@@ -2745,7 +2768,12 @@ static void ta_ir_scalar_reach(ta_ir_flow *flow, uint32_t store, uint32_t bit)
 {
     const ta_ir *ir = flow->ir;
     uint32_t local = ir->nodes[store].index, count = 0;
-    if (bit == TA_IR_OTHER) flow->work[count++] = 3 * flow->order[0];
+    if (bit == TA_IR_OTHER) {
+        flow->work[count++] = 3 * flow->order[0];
+        if (flow->target_head != NULL)
+            for (uint32_t link = flow->target_head[local]; link != 0; link = flow->target_next[link - 1])
+                flow->work[count++] = flow->target_points[link - 1];
+    }
     for (uint32_t at = flow->stores[local]; at; at = flow->points[at].next_use)
         if ((at / 3 == store) == (bit == TA_IR_CANDIDATE)) flow->work[count++] = at;
     while (count) {
@@ -2753,8 +2781,9 @@ static void ta_ir_scalar_reach(ta_ir_flow *flow, uint32_t store, uint32_t bit)
         for (uint32_t edge = flow->points[point].outgoing; edge; edge = flow->edges[edge].outgoing) {
             uint32_t target = flow->edges[edge].target;
             const ta_ir_node *entry = &ir->nodes[target / 3];
-            if (target % 3 == 1 && entry->index == local &&
-                (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE)) continue;
+            if (target % 3 == 1 && ((entry->index == local &&
+                (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE)) ||
+                ta_ir_call_multi_writes(ir, entry, local))) continue;
             if (flow->points[target].live & bit) continue;
             flow->points[target].live |= bit;
             flow->work[count++] = target;
@@ -2770,7 +2799,8 @@ static bool ta_ir_scalar_uses(ta_ir_scalar *scalar, uint32_t store, bool discove
     for (uint32_t at = scalar->root; at; at = ta_ir_scalar_next(ir, scalar->root, at)) {
         if (!ta_ir_scalar_spend(scalar->pass, 1, 1)) return false;
         if (at != store && ir->nodes[at].index == local &&
-            (ir->nodes[at].kind == TA_IR_LOCAL_SET || ir->nodes[at].kind == TA_IR_LOCAL_TEE)) {
+            (ir->nodes[at].kind == TA_IR_LOCAL_SET || ir->nodes[at].kind == TA_IR_LOCAL_TEE ||
+             ir->nodes[at].kind == TA_IR_LOCAL_TARGET)) {
             reused = true;
             break;
         }
@@ -3033,8 +3063,12 @@ static bool ta_ir_scalar_plan_scan(ta_ir_scalar_plan_scan_fields fields)
             uint32_t root = pass == 0 ? stmts[group] : body;
             for (uint32_t node = root; node != 0; node = ta_ir_scalar_next(ir, root, node)) {
                 const ta_ir_node *entry = &ir->nodes[node];
-                if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
+                if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE ||
+                    entry->kind == TA_IR_LOCAL_TARGET) {
                     if (entry->index == loop->value) return false;
+                    if (entry->kind == TA_IR_LOCAL_TARGET)
+                        for (uint32_t a = 0; a < alias_count; ++a)
+                            if (aliases[a] == entry->index) return false;
                 } else if (entry->kind == TA_IR_LOCAL_GET && entry->index == loop->value) {
                     uint32_t parent = entry->parent;
                     bool field_receiver = parent != 0 && ir->nodes[parent].kind == TA_IR_CALL_INTRINSIC &&
@@ -3699,8 +3733,8 @@ static bool ta_ir_scalar_finish(ta_ir_scalar *scalar, uint32_t literal)
             bool written = false;
             for (uint32_t at = 1; at < ir->count; ++at) {
                 const ta_ir_node *other = &ir->nodes[at];
-                if ((other->kind == TA_IR_LOCAL_SET || other->kind == TA_IR_LOCAL_TEE) &&
-                    other->index == initial->index) { written = true; break; }
+                if ((other->kind == TA_IR_LOCAL_SET || other->kind == TA_IR_LOCAL_TEE ||
+                     other->kind == TA_IR_LOCAL_TARGET) && other->index == initial->index) { written = true; break; }
             }
             if (!written) {
                 scalar->temporaries[field] = initial->index;
@@ -4503,6 +4537,12 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
         ta_ir_boxes_kill(boxes, entry->index, boxes->count);
         return;
     }
+    if (entry->kind == TA_IR_CALL_MULTI) {
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next)
+            if (ir->nodes[child].kind == TA_IR_LOCAL_TARGET)
+                ta_ir_boxes_kill(boxes, ir->nodes[child].index, boxes->count);
+        return;
+    }
     if (ta_ir_initialized_check(ir, node)) {
         /* A check of a flag an earlier one checked on every path here passes: it goes. */
         for (uint32_t at = 0; at < boxes->count; ++at) {
@@ -4945,7 +4985,8 @@ static bool ta_ir_refine_pure(const ta_ir *ir, uint32_t root)
     uint32_t node = root;
     for (;;) {
         const ta_ir_node *entry = &ir->nodes[node];
-        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) return false;
+        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE ||
+            entry->kind == TA_IR_CALL_MULTI) return false;
         if (entry->first != 0) { node = entry->first; continue; }
         while (node != root && ir->nodes[node].next == 0) node = ir->nodes[node].parent;
         if (node == root) return true;
@@ -5028,6 +5069,18 @@ static bool ta_ir_refine_flow(ta_ir_refinement *state, uint32_t root, uint32_t *
                         (ta_ir_refine_alias){.local = local, .bits = alias_base[alias]});
                     uint64_t bit = UINT64_C(1) << entry->index;
                     alias_base[alias] = saved ? alias_base[alias] | bit : alias_base[alias] & ~bit;
+                }
+            }
+        }
+        if (operation && entry->kind == TA_IR_CALL_MULTI) {
+            for (uint32_t target = entry->first; target != 0; target = ir->nodes[target].next) {
+                if (ir->nodes[target].kind != TA_IR_LOCAL_TARGET) continue;
+                uint32_t local = ir->nodes[target].index;
+                uint32_t slot = ta_ir_refine_slot(state, local);
+                if (slot != UINT32_MAX) base[slot] = ta_ir_refine_all();
+                for (uint32_t alias = 0; alias < tested; ++alias) {
+                    if (state->tested[alias] == local) alias_base[alias] = 0;
+                    else if (local < TA_IR_REFINE_ALIASES) alias_base[alias] &= ~(UINT64_C(1) << local);
                 }
             }
         }
@@ -5371,7 +5424,8 @@ static bool ta_ir_refine(ta_ir *ir, uint32_t root, uint32_t *budget)
             bool candidate = ir->function != NULL && local >= ir->function->parameter_count &&
                 local - ir->function->parameter_count < ir->function->local_count &&
                 ta_local_type(ir->function, local - ir->function->parameter_count) == TA_DYNAMIC &&
-                !flow.unreachable[local] && flow.reads[local] && flow.stores[local];
+                !flow.unreachable[local] && flow.reads[local] && flow.stores[local] &&
+                (flow.target_head == NULL || flow.target_head[local] == 0);
             uint8_t scalar = 0;
             for (uint32_t point = flow.reads[local]; point != 0; point = flow.points[point].next_use) {
                 uint32_t types = state.types[(size_t)point * local_count + slot];

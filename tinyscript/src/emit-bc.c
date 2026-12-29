@@ -252,11 +252,21 @@ static void ta_bc_slot_liveness(ta_bc_emitter *emitter, const ta_ir_continuation
     }
     for (uint32_t at = 0; at < outputs->plan->count; ++at) {
         const ta_continuation_step *step = &outputs->plan->steps[at];
+        uint32_t position = emitter->positions[step->node];
+        if (step->kind == TA_IR_CALL_MULTI) {
+            const ta_ir_node *call = &emitter->ir->nodes[step->node];
+            for (uint32_t child = call->first; child != 0; child = emitter->ir->nodes[child].next) {
+                const ta_ir_node *target = &emitter->ir->nodes[child];
+                if (target->kind != TA_IR_LOCAL_TARGET || target->index >= emitter->local_count) continue;
+                uint16_t slot = ta_bc_local_register(emitter, target->index);
+                if (position > last[slot]) last[slot] = position;
+            }
+            continue;
+        }
         if (step->kind != TA_IR_LOCAL_SET && step->kind != TA_IR_LOCAL_TEE) continue;
         const ta_ir_node *entry = &emitter->ir->nodes[step->node];
         if (entry->index >= emitter->local_count) continue;
         uint16_t slot = ta_bc_local_register(emitter, entry->index);
-        uint32_t position = emitter->positions[step->node];
         if (position > last[slot]) last[slot] = position;
     }
 }
