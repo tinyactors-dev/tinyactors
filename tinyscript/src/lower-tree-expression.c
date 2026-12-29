@@ -3465,16 +3465,28 @@ static const ta_call_specialization *ta_tree_forwarded_plan(ta_tree_lowering *lo
     const ta_specialization_variant *variant = ta_specialization_forwarded(
         &(ta_specialization_forward_request){lowering->program, lowering->body->function, call->call, call->definition});
     if (variant == NULL || variant->definition >= lowering->program->function_count) return NULL;
-    if (lowering->program->functions[variant->definition].result_shape != NULL) return NULL;
+    const ta_function *callee = &lowering->program->functions[variant->definition];
+    bool result = callee->result_shape != NULL;
+    ta_result_consumer consumer = {0};
+    if (result) {
+        const ta_ir_result_shape *caller = lowering->body->function->result_shape;
+        if (caller == NULL || caller->count != callee->result_shape->count) return NULL;
+        for (uint32_t at = 0; at < caller->count; ++at)
+            if (caller->types[at] != callee->result_shape->types[at]) return NULL;
+        consumer.consumer = TA_SPECIALIZATION_CONSUMER_RETURN;
+        consumer.consumed = callee->result_shape->count;
+        for (uint32_t at = 0; at < consumer.consumed; ++at) consumer.fields[at] = (uint8_t)at;
+    }
     uint8_t flags = 0;
     if (variant->callback_count != 0) flags |= TA_SPECIALIZATION_CALLBACK;
+    if (result) flags |= TA_SPECIALIZATION_RESULT;
     for (uint32_t p = 0; p < TA_MAX_PARAMETERS; ++p)
         if (variant->record_shapes[p] != NULL) {
             flags |= TA_SPECIALIZATION_RECORD;
             break;
         }
     *storage = (ta_call_specialization){.callbacks = variant->callbacks, .callback_count = variant->callback_count,
-        .target = call->definition, .variant = variant->definition, .flags = flags};
+        .result = consumer, .target = call->definition, .variant = variant->definition, .flags = flags};
     return storage;
 }
 

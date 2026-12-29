@@ -367,6 +367,57 @@ static uint32_t ta_tree_return_multi(ta_tree_lowering *lowering, uint32_t site)
     return ta_ir_return_multi(ir, (ta_ir_return_multi_fields){.site = site, .values = {fields, shape->count}});
 }
 
+/* A multi-result function returning a call's result: the call's planned lanes are the return's
+ * fields. When the call's result plan declined and the call returned an object, its fields are
+ * read by the result layout's names into the lanes, preserving ordinary object semantics. */
+static uint32_t ta_tree_return_call_multi(ta_tree_lowering *lowering, uint32_t value, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    const ta_ir_result_shape *shape = lowering->body->function->result_shape;
+    if (shape == NULL || shape->count < 2 || shape->count > TA_LITERAL_FIELDS) return 0;
+    const ta_tree_multi_result *result = ta_tree_multi_result_at(lowering, value);
+    if (result != NULL && result->consumer == TA_SPECIALIZATION_CONSUMER_RETURN &&
+        result->count == shape->count) {
+        uint32_t fields[TA_LITERAL_FIELDS];
+        for (uint32_t index = 0; index < shape->count; ++index) {
+            fields[index] = ta_tree_multi_result_lane(lowering, result, index);
+            if (fields[index] == 0) return 0;
+        }
+        uint32_t returned = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){
+            .site = site, .values = {fields, shape->count}});
+        if (returned == 0) return 0;
+        uint32_t body[2] = {value, returned};
+        return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {body, 2}});
+    }
+    const ta_specialization_variant *spec = lowering->body->function->specialization;
+    if (spec == NULL || spec->result.count != shape->count || spec->result.layout == NULL ||
+        spec->result.layout->count != shape->count) return 0;
+    uint32_t slot = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (slot == UINT32_MAX) return 0;
+    uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = value});
+    if (set == 0) return 0;
+    uint32_t fields[TA_LITERAL_FIELDS];
+    for (uint32_t index = 0; index < shape->count; ++index) {
+        uint32_t receiver = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC});
+        uint32_t key = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
+            .i32 = (int32_t)spec->result.layout->names[index], .type = TA_STRING});
+        uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_VALUE_READ_FIELD, .type = TA_DYNAMIC, .site = site,
+            .arguments = {(uint32_t[]){receiver, key}, 2}});
+        if (receiver == 0 || key == 0 || read == 0) return 0;
+        if (shape->types[index] != TA_DYNAMIC)
+            read = ta_tree_callback_value(&(ta_callback_value_request){lowering, read, TA_DYNAMIC,
+                shape->types[index], site});
+        if (read == 0) return 0;
+        fields[index] = read;
+    }
+    uint32_t returned = ta_ir_return_multi(ir, (ta_ir_return_multi_fields){
+        .site = site, .values = {fields, shape->count}});
+    if (returned == 0) return 0;
+    uint32_t body[2] = {set, returned};
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {body, 2}});
+}
+
 uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
@@ -635,7 +686,8 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (lowering->body->function->result_shape != NULL) {
         if (!values.count || ta_tree_crosses(lowering, UINT32_MAX)) return false;
         uint32_t multi_site = ta_tree_site(lowering, &frame->node);
-        uint32_t returned = ta_tree_return_multi(lowering, multi_site);
+        uint32_t returned = lowering->result_literal ? ta_tree_return_multi(lowering, multi_site) :
+            ta_tree_return_call_multi(lowering, value, multi_site);
         return returned != 0 && ta_tree_push(lowering, returned);
     }
     /* A function annotated void: return; (and return f() of a call with no value) returns nothing; a

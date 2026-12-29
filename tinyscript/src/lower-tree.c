@@ -876,6 +876,13 @@ bool ta_tree_result_compatible(const ta_tree_lowering *lowering, const ta_call_s
     if (shape->count < 2 || shape->count > TA_LITERAL_FIELDS || spec->result.count != shape->count) return false;
     for (uint32_t at = 0; at < shape->count; ++at)
         if (spec->result.types[at] != shape->types[at]) return false;
+    if (plan->result.consumer == TA_SPECIALIZATION_CONSUMER_RETURN) {
+        const ta_ir_result_shape *caller = lowering->body->function->result_shape;
+        if (caller == NULL || caller->count != shape->count || plan->result.consumed != shape->count) return false;
+        for (uint32_t at = 0; at < shape->count; ++at)
+            if (caller->types[at] != shape->types[at]) return false;
+        return true;
+    }
     if (plan->result.consumer != TA_SPECIALIZATION_CONSUMER_DESTRUCTURE &&
         plan->result.consumer != TA_SPECIALIZATION_CONSUMER_MEMBER_READ &&
         plan->result.consumer != TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ) return false;
