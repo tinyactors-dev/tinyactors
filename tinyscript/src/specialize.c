@@ -603,6 +603,17 @@ static bool ta_spec_analyze_result(ta_spec_context *context, uint32_t target, ta
     const ta_resolved_source *resolved = &facts->tree_facts->resolved;
     uint32_t own = ta_resolve_function_of(resolved, function->text_start, function->text_end);
     if (own == TA_RESOLVE_NONE || resolved->functions[own].sees_eval) return true;
+    /* A private multi-result return carries the literal's lanes past the ordinary result
+     * contract checks. A declared scalar or optional scalar contract must reject it, and a
+     * declared non-record result (a collection, function, void or an unresolved alias) must
+     * stay on the ordinary path; only an unannotated result or a record annotation (whose
+     * field contracts are checked at each read) may return lanes. */
+    if (function->result_contract != 0 || function->result_optional != 0) return true;
+    if (!function->infer_result) {
+        const ta_ts_annotation *result = ta_tree_function_result(facts->tree_facts, own, resolved->function_count);
+        if (result != NULL ? result->summary == NULL || result->summary->kind != TA_TS_SUMMARY_FIELDS :
+            function->result_type != TA_DYNAMIC && function->result_type != 0) return true;
+    }
     if (!ta_tree_hold(context->unit, function->source)) return compilation->status == TA_TINYSCRIPT_OK;
     const ta_tree_source *held = ta_tree_held(context->unit);
     ta_source_tree view = {&held->syntax, held->text, held->source, facts};
