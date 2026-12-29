@@ -659,4 +659,17 @@ export function main() {
     <command args="run --target wasm lanes.ts"><stdout>[0,103,200,203,300,303,400,503,601]</stdout></command>
     <command args="run --target bytecode wide.ts"><stdout>[0,111,200,211,300,311,400,511,601]</stdout></command>
     <command args="run --target wasm wide.ts"><stdout>[0,111,200,211,300,311,400,511,601]</stdout></command>
-  </case></cases>
+  </case><case id="imported-generic-record-result-fields"><description>An imported generic record alias Box&lt;number&gt; keeps its substituted field contracts through the shared result summary for both multi-result and ordinary calls: a string in field a traps on both targets, while numeric values return their results.</description><file name="types.ts">export type Box&lt;T&gt; = { a: T; b: number };
+export const marker = 1;
+</file><file name="gen.ts">import { marker } from "./types.ts";
+import type { Box } from "./types.ts";
+export function touch() { return marker; }
+export function boxedMulti(a: any): Box&lt;number&gt; { return { a, b: 2 }; }
+export function boxedOrdinary(a: any): Box&lt;number&gt; { const row = { a, b: 2 }; return row; }
+</file><file name="multi-trap.ts">import { boxedMulti, touch } from "./gen.ts";
+export function main() { return boxedMulti("bad").a + touch(); }
+</file><file name="ordinary-trap.ts">import { boxedOrdinary, touch } from "./gen.ts";
+export function main() { return boxedOrdinary("bad").a + touch(); }
+</file><file name="sound.ts">import { boxedMulti, boxedOrdinary, touch } from "./gen.ts";
+export function main() { return boxedMulti(3).a + boxedOrdinary(4).a + touch(); }
+</file><command args="run --target bytecode multi-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full multi-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode ordinary-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full ordinary-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>8</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>8</stdout></command></case></cases>

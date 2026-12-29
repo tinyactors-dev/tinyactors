@@ -2932,7 +2932,11 @@ static void ta_link_annotations(ta_program *program)
     }
 }
 
+static const ta_ts_summary *ta_type_summary_at(const ta_program *program, uint32_t source, ta_bytes name);
+
 typedef struct {
+    const ta_program *program;
+    uint32_t source;
     ta_arena *arena;
     ta_ts_summary *arguments[2];
     uint8_t count;
@@ -2994,6 +2998,33 @@ static bool ta_summary_substitute(const ta_summary_link *link, const ta_ts_summa
     ta_ts_summary *result = ta_allocate(link->arena, sizeof *result, _Alignof(ta_ts_summary));
     if (result == NULL) return false;
     if (!ta_summary_copy(link, source, result)) return false;
+    if (source->kind == TA_TS_SUMMARY_FIELDS && result->fields != NULL) {
+        for (uint32_t index = 0; index < result->count; ++index) {
+            ta_ts_field *field = &result->fields[index];
+            if (field->parameter == 0) continue;
+            uint32_t ordinal = (uint32_t)field->parameter - 1u;
+            if (ordinal >= link->count || link->arguments[ordinal] == NULL) return true;
+            const ta_ts_summary *argument = link->arguments[ordinal];
+            field->parameter = 0;
+            field->optional = field->optional || argument->optional;
+            field->alias = (ta_bytes){0};
+            field->type = 0;
+            if (argument->kind == TA_TS_SUMMARY_SCALAR) {
+                field->type = argument->type;
+            } else if (argument->kind == TA_TS_SUMMARY_PARAMETER) {
+                field->parameter = argument->parameter;
+            } else if (argument->kind == TA_TS_SUMMARY_ALIAS && argument->parameter == 0 && argument->alias.length != 0) {
+                const ta_ts_summary *resolved = link->program != NULL ?
+                    ta_type_summary_at(link->program, link->source, argument->alias) : NULL;
+                if (resolved != NULL && resolved->kind == TA_TS_SUMMARY_SCALAR) {
+                    field->type = resolved->type;
+                    field->optional = field->optional || resolved->optional;
+                } else {
+                    field->alias = argument->alias;
+                }
+            }
+        }
+    }
     if (source->kind == TA_TS_SUMMARY_COLLECTION) {
         if (source->element != NULL) {
             if (!ta_summary_substitute(link, source->element, &result->element)) return false;
@@ -3019,7 +3050,8 @@ static bool ta_link_summary_application(const ta_program *program, uint32_t sour
     const ta_ts_summary *target = ta_type_summary_at(program, source, summary->alias);
     if (target == NULL || target == summary || target->kind == TA_TS_SUMMARY_APPLICATION ||
         target->kind == TA_TS_SUMMARY_PARAMETER || target->kind == TA_TS_SUMMARY_NONE) return true;
-    ta_summary_link link = {.arena = program->scratch, .count = summary->argument_count};
+    ta_summary_link link = {.program = program, .source = source, .arena = program->scratch,
+        .count = summary->argument_count};
     link.arguments[0] = summary->arguments[0];
     link.arguments[1] = summary->arguments[1];
     ta_ts_summary *made = NULL;
@@ -3105,8 +3137,9 @@ static bool ta_link_result_shapes(ta_program *program)
         for (ta_ts_annotation *entry = facts->annotations; entry != NULL; entry = entry->next) {
             if (!entry->deferred_result || entry->summary != NULL) continue;
             const ta_ts_summary *alias = ta_type_summary_at(program, source, entry->name);
-            if (alias == NULL || alias->kind != TA_TS_SUMMARY_COLLECTION) continue;
-            ta_summary_link link = {.arena = program->scratch, .count = entry->argument_count};
+            if (alias == NULL || (alias->kind != TA_TS_SUMMARY_COLLECTION && alias->kind != TA_TS_SUMMARY_FIELDS)) continue;
+            ta_summary_link link = {.program = program, .source = source, .arena = program->scratch,
+                .count = entry->argument_count};
             link.arguments[0] = entry->arguments[0];
             link.arguments[1] = entry->arguments[1];
             if (!ta_summary_substitute(&link, alias, &entry->summary)) return false;
