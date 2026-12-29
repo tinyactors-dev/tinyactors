@@ -675,7 +675,7 @@ static void ta_bc_coalesce_locals(const ta_bc_liveness *live)
     uint16_t order[TA_FRAME_LOCAL_INTERVALS];
     uint32_t count = 0;
     for (uint32_t local = live->parameters; local < live->locals; ++local) {
-        if (live->compact && live->intervals[local].first == UINT32_MAX) continue;
+        if (live->intervals[local].first == UINT32_MAX) continue;
         uint16_t at = (uint16_t)local;
         uint32_t index = count++;
         while (index > 0 && ta_bc_interval_precedes(live->intervals, at, order[index - 1u])) {
@@ -706,11 +706,7 @@ static void ta_bc_coalesce_locals(const ta_bc_liveness *live)
             if (available[slot] <= first) chosen = (uint16_t)slot;
         live->slots[local] = chosen;
         if (first != UINT32_MAX) available[chosen] = live->intervals[local].last + 1;
-        if (live->compact && chosen >= live->parameters && (uint32_t)chosen + 1u > used) used = (uint32_t)chosen + 1u;
-    }
-    if (!live->compact) {
-        if (live->register_locals != NULL) *live->register_locals = live->locals;
-        return;
+        if (chosen >= live->parameters && (uint32_t)chosen + 1u > used) used = (uint32_t)chosen + 1u;
     }
     /* Dead locals never need a slot of their own; if the tree still mentions one (a dead store
      * whose conversion stayed), all of them share one slot the live locals cannot occupy. */
@@ -721,8 +717,8 @@ static void ta_bc_coalesce_locals(const ta_bc_liveness *live)
     if (dead_used) ++used;
     for (uint32_t local = live->parameters; local < live->locals; ++local)
         if (live->intervals[local].first == UINT32_MAX) live->slots[local] = dead_used ? dead_slot : (uint16_t)0;
-    if (live->register_locals != NULL) *live->register_locals = used;
-    if (live->function == NULL || live->types == NULL) return;
+    if (live->register_locals != NULL) *live->register_locals = live->compact ? used : live->locals;
+    if (!live->compact || live->function == NULL || live->types == NULL) return;
     ta_zero(live->types, TA_FRAME_LOCAL_INTERVALS);
     for (uint32_t local = live->parameters; local < live->locals; ++local) {
         if (live->intervals[local].first == UINT32_MAX && !dead_used) continue;

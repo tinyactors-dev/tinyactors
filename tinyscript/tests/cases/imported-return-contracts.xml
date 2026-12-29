@@ -617,4 +617,46 @@ export function main() {
   const d = chooseRP(false)().cents as number;
   return a + b + c + d;
 }
-</file><command args="run --target bytecode pr-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full pr-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-missing-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-missing-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode pr-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full pr-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>13</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>13</stdout></command></case></cases>
+</file><command args="run --target bytecode pr-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full pr-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-record-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-missing-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-missing-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode pr-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full pr-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode rp-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target wasm --runtime full rp-callback-trap.ts"><exit>failure</exit><stdout exact="true"/><matches stream="output" pattern="trap|unreachable|type check|contract"/></command><command args="run --target bytecode sound.ts"><stdout>13</stdout></command><command args="run --target wasm --runtime full sound.ts"><stdout>13</stdout></command></case>
+  <case id="probe-private-result-lanes">
+    <description>Private multi-result lanes keep every value live across another call and every used lane when unused lanes share local slots: direct member reads, aliases, reverse destructuring, unused lanes and 4- and 12-lane shapes agree on bytecode and WebAssembly.</description>
+    <file name="lanes.ts">
+function row(n: number): { f0: number; f1: number; f2: number; f3: number } {
+  return { f0: n * 100, f1: n * 100 + 1, f2: n * 100 + 2, f3: n * 100 + 3 };
+}
+export function main() {
+  const out: number[] = [];
+  const x0 = row(0).f0;
+  const x1 = row(1).f3;
+  out.push(x0, x1);
+  const r = row(2);
+  out.push(r.f0, r.f3);
+  const { f0, f3: last } = row(3);
+  out.push(f0, last);
+  const live = row(4).f0;
+  const unused = row(5).f3;
+  const mid = row(6).f1;
+  out.push(live, unused, mid);
+  return out;
+}
+</file>
+    <file name="wide.ts">
+function row(n: number): { f0: number; f1: number; f2: number; f3: number; f4: number; f5: number; f6: number; f7: number; f8: number; f9: number; f10: number; f11: number } {
+  return { f0: n * 100, f1: n * 100 + 1, f2: n * 100 + 2, f3: n * 100 + 3, f4: n * 100 + 4, f5: n * 100 + 5, f6: n * 100 + 6, f7: n * 100 + 7, f8: n * 100 + 8, f9: n * 100 + 9, f10: n * 100 + 10, f11: n * 100 + 11 };
+}
+export function main() {
+  const x0 = row(0).f0;
+  const x1 = row(1).f11;
+  const r = row(2);
+  const { f0, f11: last } = row(3);
+  const live = row(4).f0;
+  const unused = row(5).f11;
+  const mid = row(6).f1;
+  return [x0, x1, r.f0, r.f11, f0, last, live, unused, mid];
+}
+</file>
+    <command args="run --target bytecode lanes.ts"><stdout>[0,103,200,203,300,303,400,503,601]</stdout></command>
+    <command args="run --target wasm lanes.ts"><stdout>[0,103,200,203,300,303,400,503,601]</stdout></command>
+    <command args="run --target bytecode wide.ts"><stdout>[0,111,200,211,300,311,400,511,601]</stdout></command>
+    <command args="run --target wasm wide.ts"><stdout>[0,111,200,211,300,311,400,511,601]</stdout></command>
+  </case></cases>

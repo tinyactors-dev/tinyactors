@@ -21,6 +21,7 @@ typedef struct {
     ta_ir_flow_point *points;
     ta_ir_flow_edge *edges;
     uint32_t *continuation, *handler, *order, *work, *reads, *stores;
+    uint32_t *target_points, *target_next, *target_head; /* CALL_MULTI target writes by local */
     uint8_t *unreachable; /* per local: an access exists outside the reachable graph */
     const uint32_t *position; /* Optional graph-point order for frame intervals. */
     ta_frame_interval *intervals; /* Optional, only during final-frame queries. */
@@ -165,6 +166,34 @@ static bool ta_ir_flow_begin(ta_ir_flow *flow, ta_ir *ir, uint32_t root)
     flow->stores = ta_ir_flow_array(&scratch, flow->local_count, sizeof *flow->stores);
     flow->unreachable = ta_ir_flow_array(&scratch, flow->local_count, sizeof *flow->unreachable);
     if (flow->reads == NULL || flow->stores == NULL || flow->unreachable == NULL) return false;
+    uint32_t target_count = 0;
+    for (uint32_t at = 0; at < flow->count; ++at) {
+        const ta_ir_node *entry = &ir->nodes[flow->order[at]];
+        if (entry->kind != TA_IR_CALL_MULTI) continue;
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next)
+            if (ir->nodes[child].kind == TA_IR_LOCAL_TARGET) ++target_count;
+    }
+    if (target_count != 0) {
+        flow->target_points = ta_ir_flow_array(&scratch, target_count, sizeof *flow->target_points);
+        flow->target_next = ta_ir_flow_array(&scratch, target_count, sizeof *flow->target_next);
+        flow->target_head = ta_ir_flow_array(&scratch, flow->local_count, sizeof *flow->target_head);
+        if (flow->target_points == NULL || flow->target_next == NULL || flow->target_head == NULL) return false;
+        uint32_t target = 0;
+        for (uint32_t at = 0; at < flow->count; ++at) {
+            uint32_t node = flow->order[at];
+            const ta_ir_node *entry = &ir->nodes[node];
+            if (entry->kind != TA_IR_CALL_MULTI) continue;
+            for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+                if (ir->nodes[child].kind != TA_IR_LOCAL_TARGET) continue;
+                uint32_t local = ir->nodes[child].index;
+                if (local >= flow->local_count) continue;
+                flow->target_points[target] = 3 * node + 1;
+                flow->target_next[target] = flow->target_head[local];
+                flow->target_head[local] = target + 1;
+                ++target;
+            }
+        }
+    }
     uint32_t count = 0;
     flow->points[3 * root].reachable = true;
     flow->work[count++] = 3 * root;
@@ -265,6 +294,9 @@ static void ta_ir_flow_local(ta_ir_flow *flow, uint32_t local, uint8_t *live)
      * needed between locals; only this local's reachable reads seed its propagation. */
     uint32_t generation = local + 1;
     uint32_t count = 0;
+    if (flow->intervals != NULL && flow->reads[local] != 0 && flow->target_head != NULL)
+        for (uint32_t link = flow->target_head[local]; link != 0; link = flow->target_next[link - 1])
+            ta_ir_flow_interval(flow, local, flow->target_points[link - 1]);
     for (uint32_t point = flow->reads[local]; point != 0; point = flow->points[point].next_use) {
         flow->points[point].live = generation;
         flow->work[count++] = point;
