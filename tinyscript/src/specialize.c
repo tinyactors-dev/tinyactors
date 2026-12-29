@@ -2510,6 +2510,22 @@ static bool ta_spec_edge_read(const ta_spec_edge_request *request, ta_spec_call_
     return edge->reference < resolved->reference_count;
 }
 
+/* Whether the caller's WebAssembly body is compiled as explicit continuation states. A private
+ * multi-result call's lane targets are ordinary locals in the emitted call, while saved locals
+ * live in the suspend frame; decline the result plan before lowering so such callers keep the
+ * ordinary record-returning call on every target. */
+static bool ta_spec_suspending_caller(const ta_program *program, const ta_resolved_source *resolved,
+                                      uint32_t function_index)
+{
+    if (program == NULL) return false;
+    const ta_function *module_body = program->module_body != 0 && program->module_body <= program->function_count ?
+        &program->functions[program->module_body - 1] : NULL;
+    if (resolved == NULL || function_index >= resolved->function_count) return module_body != NULL;
+    uint32_t definition = resolved->functions[function_index].definition;
+    if (definition == TA_RESOLVE_NONE || definition >= program->definitions) return module_body != NULL;
+    return ta_function_suspends(&program->functions[definition], module_body);
+}
+
 /* Resolves one call edge's specialization components: record splits, callback specialization,
  * and a private multi-result return when the call's consumer is usable. */
 static ta_spec_edge_outcome ta_spec_edge_wanted(const ta_spec_edge_query *query, ta_spec_candidate *out)
@@ -2526,7 +2542,8 @@ static ta_spec_edge_outcome ta_spec_edge_wanted(const ta_spec_edge_query *query,
         return TA_SPEC_EDGE_FAILED;
     ta_result_consumer consumer = {0};
     bool has_result = false;
-    if (result_summary != NULL && result_summary->count >= 2) {
+    if (result_summary != NULL && result_summary->count >= 2 &&
+        !ta_spec_suspending_caller(query->context->program, query->resolved, edge->function)) {
         ta_spec_consumer_request consumer_request = {query->context, query->source, query->resolved, edge,
             result_summary, &consumer};
         if (ta_spec_result_consumer(&consumer_request) || ta_spec_result_return_consumer(&consumer_request)) {

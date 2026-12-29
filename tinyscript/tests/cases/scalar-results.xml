@@ -459,4 +459,55 @@ export function main(){let s=0;{const r=undefined;s=2}{const r=other();s+=r.b}re
     <command args="run --target bytecode reuse-b.ts"><stdout>202</stdout></command>
     <command args="run --target wasm reuse-b.ts"><stdout>202</stdout></command>
     <command args="inspect --target bytecode reuse.ts"><contains function="main">call_guest_multi</contains></command>
+  </case>
+  <case id="scalar-results-multi-result-suspending-callers">
+    <description>A private multi-result call in a generator, async function or async generator keeps the ordinary record-returning call before and after yield/await on both targets, while a normal direct call stays a private multi-result call.</description>
+    <file name="gen-before.ts">
+function pair(x: number) { return {a: x, b: x + 2}; }
+function* gen() { const r = pair(7); const a = r.a; yield a; return r.b + 1; }
+export function main() { const g = gen(); const first = g.next(); const second = g.next(); return [first.value, second.value]; }
+</file>
+    <file name="gen-after.ts">
+function pair(x: number) { return {a: x, b: x + 2}; }
+function* gen() { yield 1; const r = pair(7); return r.a + r.b; }
+export function main() { const g = gen(); g.next(); return g.next().value; }
+</file>
+    <file name="async-before.ts">
+function pair(x: number) { return {a: x, b: x + 2}; }
+export async function main() { const r = pair(7); const a = r.a; await 0; return a + r.b; }
+</file>
+    <file name="async-after.ts">
+function pair(x: number) { return {a: x, b: x + 2}; }
+export async function main() { await 0; const r = pair(7); return r.a * 10 + r.b; }
+</file>
+    <file name="async-gen-before.ts">
+function pair(x: number) { return {a: x, b: x + 2}; }
+async function* prices() { const r = pair(7); yield r.a; return r.a + 3; }
+export async function main() { const it = prices(); const first = await it.next(); const second = await it.next(); return [first.value, second.value]; }
+</file>
+    <file name="async-gen-after.ts">
+function pair(x: number) { return {a: x, b: x + 2}; }
+async function* prices() { yield 1; const r = pair(7); yield r.a; return r.b; }
+export async function main() { const it = prices(); const out: number[] = []; for (let n = 0; n &lt; 3; n++) out.push((await it.next()).value); return out; }
+</file>
+    <file name="direct.ts">
+function pair(x: number) { return {a: x, b: x + 2}; }
+export function main() { const r = pair(7); return r.a + r.b; }
+</file>
+    <command args="run --target bytecode gen-before.ts"><stdout>[7,10]</stdout></command>
+    <command args="run --target wasm gen-before.ts"><stdout>[7,10]</stdout></command>
+    <command args="run --target bytecode gen-after.ts"><stdout>16</stdout></command>
+    <command args="run --target wasm gen-after.ts"><stdout>16</stdout></command>
+    <command args="run --target bytecode async-before.ts"><stdout>16</stdout></command>
+    <command args="run --target wasm async-before.ts"><stdout>16</stdout></command>
+    <command args="run --target bytecode async-after.ts"><stdout>79</stdout></command>
+    <command args="run --target wasm async-after.ts"><stdout>79</stdout></command>
+    <command args="run --target bytecode async-gen-before.ts"><stdout>[7,10]</stdout></command>
+    <command args="run --target wasm async-gen-before.ts"><stdout>[7,10]</stdout></command>
+    <command args="run --target bytecode async-gen-after.ts"><stdout>[1,7,9]</stdout></command>
+    <command args="run --target wasm async-gen-after.ts"><stdout>[1,7,9]</stdout></command>
+    <command args="run --target bytecode direct.ts"><stdout>16</stdout></command>
+    <command args="run --target wasm direct.ts"><stdout>16</stdout></command>
+    <command args="inspect --target bytecode direct.ts"><contains function="main">call_guest_multi</contains><matches pattern="return_multi"/></command>
+    <command args="inspect --target wasm direct.ts"><contains function="main" absent="true">shape_literal</contains></command>
   </case></cases>
