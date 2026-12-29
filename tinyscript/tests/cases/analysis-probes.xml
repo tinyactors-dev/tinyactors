@@ -2222,4 +2222,37 @@ export function main() {
   const whole = pricing.price(2, {fee: 2, factor: 1}, x => x > 1);
   return [bare, sum, count, r.sum, r.count, f.sum, f.count, whole.sum + whole.count];
 }
-]]></file><command args="run --target bytecode main.ts"><stdout>[38,12,2,15,2,9,1,7]</stdout></command><command args="run --target wasm main.ts"><stdout>[38,12,2,15,2,9,1,7]</stdout></command><command args="inspect --target bytecode main.ts"><contains function="main">call_guest_multi</contains><matches pattern="return_multi"/></command></case></cases>
+]]></file><command args="run --target bytecode main.ts"><stdout>[38,12,2,15,2,9,1,7]</stdout></command><command args="run --target wasm main.ts"><stdout>[38,12,2,15,2,9,1,7]</stdout></command><command args="inspect --target bytecode main.ts"><contains function="main">call_guest_multi</contains><matches pattern="return_multi"/></command></case><case id="probe-private-result-write-contexts"><description>Semantic probe: a helper returning a plain record result is used only in write contexts (update, assignment, delete, parenthesized forms, destructuring and for-of targets) directly, through a local alias and through a record parameter; direct, alias and destructuring reads stay specialized. Catches result-consumer eligibility that treats a write as a member read or misclassifies delete or destructuring targets.</description><file name="main.ts"><![CDATA[
+function pair(a: number) { return {a, b: 2}; }
+function record(options: {fee: number; factor: number}) {
+  const d = delete options.fee;
+  const gone = d && !('fee' in options);
+  [options.fee] = [5];
+  const arrayWrite = options.fee;
+  ({fee: options.fee} = {fee: 7});
+  return gone && arrayWrite === 5 && options.fee === 7;
+}
+export function writes() {
+  const x = pair(3).a++;
+  const y = pair(3).a = 9;
+  const z = delete pair(3).a;
+  const p = (pair(3).a)++;
+  const q = (pair(3).a) = 9;
+  const w = delete (pair(3).a);
+  [pair(3).a] = [5];
+  ({a: pair(3).a} = {a: 7});
+  for (pair(3).a of [1]) {}
+  const r = pair(3);
+  const old = r.a++;
+  const assigned = r.a = 9;
+  const deleted = delete r.a;
+  [r.a] = [5];
+  ({a: r.a} = {a: 7});
+  for (r.a of [1, 2]) {}
+  return [x, y, z, p, q, w, old, assigned, deleted, r.a, record({fee: 1, factor: 2})];
+}
+export function readDirect() { return pair(3).a; }
+export function readAlias() { const r = pair(3); return r.a; }
+export function readDestructure() { const {a, b} = pair(3); return a * 10 + b; }
+export function main() { return [writes(), readDirect(), readAlias(), readDestructure()]; }
+]]></file><command args="run --target bytecode main.ts"><stdout>[[3,9,true,3,9,true,3,9,true,2,true],3,3,32]</stdout></command><command args="run --target wasm main.ts"><stdout>[[3,9,true,3,9,true,3,9,true,2,true],3,3,32]</stdout></command><command args="inspect --target bytecode main.ts"><contains function="readDirect">call_guest_multi</contains><contains function="readAlias">call_guest_multi</contains><contains function="readDestructure">call_guest_multi</contains><contains function="writes" absent="true">call_guest_multi</contains><matches pattern="return_multi"/></command></case></cases>

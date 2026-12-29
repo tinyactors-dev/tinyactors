@@ -334,6 +334,7 @@ static bool ta_spec_ast_parameters(ta_spec_function_ast *ast)
 static bool ta_spec_chain_context_read(const ta_syntax *syntax, ta_syntax_node chain)
 {
     ta_syntax_node at = chain;
+    bool container = false;
     for (;;) {
         ta_grammar_field field = ta_field(syntax, (const tinyparse_tree_cursor *)&at.storage);
         ta_syntax_node parent = at;
@@ -344,10 +345,18 @@ static bool ta_spec_chain_context_read(const ta_syntax *syntax, ta_syntax_node c
             at = parent;
             continue;
         }
+        if (symbol == TA_GRAMMAR_array || symbol == TA_GRAMMAR_array_element ||
+            symbol == TA_GRAMMAR_object || symbol == TA_GRAMMAR_object_member ||
+            symbol == TA_GRAMMAR_pair || symbol == TA_GRAMMAR_spread_element) {
+            container = true;
+            at = parent;
+            continue;
+        }
         if (symbol == TA_GRAMMAR_assignment_expression && field == TA_GRAMMAR_FIELD_left) return false;
-        if (symbol == TA_GRAMMAR_update_expression) return false;
+        if (symbol == TA_GRAMMAR_update_expression) return container;
         if (symbol == TA_GRAMMAR_for_in_of && field == TA_GRAMMAR_FIELD_left) return false;
-        if (symbol == TA_GRAMMAR_unary_expression) {
+        if (symbol == TA_GRAMMAR_unary_expression || symbol == TA_GRAMMAR_prefixed_unary_expression) {
+            if (container) return true;
             ta_syntax_node operator = parent;
             if (ta_node_field(&operator, TA_GRAMMAR_FIELD_operator) && ta_node_symbol(&operator) == TA_GRAMMAR_kw_delete)
                 return false;
@@ -795,6 +804,7 @@ static bool ta_spec_result_consumer(const ta_spec_consumer_request *request)
             if (ta_trivia_symbol(ta_node_symbol(&more))) continue;
             if (ta_node_symbol(&more) == TA_GRAMMAR_call_tail) return false;
         }
+        if (!ta_spec_chain_context_read(&held->syntax, chain)) return false;
         uint32_t ordinal = 0;
         if (!ta_spec_result_name(request->summary, ta_node_text(&view, &property), &ordinal)) return false;
         request->consumer->consumer = TA_SPECIALIZATION_CONSUMER_MEMBER_READ;
