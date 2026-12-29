@@ -77,15 +77,30 @@ typedef struct {
     const ta_image_layout *layout;
 } ta_spec_result_summary;
 
+/* A direct return call recorded while the target's body was walked once. */
+typedef struct {
+    uint32_t call, definition;
+} ta_spec_result_return;
+
+enum { TA_SPEC_RESULT_UNSEEN = 0, TA_SPEC_RESULT_ACTIVE, TA_SPEC_RESULT_DONE, TA_SPEC_RESULT_FAILED };
+enum { TA_SPEC_RESULT_MODE_NONE = 0, TA_SPEC_RESULT_MODE_LITERAL, TA_SPEC_RESULT_MODE_CALL,
+       TA_SPEC_RESULT_MODE_DECLINED };
+
 typedef struct {
     uint32_t definition;
     ta_spec_result_summary *summary; /* NULL when the target has no multi-result literal. */
-    bool analyzing; /* A recursive query on this target yields no summary. */
+    ta_spec_result_return *returns; /* Direct return-call edges from the single body walk. */
+    ta_bytes names[TA_LITERAL_FIELDS]; /* LITERAL: the record's field names. */
+    uint32_t return_count, return_capacity;
+    uint32_t next_return; /* Worklist cursor over returns. */
+    uint8_t count, mode, state;
 } ta_spec_result_entry;
 
 struct ta_spec_result_cache {
-    ta_spec_result_entry *entries;
-    uint32_t count, capacity;
+    ta_spec_result_entry *entries; /* Append-only: an entry's index is its stable ID. */
+    uint32_t *order; /* Entry IDs sorted by definition, for binary lookup. */
+    uint32_t *work; /* Iterative analysis worklist of stable entry IDs. */
+    uint32_t count, capacity, work_count, work_capacity;
 };
 
 typedef struct {
@@ -652,16 +667,41 @@ static uint32_t ta_spec_argument_call(const ta_syntax *syntax, const ta_resolved
 
 static bool ta_spec_result_get(ta_spec_context *context, uint32_t target, ta_spec_result_summary **out);
 
-/* Whether every return of the target is the same plain record literal of fixed keys, in order,
- * or the same direct call's multi-result summary, with the body ending in a return and no try
- * in between. Nested functions are skipped. */
-static bool ta_spec_analyze_result(ta_spec_context *context, uint32_t target, ta_spec_result_summary *summary)
+/* Record one direct return call found by the body walk, without growing the result cache. */
+static bool ta_spec_result_record_return(ta_spec_context *context, ta_spec_result_entry *entry,
+                                         ta_spec_result_return edge)
 {
+    for (uint32_t at = 0; at < entry->return_count; ++at)
+        if (entry->returns[at].call == edge.call) return true;
+    if (entry->return_count == entry->return_capacity) {
+        uint32_t capacity = entry->return_capacity ? entry->return_capacity * 2 : 4;
+        ta_spec_result_return *returns = ta_allocate(context->program->scratch,
+            (size_t)capacity * sizeof *returns, _Alignof(ta_spec_result_return));
+        if (returns == NULL) return false;
+        if (entry->return_count != 0)
+            ta_copy(returns, entry->returns, (size_t)entry->return_count * sizeof *returns);
+        entry->returns = returns;
+        entry->return_capacity = capacity;
+    }
+    entry->returns[entry->return_count++] = edge;
+    return true;
+}
+
+/* Walk the target's body once: every return is either the same record literal of fixed keys or
+ * a direct call whose callee summary the worklist resolves later. Return call IDs are recorded
+ * here, for both finalization and closure planning. No other source tree is held during the
+ * walk, and no result lookup is made. */
+static bool ta_spec_result_scan(ta_spec_context *context, ta_spec_result_cache *cache, uint32_t id)
+{
+    ta_spec_result_entry *entry = &cache->entries[id];
+    uint32_t target = entry->definition;
     ta_program *program = context->program;
     ta_compilation *compilation = context->compilation;
-    summary->definition = target;
-    summary->count = 0;
-    summary->layout = NULL;
+    entry->summary = NULL;
+    entry->mode = TA_SPEC_RESULT_MODE_NONE;
+    entry->count = 0;
+    entry->return_count = 0;
+    entry->next_return = 0;
     if (target >= program->definitions) return true;
     const ta_function *function = &program->functions[target];
     if (function->specialization != NULL || function->generator || function->async || function->async_generator ||
@@ -697,65 +737,73 @@ static bool ta_spec_analyze_result(ta_spec_context *context, uint32_t target, ta
     ta_syntax_node last;
     if (!ta_spec_last_statement(body, &last) || ta_node_symbol(&last) != TA_GRAMMAR_return_statement) return true;
     ta_bytes names[TA_LITERAL_FIELDS];
-    uint32_t count = 0;
-    bool found = false, call_mode = false;
     ta_node_walk walk;
     ta_walk_begin(&walk, &body);
     for (bool skip = false; ta_walk_next(&walk, skip);) {
         skip = false;
         ta_grammar_symbol symbol = ta_node_symbol(&walk.node);
-        if (symbol == TA_GRAMMAR_try_statement) return true;
+        if (symbol == TA_GRAMMAR_try_statement) {
+            entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+            return true;
+        }
         if (ta_spec_function_boundary(symbol)) {
             skip = true;
             continue;
         }
         if (symbol != TA_GRAMMAR_return_statement) continue;
         ta_syntax_node argument;
-        if (!ta_spec_return_argument(walk.node, &argument)) return true;
+        if (!ta_spec_return_argument(walk.node, &argument)) {
+            entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+            return true;
+        }
         if (ta_node_symbol(&argument) == TA_GRAMMAR_object) {
-            if (call_mode) return true;
+            if (entry->mode == TA_SPEC_RESULT_MODE_CALL) {
+                entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+                return true;
+            }
             uint32_t keys = 0;
             if (!ta_spec_object_keys(&(ta_spec_object_keys_query){&view, argument, names, &keys}) ||
-                keys < 2 || keys > TA_LITERAL_FIELDS) return true;
-            if (!found) {
-                count = keys;
-                for (uint32_t at = 0; at < count; ++at) summary->names[at] = names[at];
-                found = true;
+                keys < 2 || keys > TA_LITERAL_FIELDS) {
+                entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+                return true;
+            }
+            if (entry->mode == TA_SPEC_RESULT_MODE_NONE) {
+                entry->count = (uint8_t)keys;
+                for (uint32_t at = 0; at < keys; ++at) entry->names[at] = names[at];
+                entry->mode = TA_SPEC_RESULT_MODE_LITERAL;
             } else {
-                if (keys != count) return true;
-                for (uint32_t at = 0; at < count; ++at)
-                    if (!ta_resolve_same_name(summary->names[at], names[at])) return true;
+                if (keys != entry->count) {
+                    entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+                    return true;
+                }
+                for (uint32_t at = 0; at < keys; ++at)
+                    if (!ta_resolve_same_name(entry->names[at], names[at])) {
+                        entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+                        return true;
+                    }
             }
         } else {
+            if (entry->mode == TA_SPEC_RESULT_MODE_LITERAL) {
+                entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+                return true;
+            }
             uint32_t call_index = ta_spec_argument_call(&held->syntax, resolved, argument);
-            if (call_index == UINT32_MAX || call_index >= resolved->call_count) return true;
+            if (call_index == UINT32_MAX || call_index >= resolved->call_count) {
+                entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+                return true;
+            }
             const ta_resolved_call *call = &resolved->calls[call_index];
             if (call->function != own || call->definition == TA_RESOLVE_NONE ||
-                call->definition >= program->definitions) return true;
-            ta_spec_result_summary *callee = NULL;
-            if (!ta_spec_result_get(context, call->definition, &callee)) return false;
-            if (callee == NULL || callee->count < 2 || callee->count > TA_LITERAL_FIELDS) return true;
-            if (!found) {
-                call_mode = true;
-                count = callee->count;
-                for (uint32_t at = 0; at < count; ++at) {
-                    summary->names[at] = callee->names[at];
-                    summary->types[at] = callee->types[at];
-                }
-                found = true;
-            } else {
-                if (!call_mode || callee->count != count) return true;
-                for (uint32_t at = 0; at < count; ++at)
-                    if (!ta_resolve_same_name(summary->names[at], callee->names[at]) ||
-                        summary->types[at] != callee->types[at]) return true;
+                call->definition >= program->definitions) {
+                entry->mode = TA_SPEC_RESULT_MODE_DECLINED;
+                return true;
             }
+            if (!ta_spec_result_record_return(context, entry,
+                    (ta_spec_result_return){.call = call_index, .definition = call->definition})) return false;
+            entry->mode = TA_SPEC_RESULT_MODE_CALL;
         }
         skip = true;
     }
-    if (!found) return true;
-    summary->count = (uint8_t)count;
-    if (!call_mode)
-        for (uint32_t at = 0; at < count; ++at) summary->types[at] = TA_DYNAMIC;
     return true;
 }
 
@@ -765,49 +813,241 @@ static bool ta_spec_result_cache_grow(ta_spec_context *context, ta_spec_result_c
     uint32_t capacity = cache->capacity ? cache->capacity * 2 : 8;
     ta_spec_result_entry *entries = ta_allocate(context->program->scratch,
         (size_t)capacity * sizeof *entries, _Alignof(ta_spec_result_entry));
-    if (entries == NULL) return false;
-    if (cache->count != 0) ta_copy(entries, cache->entries, (size_t)cache->count * sizeof *entries);
+    uint32_t *order = ta_allocate(context->program->scratch,
+        (size_t)capacity * sizeof *order, _Alignof(uint32_t));
+    if (entries == NULL || order == NULL) return false;
+    if (cache->count != 0) {
+        ta_copy(entries, cache->entries, (size_t)cache->count * sizeof *entries);
+        ta_copy(order, cache->order, (size_t)cache->count * sizeof *order);
+    }
     cache->entries = entries;
+    cache->order = order;
     cache->capacity = capacity;
+    return true;
+}
+
+/* The stable ID of a definition's entry, or UINT32_MAX when it has none yet. */
+static uint32_t ta_spec_result_find(const ta_spec_result_cache *cache, uint32_t definition)
+{
+    uint32_t low = 0, high = cache->count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (cache->entries[cache->order[middle]].definition < definition) low = middle + 1;
+        else high = middle;
+    }
+    if (low < cache->count && cache->entries[cache->order[low]].definition == definition) return cache->order[low];
+    return UINT32_MAX;
+}
+
+/* Append an entry: its index is its stable ID, while order holds the sorted ID index. */
+static uint32_t ta_spec_result_add(ta_spec_context *context, ta_spec_result_cache *cache, uint32_t definition)
+{
+    if (cache->count == cache->capacity && !ta_spec_result_cache_grow(context, cache)) return UINT32_MAX;
+    uint32_t id = cache->count;
+    cache->entries[id] = (ta_spec_result_entry){.definition = definition, .state = TA_SPEC_RESULT_UNSEEN};
+    uint32_t low = 0, high = cache->count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (cache->entries[cache->order[middle]].definition < definition) low = middle + 1;
+        else high = middle;
+    }
+    if (low < cache->count)
+        ta_copy(cache->order + low + 1, cache->order + low, (size_t)(cache->count - low) * sizeof *cache->order);
+    cache->order[low] = id;
+    ++cache->count;
+    return id;
+}
+
+static bool ta_spec_result_work_push(ta_spec_context *context, ta_spec_result_cache *cache, uint32_t id)
+{
+    if (cache->work_count == cache->work_capacity) {
+        uint32_t capacity = cache->work_capacity ? cache->work_capacity * 2 : 16;
+        uint32_t *work = ta_allocate(context->program->scratch,
+            (size_t)capacity * sizeof *work, _Alignof(uint32_t));
+        if (work == NULL) return false;
+        if (cache->work_count != 0) ta_copy(work, cache->work, (size_t)cache->work_count * sizeof *work);
+        cache->work = work;
+        cache->work_capacity = capacity;
+    }
+    cache->work[cache->work_count++] = id;
+    return true;
+}
+
+/* On an allocation failure, clear the active states of the abandoned worklist. */
+static void ta_spec_result_abort(ta_spec_result_cache *cache)
+{
+    for (uint32_t at = 0; at < cache->work_count; ++at) {
+        uint32_t id = cache->work[at];
+        if (id < cache->count && cache->entries[id].state == TA_SPEC_RESULT_ACTIVE)
+            cache->entries[id].state = TA_SPEC_RESULT_UNSEEN;
+    }
+    cache->work_count = 0;
+}
+
+/* Finish a scanned entry once every direct return call's summary is done. */
+static bool ta_spec_result_finalize(ta_spec_context *context, ta_spec_result_cache *cache, uint32_t id)
+{
+    ta_spec_result_entry *entry = &cache->entries[id];
+    entry->summary = NULL;
+    if (entry->mode != TA_SPEC_RESULT_MODE_LITERAL && entry->mode != TA_SPEC_RESULT_MODE_CALL) return true;
+    ta_spec_result_summary local = {.definition = entry->definition};
+    if (entry->mode == TA_SPEC_RESULT_MODE_LITERAL) {
+        if (entry->count < 2) return true;
+        local.count = entry->count;
+        for (uint32_t at = 0; at < entry->count; ++at) {
+            local.names[at] = entry->names[at];
+            local.types[at] = TA_DYNAMIC;
+        }
+    } else {
+        bool found = false;
+        for (uint32_t r = 0; r < entry->return_count; ++r) {
+            uint32_t callee_id = ta_spec_result_find(cache, entry->returns[r].definition);
+            if (callee_id == UINT32_MAX || cache->entries[callee_id].state != TA_SPEC_RESULT_DONE) return true;
+            const ta_spec_result_summary *callee = cache->entries[callee_id].summary;
+            if (callee == NULL || callee->count < 2 || callee->count > TA_LITERAL_FIELDS) return true;
+            if (!found) {
+                local.count = callee->count;
+                for (uint32_t at = 0; at < callee->count; ++at) {
+                    local.names[at] = callee->names[at];
+                    local.types[at] = callee->types[at];
+                }
+                found = true;
+            } else {
+                if (callee->count != local.count) return true;
+                for (uint32_t at = 0; at < callee->count; ++at)
+                    if (!ta_resolve_same_name(local.names[at], callee->names[at]) ||
+                        local.types[at] != callee->types[at]) return true;
+            }
+        }
+        if (!found) return true;
+    }
+    ta_spec_result_summary *stored = ta_allocate(context->program->scratch,
+        sizeof *stored, _Alignof(ta_spec_result_summary));
+    if (stored == NULL) return false;
+    *stored = local;
+    entry->summary = stored;
     return true;
 }
 
 static bool ta_spec_result_get(ta_spec_context *context, uint32_t target, ta_spec_result_summary **out)
 {
+    *out = NULL;
     ta_spec_result_cache *cache = context->results;
     if (cache == NULL) return false;
-    uint32_t low = 0, high = cache->count;
-    while (low < high) {
-        uint32_t middle = low + (high - low) / 2;
-        if (cache->entries[middle].definition < target) low = middle + 1;
-        else high = middle;
+    uint32_t root = ta_spec_result_find(cache, target);
+    if (root == UINT32_MAX) {
+        root = ta_spec_result_add(context, cache, target);
+        if (root == UINT32_MAX) return false;
     }
-    if (low < cache->count && cache->entries[low].definition == target) {
-        *out = cache->entries[low].analyzing ? NULL : cache->entries[low].summary;
+    if (cache->entries[root].state == TA_SPEC_RESULT_DONE) {
+        *out = cache->entries[root].summary;
         return true;
     }
-    if (cache->count == cache->capacity && !ta_spec_result_cache_grow(context, cache)) return false;
-    if (low < cache->count)
-        ta_copy(cache->entries + low + 1, cache->entries + low, (size_t)(cache->count - low) * sizeof *cache->entries);
-    cache->entries[low] = (ta_spec_result_entry){.definition = target, .analyzing = true};
-    ++cache->count;
-    ta_spec_result_summary local = {0};
-    if (!ta_spec_analyze_result(context, target, &local)) {
-        cache->entries[low].analyzing = false;
-        return false;
-    }
-    ta_spec_result_summary *stored = NULL;
-    if (local.count >= 2) {
-        stored = ta_allocate(context->program->scratch, sizeof *stored, _Alignof(ta_spec_result_summary));
-        if (stored == NULL) {
-            cache->entries[low].analyzing = false;
+    if (cache->entries[root].state == TA_SPEC_RESULT_FAILED) return false;
+    cache->work_count = 0;
+    if (!ta_spec_result_work_push(context, cache, root)) return false;
+    while (cache->work_count != 0) {
+        uint32_t id = cache->work[cache->work_count - 1];
+        uint8_t state = cache->entries[id].state;
+        if (state == TA_SPEC_RESULT_DONE) {
+            --cache->work_count;
+            continue;
+        }
+        if (state == TA_SPEC_RESULT_FAILED) {
+            ta_spec_result_abort(cache);
             return false;
         }
-        *stored = local;
+        if (state == TA_SPEC_RESULT_UNSEEN) {
+            cache->entries[id].state = TA_SPEC_RESULT_ACTIVE;
+            if (!ta_spec_result_scan(context, cache, id)) {
+                cache->entries[id].state = TA_SPEC_RESULT_FAILED;
+                ta_spec_result_abort(cache);
+                return false;
+            }
+            continue;
+        }
+        if (cache->entries[id].mode != TA_SPEC_RESULT_MODE_CALL) {
+            if (!ta_spec_result_finalize(context, cache, id)) {
+                cache->entries[id].state = TA_SPEC_RESULT_FAILED;
+                ta_spec_result_abort(cache);
+                return false;
+            }
+            cache->entries[id].state = TA_SPEC_RESULT_DONE;
+            --cache->work_count;
+            continue;
+        }
+        bool pushed = false;
+        for (;;) {
+            ta_spec_result_entry *entry = &cache->entries[id];
+            if (entry->next_return >= entry->return_count) break;
+            uint32_t definition = entry->returns[entry->next_return].definition;
+            uint32_t dependency = ta_spec_result_find(cache, definition);
+            if (dependency == UINT32_MAX) {
+                dependency = ta_spec_result_add(context, cache, definition);
+                if (dependency == UINT32_MAX) {
+                    cache->entries[id].state = TA_SPEC_RESULT_FAILED;
+                    ta_spec_result_abort(cache);
+                    return false;
+                }
+            }
+            uint8_t dependency_state = cache->entries[dependency].state;
+            if (dependency_state == TA_SPEC_RESULT_DONE) {
+                cache->entries[id].next_return++;
+                continue;
+            }
+            if (dependency_state == TA_SPEC_RESULT_FAILED) {
+                cache->entries[id].state = TA_SPEC_RESULT_FAILED;
+                ta_spec_result_abort(cache);
+                return false;
+            }
+            if (dependency_state == TA_SPEC_RESULT_UNSEEN) {
+                if (!ta_spec_result_work_push(context, cache, dependency)) {
+                    cache->entries[id].state = TA_SPEC_RESULT_FAILED;
+                    ta_spec_result_abort(cache);
+                    return false;
+                }
+                pushed = true;
+                break;
+            }
+            /* An active dependency closes a return-call cycle: neither side has a finite
+             * summary to forward, so this entry declines and the cycle unwinds. */
+            cache->entries[id].mode = TA_SPEC_RESULT_MODE_DECLINED;
+            cache->entries[id].next_return = cache->entries[id].return_count;
+            break;
+        }
+        if (pushed) continue;
+        if (!ta_spec_result_finalize(context, cache, id)) {
+            cache->entries[id].state = TA_SPEC_RESULT_FAILED;
+            ta_spec_result_abort(cache);
+            return false;
+        }
+        cache->entries[id].state = TA_SPEC_RESULT_DONE;
+        --cache->work_count;
     }
-    cache->entries[low] = (ta_spec_result_entry){.definition = target, .summary = stored};
-    *out = stored;
+    *out = cache->entries[root].summary;
     return true;
+}
+
+/* The direct return call IDs recorded for a definition, or NULL when none were analyzed. */
+static const ta_spec_result_return *ta_spec_result_returns(const ta_spec_context *context,
+                                                           uint32_t definition, uint32_t *count)
+{
+    *count = 0;
+    const ta_spec_result_cache *cache = context->results;
+    if (cache == NULL) return NULL;
+    uint32_t id = ta_spec_result_find(cache, definition);
+    if (id == UINT32_MAX) return NULL;
+    *count = cache->entries[id].return_count;
+    return cache->entries[id].returns;
+}
+
+static bool ta_spec_result_is_return_call(const ta_spec_context *context, uint32_t definition, uint32_t call)
+{
+    uint32_t count = 0;
+    const ta_spec_result_return *returns = ta_spec_result_returns(context, definition, &count);
+    for (uint32_t at = 0; at < count; ++at)
+        if (returns[at].call == call) return true;
+    return false;
 }
 
 /* Interns the result keys into the image's string table and one shared field layout. */
@@ -1080,12 +1320,10 @@ static bool ta_spec_result_return_consumer(const ta_spec_consumer_request *reque
     uint32_t definition = request->resolved->functions[request->edge->function].definition;
     if (definition == TA_RESOLVE_NONE || definition >= request->context->program->definitions) return false;
     uint32_t call_index = (uint32_t)(request->edge - request->resolved->calls);
-    if (!ta_tree_hold(request->context->unit, request->source)) return false;
-    const ta_tree_source *held = ta_tree_held(request->context->unit);
-    if (!ta_spec_return_call_edge(&held->syntax, request->resolved, call_index)) return false;
     ta_spec_result_summary *caller = NULL;
     if (!ta_spec_result_get(request->context, definition, &caller)) return false;
     if (caller == NULL || caller->count != request->summary->count) return false;
+    if (!ta_spec_result_is_return_call(request->context, definition, call_index)) return false;
     for (uint32_t at = 0; at < caller->count; ++at)
         if (!ta_resolve_same_name(caller->names[at], request->summary->names[at]) ||
             caller->types[at] != request->summary->types[at]) return false;
@@ -2553,7 +2791,7 @@ typedef struct {
 } ta_spec_closure;
 
 typedef struct {
-    uint32_t variant, next, own;
+    uint32_t variant, next;
     const ta_resolved_source *resolved;
     uint32_t source;
     const ta_spec_record_summary *summary;
@@ -2716,7 +2954,6 @@ static bool ta_spec_closure_frame_init(const ta_spec_closure *closure, uint32_t 
     if (facts == NULL || facts->tree_facts == NULL) return false;
     frame->resolved = &facts->tree_facts->resolved;
     frame->source = function->source;
-    frame->own = ta_resolve_function_of(frame->resolved, function->text_start, function->text_end);
     uint32_t index = ta_spec_analysis_index(closure->summaries, wanted->source);
     if (index == UINT32_MAX) return false;
     const ta_spec_record_summary *summary = closure->summaries->entries[index].summary;
@@ -2730,8 +2967,9 @@ static bool ta_spec_closure_frame_init(const ta_spec_closure *closure, uint32_t 
 }
 
 /* Add wanted and every variant its body needs: forwarded split record parameters, the
- * callback-only variant of a joint record+callback plan, and callback formals forwarded through
- * helper calls. Record dependencies come from the summary's recorded call IDs and callback
+ * callback-only variant of a joint record+callback plan, callback formals forwarded through
+ * helper calls, and multi-result returns through the return-call IDs recorded during result
+ * analysis. Record dependencies come from the summary's recorded call IDs and callback
  * forwarding sites from the per-definition cache; an explicit stack keeps traversal iterative,
  * and a cycle stops at the first occurrence. */
 static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specialization_variant *wanted)
@@ -2773,18 +3011,18 @@ static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specializatio
         }
         if (!frame->result_done && current->result.count > 1) {
             frame->result_done = true;
-            if (!ta_tree_hold(closure->context->unit, frame->source)) {
-                closure->failed = true;
-                return;
-            }
-            const ta_tree_source *held = ta_tree_held(closure->context->unit);
-            for (uint32_t c = 0; c < frame->resolved->call_count; ++c) {
-                const ta_resolved_call *edge = &frame->resolved->calls[c];
-                if (edge->function != frame->own || !ta_spec_return_call_edge(&held->syntax, frame->resolved, c))
-                    continue;
+            uint32_t return_count = 0;
+            const ta_spec_result_return *returns = ta_spec_result_returns(closure->context, current->source,
+                &return_count);
+            for (uint32_t r = 0; r < return_count; ++r) {
+                uint32_t call = returns[r].call;
+                if (call >= frame->resolved->call_count) {
+                    closure->failed = true;
+                    return;
+                }
                 ta_spec_candidate dependency;
                 ta_spec_edge_outcome outcome = ta_spec_edge_wanted(&(ta_spec_edge_query){closure->context,
-                    frame->resolved, closure->summaries, closure->callback_index, frame->source, c}, &dependency);
+                    frame->resolved, closure->summaries, closure->callback_index, frame->source, call}, &dependency);
                 if (outcome == TA_SPEC_EDGE_FAILED) {
                     closure->failed = true;
                     return;
@@ -2891,32 +3129,26 @@ static void ta_spec_closure_add(ta_spec_closure *closure, const ta_specializatio
                 if (!split_ok) query.summary = NULL;
             }
             const ta_spec_result_summary *forward_result = NULL;
-            if (current->result.count > 1) {
-                if (!ta_tree_hold(closure->context->unit, frame->source)) {
+            if (current->result.count > 1 &&
+                ta_spec_result_is_return_call(closure->context, current->source, forward->call)) {
+                ta_spec_result_summary *target_result = NULL;
+                if (!ta_spec_result_get(closure->context, forward->target, &target_result)) {
                     closure->failed = true;
                     return;
                 }
-                const ta_tree_source *held = ta_tree_held(closure->context->unit);
-                if (ta_spec_return_call_edge(&held->syntax, frame->resolved, forward->call)) {
-                    ta_spec_result_summary *target_result = NULL;
-                    if (!ta_spec_result_get(closure->context, forward->target, &target_result)) {
-                        closure->failed = true;
-                        return;
-                    }
-                    if (target_result != NULL && target_result->count == current->result.count) {
-                        bool same = true;
-                        for (uint32_t at = 0; at < target_result->count; ++at)
-                            if (target_result->types[at] != current->result.types[at]) {
-                                same = false;
-                                break;
-                            }
-                        if (same) {
-                            if (!ta_spec_result_layout(closure->context, target_result, forward->target)) {
-                                closure->failed = true;
-                                return;
-                            }
-                            forward_result = target_result;
+                if (target_result != NULL && target_result->count == current->result.count) {
+                    bool same = true;
+                    for (uint32_t at = 0; at < target_result->count; ++at)
+                        if (target_result->types[at] != current->result.types[at]) {
+                            same = false;
+                            break;
                         }
+                    if (same) {
+                        if (!ta_spec_result_layout(closure->context, target_result, forward->target)) {
+                            closure->failed = true;
+                            return;
+                        }
+                        forward_result = target_result;
                     }
                 }
             }
