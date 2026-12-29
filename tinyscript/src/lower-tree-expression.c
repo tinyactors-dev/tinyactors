@@ -3528,11 +3528,6 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
         return ta_tree_joint_decline(lowering, call, spec);
     if (!ta_tree_result_compatible(lowering, plan, variant))
         return result ? ta_tree_joint_decline(lowering, call, spec) : 0;
-    uint32_t result_binding = TA_RESOLVE_NONE;
-    if (result && plan->result.consumer == TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ) {
-        result_binding = ta_tree_result_alias(lowering);
-        if (result_binding == TA_RESOLVE_NONE) return ta_tree_joint_decline(lowering, call, spec);
-    }
     if (!callback && call->arguments.count > spec->source_parameter_count) return 0;
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = call->arguments;
@@ -3773,7 +3768,7 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
     uint32_t made;
     if (result) {
         made = ta_tree_result_call(&(ta_tree_result_call_request){lowering, plan, spec,
-            {arguments, spec->parameter_count}, &snapshot, call->site, result_binding});
+            {arguments, spec->parameter_count}, &snapshot, call->site});
     } else {
         made = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->variant,
             .type = variant->result_type, .site = call->site, .arguments = {arguments, spec->parameter_count}});

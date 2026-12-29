@@ -1163,6 +1163,32 @@ static ta_spec_binding_uses ta_spec_binding_index_uses(const ta_spec_binding_ind
     return (ta_spec_binding_uses){.indices = index->references + first, .count = end - first};
 }
 
+/* The source range of the statement list (or classic for statement) a variable declarator is a
+ * direct statement of, where its declaration runs before every use inside it; false when it is
+ * nested in a branch, loop body or other statement that may not run. */
+static bool ta_spec_alias_owner(const ta_syntax *syntax, ta_syntax_node declarator, uint32_t *start, uint32_t *end)
+{
+    ta_spec_parent declaration, scope;
+    if (!ta_spec_parent_node(syntax, declarator, &declaration)) return false;
+    ta_grammar_symbol symbol = ta_node_symbol(&declaration.parent);
+    if (symbol != TA_GRAMMAR_variable_declaration && symbol != TA_GRAMMAR_variable_declaration_noterm &&
+        symbol != TA_GRAMMAR_lexical_declaration && symbol != TA_GRAMMAR_lexical_declaration_noterm) return false;
+    if (!ta_spec_parent_node(syntax, declaration.parent, &scope)) return false;
+    ta_syntax_node owner = scope.parent;
+    ta_grammar_symbol owner_symbol = ta_node_symbol(&owner);
+    if (owner_symbol != TA_GRAMMAR_statement_block && owner_symbol != TA_GRAMMAR_program &&
+        owner_symbol != TA_GRAMMAR_switch_case && owner_symbol != TA_GRAMMAR_switch_default) {
+        if (owner_symbol != TA_GRAMMAR_for_classic) return false;
+        ta_spec_parent loop;
+        if (!ta_spec_parent_node(syntax, owner, &loop) || ta_node_symbol(&loop.parent) != TA_GRAMMAR_for_statement)
+            return false;
+        owner = loop.parent;
+    }
+    *start = ta_node_start(&owner);
+    *end = ta_node_end(&owner);
+    return true;
+}
+
 /* The consumer of a multi-result call: a plain member read after the call, a local variable
  * holding the call whose every use is a plain member read of a result field, or a variable
  * declaration's object pattern whose fixed keys all name result fields. */
@@ -1253,6 +1279,10 @@ static bool ta_spec_result_consumer(const ta_spec_consumer_request *request)
         entry->exported || entry->enumeration) return false;
     if (request->edge->function == TA_RESOLVE_NONE ||
         ta_resolve_function_before(request->resolved, entry->start) != request->edge->function) return false;
+    uint32_t owner_start = 0, owner_end = 0;
+    if (entry->initializer_end == 0 ||
+        !ta_spec_alias_owner(&held->syntax, parent.parent, &owner_start, &owner_end) ||
+        entry->start < owner_start || entry->initializer_end > owner_end) return false;
     const ta_spec_binding_index *binding_index = NULL;
     if (!ta_spec_binding_index_get(&(ta_spec_binding_query){.context = context, .resolved = request->resolved,
             .source = request->source}, &binding_index)) return false;
@@ -1261,7 +1291,9 @@ static bool ta_spec_result_consumer(const ta_spec_consumer_request *request)
     bool used = false;
     for (uint32_t use_at = 0; use_at < uses.count; ++use_at) {
         const ta_resolved_reference *reference = &request->resolved->references[uses.indices[use_at]];
-        if (reference->function != request->edge->function || !reference->after_initializer) return false;
+        if (reference->function != request->edge->function || !reference->after_initializer ||
+            reference->start < entry->initializer_end || reference->start < owner_start ||
+            reference->start >= owner_end) return false;
         uint32_t ordinal = 0;
         if (!ta_spec_member_read(&(ta_spec_member_query){&held->syntax, &view, reference->start,
                 request->summary, &ordinal})) return false;

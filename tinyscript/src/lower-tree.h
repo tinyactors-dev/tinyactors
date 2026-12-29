@@ -998,13 +998,8 @@ typedef struct {
     ta_ir_children arguments;
     const ta_argument_snapshot *snapshot;
     uint32_t site;
-    uint32_t binding; /* The alias binding of a LOCAL_MEMBER_READ consumer, or TA_RESOLVE_NONE. */
 } ta_tree_result_call_request;
 uint32_t ta_tree_result_call(const ta_tree_result_call_request *request);
-/* The alias binding a local member-read call declares at the current site, when its declaration
- * dominates every read of it; TA_RESOLVE_NONE when the call is not such a declaration or the proof
- * fails. */
-uint32_t ta_tree_result_alias(const ta_tree_lowering *lowering);
 /* Whether a planned call's result component matches its private variant and a consumer the
  * lowering supports; callers use it to keep eligibility before transforming arguments. */
 bool ta_tree_result_compatible(const ta_tree_lowering *lowering, const ta_call_specialization *plan,

@@ -1173,7 +1173,8 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
             if (statement == 0) return false;
             const ta_tree_local *local = ta_pattern_find_local(&walk, declared);
             ta_tree_multi_result *pending = ta_tree_multi_result_edit(lowering, value);
-            if (local == NULL || pending == NULL || pending->binding != declared) return false;
+            if (local == NULL || pending == NULL) return false;
+            pending->binding = declared;
             uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
             if (root == 0) return false;
             ta_ir_attach(ir, root, multi->value);
