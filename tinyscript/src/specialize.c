@@ -1166,7 +1166,7 @@ static ta_spec_binding_uses ta_spec_binding_index_uses(const ta_spec_binding_ind
 /* The source range of the statement list (or classic for statement) a variable declarator is a
  * direct statement of, where its declaration runs before every use inside it; false when it is
  * nested in a branch, loop body or other statement that may not run. */
-static bool ta_spec_alias_owner(const ta_syntax *syntax, ta_syntax_node declarator, uint32_t *start, uint32_t *end)
+static bool ta_spec_alias_owner(const ta_syntax *syntax, ta_syntax_node declarator, ta_syntax_node *out)
 {
     ta_spec_parent declaration, scope;
     if (!ta_spec_parent_node(syntax, declarator, &declaration)) return false;
@@ -1184,8 +1184,7 @@ static bool ta_spec_alias_owner(const ta_syntax *syntax, ta_syntax_node declarat
             return false;
         owner = loop.parent;
     }
-    *start = ta_node_start(&owner);
-    *end = ta_node_end(&owner);
+    *out = owner;
     return true;
 }
 
@@ -1279,10 +1278,10 @@ static bool ta_spec_result_consumer(const ta_spec_consumer_request *request)
         entry->exported || entry->enumeration) return false;
     if (request->edge->function == TA_RESOLVE_NONE ||
         ta_resolve_function_before(request->resolved, entry->start) != request->edge->function) return false;
-    uint32_t owner_start = 0, owner_end = 0;
-    if (entry->initializer_end == 0 ||
-        !ta_spec_alias_owner(&held->syntax, parent.parent, &owner_start, &owner_end) ||
-        entry->start < owner_start || entry->initializer_end > owner_end) return false;
+    ta_syntax_node owner;
+    if (entry->initializer_end == 0 || !ta_spec_alias_owner(&held->syntax, parent.parent, &owner)) return false;
+    uint32_t owner_start = ta_node_start(&owner), owner_end = ta_node_end(&owner);
+    if (entry->start < owner_start || entry->initializer_end > owner_end) return false;
     const ta_spec_binding_index *binding_index = NULL;
     if (!ta_spec_binding_index_get(&(ta_spec_binding_query){.context = context, .resolved = request->resolved,
             .source = request->source}, &binding_index)) return false;
