@@ -3528,6 +3528,11 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
         return ta_tree_joint_decline(lowering, call, spec);
     if (!ta_tree_result_compatible(lowering, plan, variant))
         return result ? ta_tree_joint_decline(lowering, call, spec) : 0;
+    uint32_t result_binding = TA_RESOLVE_NONE;
+    if (result && plan->result.consumer == TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ) {
+        result_binding = ta_tree_result_alias(lowering);
+        if (result_binding == TA_RESOLVE_NONE) return ta_tree_joint_decline(lowering, call, spec);
+    }
     if (!callback && call->arguments.count > spec->source_parameter_count) return 0;
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = call->arguments;
@@ -3768,7 +3773,7 @@ static uint32_t ta_tree_specialized_call_plan(ta_tree_lowering *lowering,
     uint32_t made;
     if (result) {
         made = ta_tree_result_call(&(ta_tree_result_call_request){lowering, plan, spec,
-            {arguments, spec->parameter_count}, &snapshot, call->site});
+            {arguments, spec->parameter_count}, &snapshot, call->site, result_binding});
     } else {
         made = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->variant,
             .type = variant->result_type, .site = call->site, .arguments = {arguments, spec->parameter_count}});
@@ -4810,7 +4815,9 @@ static bool ta_tree_specialization_field(ta_tree_lowering *lowering, ta_tree_fra
     return true;
 }
 
-/* The pending multi-result of a direct call or of a local holding one. */
+/* The pending multi-result of a direct call or of a local holding one. A local matches only while
+ * the alias's own binding still holds the slot: a later local that reuses the slot after a block
+ * closes is a different binding and keeps its own ordinary member read. */
 static const ta_tree_multi_result *ta_tree_result_base(const ta_tree_lowering *lowering, uint32_t value)
 {
     const ta_tree_multi_result *result = ta_tree_multi_result_at(lowering, value);
@@ -4818,8 +4825,13 @@ static const ta_tree_multi_result *ta_tree_result_base(const ta_tree_lowering *l
     const ta_ir *ir = &lowering->ir;
     if (value == 0 || value >= ir->count || ir->nodes[value].kind != TA_IR_LOCAL_GET) return NULL;
     uint32_t slot = ir->nodes[value].index;
-    for (uint32_t at = lowering->multi_result_count; at-- > 0;)
-        if (lowering->multi_results[at].local == slot) return &lowering->multi_results[at];
+    for (uint32_t at = lowering->multi_result_count; at-- > 0;) {
+        const ta_tree_multi_result *candidate = &lowering->multi_results[at];
+        if (candidate->binding == TA_RESOLVE_NONE) continue;
+        for (uint32_t local = 0; local < lowering->local_count; ++local)
+            if (lowering->locals[local].binding == candidate->binding && lowering->locals[local].slot == slot)
+                return candidate;
+    }
     return NULL;
 }
 
@@ -4844,7 +4856,7 @@ static bool ta_tree_result_member(ta_tree_lowering *lowering, ta_tree_frame *cha
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return false;
     uint32_t ordinal = result->member;
     if (local) {
-        if (result->local == UINT32_MAX || result->layout == NULL) return false;
+        if (result->binding == TA_RESOLVE_NONE || result->layout == NULL) return false;
         ta_bytes name = ta_tree_text(lowering, &property);
         if (!ta_specialization_layout_field(&(ta_specialization_field_query){lowering->program, result->layout, name},
                 &ordinal)) return false;

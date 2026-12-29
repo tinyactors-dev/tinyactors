@@ -895,6 +895,77 @@ bool ta_tree_result_compatible(const ta_tree_lowering *lowering, const ta_call_s
     return true;
 }
 
+/* Whether a frame opens a statement list a declaration directly in it dominates the statements
+ * after it in, or a classic for whose initializer runs before every condition, body and update. */
+static bool ta_tree_result_statement_list(uint16_t symbol)
+{
+    return symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_program ||
+        symbol == TA_GRAMMAR_switch_case || symbol == TA_GRAMMAR_switch_default;
+}
+
+/* The alias binding a LOCAL_MEMBER_READ call at the current site declares, when the declaration
+ * provably dominates every read of the binding. The call's variable declarator must be a direct
+ * statement of an enclosing statement list (or a classic for's initializer), and every reference
+ * must be in the same function, after the initializer, and inside that owner's range: a read in
+ * another branch, loop, case, clause or a var declaration that may not run is refused, as is a
+ * slot reused by a later local. TA_RESOLVE_NONE when not proven. */
+uint32_t ta_tree_result_alias(const ta_tree_lowering *lowering)
+{
+    if (lowering == NULL || lowering->resolved == NULL) return TA_RESOLVE_NONE;
+    uint32_t declarator = UINT32_MAX;
+    bool call_tail = false;
+    for (uint32_t at = lowering->frame_count; at-- > 0;) {
+        const ta_tree_frame *frame = ta_tree_frame_at(lowering, at);
+        if (frame->symbol == TA_GRAMMAR_variable_declarator) {
+            declarator = at;
+            break;
+        }
+        if (frame->symbol == TA_GRAMMAR_call_tail) call_tail = true;
+        else if (frame->symbol != TA_GRAMMAR_member_or_call) return TA_RESOLVE_NONE;
+    }
+    if (declarator == UINT32_MAX || !call_tail || declarator < 2) return TA_RESOLVE_NONE;
+    const ta_tree_frame *declarator_frame = ta_tree_frame_at(lowering, declarator);
+    const ta_tree_frame *declaration = ta_tree_frame_at(lowering, declarator - 1);
+    if (declaration->symbol != TA_GRAMMAR_variable_declaration &&
+        declaration->symbol != TA_GRAMMAR_variable_declaration_noterm &&
+        declaration->symbol != TA_GRAMMAR_lexical_declaration &&
+        declaration->symbol != TA_GRAMMAR_lexical_declaration_noterm) return TA_RESOLVE_NONE;
+    const ta_tree_frame *scope = ta_tree_frame_at(lowering, declarator - 2);
+    tinyparse_tree_cursor_storage owner = scope->node;
+    if (!ta_tree_result_statement_list(scope->symbol)) {
+        if (scope->symbol != TA_GRAMMAR_for_classic || declarator < 3) return TA_RESOLVE_NONE;
+        const ta_tree_frame *loop = ta_tree_frame_at(lowering, declarator - 3);
+        if (loop->symbol != TA_GRAMMAR_for_statement) return TA_RESOLVE_NONE;
+        owner = loop->node;
+    }
+    tinyparse_tree_cursor_storage name = declarator_frame->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return TA_RESOLVE_NONE;
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&name) == TA_GRAMMAR_binding_target &&
+        !ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return TA_RESOLVE_NONE;
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&name) != TA_GRAMMAR_identifier) return TA_RESOLVE_NONE;
+    uint32_t binding = ta_tree_declared(lowering, &name);
+    const ta_resolved_source *resolved = lowering->resolved;
+    if (binding == TA_RESOLVE_NONE || binding >= resolved->binding_count) return TA_RESOLVE_NONE;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if ((entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_LET && entry->kind != TA_BIND_VAR) ||
+        entry->pattern || entry->for_head || entry->captured || entry->assigned || entry->redeclared ||
+        entry->exported || entry->enumeration || entry->initializer_end == 0 ||
+        resolved->scopes[entry->scope].function != lowering->function) return TA_RESOLVE_NONE;
+    uint32_t owner_start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&owner);
+    uint32_t owner_end = tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)&owner);
+    if (entry->start < owner_start || entry->initializer_end > owner_end) return TA_RESOLVE_NONE;
+    uint32_t references = 0;
+    for (uint32_t at = 0; at < resolved->reference_count; ++at) {
+        const ta_resolved_reference *reference = &resolved->references[at];
+        if (reference->binding != binding) continue;
+        if (reference->function != lowering->function || !reference->after_initializer) return TA_RESOLVE_NONE;
+        if (reference->start < entry->initializer_end || reference->start < owner_start ||
+            reference->start >= owner_end) return TA_RESOLVE_NONE;
+        ++references;
+    }
+    return references != 0 ? binding : TA_RESOLVE_NONE;
+}
+
 /* Emits a private multi-result call, wraps it in any argument snapshot steps, and registers its
  * lane locals for the planned member-read or destructuring consumer. The arguments are only
  * read; on a decline the caller's ordinary call path still owns them unchanged. */
@@ -908,6 +979,10 @@ uint32_t ta_tree_result_call(const ta_tree_result_call_request *request)
     if (plan->variant >= program->function_count) return 0;
     const ta_function *callee = &program->functions[plan->variant];
     if (!ta_tree_result_compatible(lowering, plan, callee)) return 0;
+    uint32_t binding = plan->result.consumer == TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ ?
+        request->binding : TA_RESOLVE_NONE;
+    if (plan->result.consumer == TA_SPECIALIZATION_CONSUMER_LOCAL_MEMBER_READ &&
+        (lowering->resolved == NULL || binding == TA_RESOLVE_NONE || binding >= lowering->resolved->binding_count)) return 0;
     const ta_ir_result_shape *shape = callee->result_shape;
     if (request->arguments.count != variant->parameter_count) return 0;
     if (request->arguments.count + shape->count > TA_MAX_PARAMETERS + TA_LITERAL_FIELDS) return 0;
@@ -949,7 +1024,7 @@ uint32_t ta_tree_result_call(const ta_tree_result_call_request *request)
     }
     ta_tree_multi_result *entry = &lowering->multi_results[lowering->multi_result_count++];
     *entry = (ta_tree_multi_result){.value = value, .site = request->site, .count = shape->count,
-        .layout = variant->result.layout, .local = UINT32_MAX, .consumer = plan->result.consumer,
+        .layout = variant->result.layout, .binding = binding, .consumer = plan->result.consumer,
         .consumed = plan->result.consumed, .member = plan->result.member};
     for (uint32_t at = 0; at < shape->count; ++at) {
         entry->types[at] = shape->types[at];

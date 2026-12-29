@@ -2255,4 +2255,147 @@ export function readDirect() { return pair(3).a; }
 export function readAlias() { const r = pair(3); return r.a; }
 export function readDestructure() { const {a, b} = pair(3); return a * 10 + b; }
 export function main() { return [writes(), readDirect(), readAlias(), readDestructure()]; }
-]]></file><command args="run --target bytecode main.ts"><stdout>[[3,9,true,3,9,true,3,9,true,2,true],3,3,32]</stdout></command><command args="run --target wasm main.ts"><stdout>[[3,9,true,3,9,true,3,9,true,2,true],3,3,32]</stdout></command><command args="inspect --target bytecode main.ts"><contains function="readDirect">call_guest_multi</contains><contains function="readAlias">call_guest_multi</contains><contains function="readDestructure">call_guest_multi</contains><contains function="writes" absent="true">call_guest_multi</contains><matches pattern="return_multi"/></command></case></cases>
+]]></file><command args="run --target bytecode main.ts"><stdout>[[3,9,true,3,9,true,3,9,true,2,true],3,3,32]</stdout></command><command args="run --target wasm main.ts"><stdout>[[3,9,true,3,9,true,3,9,true,2,true],3,3,32]</stdout></command><command args="inspect --target bytecode main.ts"><contains function="readDirect">call_guest_multi</contains><contains function="readAlias">call_guest_multi</contains><contains function="readDestructure">call_guest_multi</contains><contains function="writes" absent="true">call_guest_multi</contains><matches pattern="return_multi"/></command></case>
+  <case id="probe-private-result-alias-binding-and-dominance">
+    <description>Semantic probe: a private multi-result local alias is matched by binding identity, not a reusable local slot, and specialized only when its declaration dominates every read. Covers sibling-block slot reuse, shadowed scopes, loops, classic for initializers, later declarators, repeated var declarations, dead or conditional branches, catch and non-running loops, switch cases, and both preserved and declined specializations on bytecode and WebAssembly.</description>
+    <file name="main.ts"><![CDATA[
+function pair(x: number) { return { a: x, b: x + 1 }; }
+function other() { return { a: 100, b: 200 }; }
+function maybeThrow(x: number) { if (x === 14) throw x; return { a: x, b: x + 1 }; }
+
+function staleSlot(): number {
+  let out = 0;
+  { const r = pair(1); out = r.a; }
+  { let o; o = other(); out += o.a; }
+  return out;
+}
+
+function shadowed(): number {
+  const r = pair(3);
+  let out = r.a;
+  { const r = other(); out += r.a; }
+  out += r.a;
+  return out;
+}
+
+function loopBody(): number {
+  let out = 0;
+  for (let i = 0; i < 3; i++) {
+    const r = pair(i);
+    out += r.a;
+  }
+  return out;
+}
+
+function forHead(): number {
+  let out = 0;
+  for (let r = pair(5), i = 0; i < 2; i++) out += r.a;
+  return out;
+}
+
+function laterDeclarator(): number {
+  const r = pair(6), v = r.a;
+  return v;
+}
+
+function nestedRead(): number {
+  const r = pair(7);
+  let out = 0;
+  if (out === 0) out += r.a;
+  return out + r.b;
+}
+
+function repeatedVar(): number {
+  var r = pair(8);
+  var r = pair(9);
+  return r.a;
+}
+
+function deadBranch(): number {
+  if (false) { var r = pair(3); }
+  try { return r.a; } catch (e) { return 9; }
+}
+
+function singleStatementIf(): number {
+  if (false) var r = pair(4);
+  try { return r.a; } catch (e) { return 4; }
+}
+
+function catchRead(): number {
+  try { var r = maybeThrow(14); } catch (e) { try { return r.a; } catch (e2) { return e; } }
+  return -1;
+}
+
+function loopNotRun(): number {
+  while (false) { var r = pair(18); }
+  try { return r.a; } catch (e) { return 18; }
+}
+
+function sameCaseSwitch(): number {
+  switch (1) {
+    case 1: {
+      const r = pair(11);
+      return r.a;
+    }
+  }
+  return -1;
+}
+
+function otherCaseSwitch(): number {
+  switch (2) {
+    case 1: const r = pair(12); break;
+    case 2:
+      try { return r.a; } catch (e) { return 12; }
+  }
+  return -1;
+}
+
+function otherCaseVarSwitch(): number {
+  switch (2) {
+    case 1: var r = pair(13); break;
+    case 2:
+      try { return r.a; } catch (e) { return 13; }
+  }
+  return -1;
+}
+
+function lexicalTdz(): number {
+  try { return r.a; } catch (e) { return 16; }
+  const r = pair(16);
+  return -1;
+}
+
+export function main() {
+  return [staleSlot(), shadowed(), loopBody(), forHead(), laterDeclarator(), nestedRead(), repeatedVar(),
+    deadBranch(), singleStatementIf(), catchRead(), loopNotRun(), sameCaseSwitch(), otherCaseSwitch(),
+    otherCaseVarSwitch(), lexicalTdz()];
+}
+]]></file>
+    <file name="keep.ts"><![CDATA[
+function pair(x: number) { return { a: x, b: x + 1 }; }
+export function main() {
+  const a = pair(1);
+  const b = pair(2), c = b.a;
+  let out = a.a + c;
+  for (let i = 0; i < 2; i++) out += a.b;
+  { if (out > 0) out += a.a; }
+  return out;
+}
+]]></file>
+    <file name="declined.ts"><![CDATA[
+function pair(x: number) { return { a: x, b: x + 1 }; }
+export function main() {
+  if (false) { var r = pair(3); }
+  try { return r.a; } catch (e) { return 9; }
+}
+]]></file>
+    <command args="run --target bytecode main.ts"><stdout>[101,106,3,10,6,15,9,9,4,14,18,11,12,13,16]</stdout></command>
+    <command args="run --target wasm main.ts"><stdout>[101,106,3,10,6,15,9,9,4,14,18,11,12,13,16]</stdout></command>
+    <command args="run --target bytecode keep.ts"><stdout>8</stdout></command>
+    <command args="run --target wasm keep.ts"><stdout>8</stdout></command>
+    <command args="inspect --target bytecode keep.ts"><contains function="main">call_guest_multi</contains><matches pattern="return_multi"/></command>
+    <command args="run --target bytecode declined.ts"><stdout>9</stdout></command>
+    <command args="run --target wasm declined.ts"><stdout>9</stdout></command>
+    <command args="inspect --target bytecode declined.ts"><matches pattern="call_guest_multi" absent="true"/><matches pattern="return_multi" absent="true"/></command>
+  </case>
+</cases>
