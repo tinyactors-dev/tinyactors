@@ -40,12 +40,33 @@ typedef struct {
 
 typedef struct ta_spec_result_cache ta_spec_result_cache;
 
+/* One resolved source's references grouped by binding: references[first[binding] .. first[binding + 1])
+ * are the reference indices for that binding, in increasing reference order. Built on demand and
+ * shared by the result consumer and the record-parameter scans. */
+typedef struct {
+    const ta_resolved_source *resolved;
+    uint32_t *first;
+    uint32_t *references;
+} ta_spec_binding_index;
+
+typedef struct {
+    const uint32_t *indices;
+    uint32_t count;
+} ta_spec_binding_uses;
+
 typedef struct {
     ta_compilation *compilation;
     ta_program *program;
     const ta_tree_unit *unit;
     ta_spec_result_cache *results;
+    ta_spec_binding_index *binding_indexes; /* Per source, built on demand. */
 } ta_spec_context;
+
+typedef struct {
+    ta_spec_context *context;
+    const ta_resolved_source *resolved;
+    uint32_t source;
+} ta_spec_binding_query;
 
 /* A target whose every return is the same plain record literal of fixed keys, in order. */
 typedef struct {
@@ -847,6 +868,61 @@ static bool ta_spec_result_layout(ta_spec_context *context, ta_spec_result_summa
     return true;
 }
 
+/* The binding-use index of the query's source, built on first use. */
+static bool ta_spec_binding_index_get(const ta_spec_binding_query *query, const ta_spec_binding_index **out)
+{
+    ta_spec_context *context = query->context;
+    const ta_resolved_source *resolved = query->resolved;
+    uint32_t source = query->source;
+    if (resolved == NULL || source >= context->compilation->source_count) return false;
+    if (context->binding_indexes == NULL) {
+        context->binding_indexes = ta_allocate(context->program->scratch,
+            (size_t)context->compilation->source_count * sizeof *context->binding_indexes,
+            _Alignof(ta_spec_binding_index));
+        if (context->binding_indexes == NULL) return false;
+        ta_zero(context->binding_indexes,
+            (size_t)context->compilation->source_count * sizeof *context->binding_indexes);
+    }
+    ta_spec_binding_index *index = &context->binding_indexes[source];
+    if (index->resolved == NULL) {
+        uint32_t bindings = resolved->binding_count;
+        uint32_t references = resolved->reference_count;
+        uint32_t *first = ta_allocate(context->program->scratch,
+            ((size_t)bindings + 1) * sizeof *first, _Alignof(uint32_t));
+        uint32_t *indices = ta_allocate(context->program->scratch,
+            ((size_t)references + 1) * sizeof *indices, _Alignof(uint32_t));
+        if (first == NULL || indices == NULL) return false;
+        ta_zero(first, ((size_t)bindings + 1) * sizeof *first);
+        for (uint32_t r = 0; r < references; ++r) {
+            uint32_t binding = resolved->references[r].binding;
+            if (binding < bindings) ++first[binding + 1];
+        }
+        for (uint32_t b = 0; b < bindings; ++b) first[b + 1] += first[b];
+        uint32_t bound = first[bindings];
+        /* Fill from the end so first[b + 1] walks back to the start of b, then shift the starts
+         * left and put the bound count at the end. */
+        for (uint32_t r = references; r != 0; --r) {
+            uint32_t binding = resolved->references[r - 1].binding;
+            if (binding < bindings) indices[--first[binding + 1]] = r - 1;
+        }
+        for (uint32_t b = 0; b < bindings; ++b) first[b] = first[b + 1];
+        first[bindings] = bound;
+        index->resolved = resolved;
+        index->first = first;
+        index->references = indices;
+    }
+    if (index->resolved != resolved) return false;
+    *out = index;
+    return true;
+}
+
+static ta_spec_binding_uses ta_spec_binding_index_uses(const ta_spec_binding_index *index, uint32_t binding)
+{
+    if (binding >= index->resolved->binding_count) return (ta_spec_binding_uses){0};
+    uint32_t first = index->first[binding], end = index->first[binding + 1];
+    return (ta_spec_binding_uses){.indices = index->references + first, .count = end - first};
+}
+
 /* The consumer of a multi-result call: a plain member read after the call, a local variable
  * holding the call whose every use is a plain member read of a result field, or a variable
  * declaration's object pattern whose fixed keys all name result fields. */
@@ -937,11 +1013,14 @@ static bool ta_spec_result_consumer(const ta_spec_consumer_request *request)
         entry->exported || entry->enumeration) return false;
     if (request->edge->function == TA_RESOLVE_NONE ||
         ta_resolve_function_before(request->resolved, entry->start) != request->edge->function) return false;
+    const ta_spec_binding_index *binding_index = NULL;
+    if (!ta_spec_binding_index_get(&(ta_spec_binding_query){.context = context, .resolved = request->resolved,
+            .source = request->source}, &binding_index)) return false;
+    ta_spec_binding_uses uses = ta_spec_binding_index_uses(binding_index, binding);
     uint32_t consumed = 0;
     bool used = false;
-    for (uint32_t r = 0; r < request->resolved->reference_count; ++r) {
-        const ta_resolved_reference *reference = &request->resolved->references[r];
-        if (reference->binding != binding) continue;
+    for (uint32_t use_at = 0; use_at < uses.count; ++use_at) {
+        const ta_resolved_reference *reference = &request->resolved->references[uses.indices[use_at]];
         if (reference->function != request->edge->function || !reference->after_initializer) return false;
         uint32_t ordinal = 0;
         if (!ta_spec_member_read(&(ta_spec_member_query){&held->syntax, &view, reference->start,
@@ -1072,6 +1151,7 @@ static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta
     if (!ta_node_at(&held->syntax, (ta_node_sought){function->text_start,
             (ta_grammar_symbol)resolved->functions[own].symbol, NULL}, &ast.function)) return true;
     if (!ta_spec_ast_parameters(&ast) || ast.parameter_count != function->parameter_count) return true;
+    const ta_spec_binding_index *binding_index = NULL;
     summary->parameter_count = (uint8_t)function->parameter_count;
     bool any = false;
     for (uint32_t p = 0; p < function->parameter_count; ++p) {
@@ -1084,11 +1164,13 @@ static bool ta_spec_analyze_target(ta_spec_context *context, uint32_t target, ta
         const ta_ts_summary *shape = ta_hint_parameter_record_summary(&query, program->scratch, &optional);
         if (shape == NULL || shape->kind != TA_TS_SUMMARY_FIELDS || shape->count == 0 || shape->count > TA_LITERAL_FIELDS)
             continue;
+        if (binding_index == NULL && !ta_spec_binding_index_get(&(ta_spec_binding_query){.context = context,
+                .resolved = resolved, .source = function->source}, &binding_index)) return false;
         bool valid = true, needs_present = false, used = false;
         uint32_t fields_used = 0;
-        for (uint32_t r = 0; r < resolved->reference_count && valid; ++r) {
-            const ta_resolved_reference *reference = &resolved->references[r];
-            if (reference->binding != binding) continue;
+        ta_spec_binding_uses uses = ta_spec_binding_index_uses(binding_index, binding);
+        for (uint32_t use_at = 0; use_at < uses.count && valid; ++use_at) {
+            const ta_resolved_reference *reference = &resolved->references[uses.indices[use_at]];
             if (reference->function != own) {
                 valid = false;
                 break;
@@ -1330,6 +1412,9 @@ static bool ta_spec_analyze_structure(ta_spec_context *context, uint32_t target,
     state->parameter_count = function->parameter_count;
     state->params = params;
     state->eligible = true;
+    const ta_spec_binding_index *binding_index = NULL;
+    if (!ta_spec_binding_index_get(&(ta_spec_binding_query){.context = context, .resolved = resolved,
+            .source = function->source}, &binding_index)) return false;
     for (uint32_t p = 0; p < function->parameter_count; ++p) {
         ta_spec_param_analysis *param = &params[p];
         param->binding = relations->parameters[relations->parameter_first[own] + p];
@@ -1353,9 +1438,9 @@ static bool ta_spec_analyze_structure(ta_spec_context *context, uint32_t target,
         param->annotation_optional = shape != NULL && optional;
         param->shape = shape;
         param->optional = param->annotation_optional;
-        for (uint32_t r = 0; r < resolved->reference_count; ++r) {
-            const ta_resolved_reference *reference = &resolved->references[r];
-            if (reference->binding != param->binding) continue;
+        ta_spec_binding_uses uses = ta_spec_binding_index_uses(binding_index, param->binding);
+        for (uint32_t use_at = 0; use_at < uses.count; ++use_at) {
+            const ta_resolved_reference *reference = &resolved->references[uses.indices[use_at]];
             if (reference->function != own) {
                 param->dead = true;
                 break;
