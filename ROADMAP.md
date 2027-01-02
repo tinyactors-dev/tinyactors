@@ -31,12 +31,16 @@ maintainer set a new order on 2026-10-13 (below, "Order of work"): the
 documents first, then core, then the whole loop in C, then a minimal
 Python binding, then Node.
 
-Where step 8 stands (2026-11-19): 8.1 to 8.6 are done. Both bindings pass
+Where step 8 stands (2027-01-02): 8.1 to 8.6 are done. Both bindings pass
 the suite on every datamodel (W3C 191 of 191 on ECMAScript), with every
 effect, hibernation, migration, snapshots, services and other systems;
-the browser package, `@tinyactors/wasm`, shares Node's API; and 8.6 gave
-both bindings the application API. What remains is under "Decided
-later", "Requests to core" and "Deferred".
+the browser package, `@tinyactors/wasm`, shares Node's API and ships with
+`@tinyactors/node` at the same version; and 8.6 gave both bindings the
+application API. ADR 0022 is carried out: all 40 of its work packets are
+done, including the charts, guides, numbers and release phases. The
+latest releases are `libtinyactors` 0.7.0, `@tinyactors/node` and
+`@tinyactors/wasm` 0.6.1, and `tinyactors` 0.5.2. What remains is under
+"Decided later", "Requests to core" and "Deferred".
 
 ## Step 8: the bindings
 
@@ -1011,8 +1015,9 @@ free-threaded builds (abi3t, 3.15).
   WebAssembly with a JavaScript layer over it, not the Node-API addon over
   emnapi, with the same API as Node (one `index.d.ts`). It is
   `@tinyactors/wasm`, built in `tinyactors-napi` (`cb72c783` and after;
-  `tinyactors-napi/docs/browser.md`), tested under node, bun and Chromium.
-- **PostgreSQL**, and other languages, after step 8.5.
+  `tinyactors-napi/docs/browser.md`), tested under node, bun and Chromium,
+  and packed and released with `@tinyactors/node` at the same version.
+- **PostgreSQL**, and other languages, after the bindings.
 - **Run-time fetching (`<invoke srcexpr>`) through
   `TA_EFFECT_REQUEST`** (decided 2026-10-13: the REQUEST stays; ADR 0012,
   decision 8). Today core normalizes the name and looks it up
@@ -1086,10 +1091,10 @@ up, and answers here.
 ## ADR 0022: "ecmascript" is QuickJS; each runtime has a datamodel of its own
 
 [ADR 0022](docs/adr/0022-ecmascript-is-quickjs-runtimes-have-their-own-datamodel.md)
-is carried out as the work packets of
+was carried out as the work packets of
 [`docs/adr/0022-packets.xml`](docs/adr/0022-packets.xml) (its overview:
 [`0022-packets.md`](docs/adr/0022-packets.md); `mise run packets:status`
-says where it stands, `packets:next` what can start). Its phases:
+lists them, and all 40 are done). Its phases:
 
 1. **A. QuickJS sessions in one context** (core): every session a global
    object of its own in one context per host, a chart's functions made
@@ -1105,65 +1110,19 @@ says where it stands, `packets:next` what can start). Its phases:
 
 ## Now
 
-In progress beside M0, in core:
+The bindings, the browser package and the ADR 0022 work are built and
+released, and no roadmap step or work packet is in progress. The commits
+since the latest releases wait for their changelogs and the next release
+(root `AGENTS.md`, "Releases and changelogs"); that release, and the
+breaking changes among those commits, are the maintainer's to approve.
 
-- **Open spans are ended, not lost.** A host stopped with spans open ends
-  them, so the binding's last take of traces includes them, and
-  `ta_host_free` drops nothing a caller could still have taken. Done
-  (`32d63292`: the `trace.end` request; `docs/requests.md`).
-- **The torture bench's `traceBytesTotal` is removed:** it reads 0 since
-  the host drains the journals (5c). Done (`1c8c4fa6`).
-- **Definition logs:** a log record when a chart version is linked,
-  retired and freed (0.1's `tinyactors.definition.*`). Done (`dbe8435d`;
-  `tinyactors-core/docs/architecture.md`, 16.3).
-- **ADR 0010: outputs are views; values stream.** Implemented in core
-  (2026-10-12), in the ADR's order: the guard, calls that reach a
-  datamodel outside a run follow a run's rules (`2eef3d25`); a datamodel's
-  `to_wire`, `serialize` and `payload_serialize` give views it owns, each
-  asked for once per value (`4c90a97c`); the host's outputs (a request's
-  reply, envelopes, traces, logs, metrics, hibernation and export blobs)
-  are views of memory it grows and keeps, and the driver protocol's
-  `host.request` takes `refuse` instead of `capacity` (`633f79a1`); the
-  streaming `ta_cbor_writer` and `ta_cbor_reader`, `ta_cbor_encode` gone
-  (`4b5a4234`); `to_wire` at the token encoder's cost again (`ef1fbd24`:
-  a 1 KB envelope's `ta_host_envelope` 9.3 µs against 17.6). The
-  bindings were removed for their rewrite instead of migrating (8.4, 8.5).
-- **ADR 0011: the control plane is posted messages; images are bytes the
-  host keeps.** Implemented in core (2026-10-13), in the ADR's order:
-  `ta_host_post` answers a message with a `TA_HOST_EFFECT_REPLY` effect,
-  and `ta_host_request` is deleted (`42401f69`); `actor.changed`
-  notifications replace the host-level CHANGED (`db7d1220`);
-  `ta_host_add_image` takes bytes and the host keeps a copy, freed with
-  its segment, `ta_host_snapshot_input.images` as `ta_bytes`, and the
-  ECMAScript datamodel's restore reads no freed image (`71f6547c`); the
-  driver's `host.post` and `host.run`'s notifications, with a subscribe
-  exchange in `requests.txt` (`770d94d6`); the guide, `requests.md` and
-  `boundary.md`. The bindings were removed for their rewrite instead of
-  migrating (`6426816a`, `70434bee`; 8.4, 8.5).
-- **ADR 0012: lifetimes follow the loop.** The documents are step 8.1
-  (done); core's change is step 8.2.
+Open work is the following:
 
-In staticjs, ADR 0013 (the JavaScript package, `@tinyactors/staticjs`):
-
-1. The library's requests, each with its tests and its documentation in
-   `staticjs.h` and the embedding guide: done. R6, a compile error's
-   subject that outlives `sjs_compile`; R3, iterators read; R4, a regular
-   expression's source and flags; R2, Dates and Temporal values made and
-   read; R7, a frame's function; R5, a native's release hook; R1, a
-   function value called; R8, values read from and written as JSON and
-   CBOR, with the conformance suite's value cases (`tests/cbor_test.c`).
-2. `staticjs-js/`: done for a first release: its `AGENTS.md`,
-   `docs/api-map.md`, the C layer, the conversions and their tests, `load`
-   for Node and browsers with a Chromium test, and packing checked by
-   installing the tarball. Released as 0.9.0 (a staged publish), with its
-   changelog section.
-3. `staticjs/examples/wasm/` and the wasm guide give way to the package:
-   done.
-4. One full `bench-compare` of the batch (the commit before R6 against
-   the last): done. It flagged `vm.reuse` (-13.6% in every run), which an
-   instruction count bisected to R1 and its fix brought back within 3
-   instructions an evaluation; the writer's 24 bytes more per writer are
-   its format and error fields. The other flagged rows were noisy.
+- a release of the three packages with the pending fixes and breaking
+  changes, with its changelog written through the release-changelog
+  skill;
+- run-time fetching (`TA_EFFECT_REQUEST`), under "Decided later" below;
+- the items under "Requests to core" and "Deferred" below.
 
 ## Deferred
 
@@ -1175,8 +1134,7 @@ entry.
   top-level scalar fields into typed attributes would make them queryable.
 - **Tracing:** `tracestate` for the detail class across processes; traces
   for host work and waits (ADR 0007, open questions).
-- **Release packaging** of the browser package and PostgreSQL, with their
-  bindings.
+- **Release packaging** of PostgreSQL, with its binding.
 - **Refusing a send to the sending chart.** A full pool stops the run until
   the host grows the block; the chart never hears about it. An
   `error.execution` to the sender when a pool is full would let charts

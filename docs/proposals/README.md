@@ -35,10 +35,10 @@ Every proposal starts with a status line:
 | Proposal | Status | Touches |
 |---|---|---|
 | [The ring protocol](ring-proto/README.md) | Dropped: superseded by [ADR 0004](../adr/0004-replace-the-core-with-the-standalone-runtime.md) | tinyactors-core, tinyactors-host (deleted), tinyactors-napi, tinyactors-test |
-| [staticjs: a pure, total subset of JavaScript as a data model](staticjs.md) | Proposed; the language is in `staticjs/` | a new staticjs, a new tinyactors-staticjs |
-| [staticjs: the compiler and evaluator, from scratch](staticjs-compiler.md) | Sketch | staticjs (the compiler) |
-| [staticjs: exceptions, and async functions over host promises](staticjs-exceptions-and-async.md) | Sketch | staticjs (every stage), staticjs-js |
-| [A JavaScript API for staticjs.wasm](staticjs-js-api.md) | Adopted → [ADR 0013](../adr/0013-staticjs-javascript-package.md) | a new staticjs-js, staticjs's release packaging |
+| [staticjs: a pure, total subset of JavaScript as a data model](staticjs.md) | Dropped: staticjs retired (2026-12-11), replaced by tinyscript | a new staticjs, a new tinyactors-staticjs |
+| [staticjs: the compiler and evaluator, from scratch](staticjs-compiler.md) | Dropped: staticjs retired (2026-12-11), replaced by tinyscript | staticjs (the compiler) |
+| [staticjs: exceptions, and async functions over host promises](staticjs-exceptions-and-async.md) | Dropped: staticjs retired (2026-12-11), replaced by tinyscript | staticjs (every stage), staticjs-js |
+| [A JavaScript API for staticjs.wasm](staticjs-js-api.md) | Dropped: staticjs retired (2026-12-11), replaced by tinyscript | a new staticjs-js, staticjs's release packaging |
 | [The JSON datamodel: one document per session, data paths, registered functions](json-datamodel.md) | Sketch | tinyactors-core (a new datamodel layer), every binding, tinyactors-test |
 | [An application datamodel](application-datamodel.md) | Dropped: replaced by the JSON datamodel | — |
 | [SQLite host](sqlite-host.md) | Sketch | tinyactors-core, a new tinyactors-sqlite |
@@ -65,4 +65,4 @@ Every proposal starts with a status line:
 | [Atlas: core's types and calls from DWARF, and a snapshot's memory, seen](atlas.md) | Sketch (2026-11-25) | tinyactors-core (`mise/dwarf.rb`, `tinyactors inspect`, the snapshot pack), website |
 | [tinyscript: a standalone component that runs on any WebAssembly engine](tinyscript-standalone.md) | Sketch (2026-12-04) | tinyscript (a second lowering, a linker, a WIT writer, the runtime for wasm32), the root toolchain |
 | [tinyscript: types as facts, a program's types compiled to JavaScript](tinyscript-types-as-facts.md) | Sketch (2026-12-04) | tinyscript (a front-end pass, a runtime of types, the lowering) |
-| [A site kit: tinyactors.dev's machinery, released, for every project's site](site-kit.md) | Sketch (2026-12-04) | website, a tinyscript site, later staticjs, scxmljs and sxml, copywriter, tinyactors-support |
+| [A site kit: tinyactors.dev's machinery, released, for every project's site](site-kit.md) | Sketch (2026-12-04) | website, a tinyscript site, scxmljs and sxml, copywriter, tinyactors-support |

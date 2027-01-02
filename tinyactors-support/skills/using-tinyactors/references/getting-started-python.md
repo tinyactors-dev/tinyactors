@@ -2,7 +2,7 @@
 
 The `tinyactors` package runs on CPython 3.13 and later (the stable ABI),
 on macOS and Linux (x86-64 and arm64; glibc or musl). This page is
-written against **0.4.0**, the release on PyPI. Charts may be written in
+written against **0.5.2**, the release on PyPI. Charts may be written in
 Python (`datamodel="python"`) or in JavaScript (`datamodel="ecmascript"`,
 run by quickjs, the sandbox).
 

@@ -6,7 +6,7 @@ mcp.tinyactors.dev has an issue for it, its identifier is given: call
 fix, and `report_issue` with the same identifier if it costs you time,
 so the costliest are fixed first.
 
-Checked against `@tinyactors/node` 0.5.0 unless it says otherwise.
+Checked against `@tinyactors/node` 0.6.1 unless it says otherwise.
 
 ## A chart that does nothing
 

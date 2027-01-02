@@ -1,14 +1,15 @@
 # Roadmap: tinyactors-napi
 
-**Being rewritten from scratch.** The first addon (M1 of the earlier
-plan, 2026-10-12) was removed (`70434bee`: `src/`, the adapter and the
-binding's docs; the tooling stays). **Next for this binding: step 8.5 of
-the root [ROADMAP.md](../ROADMAP.md), later.** It starts after the Python
-binding's step 8.4 and its API review, so that the API shape is settled
-once, in Python, before the second binding is written. Until then this
-session does nothing here. The binding's rules, true at every step, are
-in [AGENTS.md](AGENTS.md); the plan of both bindings is the root
-roadmap's step 8, which decides.
+**Built and released.** The plan in [docs/plan.xml](docs/plan.xml) is
+done (37 steps, 2026-10-18), with `@tinyactors/wasm` beside the addon
+(phase p5), the application API (root [ROADMAP.md](../ROADMAP.md),
+step 8.6) and the ADR 0022 work followed. The latest release is 0.6.1
+(2026-12-13). The binding's rules, true at every step, are in
+[AGENTS.md](AGENTS.md); what waits for the maintainer is in
+[docs/maintainer.md](docs/maintainer.md); the remaining work of the
+bindings is in the root [ROADMAP.md](../ROADMAP.md). The first addon
+(M1 of the earlier plan, 2026-10-12) was removed (`70434bee`) before
+the rewrite from scratch.
 
 ## Step 8.6: the application API
 
@@ -35,14 +36,14 @@ before changing this copy.
   drain; `LOG` to a log handler per host; `DONE` and `ERROR` internal;
   rows in `ta_table`; one `ta_growable_arena` per host with a mark per
   call; thin views of effects (AGENTS.md, "Lifetimes and thin views"); `encode` and `decode`; the native
-  `"ecmascript"` datamodel for `<data>`, `cond`, `assign`, `<script>`,
-  `_event`, `In()`, `<send>` with params, `<foreach>`, with quickjs
-  beside it; the suite's adapter (`conform.mjs`), framing the driver's
+  `"node"` datamodel for `<data>`, `cond`, `assign`, `<script>`,
+  `_event`, `In()`, `<send>` with params, `<foreach>`, with `"ecmascript"`
+  (QuickJS) beside it; the suite's adapter (`conform.mjs`), framing the driver's
   calls with `encode` and `decode` and importing nothing but
   `@tinyactors/node` and `node:` built-ins.
 - **Gates**, each in `mise run test`:
-  - the suite's M1 set (`--milestone M1`) under node and under bun, on the
-    native datamodel and on quickjs;
+  - the suite's M6 set (`--milestone M6`) under node and under bun, on the
+    runtime datamodel and on `"ecmascript"` (QuickJS);
   - the value table's own tests, against `values.txt`'s `ecmascript`
     lines;
   - the mapping table (`docs/api-map.md`);
@@ -63,20 +64,11 @@ tools and validate it (`xmllint --noout --relaxng docs/plan.rng
 docs/plan.xml`). `GATE` in `mise/napi.rb` names what of
 the set `mise run test` runs so far, and grows with the work.
 
-Progress (2026-10-17): phases p0 and p1 are done, and p2 but its last
-step: telemetry, hibernation, migration, snapshots, invoked services
-and the scaling gate are built, and `mise run test` holds the whole
-suite (`MILESTONE` M5, since ADR 0022 M6, `GATE` protocol, scenarios and w3c): W3C 191 of
-191 and all 8 scenarios on node and bun, on the native datamodel and
-on quickjs (p2-w3c). The packages are built (p2-pack): `mise run pack`
-makes one zig-built addon per platform package, checked by its symbols,
-and the main package, reproducibly, and this machine's install into a
-fresh project and pass the smoke test under node and bun; `mise run
-release` checks, tags `tinyactors-napi/v<version>`, publishes to npm and
-releases through tinyactors-dev/tinyactors-napi. All 37 steps of the plan are
-done (2026-10-18), with `@tinyactors/wasm` beside the addon (phase p5).
-The first release and the decisions that wait for the maintainer are in
-[docs/maintainer.md](docs/maintainer.md).
+All 37 steps of the plan are done (2026-10-18), with `@tinyactors/wasm`
+beside the addon (phase p5). Both packages are at 0.6.1 (2026-12-13),
+and `mise run test` holds the suite's M6 set under node and bun, with
+`@tinyactors/wasm` tested under node, bun and Chromium. What waits for
+the maintainer is in [docs/maintainer.md](docs/maintainer.md).
 
 ## How the work runs
 

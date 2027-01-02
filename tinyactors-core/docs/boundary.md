@@ -24,11 +24,10 @@ them to be false has to show it is.
   thread: a getter, `toJSON`, `__del__`, a finalizer, an expression.
 - **Each binding is its extension's C** (ROADMAP.md step 8, decision 2):
   the direct layer, which mirrors the C API more or less one to one.
-  A convenience layer in the language above it (decided 2026-10-13, later
-  work, not built now) calls only the direct layer, never core
-  (bindings.md section 1). Every consumer of a header is C: the CPython
-  extension, the Node-API addon, the same addon compiled to wasm with
-  emnapi, `ta-conform`.
+  Each binding's application layer in its language above it calls only
+  the direct layer, never core (bindings.md section 1). Every consumer of
+  a header is C: the CPython extension, the Node-API addon, the
+  WebAssembly module behind `@tinyactors/wasm`, `ta-conform`.
 - **The datamodel vtable is the only call out of core.**
 - **Core is the only queue.** Mailboxes, the run queue and timers are
   core's (ADR 0004).

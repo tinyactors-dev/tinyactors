@@ -1,21 +1,14 @@
 # Roadmap: tinyactors-cpython
 
-**Step 8.4 is implemented and measured (2026-10-14), most of step 8.5
-is done, and the API review is applied (2026-10-15; below, "The API
-review"), and packaging is built (2026-10-15: `mise run wheel`, `mise
-run release`; below, "Packaging"); next: the first release, and the
-examples.** The first binding (M1 of the
-earlier plan, 2026-10-12) was removed (`6426816a`); the rewrite follows
-the design of [AGENTS.md](AGENTS.md), with the changes below ("Decided in
-8.4, for the API review"). The design (2026-10-13) is in [AGENTS.md](AGENTS.md) ("The API",
-"The loop", "Lifetimes and thin views", "The binding's memory", "The
-"python" datamodel"); there is no design document to write first. The
-step starts when the root roadmap marks steps 8.2 (core implements
-[ADR 0012](../docs/adr/0012-lifetimes-follow-the-loop.md): `ta_table`,
-`ta_status_name`, `ta_growable_arena`, one batch at a time, the
-resolver's errors and scratch arena; and `detach_event` checked) and 8.3 (the full loop end to end in
-C) done. The plan of both bindings is the root roadmap's step 8, which
-decides.
+**Built and released.** Step 8.4 is implemented and measured
+(2026-10-14), step 8.5 and the API review are done (2026-10-15;
+below, "The API review"), and packaging is built (`mise run wheel`,
+`mise run release`; below, "Packaging"). The latest release is 0.5.2
+(2026-12-13), with the ADR 0022 work and the application API (root
+[ROADMAP.md](../ROADMAP.md), step 8.6) done. The first binding (M1 of
+the earlier plan, 2026-10-12) was removed (`6426816a`); the rewrite
+follows [AGENTS.md](AGENTS.md), which holds the design and the rules.
+What remains of the bindings is in the root [ROADMAP.md](../ROADMAP.md).
 
 ## Step 8.6: the application API
 
@@ -645,9 +638,8 @@ pass `twine check --strict` and `check-wheel-contents`, uv selects each
 on its platform, and the Linux file needs no library and no versioned
 symbol; the review's fixes are in (`--resume` for a stopped upload,
 `LD_BIND_NOW` in the smoke tests, the dev-release wording, the dev
-number's bound, classifiers). The first release needs its changelog
-section (the release-changelog skill) and `PYPI_TOKEN` in fnox, and
-comes before the first dev build.
+number's bound, classifiers). A release needs its changelog section
+(the release-changelog skill) and `PYPI_TOKEN` in fnox.
 
 ## How the work runs
 

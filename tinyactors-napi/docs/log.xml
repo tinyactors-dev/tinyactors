@@ -967,10 +967,10 @@
     <evidence>docs/plan.xml //step[@id='p2-pack']/does; docs/adr/0016-a-release-repository-per-component.md, the paragraph after decision 8</evidence>
     <resolution>Decided by the coordinator (2026-10-17, step p2-decisions (8)): package.json's repository names the monorepo again, git+https://github.com/tinyactors-dev/tinyactors.git with directory tinyactors-napi, as ADR 0016 says package metadata does; homepage stays the release repository's README (tinyactors-dev/tinyactors-napi#readme); bugs the monorepo's issues. AGENTS.md, Tasks, says so.</resolution>
   </entry>
-  <entry id="l-p2-pack-unverified" date="2026-10-17" step="p2-pack" kind="uncertainty" status="for-maintainer">
+  <entry id="l-p2-pack-unverified" date="2026-10-17" step="p2-pack" kind="uncertainty" status="resolved">
     <what>Not run here: the Linux container smoke tests (node:22-bookworm-slim, node:22-alpine, oven/bun:1, oven/bun:1-alpine, the other architecture under emulation; Bun on musl x64 left out), since this container has the docker client but no daemon; the macOS addons on a Mac (checked by their symbols only, ADR 0001 decision 14); and every publishing path of mise run release (npm, the tag, push_and_release!, --resume, --dev --publish), which waits for the maintainer.</what>
     <evidence>docker info: failed to connect to the docker API at unix:///var/run/docker.sock; mise run release -- 0.3.0 --build-only --skip-containers passed (five tarballs in build/dist/0.3.0, smoke ok under node 22.23.3 and bun 1.4.1)</evidence>
-    <resolution>For the maintainer (closing review, 2026-10-18). Recommendation: run mise run release -- 0.3.0 once on a machine with a Docker daemon (the Linux containers of both architectures) and the smoke test on a Mac, before the first --publish.</resolution>
+    <resolution>Superseded: the first release was published as 0.3.0 on 2026-11-18 and later releases followed, up to 0.6.1, so the first-release question no longer applies.</resolution>
   </entry>
   <entry id="l-p2-pack-mirror-first" date="2026-10-17" step="p2-pack" kind="note" status="resolved">
     <what>Before the first release through tinyactors-dev/tinyactors-napi, copy 0.1.0 and 0.2.0 there (root: mise run release:mirror -- tinyactors-napi/v0.1.0, then tinyactors-napi/v0.2.0 --directory tinyactors-core/bindings/node, and 0.1.0's directory as it was then): push_snapshot! refuses a version not above the repository's latest, so a 0.3.0 published first would block their copies. The first release's changelog section is written at release time with the release-changelog skill (root AGENTS.md), not in this step: mise run release refuses without it.</what>
@@ -1662,10 +1662,10 @@ For the maintainer, not built: approval-hidden-timers and jobs-chart-clock (an A
     <evidence>memory.buffer.byteLength after instantiating tools/spikes/browser builds and tinyactors.wasm (2026-10-18)</evidence>
     <resolution>Settled by later work (closing review, 2026-10-18): it was the linker's default stack: p5-build set the stack with -Wl,-z,stack-size (cb72c783, l-p5-build-stack) and p5-pack measured it again at -Oz (l-p5-pack-oz): STACK_SIZE 384 KiB in mise/wasm.rb, and the module starts with 7 pages (448 KiB) of linear memory instead of 257.</resolution>
   </entry>
-  <entry id="l-p5-design-generator-addon" date="2026-10-18" step="p5-design" kind="note" status="for-maintainer">
+  <entry id="l-p5-design-generator-addon" date="2026-10-18" step="p5-design" kind="note" status="resolved">
     <what>Observation, not proposed: the generator session works in node:vm contexts on node and bun, so the addon could give a var- or function-declaring session about 245 B instead of a context of 60 to 143 KB.</what>
     <evidence>tools/spikes/browser/vmgen.mjs; AGENTS.md, "The native ecmascript datamodel"</evidence>
-    <resolution>For the maintainer (closing review, 2026-10-18). Recommendation: after the first release, give the addon's declaring charts the generator sessions @tinyactors/wasm uses (about 245 B a session instead of a node:vm context of 60 to 143 KB), behind the shared tests, so both packages keep a declaring chart's sessions the same way and the differences of l-p5-datamodel-differences go; until then the README says a declaring chart costs a context per session. It changes the native datamodel's hibernation and snapshot paths, so it is a step of its own, not a closing fix.</resolution>
+    <resolution>Answered (the maintainer, 2026-11-19): neither package keeps declaring sessions; the declaring-chart context was cut (root ROADMAP.md, step 8.6, items 16 and 17). Every session is a scope in the shared context, and a script is a function body in both packages.</resolution>
   </entry>
   <entry id="l-p5-design-refutation-pending" date="2026-10-18" step="p5-design" kind="issue" status="resolved">
     <what>The step's session has no Agent tool to spawn a fresh agent, so the refutation the step requires is not done; browser.md says so, the plan's p5-build to p5-quickjs are not refined yet, and p5-design stays doing until the coordinator's refuter has run and its verdicts are folded in.</what>
@@ -1793,10 +1793,10 @@ For the maintainer, not built: approval-hidden-timers and jobs-chart-clock (an A
     <why>The coordinator: refuse explicitly where it cannot match, never diverge silently.</why>
     <evidence>wasm/lib/datamodel.mjs (declares)</evidence>
   </entry>
-  <entry id="l-p5-datamodel-differences" date="2026-10-18" step="p5-datamodel" kind="note" status="for-maintainer">
+  <entry id="l-p5-datamodel-differences" date="2026-10-18" step="p5-datamodel" kind="note" status="resolved">
     <what>Where the wasm package's declaring sessions still differ from the addon's context per session, beyond what M2 lists: a function declared in a block of a script of executable content (Annex B) is a var of the session only once that script ran, and is not kept by hibernation (the addon keeps it on the global); a chart-level `let` of a name that is also a &lt;data&gt; id is a SyntaxError at attach (the addon's global code shadows the property); an undeclared sloppy assignment in a script lands on the host's realm, and hibernate and snapshot then refuse every declaring session, naming it (realm.js's globals()), in a Worker also for names the application itself put on its global.</what>
     <evidence>wasm/lib/datamodel.mjs (declares, unstorable)</evidence>
-    <resolution>Closing review, 2026-10-18. Recommendation: accept them for 0.3.0, as the coordinator did (l-coord-p5-datamodel-protocol: each refuses or is documented, never silent), and remove them by giving the addon the same declaring sessions (l-p5-design-generator-addon).</resolution>
+    <resolution>Superseded (2026-11-19): the declaring-chart context was cut in both packages, so the differences no longer exist; a script is a function body whose declarations are its run's own (root ROADMAP.md, step 8.6, item 16; ADR 0022).</resolution>
   </entry>
   <entry id="l-p5-datamodel-protocol-quickjs" date="2026-10-18" step="p5-datamodel" kind="request-to-core" status="resolved">
     <what>The suite's protocol vectors (requests, config, values) make every setup host with datamodel "quickjs" (tinyactors-test/lib/runner.rb, `setup`: create(config(system), 'quickjs')), so a binding without quickjs cannot run them: against @tinyactors/wasm 21 pass and 70 fail at their setup (TA_ERROR_UNSUPPORTED), on node. Request: let the setups use the run's --datamodel, or a datamodel the binding reports. Until then (or p5-quickjs) wasm:test runs scenarios and W3C (10/10 and 191/191 in node, bun and Chromium) and not protocol.</what>

@@ -70,15 +70,30 @@ Two rules follow from the table:
 
 ## Repository layout
 
-- `tinyactors-core/` is the runtime: the C layers above and the torture
-  chamber (`tools/torture/`).
+- `tinyactors-core/` is the runtime: the C layers above, the compiler CLI
+  and the torture chamber (`tools/torture/`).
+- `tinyactors-cpython/` is `tinyactors`, the Python binding: a CPython
+  extension with a native `"python"` datamodel.
+- `tinyactors-napi/` is `@tinyactors/node` for Node.js and Bun, and
+  `@tinyactors/wasm` for browsers and Wasm hosts.
+- `tinyactors-test/` is the shared conformance suite (`ta-conform` is the
+  C reference implementation).
+- `tinyactors-support/` is the support channel for agents: an MCP server,
+  skills, the issue tracker and news tools, and the Obsidian plugin.
 - `tinyxml/` is a freestanding XML reader and writer.
 - `tinyparse/` is a freestanding parser runtime and its CLI: grammar data
   in, a streaming parser and a syntax tree out, or a generated C parser.
 - `tinyscript/` is a strict TypeScript and JavaScript runtime in portable C
-  with fuel-bounded execution and WebAssembly compilation.
-- `website/` is https://www.tinyactors.dev: its content in XML, checked
-  against a schema, rendered with XSLT over the design system.
+  with fuel-bounded execution and WebAssembly compilation;
+  `tinyscript-napi/` is its JavaScript package, `@tinyactors/tinyscript`.
+- `website/` is https://www.tinyactors.dev and the tinyscript site: its
+  content in XML, checked against a schema, rendered with XSLT over the
+  design system (`website/kit/`).
+- `copywriter/` is the copy reviewer for the website: a Chrome extension
+  and embedded widget that edits page copy in place.
+- `experiments/` holds experimental applications (the OAuth prototype and
+  types-as-facts); `site-anatomy/` studies developer-tool websites, with
+  the interviews it cites in `interviews/`.
 - `docs/proposals/` holds outlines of possible future work, such as new
   hosts. They are not plans or decisions; see its README.
 - `docs/research/` holds background research that informed the designs,

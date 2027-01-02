@@ -277,7 +277,7 @@ The maintainer's rules (2026-11-27), and what they rest on:
   `grant.<id>`. A collection actor alone spawns its children's names,
   through the Spawner, and records its spawns in flight. Long-lived actors
   never end; `login` and `upload` do.
-- **Charts on the `"node"` datamodel** (`@tinyactors/node` 0.5.0), compiled
+- **Charts on the `"node"` datamodel** (`@tinyactors/node` 0.6.1), compiled
   with `warningsAsErrors` (`lib/charts.mjs`): their logic is the host's
   modules (`charts/modules/`, plain functions of their arguments): auth,
   grant and login call `lib.f(...)`, every other chart `<chart>Lib.f(...)`,
