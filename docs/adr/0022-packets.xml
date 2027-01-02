@@ -737,7 +737,7 @@
         <reruns>tinyactors-napi</reruns>
       </packet>
 
-      <packet id="f3-website" status="todo" component="website" decisions="1 4 5 15" after="f2-napi-examples g5-release" surfaces="s-charts-website" commit="refactor(website)">
+      <packet id="f3-website" status="done" component="website" decisions="1 4 5 15" after="f2-napi-examples g5-release" surfaces="s-charts-website" commit="refactor(website)" landed="084ca944e">
         <title>The website's example charts and demos</title>
         <now>62 <code>"ecmascript"</code> charts in <path>website/examples</path> and the demos run on the native datamodel through the npm package.</now>
         <then>As packet <ref to="f2-napi-examples">f2</ref>'s rule. The website's examples import the published package, so this packet lands after a release of <code>@tinyactors/node</code> with phase C (<ref to="g5-release">g5</ref>).</then>
@@ -755,7 +755,7 @@
         <reruns>experiments/corpo-oauth's own tests</reruns>
       </packet>
 
-      <packet id="f5-support" status="todo" component="tinyactors-support" decisions="1 2 4 15" after="g5-release" surfaces="s-charts-support" commit="refactor(support)">
+      <packet id="f5-support" status="done" component="tinyactors-support" decisions="1 2 4 15" after="g5-release" surfaces="s-charts-support" commit="refactor(support)" landed="726734086">
         <title>tinyactors-support's charts and skill</title>
         <now>Its charts (with <code>.js</code> helpers: <code>issue.js</code>, <code>lib.js</code>, ...) run on the native datamodel; the skill's <path>references/choices.md</path> has a table "native or quickjs", and <code>concepts.md</code>, <code>pitfalls.md</code>, <code>designing-actors.md</code> and both getting-started references describe the old meaning.</now>
         <then>Its charts are <code>"node"</code> with their helpers as modules, or portable, by f2's rule; the skill teaches the two kinds of chart, <code>datamodels</code> and <code>modules</code>; <path>lib/charts.mjs</path> follows. It imports the npm package, so it lands after the release.</then>
@@ -780,7 +780,7 @@
         <reruns>none (docs only; check-acronyms)</reruns>
       </packet>
 
-      <packet id="g2-website-guides" status="todo" component="website" decisions="1 2 4 15 17" after="g5-release" surfaces="s-website-guides" commit="docs(website)">
+      <packet id="g2-website-guides" status="done" component="website" decisions="1 2 4 15 17" after="g5-release" surfaces="s-website-guides" commit="docs(website)" landed="f1811ad5f">
         <title>The website's guides and pages</title>
         <now>Nine guides, the performance page, <code>docs-node.xml</code>, <code>docs-python.xml</code> and the CLI pages name the native datamodel, the <code>datamodel</code> option or <code>--realm auto</code>.</now>
         <then>They describe the two kinds of chart, <code>datamodels</code>, <code>modules</code> and <code>--realm shared</code>, with the rerun numbers of <ref to="g3-numbers">g3</ref>.</then>

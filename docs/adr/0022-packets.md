@@ -2,7 +2,7 @@
 
 *Generated from `docs/adr/0022-packets.xml` by `mise run packets:overview`; edit that file, not this page.*
 
-**Status:** accepted, updated 2026-12-03. **Progress:** 37 done, 0 doing, 3 todo of 40 packets.
+**Status:** accepted, updated 2026-12-03. **Progress:** 40 done, 0 doing, 0 todo of 40 packets.
 
 Every piece of work ADR 0022 needs, as packets a session can take one at a time. Each packet says which surfaces it changes, how they work today (`now`), how they work once it lands, written as if it were built (`then`), the steps, and the checks that say it is done. The decisions are the ADR's, numbered as in the proposal it adopts.
 
@@ -64,13 +64,13 @@ flowchart LR
   subgraph pf["F. The charts"]
     f1_elevator["f1-elevator"]:::done
     f2_napi_examples["f2-napi-examples"]:::done
-    f3_website["f3-website"]:::todo
+    f3_website["f3-website"]:::done
     f4_corpo["f4-corpo"]:::done
-    f5_support["f5-support"]:::todo
+    f5_support["f5-support"]:::done
   end
   subgraph pg["G. Words, numbers, records and the release"]
     g1_glossary["g1-glossary"]:::done
-    g2_website_guides["g2-website-guides"]:::todo
+    g2_website_guides["g2-website-guides"]:::done
     g3_numbers["g3-numbers"]:::done
     g4_records["g4-records"]:::done
     g5_release["g5-release"]:::done
@@ -215,9 +215,9 @@ Every chart in the repository states which kind it is: portable, running on Quic
 | --- | --- | --- | --- | --- |
 | f1-elevator | ☑ done (bfa06c52) | elevator-control moves to "node" with modules (first) | `refactor(napi)` | c8-docs |
 | f2-napi-examples | ☑ done (bfc56c54) | The other Node examples, one commit each | `refactor(napi)` | f1-elevator |
-| f3-website | ☐ todo | The website's example charts and demos | `refactor(website)` | f2-napi-examples g5-release |
+| f3-website | ☑ done (084ca944e) | The website's example charts and demos | `refactor(website)` | f2-napi-examples g5-release |
 | f4-corpo | ☑ done (909b2253) | corpo-oauth stays portable | `refactor(experiments)` | c7-gates |
-| f5-support | ☐ todo | tinyactors-support's charts and skill | `refactor(support)` | g5-release |
+| f5-support | ☑ done (726734086) | tinyactors-support's charts and skill | `refactor(support)` | g5-release |
 
 **Gate:** Every example, the website and the support server pass their tests on released packages.
 
@@ -228,7 +228,7 @@ The repository says what it does, its published numbers are this design's, and t
 | Packet | Status | Title | Commit | After |
 | --- | --- | --- | --- | --- |
 | g1-glossary | ☑ done (0e57f3cc) | The glossary's terms | `docs` | b1-image c2-rename |
-| g2-website-guides | ☐ todo | The website's guides and pages | `docs(website)` | g5-release |
+| g2-website-guides | ☑ done (f1811ad5f) | The website's guides and pages | `docs(website)` | g5-release |
 | g3-numbers | ☑ done (6c5f2a3e) | The published numbers, rerun | `docs` | c8-docs d6-examples-docs |
 | g4-records | ☑ done (2e631c12) | The roadmap, the proposal's status and core's MCP catalog | `docs` | a1-vendor |
 | g5-release | ☑ done (e4a09d8f) | The releases, with Upgrading text | `chore(release)` | c8-docs d6-examples-docs e3-scenarios |
